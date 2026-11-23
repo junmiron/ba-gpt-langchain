@@ -18,10 +18,12 @@ _FENCE_RE = re.compile(r"^\s*```(.*)$")
 _QUOTE_RE = re.compile(r"^\s*>\s?(.*)$")
 
 _CSS = """
-:root { --fg:#16191d; --muted:#5b6672; --line:#e3e8ee; --accent:#0b6b5e; --band:#f6f8fa; }
+:root { --fg:#16191d; --muted:#5b6672; --line:#e3e8ee; --accent:#0b6b5e; --band:#f6f8fa; --sidebar-w:22rem; }
 * { box-sizing: border-box }
 body { margin:0; background:#f6f7f9; color:var(--fg); font:16px/1.6 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
-main { max-width:960px; margin:0 auto; padding:48px 32px 96px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.08); min-height:100vh; }
+.layout { display:grid; grid-template-columns:var(--sidebar-w) minmax(0,1fr); align-items:start; min-height:100vh }
+main { min-height:100vh }
+article { max-width:820px; margin:0 auto; padding:48px 40px 96px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.08); min-height:100vh }
 h1,h2,h3,h4 { line-height:1.25; margin:1.5em 0 .5em }
 h1 { font-size:2rem; border-bottom:3px solid var(--accent); padding-bottom:.3em }
 h2 { font-size:1.4rem; border-bottom:1px solid var(--line); padding-bottom:.25em }
@@ -34,17 +36,51 @@ code { background:#f2f4f7; padding:.1em .35em; border-radius:4px; font-size:.9em
 pre { background:#0f1115; color:#dfe4ea; padding:14px; border-radius:8px; overflow:auto; font-size:.85em }
 blockquote { margin:1em 0; padding:.6em 1em; border-left:4px solid var(--accent); background:#f4faf8; color:#2c3a37 }
 .meta { color:var(--muted); font-size:.85rem; margin-bottom:1.5rem }
-nav.toc { border:1px solid var(--line); border-radius:8px; padding:14px 18px; background:#fbfcfd; margin-bottom:2rem }
-nav.toc h2 { margin:0 0 .4em; font-size:1.1rem; border:none }
-nav.toc ul { margin:0; padding-left:1.2em }
-nav.toc a { color:var(--accent); text-decoration:none }
-nav.toc a:hover { text-decoration:underline }
+aside.toc { position:sticky; top:0; height:100vh; overflow-y:auto; border-right:1px solid var(--line); background:var(--band); padding:24px 18px }
+aside.toc .cover { border-bottom:1px solid var(--line); padding-bottom:14px; margin-bottom:14px }
+aside.toc .cover-title { font-weight:700; font-size:1.05rem; line-height:1.3; margin-bottom:.2em }
+aside.toc .cover-kind { color:var(--muted); font-size:.72rem; text-transform:uppercase; letter-spacing:.05em; margin:0 0 .7em }
+aside.toc .cover-row { display:flex; justify-content:space-between; gap:.6rem; font-size:.8rem; padding:1px 6px }
+aside.toc .cover-label { color:var(--muted); flex:0 0 auto }
+aside.toc .cover-value { text-align:right; font-weight:600 }
+aside.toc .toc-title { font-weight:700; font-size:1.1rem; margin:0 0 .6em; color:var(--fg) }
+aside.toc ul { list-style:none; margin:0; padding:0 }
+aside.toc li { margin:.15em 0 }
+aside.toc li.lvl0 { padding-left:0 }
+aside.toc li.lvl1 { padding-left:1rem }
+aside.toc li.lvl2 { padding-left:2rem }
+aside.toc a { color:var(--accent); text-decoration:none; display:block; padding:2px 6px; border-radius:4px }
+aside.toc a:hover { text-decoration:underline }
+aside.toc a.active { background:var(--accent); color:#fff }
 figure { margin:1.5em 0; }
 figure svg, figure img { width:100%; height:auto; max-height:70vh; border:1px solid var(--line); border-radius:6px }
 figcaption { color:var(--muted); font-size:.85rem; margin-top:.4em }
 footer { margin-top:3rem; padding-top:1rem; border-top:1px solid var(--line); color:var(--muted); font-size:.8rem }
-@media print { body { background:#fff } main { box-shadow:none; max-width:none; padding:0 } nav.toc, footer { display:none } }
+@media print { body { background:#fff } .layout { display:block } aside.toc { display:none } article { box-shadow:none; max-width:none; padding:0 } footer { display:none } }
+@media (max-width:900px) { .layout { grid-template-columns:1fr } aside.toc { position:static; height:auto; border-right:none; border-bottom:1px solid var(--line) } }
 """
+
+# Progressive enhancement only: the sidebar and its links work without this, and print/mobile rules
+# live in CSS. The observer just marks the section currently in view, mirroring the AutoGen deliverable.
+_JS = """<script>
+(function(){
+  var links = [].slice.call(document.querySelectorAll('aside.toc a[href^="#"]'));
+  var byId = {};
+  links.forEach(function(a){ byId[a.getAttribute("href").slice(1)] = a; });
+  if (!("IntersectionObserver" in window)) return;
+  var current = null;
+  var obs = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      if (!e.isIntersecting) return;
+      var a = byId[e.target.id];
+      if (!a) return;
+      if (current && current !== a) current.classList.remove("active");
+      current = a; a.classList.add("active");
+    });
+  }, { rootMargin: "0px 0px -70% 0px" });
+  document.querySelectorAll("h1[id],h2[id],h3[id]").forEach(function(h){ obs.observe(h); });
+})();
+</script>"""
 
 
 def _slug(text: str, used: set[str]) -> str:
@@ -68,6 +104,54 @@ def _inline(text: str) -> str:
 
 def _cells(line: str) -> list[str]:
     return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _list_match(line: str) -> tuple[int, str, str] | None:
+    """Return (indent, tag, content) for a bullet/ordered-list line, else ``None``."""
+    match = _LIST_RE.match(line) or _ORDERED_RE.match(line)
+    if not match:
+        return None
+    indent = len(match.group(1))
+    tag = "ol" if match.group(2)[0].isdigit() else "ul"
+    return indent, tag, match.group(3)
+
+
+def _render_list_block(lines: list[str], index: int) -> tuple[str, int]:
+    """Group the run of list lines starting at ``index`` into nested ``<ul>``/``<ol>`` lists.
+
+    Rendering each item as its own list (the previous behaviour) made every item restart at
+    "1." in the browser, so a 1.-5. block showed up as five "1."s. Indentation nests a child
+    list inside its parent ``<li>``; a kind change at the same level closes and reopens the list.
+    """
+    items: list[tuple[int, str, str]] = []
+    while index < len(lines):
+        parsed = _list_match(lines[index])
+        if parsed is None:
+            break
+        items.append(parsed)
+        index += 1
+
+    ranks = sorted({indent for indent, _, _ in items})
+    rank_of = {indent: rank for rank, indent in enumerate(ranks)}
+    out: list[str] = []
+    stack: list[tuple[int, str]] = []  # (rank, tag) of currently open lists
+    for indent, tag, content in items:
+        rank = rank_of[indent]
+        while stack and stack[-1][0] > rank:
+            out.append(f"</li></{stack.pop()[1]}>")
+        if stack and stack[-1][0] == rank:
+            if stack[-1][1] != tag:
+                out.append(f"</li></{stack.pop()[1]}>")
+                out.append(f"<{tag}><li>{_inline(content)}")
+                stack.append((rank, tag))
+            else:
+                out.append(f"<li>{_inline(content)}")
+        else:
+            out.append(f"<{tag}><li>{_inline(content)}")
+            stack.append((rank, tag))
+    while stack:
+        out.append(f"</li></{stack.pop()[1]}>")
+    return "".join(out), index
 
 
 def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str:
@@ -128,11 +212,8 @@ def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str
 
         match = _LIST_RE.match(line) or _ORDERED_RE.match(line)
         if match:
-            indent = len(match.group(1)) // 2
-            content = _inline(match.group(3))
-            tag = "ol" if match.group(2)[0].isdigit() else "ul"
-            out.append("  " * indent + f"<{tag}><li>{content}</li></{tag}>")
-            index += 1
+            block_html, index = _render_list_block(lines, index)
+            out.append(block_html)
             continue
 
         if line.strip():
@@ -142,8 +223,39 @@ def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str
     return "\n".join(out)
 
 
-def build_html(state_title: str, spec_markdown: str, diagrams: list[dict], *, meta: str = "") -> str:
-    """Render the spec as a standalone HTML document with a clickable Contents nav and inline SVG figures."""
+_FIGURE_HEADING_RE = re.compile(r"process diagram", re.I)
+
+
+def _place_figures(body_html: str, figures_html: str, headings: list[tuple[int, str, str]]) -> str:
+    """Put the diagrams inside their own subsection instead of trailing the document (item 13).
+
+    The Markdown carries a `### Process Diagram` heading; the figures are spliced straight after it so the
+    HTML has the same shape as the PDF and the printed page.
+    """
+    if not figures_html:
+        return body_html
+    for level, anchor, title in reversed(headings):
+        if level > 4 or not _FIGURE_HEADING_RE.search(title or ""):
+            continue
+        pattern = re.compile(rf'(<h{level} id="{re.escape(anchor)}">.*?</h{level}>)', re.S)
+        if pattern.search(body_html):
+            return pattern.sub(lambda match: f"{match.group(1)}\n{figures_html}", body_html, count=1)
+    return f"{body_html}\n{figures_html}"
+
+
+def build_html(
+    state_title: str,
+    spec_markdown: str,
+    diagrams: list[dict],
+    *,
+    meta: str = "",
+    cover: list[tuple[str, str]] | dict[str, str] | None = None,
+) -> str:
+    """Render the spec as a standalone HTML document with a sidebar Contents and inline SVG figures.
+
+    ``cover`` is the title-page metadata (label/value pairs from ``spec.cover_fields``); the HTML cover block
+    and the Markdown title table come from the same source, so the two deliverables cannot drift.
+    """
     used: set[str] = set()
     headings: list[tuple[int, str, str]] = []
     for line in (spec_markdown or "").split("\n"):
@@ -151,8 +263,32 @@ def build_html(state_title: str, spec_markdown: str, diagrams: list[dict], *, me
         if match:
             headings.append((len(match.group(1)), _slug(match.group(2), used), match.group(2).strip()))
 
+    cover_html = ""
+    if cover:
+        rows = dict(cover)
+        items = "".join(
+            f'<div class="cover-row"><span class="cover-label">{escape(label)}</span>'
+            f'<span class="cover-value">{escape(value)}</span></div>'
+            for label, value in rows.items()
+        )
+        cover_html = (
+            f'<div class="cover"><div class="cover-title">{escape(state_title)}</div>\n'
+            f'<p class="cover-kind">Functional Specification Document</p>\n{items}</div>\n'
+        )
+
+    def _toc_title(title: str) -> bool:
+        return title.lower().strip() not in {
+            "contents",
+            "table of contents",
+            "functional specification document",
+        }
+
+    # The document title is the cover block, not a section: the sidebar lists h2 sections and their h3
+    # subsections (AutoGen's Contents does the same).
     toc_items = "".join(
-        f'<li><a href="#{anchor}">{escape(title)}</a></li>' for level, anchor, title in headings if level <= 3
+        f'<li class="lvl{min(level - 2, 2)}"><a href="#{anchor}">{escape(title)}</a></li>'
+        for level, anchor, title in headings
+        if 2 <= level <= 3 and _toc_title(title)
     )
     figures = []
     for position, diagram in enumerate(diagrams or [], start=1):
@@ -161,15 +297,20 @@ def build_html(state_title: str, spec_markdown: str, diagrams: list[dict], *, me
             continue
         title = diagram.get("title") or f"Process diagram {position}"
         figures.append(f"<figure>{svg}<figcaption>{escape(title)}</figcaption></figure>")
+    body_html = _place_figures(markdown_to_html(spec_markdown, headings), chr(10).join(figures), headings)
 
     return (
         f'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         f'<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{escape(state_title)} — Functional Specification</title>\n<style>{_CSS}</style>\n</head>\n<body>\n<main>\n"
+        f"<title>{escape(state_title)} — Functional Specification</title>\n<style>{_CSS}</style>\n</head>\n"
+        f'<body>\n<div class="layout">\n'
+        f'<aside class="toc" aria-label="Document contents">'
+        f"{cover_html}"
+        f'<p class="toc-title">Contents</p><ul>{toc_items}</ul></aside>\n'
+        f"<main><article>\n"
         f'<div class="meta">{meta or escape(state_title)}</div>\n'
-        f'<nav class="toc"><h2>Contents</h2><ul>{toc_items}</ul></nav>\n'
-        f"{markdown_to_html(spec_markdown, headings)}\n"
-        f"{chr(10).join(figures)}\n"
+        f"{body_html}\n"
         f"<footer>Generated by the BA agent (LangChain implementation). Items marked TBD still need "
-        f"stakeholder input.</footer>\n</main>\n</body>\n</html>\n"
+        f"stakeholder input.</footer>\n</article></main>\n</div>\n"
+        f"{_JS}\n</body>\n</html>\n"
     )

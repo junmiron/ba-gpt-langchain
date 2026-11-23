@@ -46,6 +46,7 @@ def render_pdf(
     status: str = "Draft",
     diagrams: list[dict[str, Any]] | None = None,
     working_dir: Path | None = None,
+    cover: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Write a PDF with ReportLab. Returns ``{"ok": bool, "engine": "reportlab", "error": str | None}``."""
     if not _available():
@@ -128,10 +129,22 @@ def render_pdf(
         Paragraph(title, cover_title),
         Spacer(1, 8),
         Paragraph(f"Version {version} · {date} · {status}", meta),
-        PageBreak(),
-        toc,
-        PageBreak(),
     ]
+    # Sponsor / Related Area / Author come from the same cover list the Markdown title page uses;
+    # Version, Date and Status are already in the line above.
+    extra_rows = [(label, value) for label, value in (cover or []) if label not in {"Version", "Date", "Status"}]
+    if extra_rows:
+        story.append(Spacer(1, 14))
+        story.append(
+            Table(
+                [
+                    [Paragraph(f"<b>{_paragraph(label)}</b>", meta), Paragraph(_paragraph(value), meta)]
+                    for label, value in extra_rows
+                ],
+                colWidths=[38 * mm, 110 * mm],
+            )
+        )
+    story += [PageBreak(), toc, PageBreak()]
 
     lines = (spec_markdown or "").replace("\r\n", "\n").split("\n")
     index = 0

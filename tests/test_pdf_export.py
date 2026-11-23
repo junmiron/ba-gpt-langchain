@@ -484,10 +484,12 @@ def test_html_contents_links_resolve(tmp_path: Path):
     html.write_text(build_html("Claims Portal", SPEC, [{"title": "Intake", "svg": SHORT_SVG}]), encoding="utf-8")
     report = audit_html(html)
     assert report["ok"], report["checks"]
-    assert report["checks"]["toc_links"] >= 4
+    # The document title lives in the cover block, so the sidebar carries the three numbered sections.
+    assert report["checks"]["toc_links"] >= 3
     assert report["checks"]["headings"] >= report["checks"]["toc_links"]
     assert report["checks"]["inline_svg"] == 1
     assert not report["warnings"]
+    assert '<a href="#claims-portal">' not in html.read_text(encoding="utf-8"), "the title is not a Contents row"
 
 
 def test_html_qa_flags_a_broken_anchor(tmp_path: Path):
@@ -509,6 +511,62 @@ def test_cover_status_is_readable_not_a_phase_enum():
     assert document_status(done) == "Approved draft"
     unfinished = SessionState(session_id="s", brief="x", phase=Phase.DRAFT, approved_summary=False)
     assert document_status(unfinished) == "Draft — awaiting approval"
+
+
+def test_title_page_fields_are_shared_by_markdown_html_and_pdf():
+    """Sponsor/Related Area and the version+status stamp come from ONE source, so the deliverables agree."""
+    from ba_agent.artifacts.typst import build_typst_source
+    from ba_agent.export import build_html
+    from ba_agent.schemas import PlanResult, SessionState
+    from ba_agent.spec import assemble_spec, cover_fields
+
+    state = SessionState(session_id="s-9", brief="b", title="WashLoop")
+    state.plan = PlanResult(
+        project_name="WashLoop Pickup",
+        objective="Pick up and return garments on schedule.",
+        sponsor="WashLoop Shop Owner",
+        related_area="customer mobile apps, shop operations, POS pricing",
+    )
+    document = assemble_spec(state)
+    assert "| **Sponsor** | WashLoop Shop Owner |" in document, document
+    assert "| **Related Area** | customer mobile apps, shop operations, POS pricing |" in document, document
+
+    html = build_html(state, document, [])
+    assert '<span class="cover-label">Sponsor</span>' in html, html[:900]
+    assert "WashLoop Shop Owner" in html
+    assert "Related Area" in html
+
+    # A brief that never named the sponsor still shows the row, marked TBD.
+    bare = assemble_spec(SessionState(session_id="s-10", brief="b", title="No sponsor"))
+    assert "| **Sponsor** | TBD |" in bare, bare[:400]
+
+    # Typst cover: both fields appear, and the template's own Version/Date/Status rows are not duplicated.
+    source = build_typst_source("WashLoop Pickup", "1.0", "2026-11-23", "Draft", "body", cover_fields(state))
+    assert 'info-row("Sponsor", "WashLoop Shop Owner")' in source
+    assert 'info-row("Related Area", "customer mobile apps, shop operations, POS pricing")' in source
+    assert source.count('info-row("Version"') == 1, source
+
+    # Markdown and PDF are stamped from the same version/status pair.
+    fields = dict(cover_fields(state))
+    assert f"| **Version** | {fields['Version']} |" in document
+    assert f"| **Status** | {fields['Status']} |" in document
+
+
+def test_html_figure_sits_under_the_process_diagram_heading():
+    """The diagram belongs to its own subsection, not to the end of the document (item 13)."""
+    spec = (
+        "## 7. End-to-End Process Flow and Process Diagram\n\n"
+        "### 7.1 Process Flow Narrative\n\nThe broker submits, the clerk validates.\n\n"
+        "### 7.2 Process Diagram\n\nSee the diagram below.\n\n"
+        "## 8. Use Cases and User Stories\n\nUC-01 Submit claim.\n"
+    )
+    html = build_html("Claims Portal", spec, [{"title": "Claim intake", "svg": SHORT_SVG}])
+    body = html.split("<main>", 1)[1]  # the sidebar repeats every heading, so measure the body only
+    heading_at = body.index("7.2 Process Diagram")
+    figure_at = body.index("<figure>")
+    next_section_at = body.index("8. Use Cases and User Stories")
+    assert heading_at < figure_at < next_section_at, html[heading_at : figure_at + 60]
+    assert html.count("</article>") == 1
 
 
 def test_reportlab_fallback_draws_banded_diagrams_as_vector(tmp_path: Path):

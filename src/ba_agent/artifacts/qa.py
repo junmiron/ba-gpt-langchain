@@ -102,7 +102,7 @@ def audit_html(html_path: Path) -> dict:
     except OSError:
         return {"ok": False, "checks": {}, "warnings": ["HTML deliverable is unreadable"]}
 
-    toc = re.search(r'<nav class="toc">(.*?)</nav>', text, re.S)
+    toc = re.search(r'<(?:nav|aside) class="toc"[^>]*>(.*?)</(?:nav|aside)>', text, re.S)
     links = re.findall(r'<a href="#([^"]+)"', toc.group(1)) if toc else []
     ids = set(re.findall(r'<h[123] id="([^"]+)"', text))
     unresolved = [link for link in links if link not in ids]

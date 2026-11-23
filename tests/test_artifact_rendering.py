@@ -7,6 +7,7 @@ the current tests never exercised: fenced code, tables without a separator row, 
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from ba_agent.artifacts import pdf_engine, render_spec_pdf
@@ -43,6 +44,48 @@ def test_lists_and_quotes_survive_inline_markup():
     assert "<em>text</em>" in html
     assert '<a href="https://example.com">link</a>' in html
     assert "<blockquote>" in html
+
+
+def test_consecutive_list_items_group_into_one_list():
+    # One <ol> with N <li>s — not N separate lists each restarting at "1." (the regression that
+    # made every In Scope / Open Questions item display as "1.").
+    html = markdown_to_html("1. one\n2. two\n3. three\n", [])
+    assert html.count("<ol>") == 1, html
+    assert html.count("</ol>") == 1, html
+    assert html.count("<li>") == 3, html
+    assert not re.search(r"</ol>\s*<ol>", html), "consecutive items must not split into sibling lists"
+
+
+def test_nested_list_item_stays_inside_its_parent():
+    html = markdown_to_html("- parent\n  - child\n- next\n", [])
+    parent_at = html.index("<li>parent")
+    child_at = html.index("<li>child")
+    next_at = html.index("<li>next")
+    assert parent_at < child_at < next_at, html
+    assert "<ul>" in html[parent_at:child_at], "the child list must open inside the parent item"
+    assert html.count("<ul>") == 2 and html.count("</ul>") == 2, html  # outer list + nested child list
+
+
+def test_a_ordered_run_followed_by_a_blank_line_then_ordered_run_is_two_lists():
+    html = markdown_to_html("1. a\n2. b\n\n1. c\n", [])
+    assert html.count("<ol>") == 2, html
+
+
+def test_deliverable_uses_a_two_column_sticky_sidebar_layout():
+    html = build_html("Portal", "## Scope\n\nbody\n\n### In Scope\n\nbody\n", [])
+    assert '<div class="layout">' in html, "document must use the two-column layout wrapper"
+    assert '<aside class="toc"' in html, "contents must be a sidebar, not an in-flow block"
+    assert "<main><article>" in html, "body must sit in the second column"
+    assert "position:sticky" in html and "grid-template-columns" in html, "CSS must make the sidebar sticky"
+    assert 'li class="lvl1"' in html, "a ### subsection TOC entry must be indented one level"
+    assert "@media print" in html and "aside.toc { display:none }" in html, "sidebar hidden when printing"
+    assert "IntersectionObserver" in html, "scroll-spy marks the active section"
+
+
+def test_toc_skips_a_literal_contents_heading():
+    html = build_html("Portal", "## Contents\n\nintro\n\n## Scope\n\nbody\n", [])
+    assert '<a href="#contents"' not in html, "the sidebar links to sections, not to itself"
+    assert '<a href="#scope">Scope</a>' in html
 
 
 def test_render_spec_pdf_reports_why_it_used_the_fallback(tmp_path: Path, monkeypatch):

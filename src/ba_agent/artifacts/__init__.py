@@ -38,6 +38,7 @@ def render_spec_pdf(
     status: str = "Draft",
     diagrams: list[dict[str, Any]] | None = None,
     working_dir: Path | None = None,
+    cover: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Typst first, ReportLab fallback. Never raises: a failed PDF must not fail the run.
 
@@ -46,10 +47,12 @@ def render_spec_pdf(
     which is how stray `process_diagram_N_band_M.svg` files end up littering the repo root.
     """
     if working_dir is not None:
-        return _render_spec_pdf(spec_markdown, pdf_path, title, version, date, status, diagrams, working_dir)
+        return _render_spec_pdf(spec_markdown, pdf_path, title, version, date, status, diagrams, working_dir, cover)
 
     with tempfile.TemporaryDirectory(prefix="ba-render-") as scratch:
-        return _render_spec_pdf(spec_markdown, pdf_path, title, version, date, status, diagrams, Path(scratch))
+        return _render_spec_pdf(
+            spec_markdown, pdf_path, title, version, date, status, diagrams, Path(scratch), cover
+        )
 
 
 def _render_spec_pdf(
@@ -61,6 +64,7 @@ def _render_spec_pdf(
     status: str,
     diagrams: list[dict[str, Any]] | None,
     working_dir: Path,
+    cover: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     fallback_reason = None
     if find_typst():
@@ -73,6 +77,7 @@ def _render_spec_pdf(
             status=status,
             diagrams=diagrams,
             working_dir=working_dir,
+            cover=cover,
         )
         if result["ok"]:
             return result
@@ -89,6 +94,7 @@ def _render_spec_pdf(
         status=status,
         diagrams=diagrams,
         working_dir=working_dir,
+        cover=cover,
     )
     result["fallback_reason"] = fallback_reason
     return result
