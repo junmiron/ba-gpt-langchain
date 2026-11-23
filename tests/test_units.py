@@ -229,9 +229,49 @@ def test_lint_requires_traceability_and_acceptance_criteria():
     )
     item.priority = None
     state.ledger.append(item)
-    findings = lint_spec(state, min_functional_requirements=1)
+    from ba_agent.schemas import Priority
 
-    assert any(f.code == "untraceable_requirements" for f in findings)
+    # A row the document never prints anywhere — no capability table, no prose — is what this finding is for.
+    state.ledger.append(
+        LedgerItem(
+            id="DAT-900",
+            kind="requirement",
+            title="Claim audit log",
+            body="The system shall log every claim state change.",
+            category=RequirementCategory.DATA,
+            priority=Priority.SHOULD,
+        )
+    )
+    findings = lint_spec(state, min_functional_requirements=1)
+    finding = next((f for f in findings if f.code == "untraceable_requirements"), None)
+    assert finding is not None, [f.code for f in findings]
+    assert "DAT-900" in finding.message, finding.message
+
+
+def test_a_row_the_assembler_prints_with_its_id_is_not_reported_untraceable():
+    """The live run named eleven "uncited" rows; all eleven were printed with their ids in 10.2 and 10.3.
+
+    Traceability was measured on `resolved_section_body`, the section as the writer left it, before the assembler
+    inserts the ledger-generated registers inside that section. The check failed on a document that names the row.
+    """
+    from ba_agent.schemas import Priority
+
+    state = _state_with_sections(kpis="How the product is measured.\n" + "k" * 200)
+    state.ledger.append(
+        LedgerItem(
+            id="REP-050",
+            kind="requirement",
+            title="Monthly claims by status report",
+            body="The system shall produce a monthly report of claims by status.",
+            category=RequirementCategory.REPORTING,
+            priority=Priority.SHOULD,
+        )
+    )
+
+    doc = assemble_spec(state)
+    assert "REP-050" in doc, doc
+    finding = next((f for f in lint_spec(state, min_functional_requirements=1) if f.code == "untraceable_requirements"), None)
+    assert finding is None or "REP-050" not in finding.message, finding.message
 
 
 def test_deterministic_gaps_detect_missing_structure():
@@ -909,8 +949,10 @@ def test_section_11_writes_one_subsection_per_named_system_plus_the_summary():
     # Each field is filled from the sentence that actually covers it — nothing is invented.
     assert "- Failure handling: If Stripe is unavailable the customer sees a retry prompt" in body, body
     assert "- Credential lifecycle: Sandbox keys are used until launch." in body, body
-    assert "| Integration | Purpose | Key Behaviour | Priority |" in body, body
+    assert "| Integration | Purpose | Key Behaviour | Priority | Ledger rows |" in body, body
     assert "| Stripe |" in body and "| POS API |" in body, body
+    # The summary names the ledger rows behind each system, so a register line traces back to an interview answer.
+    assert "| INT-001 |" in body and "| INT-002 |" in body, body
     # The second system was named but never explored: the gap names the three unanswered fields.
     assert (
         "not confirmed for POS API — how the product uses it, what happens when it is unavailable "
@@ -974,7 +1016,12 @@ def test_section_11_names_the_system_the_row_describes_not_the_interview_subject
     headings = [line for line in body.splitlines() if line.startswith("### ")]
     assert headings == ["### 11.1 Policy system REST API", "### 11.2 Integration Summary"], body
     assert body.count("| Policy system REST API |") == 1, body
-    assert "- Used for: Policy number validation on claim open; Broker policy-system sign-in;" in body, body
+    for title, ref in (
+        ("Policy number validation on claim open", "INT-014"),
+        ("Broker policy-system sign-in", "INT-010"),
+    ):
+        assert f"{title} ({ref})" in body, body
+    assert "| INT-014, INT-010, INT-023 |" in body, body
 
 
 def test_one_system_named_loosely_and_precisely_is_one_subsection_but_two_products_are_two():

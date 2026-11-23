@@ -1828,6 +1828,7 @@ class _GroupRead(TypedDict):
 
     purpose: str
     uses: list[str]
+    use_refs: list[str]
     behaviours: list[str]
     failure: str
     credential: str
@@ -1838,6 +1839,7 @@ class _GroupRead(TypedDict):
 def _group_read(group: _SystemGroup) -> _GroupRead:
     reads = [_integration_fields(item) for item in group["items"]]
     uses: list[str] = []
+    use_refs: list[str] = []
     behaviours: list[str] = []
     extras: list[str] = []
     gaps: list[str] = []
@@ -1846,6 +1848,7 @@ def _group_read(group: _SystemGroup) -> _GroupRead:
         title = " ".join(str(item.title or "").split()).strip(" .;")
         if title and title.lower() != group["name"].lower() and title not in uses:
             uses.append(title)
+            use_refs.append(str(item.id or ""))
         behaviour = read["fields"].get("Behaviour", "")
         if behaviour and behaviour not in behaviours:
             behaviours.append(behaviour)
@@ -1861,6 +1864,7 @@ def _group_read(group: _SystemGroup) -> _GroupRead:
     return {
         "purpose": purpose or (_and_join(uses) if uses else group["name"]),
         "uses": uses,
+        "use_refs": use_refs,
         "behaviours": behaviours,
         "failure": failure,
         "credential": credential,
@@ -1869,12 +1873,23 @@ def _group_read(group: _SystemGroup) -> _GroupRead:
     }
 
 
+def _used_for(read: _GroupRead) -> str:
+    """The uses of one system, each tagged with the ledger row it came from.
+
+    A register line a reader cannot trace back to an interview answer is a claim, not evidence. The ids also make
+    finding 14.6 legible: two rows describing the same use appear as two rows, not as a rendering glitch.
+    """
+    return "; ".join(
+        f"{use} ({ref})" if ref else use for use, ref in zip(read["uses"], read["use_refs"], strict=True)
+    )
+
+
 def _integration_block(group: _SystemGroup) -> str:
     """One system's subsection: the reference's fields, filled only from what the ledger says about it."""
     read = _group_read(group)
     lines = [f"- Purpose: {_cell(read['purpose'])}"]
     if len(read["uses"]) > 1:
-        lines.append(f"- Used for: {_cell('; '.join(read['uses']))}")
+        lines.append(f"- Used for: {_cell(_used_for(read))}")
     for behaviour in read["behaviours"]:
         lines.append(f"- Behaviour: {_cell(behaviour)}")
     for field, sentence in (("Failure handling", read["failure"]), ("Credential lifecycle", read["credential"])):
@@ -1900,13 +1915,14 @@ def _strongest_priority(items: list[LedgerItem]) -> str:
 
 
 def _integration_summary(groups: list[_SystemGroup]) -> str:
-    lines = ["| Integration | Purpose | Key Behaviour | Priority |", "|---|---|---|---|"]
+    lines = ["| Integration | Purpose | Key Behaviour | Priority | Ledger rows |", "|---|---|---|---|---|"]
     for group in groups:
         read = _group_read(group)
         behaviour = read["behaviours"][0] if read["behaviours"] else TBD
+        refs = ", ".join(str(item.id) for item in group["items"] if item.id)
         lines.append(
             f"| {_cell(group['name'])} | {_cell(read['purpose'], 70)} | {_cell(behaviour)} | "
-            f"{_strongest_priority(group['items'])} |"
+            f"{_strongest_priority(group['items'])} | {_cell(refs or TBD)} |"
         )
     return "\n".join(lines)
 
@@ -2044,6 +2060,24 @@ _TBD_RE = re.compile(r"(?<![A-Za-z0-9])TBD(?![A-Za-z0-9])", re.I)
 NFR_UNCOVERED_THRESHOLD = 3
 
 
+def _narrative_of_document(doc: str) -> str:
+    """The assembled document minus the static registers, for traceability.
+
+    Section bodies are fetched through `resolved_section_body` only *before* assembly; the assembler then adds the
+    ledger-generated tables inside narrative sections (`10.2`, `10.3`, section 3's capability tables). Those
+    subsections are part of the document, so they count as coverage here. The static sections — title page, process
+    flow, user-story tables, acceptance summary, open questions, Appendix A — stay out, because they list ids as
+    their whole purpose and would make the check vacuous.
+    """
+    static_titles = {section.title for section in SPEC_TEMPLATE if section.kind == "static"}
+    kept: list[str] = []
+    for block in re.split(r"(?m)^(?=## )", doc):
+        title = block.split("\n", 1)[0].strip().lstrip("#").strip()
+        if title not in static_titles:
+            kept.append(block)
+    return "\n".join(kept)
+
+
 def lint_spec(state: SessionState, *, min_functional_requirements: int = 5) -> list[LintFinding]:
     findings: list[LintFinding] = []
 
@@ -2086,11 +2120,12 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5) -> l
 
     doc = state.spec_markdown or assemble_spec(state)
 
-    # Traceability is checked against the *narrative* sections only. The appendix lists every id by construction,
-    # so including it would make this check vacuous — what matters is whether the prose actually uses them.
-    narrative = "\n".join(
-        resolved_section_body(state, section.id) for section in SPEC_TEMPLATE if section.kind != "static"
-    )
+    # Traceability is checked against the *narrative* sections of the assembled document. The appendix lists every
+    # id by construction, so including it would make this check vacuous — what matters is whether the document a
+    # reader gets actually uses them. Measuring the pre-assembly section bodies instead made the check cry wolf on
+    # the live run: it named eleven uncited rows, and all eleven were printed with their ids in `10.2 Reporting
+    # Cadence` and `10.3 Dashboard Requirements`, which the assembler adds while assembling.
+    narrative = _narrative_of_document(doc)
     missing_ids = [r.id for r in requirements if r.id not in narrative]
     if missing_ids:
         findings.append(
