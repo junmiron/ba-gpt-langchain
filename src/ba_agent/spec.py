@@ -555,6 +555,146 @@ def ensure_role_personas(body: str, state: SessionState) -> str:
     return "\n".join(out).strip()
 
 
+_MMD_NODE_RE = re.compile(
+    r'\b([A-Za-z_][\w-]*)\s*(?:\["([^"]+)"\]|\{"([^"]+)"\}|\[([^\]]+)\]|\{([^}]+)\}|\(([^)]+)\))'
+)
+_MMD_EDGE_RE = re.compile(
+    r'\b([A-Za-z_][\w-]*)\s*(?:\[[^\]]*\]|\{[^}]*\}|\([^)]*\))?\s*'
+    r'(?:--\s*"?([^"|>\-][^"\-]*?)"?\s*-->|-->\s*\|([^|]+)\||-{2,}>|==>)\s*'
+    r'([A-Za-z_][\w-]*)'
+)
+#: A labelled node is a decision when it is drawn with braces or asked as a question.
+_MMD_DECISION_RE = re.compile(r'^\s*(?:[A-Za-z_][\w-]*)?\s*\{')
+#: The trigger written after a state transition: ``Booked --> CheckedIn: staff checks items in``.
+_MMD_TRIGGER_RE = re.compile(
+    r"^\s*([A-Za-z_][\w-]*)\s*(?:\[[^\]]*\]|\{[^}]*\}|\([^)]*\))?\s*-->\s*"
+    r"([A-Za-z_][\w-]*)\s*(?:\[[^\]]*\]|\{[^}]*\}|\([^)]*\))?\s*:\s*(.+?)\s*$",
+    re.M,
+)
+#: "Broker submits claim" → the actor is the phrase before the verb. Only used when no known role matches.
+_MMD_ACTOR_RE = re.compile(
+    r"^\s*(?:the\s+|a\s+|an\s+)?([A-Za-z][\w' -]{2,28}?)\s+"
+    r"(submits?|approves?|confirms?|sends?|receives?|records?|scans?|reviews?|uploads?|"
+    r"generates?|notifies?|marks?|closes?|updates?|checks?|pays?|collects?|books?|registers?|requests?)\b",
+    re.I,
+)
+
+
+def _mermaid_graph(code: str) -> tuple[dict[str, str], set[str], list[tuple[str, str, str]], dict[tuple[str, str], str]]:
+    """Parse a Mermaid flow into ``(labels, decision_node_ids, edges, transition_labels)``.
+
+    Deliberately shallow: it reads node labels, edges and the trigger written after a state transition
+    (``Booked --> CheckedIn: staff checks items in``), nothing else. A flow it cannot read yields no rows.
+    """
+    labels: dict[str, str] = {}
+    decisions: set[str] = set()
+    for match in _MMD_NODE_RE.finditer(code):
+        node, label = match.group(1), next((g for g in match.groups()[1:] if g), "")
+        if not label:
+            continue
+        labels.setdefault(node, label.strip())
+        if _MMD_DECISION_RE.match(match.group(0)[len(node) :]) or label.strip().endswith("?"):
+            decisions.add(node)
+    edges: list[tuple[str, str, str]] = []
+    for match in _MMD_EDGE_RE.finditer(code):
+        source, branch, target = match.group(1), (match.group(2) or match.group(3) or "").strip(), match.group(4)
+        if source != target:
+            edges.append((source, branch, target))
+    triggers: dict[tuple[str, str], str] = {}
+    for match in _MMD_TRIGGER_RE.finditer(code):
+        text = match.group(3).strip()
+        if text:
+            triggers.setdefault((match.group(1), match.group(2)), text)
+    return labels, decisions, edges, triggers
+
+
+def _lane_actor(label: str, roles: list[str]) -> str:
+    """Who performs a step: a known role named in the label, else the phrase before its verb, else nothing."""
+    lowered = label.lower()
+    for role in roles:
+        if role.lower() in lowered:
+            return role
+    match = _MMD_ACTOR_RE.match(label)
+    if match:
+        actor = " ".join(match.group(1).split())
+        return actor[:1].upper() + actor[1:]
+    return TBD
+
+
+def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]], int]:
+    """The swimlane as ``(stage, actor, system action, status)`` rows, plus how many rows name no actor.
+
+    Deliberately shallow: it reads whatever node labels and edges the Mermaid source carries. A flow it cannot read
+    yields no rows, and the renderer says so rather than inventing a lane.
+    """
+    roles = _stakeholder_roles(state) or _story_roles(state)
+    rows: list[tuple[str, str, str, str]] = []
+    unattributed = 0
+    seen: set[tuple[str, str]] = set()
+    for diagram in state.diagrams or []:
+        if not isinstance(diagram, dict) or not (diagram.get("code") or "").strip():
+            continue
+        code = diagram.get("code") or ""
+        is_state = "stateDiagram" in code
+        labels, decisions, edges, triggers = _mermaid_graph(code)
+        for source, branch, target in edges:
+            stage = labels.get(source, " ".join(source.split()))
+            if branch:
+                stage = f"{stage} — {branch}"
+            state_to = labels.get(target, " ".join(target.split()))
+            # A brace-shaped target is a gate, not a system action; saying so keeps the column honest.
+            outcome = f"{state_to} (decision)" if target in decisions and not is_state else state_to
+            action = triggers.get((source, target)) or outcome
+            if (stage, action) in seen:
+                continue
+            seen.add((stage, action))
+            actor = _lane_actor(labels.get(source, ""), roles)
+            if actor == TBD:
+                unattributed += 1
+            rows.append((stage, actor, action, state_to if is_state else TBD))
+    return rows, unattributed
+
+
+def swimlane_unattributed_steps(state: SessionState) -> int:
+    """How many process steps the diagram leaves without a lane owner (0 when there is no diagram)."""
+    rows, unattributed = _swimlane_rows(state)
+    return unattributed if rows else 0
+
+
+def render_swimlane_summary(state: SessionState) -> str:
+    """Section 7's closing subsection: the lanes the diagram actually draws.
+
+    Generated from the Mermaid source rather than written by a model, so the table cannot disagree with the picture
+    above it. A step whose lane the diagram does not name shows TBD — that is a gap in the flow, reported rather
+    than a lane quietly guessed.
+    """
+    diagrams = [d for d in (state.diagrams or []) if isinstance(d, dict) and (d.get("code") or "").strip()]
+    if not diagrams:
+        return (
+            f"_{TBD}: no process diagram was produced for this run, so the lanes cannot be read from one. "
+            "Confirm the steps from trigger to outcome and who owns each._"
+        )
+
+    rows, unattributed = _swimlane_rows(state)
+    if not rows:
+        return (
+            f"_{TBD}: the process diagram for this run could not be read as steps — it names no labelled nodes and "
+            "edges, so there are no lanes to summarise._"
+        )
+    lines = ["| Stage | Actor | System Action | Status |", "|---|---|---|---|"]
+    for stage, actor, action, status in rows[:25]:
+        lines.append(f"| {_cell(stage)} | {_cell(actor)} | {_cell(action)} | {_cell(status)} |")
+    if len(rows) > 25:  # a swimlane table longer than this stops being a summary
+        lines.append("| … | | | _truncated at 25 steps — see the diagram in section 7.2._ |")
+    table = "\n".join(lines)
+    if unattributed:
+        table += (
+            f"\n\n_{unattributed} step(s) show TBD in the Actor column: the diagram does not name who performs them. "
+            "Each one needs a lane owner before delivery._"
+        )
+    return table
+
+
 def render_process_flow(state: SessionState) -> str:
     """The End-to-End Process Flow section: the diagram notes as narrative, then the figure's home.
 
@@ -597,6 +737,9 @@ def render_process_flow(state: SessionState) -> str:
         blocks.append("The diagram is typeset from the Mermaid source in the deliverable bundle.")
     else:
         blocks.append("_No process diagram was produced for this run._")
+
+    # The swimlane table is read off the diagram, so it lands after the diagram and cannot contradict it.
+    blocks += ["", "### Swimlane Summary", "", render_swimlane_summary(state)]
     return "\n".join(blocks).strip()
 
 
@@ -1303,6 +1446,20 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5) -> l
                 "from the ledger: " + ", ".join(unfilled) + ".",
                 "warning",
                 "internal",
+            )
+        )
+
+    #: The swimlane table names a lane per step only if the diagram does; an ownerless step is a gap in the flow.
+    unattributed = swimlane_unattributed_steps(state)
+    if unattributed:
+        findings.append(
+            LintFinding(
+                "swimlane_actors",
+                f"{unattributed} step(s) in the process diagram do not name who performs them, so the swimlane "
+                "summary has no lane for them.",
+                "warning",
+                "internal",
+                "process_flow",
             )
         )
 

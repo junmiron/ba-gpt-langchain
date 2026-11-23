@@ -324,6 +324,7 @@ def test_assembled_document_carries_the_parity_sections():
     assert "### 2.4 Key Business Objectives" in document, document
     assert "### 7.1 Process Flow Narrative" in document, document
     assert "### 7.2 Process Diagram" in document, document
+    assert "### 7.3 Swimlane Summary" in document, document
     assert "### UC-01 · Submit claim" in document, "use-case headings stay unnumbered"
     assert "### Business terms" in document, "glossary groups stay unnumbered"
 
@@ -631,6 +632,69 @@ def test_personas_fall_back_to_the_roles_named_in_the_user_stories():
     # The label is the stakeholder's own words with the first letter capitalised, not Title Cased.
     assert "### Shop clerk Persona" in body, body
     assert "### Role Summary Table" in body, body
+
+
+def test_section_7_reads_the_swimlane_lanes_off_its_own_diagram():
+    """The swimlane summary is generated from the figure above it, not written by a model (9.1, 7.3)."""
+    from ba_agent.spec import swimlane_unattributed_steps
+
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": (
+                "flowchart TD\n"
+                '    A["Broker submits claim"] --> B{"Claim valid?"}\n'
+                '    B -- "yes" --> C["Claim registered"]\n'
+                '    B -- "no" --> D["Rejection notice"]\n'
+            ),
+        }
+    ]
+    out = render_process_flow(state)
+    assert "### Swimlane Summary" in out, out
+    assert "| Stage | Actor | System Action | Status |" in out, out
+    # The lane comes from the role named in the step, the action from the edge it leads to.
+    assert "| Broker submits claim | Broker | Claim valid? (decision) |" in out, out
+    # A decision is not an actor's step: it stays TBD rather than guessing whose call it is.
+    assert "| Claim valid? — yes | TBD | Claim registered |" in out, out
+    assert "2 step(s) show TBD in the Actor column" in out, out
+    assert swimlane_unattributed_steps(state) == 2
+
+
+def test_a_state_diagram_fills_the_status_column_from_its_transitions():
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Order states",
+            "code": "stateDiagram-v2\n    Booked --> CheckedIn: staff checks items in\n",
+        }
+    ]
+    out = render_process_flow(state)
+    # In a state diagram the target node *is* the status, and the label on the arrow is the action.
+    assert "| Booked | TBD | staff checks items in | CheckedIn |" in out, out
+
+
+def test_a_diagram_that_cannot_be_read_says_so_rather_than_printing_an_empty_lane_table():
+    state = _state_with_sections()
+    state.diagrams = [{"id": "DIAG-1", "type": "mermaid", "title": "Boxes", "code": "graph TD\n"}]
+    out = render_process_flow(state)
+    assert "### Swimlane Summary" in out, out
+    assert "could not be read as steps" in out, out
+
+
+def test_an_unattributed_step_reaches_the_lint_report():
+    state = _state_with_sections()
+    state.diagrams = [
+        {"id": "DIAG-1", "type": "mermaid", "title": "Flow", "code": "flowchart TD\n    A --> B\n    B --> C\n"}
+    ]
+    findings = lint_spec(state, min_functional_requirements=0)
+    finding = next(f for f in findings if f.code == "swimlane_actors")
+    assert "2 step(s)" in finding.message, finding.message
+    assert finding.section_id == "process_flow" and finding.kind == "internal"
 
 
 def test_section_2_renders_the_four_reference_subsections_from_the_summary():

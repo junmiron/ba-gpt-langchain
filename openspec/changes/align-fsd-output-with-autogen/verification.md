@@ -25,7 +25,7 @@ compared by title.
 | 4. Non-Functional Requirements | 5 | 5 | — (five reference subsections, all present) |
 | 5. User Roles & Personas | 4 | 2 | — (closed 2026-11-23: one `### <Role> Persona` subsection per approved role, plus the `Role Summary Table`; the reference splits staff into more personas than this fixture has roles) |
 | 6. Assumptions & Constraints | 4 | 4 | — (Assumptions, Constraints, Dependencies, Risks and Mitigations) |
-| 7. End-to-End Process Flow and Process Diagram | 4 | 2 | Swimlane Summary |
+| 7. End-to-End Process Flow and Process Diagram | 4 | 3 | — (closed 2026-11-23: 7.2 holds the figure **and** the Mermaid source; 7.3 Swimlane Summary is read off that source; the reference splits its diagram into two) |
 | 8. Use Cases and User Stories | 18 | 2 | — (`UC-NN` shape matches; count follows the interview) |
 | 9. User Stories by Role | 4 | 1 | — (role table shape matches; count follows the approved summary) |
 | 10. KPIs, Success Metrics, and Reporting Cadence | 3 | 0 | Core KPIs, Reporting Cadence, Dashboard Requirements |
@@ -47,11 +47,10 @@ sentence pointing at the bundle.
 
 ## Remaining gaps (not part of this change)
 
-1. **§7.3 Swimlane Summary** — the reference closes the process section with a lane-by-lane table.
-2. **§10 / §11 subsections** — Core KPIs / Reporting Cadence / Dashboard Requirements, and one subsection
+1. **§10 / §11 subsections** — Core KPIs / Reporting Cadence / Dashboard Requirements, and one subsection
    per external system with an Integration Summary.
-3. **Reference sections 15–24** (Document Information, Reconciliation of Contradictions, RBAC Matrix,
+2. **Reference sections 15–24** (Document Information, Reconciliation of Contradictions, RBAC Matrix,
    Revision 1.1 gap-closure addenda) — deferred by the user on 2026-11-23 ("Agree lets park it for later").
-4. **Content volume** — 18 use cases and four role tables in the reference against 1–2 in the offline
+3. **Content volume** — 18 use cases and four role tables in the reference against 1–2 in the offline
    fixture. The fixture is a short scripted interview; shape parity does not imply volume parity, and a
    live run needs the `--live` gate to measure it.
