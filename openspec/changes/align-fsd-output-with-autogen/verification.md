@@ -78,7 +78,12 @@ What the live run exposed, in the order that needs fixing:
    before the diagrams existed) and then injects the figures separately into HTML and Typst. The live Markdown
    therefore says `_No process diagram was produced for this run._` under `7.2` — and `7.3` inherits that — while
    the HTML and the PDF of the same session carry the figures. The Markdown deliverable is the one document in
-   the bundle that does not show the process.
+   the bundle that does not show the process. **Fixed the same day:** the diagram phase now re-assembles the
+   document through `WorkflowEngine._publish_spec` (assembly is deterministic, no model call), so `7.1`, `7.2`
+   and `7.3` are built from the diagrams the run actually produced. The offline e2e had been masking this: its
+   post-delivery ledger edit rebuilds the document afterwards, which is why the fixture Markdown had the fence
+   while a normal run did not. `tests/test_pipeline.py::test_the_markdown_deliverable_shows_the_diagram_the_other_renderers_show`
+   reproduces the failure in 2 s without the fix.
 2. **Section 11 names the interview subject, not the system.** The `INT-` rows carry `subject`
    (`Users, Roles & Personas`, `Business Processes`, `Data & Integrations`, `Policy-system integration failure
    handling`) and a distinct `title`. `_integration_name` took the subject, so seven rows became seven

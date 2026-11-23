@@ -73,3 +73,11 @@
 - [x] 13.1 Section 10 gains `Core KPIs` (`| KPI | Definition | v1 Target |`), `Reporting Cadence` (metrics grouped by the cadence words the ledger actually uses, naming the ids that state none) and `Dashboard Requirements`, all generated from the reporting rows.
 - [x] 13.2 Section 11 gains one `### <System>` subsection per integration row, filled by sorting that row's own sentences into the reference's Purpose / Behaviour / Failure handling / Credential lifecycle fields, closed by `| Integration | Purpose | Key Behaviour | Priority |`; a drafted block about a system is relocated under it. The same integration rows feed section 2.3, so the two sections cannot disagree.
 - [x] 13.3 `kpi_subsections` and `integration_subsections` lint findings name the subsections the assembler had to write.
+
+## 14. Live-gate follow-on (findings of session ba-20261123-194920-99cb29)
+
+- [x] 14.1 The Markdown deliverable shows the diagram the HTML and the PDF show. The diagram phase re-assembles the document through `WorkflowEngine._publish_spec`, so `7.1 Process Flow Narrative`, `7.2 Process Diagram` and `7.3 Swimlane Summary` are built from the diagrams the run produced instead of denying them. Regression test: `tests/test_pipeline.py::test_the_markdown_deliverable_shows_the_diagram_the_other_renderers_show`.
+- [ ] 14.2 Section 11 titles its subsections after the interview subject rather than the external system, and keeps one subsection per `INT-` row, so seven rows about the policy-system REST API become seven subsections with two pairs of identical headings.
+- [ ] 14.3 Section 5 emits near-duplicate personas when the approved role list words one role two ways (`Managers Persona` beside `Manager Persona`).
+- [ ] 14.4 The post-delivery chat call runs on the provider default model instead of the model the session pinned, and `config.yaml`'s `strata.default_model: q2_0` is stale for the instance that is actually running.
+- [ ] 14.5 Ledger rows the body never cites (`REP-037…REP-040` among them) stay untraceable because the generated §10/§11 tables name the item without its id.

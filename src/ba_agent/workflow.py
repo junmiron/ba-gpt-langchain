@@ -737,19 +737,7 @@ class WorkflowEngine:
             if glossary:
                 state.sections["glossary"] = glossary
 
-        state.spec_markdown = assemble_spec(state)
-        await emit(EventType.SPEC, {"kind": "document", "markdown": state.spec_markdown, "stats": spec_stats(state)})
-
-        artifact = self._write_text_artifact(state, "functional_specification.md", state.spec_markdown)
-        if artifact:
-            await emit(
-                EventType.ARTIFACT,
-                {
-                    "name": artifact.name,
-                    "bytes": artifact.bytes,
-                    "url": f"/api/artifacts/{state.session_id}/{artifact.name}",
-                },
-            )
+        await self._publish_spec(state, emit)
 
         state.phase = Phase.REVIEW
 
@@ -931,6 +919,11 @@ class WorkflowEngine:
                         "url": f"/api/artifacts/{state.session_id}/{artifact.name}",
                     },
                 )
+
+        # The document was assembled during the draft phase, when no diagram existed yet. Section 7 renders
+        # from state.diagrams, so re-assemble now: otherwise the Markdown deliverable keeps saying no diagram
+        # was produced while the HTML and PDF of the same session embed it.
+        await self._publish_spec(state, emit)
 
         state.phase = Phase.DELIVER
 
@@ -1229,6 +1222,26 @@ class WorkflowEngine:
         ref = ArtifactRef(name=name, kind="file", path=str(target), bytes=len(data), sha256=sha256_text(content))
         self.services.store.add_artifact(state.session_id, ref)
         return ref
+
+    async def _publish_spec(self, state: SessionState, emit: Emitter) -> None:
+        """Re-assemble the document from state, tell the UI, and re-write the Markdown artifact.
+
+        Assembly is deterministic (no model call), so it is cheap enough to redo whenever state gains material
+        the writer could not have known about — which is how section 7 ends up holding the diagram the diagram
+        phase produced after the draft phase assembled the document.
+        """
+        state.spec_markdown = assemble_spec(state)
+        await emit(EventType.SPEC, {"kind": "document", "markdown": state.spec_markdown, "stats": spec_stats(state)})
+        artifact = self._write_text_artifact(state, "functional_specification.md", state.spec_markdown)
+        if artifact:
+            await emit(
+                EventType.ARTIFACT,
+                {
+                    "name": artifact.name,
+                    "bytes": artifact.bytes,
+                    "url": f"/api/artifacts/{state.session_id}/{artifact.name}",
+                },
+            )
 
     def _usage_snapshot(self) -> tuple[int, int]:
         return int(self.services.gateway.usage.get("calls", 0)), int(self.services.gateway.total_model_ms)

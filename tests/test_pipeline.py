@@ -91,6 +91,25 @@ async def test_happy_path_reaches_done_and_writes_deliverables(services):
 
 
 @pytest.mark.asyncio
+async def test_the_markdown_deliverable_shows_the_diagram_the_other_renderers_show(services):
+    """A finished run must not ship a Markdown document that denies the diagram its own HTML and PDF carry.
+
+    The diagram phase runs after the writer assembled the document, so unless the spec is re-assembled when
+    `state.diagrams` lands, `functional_specification.md` keeps the "no process diagram was produced"
+    placeholder while `deliverable.html` and the PDF embed the figure of the same session. The offline e2e
+    hid this: its post-delivery ledger edit happens to rebuild the document afterwards.
+    """
+    state, _ = await drive(services)
+    assert state.phase is Phase.DONE, f"error={state.error}"
+    assert state.diagrams, "the scripted run is expected to produce a diagram"
+
+    spec = (services.config.out_dir(state.session_id) / "functional_specification.md").read_text(encoding="utf-8")
+    assert "```mermaid" in spec, "section 7.2 must print the diagram source the run actually produced"
+    assert "No process diagram was produced" not in spec
+    assert "| Stage | Actor | System Action | Status |" in spec, "7.3 reads the lanes off that same source"
+
+
+@pytest.mark.asyncio
 async def test_review_needs_user_escalates_back_to_stakeholder(config, fake_gateway_cls):
     from ba_agent.services import Services
 
