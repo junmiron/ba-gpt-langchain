@@ -56,3 +56,7 @@
 
 - Archive this change after review; `openspec sync specs` folds the two new capabilities into `openspec/specs/`.
 - Open a separate follow-up change for the deferred gap-closure-only sections (Revision 1.1, Document Information, Reconciliation of Contradictions, RBAC Matrix, sections 18–24) once the new ledger kinds / approver model are scoped.
+## 10. Follow-on from the 9.1 parity check (§2 subsections)
+
+- [x] 10.1 Section 2 gets the reference's four canonical subsections — `2.1 In Scope`, `2.2 Out of Scope`, `2.3 Platforms and Systems`, `2.4 Key Business Objectives` — rebuilt at assembly time from the approved summary (`scope_in` / `scope_out` / `objectives`), with an explicit `_TBD:` line when the evidence is missing, and a `scope_subsections` lint warning naming whatever was filled in.
+- [x] 10.2 Generated subsection headings are separated from the text above them by a blank line in every `ensure_*` pass, with a document-wide test holding the invariant.

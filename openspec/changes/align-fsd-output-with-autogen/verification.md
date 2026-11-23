@@ -20,7 +20,7 @@ compared by title.
 | Our section | Ref `###` | Ours `###` | Canonical subsections the reference has and we do not |
 |---|---|---|---|
 | 1. Introduction | 0 | 0 | — |
-| 2. Scope | 4 | 1 | In Scope, Out of Scope, Key Business Objectives (ref 2.1/2.2/2.4) |
+| 2. Scope | 4 | 4 | — (closed 2026-11-23: In Scope · Out of Scope · Platforms and Systems · Key Business Objectives) |
 | 3. Functional Requirements | 5 | 1 | capability grouping is data-driven: 1 group from 1 requirement in this fixture |
 | 4. Non-Functional Requirements | 5 | 5 | — (five reference subsections, all present) |
 | 5. User Roles & Personas | 4 | 0 | persona per role + Role Summary Table |
@@ -47,13 +47,12 @@ sentence pointing at the bundle.
 
 ## Remaining gaps (not part of this change)
 
-1. **§2 subsections** — In Scope / Out of Scope / Key Business Objectives as `2.1–2.4`.
-2. **§5 subsections** — one persona subsection per role, plus the Role Summary Table.
-3. **§7.3 Swimlane Summary** — the reference closes the process section with a lane-by-lane table.
-4. **§10 / §11 subsections** — Core KPIs / Reporting Cadence / Dashboard Requirements, and one subsection
+1. **§5 subsections** — one persona subsection per role, plus the Role Summary Table.
+2. **§7.3 Swimlane Summary** — the reference closes the process section with a lane-by-lane table.
+3. **§10 / §11 subsections** — Core KPIs / Reporting Cadence / Dashboard Requirements, and one subsection
    per external system with an Integration Summary.
-5. **Reference sections 15–24** (Document Information, Reconciliation of Contradictions, RBAC Matrix,
+4. **Reference sections 15–24** (Document Information, Reconciliation of Contradictions, RBAC Matrix,
    Revision 1.1 gap-closure addenda) — deferred by the user on 2026-11-23 ("Agree lets park it for later").
-6. **Content volume** — 18 use cases and four role tables in the reference against 1–2 in the offline
+5. **Content volume** — 18 use cases and four role tables in the reference against 1–2 in the offline
    fixture. The fixture is a short scripted interview; shape parity does not imply volume parity, and a
    live run needs the `--live` gate to measure it.

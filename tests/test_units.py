@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from ba_agent.jsonx import extract_json
@@ -11,6 +13,7 @@ from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
 from ba_agent.spec import (
     assemble_spec,
     deterministic_gaps,
+    ensure_scope_subsections,
     lint_spec,
     number_subsections,
     render_open_questions,
@@ -313,6 +316,10 @@ def test_assembled_document_carries_the_parity_sections():
     for heading in PARITY_SECTIONS:
         assert heading in document, f"missing {heading!r} in\n{document}"
     assert "7. Risks & Dependencies" not in document, "risks live in §6.4 now, not a section of their own"
+    assert "### 2.1 In Scope" in document, document
+    assert "### 2.2 Out of Scope" in document, document
+    assert "### 2.3 Platforms and Systems" in document, document
+    assert "### 2.4 Key Business Objectives" in document, document
     assert "### 7.1 Process Flow Narrative" in document, document
     assert "### 7.2 Process Diagram" in document, document
     assert "### UC-01 · Submit claim" in document, "use-case headings stay unnumbered"
@@ -331,7 +338,7 @@ def test_scope_gets_a_deterministic_platforms_and_systems_subsection():
         )
     )
     document = assemble_spec(state)
-    assert "### 2.2 Platforms and Systems" in document, document
+    assert "### 2.3 Platforms and Systems" in document, document
     assert "Stripe card payment processing" in document, document
 
     # A model that already wrote the subsection must not be doubled.
@@ -340,7 +347,7 @@ def test_scope_gets_a_deterministic_platforms_and_systems_subsection():
     )
     written_state.ledger = list(state.ledger)
     written_doc = assemble_spec(written_state)
-    assert written_doc.count("### 2.2 Platforms and Systems") == 1, written_doc
+    assert written_doc.count("### 2.3 Platforms and Systems") == 1, written_doc
     assert "iOS and Android apps." in written_doc
 
 
@@ -509,6 +516,102 @@ def test_use_cases_get_acceptance_criteria_from_the_ledger():
     assert "uc_acceptance" in codes, codes
 
 
+def test_no_heading_is_glued_to_the_line_above_it():
+    """Every generated subsection keeps a blank line before it.
+
+    The ensure_* passes join blocks with newlines, and a heading written on the line after a paragraph is
+    legal Markdown but reads as a run-on in the raw file and in the sidebar's excerpt previews.
+    """
+    state = _state_with_sections(
+        scope="Scope framing paragraph.\n" + "s" * 250,
+        functional_requirements="Register framing paragraph.\n" + "f" * 450,
+        non_functional_requirements="Quality framing paragraph.\n" + "n" * 250,
+        assumptions_constraints="Boundary framing paragraph.\n" + "a" * 250,
+    )
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Submit claim",
+            body="The system shall accept claims.",
+            category=RequirementCategory.FUNCTIONAL,
+            subject="Claims",
+        )
+    )
+    document = assemble_spec(state)
+
+    glued, in_fence = [], False
+    lines = document.splitlines()
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence or not re.match(r"^#{2,4}\s", line):
+            continue
+        if index and lines[index - 1].strip():
+            glued.append(f"{lines[index - 1][-40:]!r} -> {line!r}")
+    assert not glued, "\n".join(glued)
+
+
+def test_section_2_renders_the_four_reference_subsections_from_the_summary():
+    from ba_agent.schemas import PlanResult, SummaryDoc
+
+    state = _state_with_sections(scope="The boundary the stakeholder agreed in the summary gate.\n" + "s" * 250)
+    state.plan = PlanResult(project_name="Claims Portal", objective="Cut claim rekeying to zero.", subjects=[])
+    state.summary = SummaryDoc(
+        project_name="Claims Portal",
+        scope_in=["Claim submission with attachments", "Broker identity checks"],
+        scope_out=["Payment execution", "Policy system rewrites"],
+        objectives=["Remove manual rekeying between email and the policy system."],
+    )
+    state.ledger.append(
+        LedgerItem(
+            id="INT-001",
+            kind="requirement",
+            title="Policy system API",
+            body="The system shall read policy details from the legacy system.",
+            category=RequirementCategory.INTEGRATION,
+        )
+    )
+
+    document = assemble_spec(state)
+    assert "### 2.1 In Scope" in document, document
+    assert "### 2.2 Out of Scope" in document, document
+    assert "### 2.3 Platforms and Systems" in document, document
+    assert "### 2.4 Key Business Objectives" in document, document
+    assert "- Claim submission with attachments" in document, document
+    assert "- Payment execution" in document, document
+    assert "- Remove manual rekeying between email and the policy system." in document, document
+    assert "Policy system API" in document, document
+    assert document.index("### 2.1 In Scope") < document.index("### 2.4 Key Business Objectives"), document
+
+    codes = {finding.code for finding in lint_spec(state, min_functional_requirements=0)}
+    assert "scope_subsections" in codes, codes
+
+
+def test_an_out_of_scope_block_is_never_misfiled_under_in_scope():
+    state = _state_with_sections(
+        scope="Intro.\n"
+        + "s" * 250
+        + "\n\n### Out of scope for v1\n- In-app payments\n- Multi-currency pricing\n\n### In scope\n- Upload\n"
+    )
+    body = number_subsections(ensure_scope_subsections(state.sections["scope"], state), 2)
+    out_block = body[body.index("### 2.2 Out of Scope") : body.index("### 2.3 Platforms and Systems")]
+    in_block = body[body.index("### 2.1 In Scope") : body.index("### 2.2 Out of Scope")]
+    assert "Multi-currency pricing" in out_block, body
+    assert "Multi-currency pricing" not in in_block, body
+    assert "Upload" in in_block, body
+
+
+def test_a_scope_section_with_no_evidence_states_the_gaps_instead_of_shrinking():
+    state = _state_with_sections(scope="One paragraph of framing prose. " + "s" * 250)
+    body = ensure_scope_subsections(state.sections["scope"], state)
+    for heading in ("### In Scope", "### Out of Scope", "### Platforms and Systems", "### Key Business Objectives"):
+        assert heading in body, body
+    assert body.count("TBD") >= 3, body
+    assert "nothing has been declared out of scope" in body, body
+
+
 def test_user_story_tables_are_seeded_from_the_summary_stakeholders():
     from ba_agent.schemas import SummaryDoc
 
@@ -597,7 +700,7 @@ def test_section_4_is_rebuilt_on_the_five_reference_subsections():
     # Ledger rows land in their subsection as `| ID | Requirement | Target |`, threshold in the Target column.
     assert "| NFR-001 | The system shall hold 99.5% monthly uptime. | 99.5% availability, measured monthly |" in document, document
     # Written prose survives under the canonical heading; the model's ad-hoc heading is replaced, not duplicated.
-    assert "### 4.2 Security and Compliance\nAll traffic is encrypted in transit." in document, document
+    assert "### 4.2 Security and Compliance\n\nAll traffic is encrypted in transit." in document, document
     assert "### Security\n" not in document, document
 
     codes = {finding.code for finding in lint_spec(state, min_functional_requirements=1)}

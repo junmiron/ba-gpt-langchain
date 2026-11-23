@@ -12,6 +12,7 @@ Two deliberate choices:
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal
@@ -47,9 +48,11 @@ SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
     SectionSpec(
         id="scope",
         title="2. Scope",
-        guidance="Three sub-headings: ### In Scope and ### Out of Scope (what the project does and does not take "
-        "on, with explicit boundaries against adjacent systems) and ### Platforms and Systems (the applications, "
-        "devices and channels the product touches).",
+        guidance="Four sub-headings, in this order: ### In Scope and ### Out of Scope (what the project takes on and "
+        "what it explicitly does not, with boundaries against adjacent systems), ### Platforms and Systems (the "
+        "applications, devices and channels the product touches) and ### Key Business Objectives (the outcomes the "
+        "sponsor signs off against). Explain the boundaries and why they sit there; the lists themselves are filled "
+        "from the approved summary, so do not invent systems or objectives the stakeholder never named.",
         target_words=260,
         min_chars=200,
     ),
@@ -313,6 +316,104 @@ def render_platforms(state: SessionState) -> str:
     return "The solution includes:\n\n" + "\n".join(f"- {bullet}" for bullet in bullets)
 
 
+#: Section 2's subsection spine, in the reference document's order.
+_SECTION2_SUBSECTIONS: tuple[tuple[str, str], ...] = (
+    ("In Scope", "in_scope"),
+    ("Out of Scope", "out_of_scope"),
+    ("Platforms and Systems", "platforms"),
+    ("Key Business Objectives", "objectives"),
+)
+
+#: Words identifying a drafted section-2 subsection. ``out_of_scope`` is tested before ``in_scope`` because
+#: "in scope" is a substring of "out of scope" — the order decides which heading a drafted block lands under.
+_SECTION2_MATCH: dict[str, tuple[str, ...]] = {
+    "out_of_scope": ("out of scope", "out-of-scope", "not in scope", "excluded", "non-goal", "non goal"),
+    "in_scope": ("in scope", "in-scope", "included", "scope"),
+    "platforms": ("platform", "system", "channel"),
+    "objectives": ("objective", "goal", "outcome", "business case"),
+}
+
+
+def _bullets(lines: Iterable[str]) -> str:
+    cleaned = [" ".join(str(line).split()) for line in lines if str(line).strip()]
+    return "\n".join(f"- {line}" for line in cleaned)
+
+
+def _scope_fills(state: SessionState) -> dict[str, str]:
+    """Each section-2 subsection's content when the writer did not supply it.
+
+    The approved summary is the evidence here — it is the stakeholder's own in/out/objective list, already agreed
+    in the summary gate — so filling from it adds no invention. With nothing to fill from, the subsection states
+    the gap rather than disappearing.
+    """
+    summary = state.summary
+    plan = state.plan
+
+    scope_in = list(summary.scope_in) if summary else []
+    if not scope_in:
+        # Section 3's capability groups are the same boundary seen from the requirement side.
+        scope_in = sorted(_capability_groups(state))
+    scope_out = list(summary.scope_out) if summary else []
+    objectives = list(summary.objectives) if summary else []
+    if not objectives and plan and (plan.objective or "").strip():
+        objectives = [plan.objective]
+
+    return {
+        "in_scope": _bullets(scope_in)
+        if scope_in
+        else f"_{TBD}: no in-scope items were confirmed — state what this project takes on before sign-off._",
+        "out_of_scope": _bullets(scope_out)
+        if scope_out
+        else f"_{TBD}: nothing has been declared out of scope — name the adjacent systems and capabilities this "
+        "project will not take on._",
+        "platforms": render_platforms(state),
+        "objectives": _bullets(objectives)
+        if objectives
+        else f"_{TBD}: no business objectives were confirmed — the sponsor must state the outcome this "
+        "specification is measured against._",
+    }
+
+
+def _scope_key(heading: str) -> str | None:
+    for key, needles in _SECTION2_MATCH.items():
+        if any(needle in heading.lower() for needle in needles):
+            return key
+    return None
+
+
+def scope_subsections_filled(state: SessionState) -> list[str]:
+    """Which canonical section-2 subsections carry no drafted content, so the assembler supplied them."""
+    _intro, blocks = _split_h3_blocks(state.sections.get("scope", ""))
+    drafted = {key for heading, text in blocks if text.strip() for key in [_scope_key(heading)] if key}
+    return [title for title, key in _SECTION2_SUBSECTIONS if key not in drafted]
+
+
+def ensure_scope_subsections(body: str, state: SessionState) -> str:
+    """Give section 2 its four canonical subsections, in the reference document's order.
+
+    A drafted block survives under the canonical heading its words identify; the rest are filled from the approved
+    summary. Scope is the section a sponsor reads first and a reviewer signs off on — a run whose writer skipped
+    "Out of Scope" must still show that nothing was excluded, in words, rather than omit the heading.
+    """
+    intro, blocks = _split_h3_blocks(body)
+    fill = _scope_fills(state)
+    by_key: dict[str, str] = {}
+    leftovers: list[tuple[str, str]] = []
+    for heading, text in blocks:
+        key = _scope_key(heading)
+        if key and key not in by_key and text.strip():
+            by_key[key] = text
+        else:
+            leftovers.append((heading, text))
+
+    out: list[str] = [intro, ""] if intro else []
+    for title, key in _SECTION2_SUBSECTIONS:
+        out += [f"### {title}", "", by_key.get(key) or fill[key], ""]
+    for heading, text in leftovers:  # written content is relocated, never dropped
+        out += [f"### {heading}", "", text, ""]
+    return "\n".join(out).strip()
+
+
 def render_process_flow(state: SessionState) -> str:
     """The End-to-End Process Flow section: the diagram notes as narrative, then the figure's home.
 
@@ -520,25 +621,32 @@ def _requirement_table(items: list[LedgerItem]) -> str:
 _SOURCE_LABEL_SUBJECTS = frozenset({"", "transcript", "brief", "interview", "document", "unknown", "general"})
 
 
+def _capability_groups(state: SessionState) -> dict[str, list[LedgerItem]]:
+    """Functional requirements grouped by the subject they were elicited under. Section 2 names these
+    capabilities and section 3 renders one table per one, so the two sections cannot disagree."""
+    groups: dict[str, list[LedgerItem]] = {}
+    for item in state.requirements():
+        if not (item.category and item.category.value == "functional"):
+            continue
+        name = " ".join((item.subject or "").split()).title()
+        if name.lower() in _SOURCE_LABEL_SUBJECTS:
+            name = "Requirements"  # a subject naming the source artifact is not a capability
+        groups.setdefault(name, []).append(item)
+    return groups
+
+
 def ensure_functional_tables(body: str, state: SessionState) -> str:
     """Section 3 is the ledger rendered as one capability table per subsection.
 
     The writer frames the section; the tables come from the ledger, so every row carries a real FR id, a real
     MoSCoW priority and traceability the linter can check. A model-written register would only duplicate it.
     """
-    functional = [item for item in state.requirements() if item.category and item.category.value == "functional"]
-    if not functional:
+    groups = _capability_groups(state)
+    if not groups:
         return body
 
-    groups: dict[str, list[LedgerItem]] = {}
-    for item in functional:
-        name = " ".join((item.subject or "").split()).title()
-        if name.lower() in _SOURCE_LABEL_SUBJECTS:
-            name = "Requirements"  # a subject naming the source artifact is not a capability
-        groups.setdefault(name, []).append(item)
-
     intro, _drafted = _split_h3_blocks(body)
-    parts: list[str] = [intro.strip()] if intro.strip() else []
+    parts: list[str] = [intro.strip(), ""] if intro.strip() else []
     for name, items in groups.items():
         parts += [f"### {name}", "", _requirement_table(items), ""]
     return "\n".join(parts).strip()
@@ -601,7 +709,7 @@ def ensure_boundary_blocks(body: str, state: SessionState) -> str:
     """Give section 6 its four canonical subsections, filling each from the ledger."""
     intro, blocks = _split_h3_blocks(body)
     unused = list(blocks)
-    out: list[str] = [intro] if intro else []
+    out: list[str] = [intro, ""] if intro else []
 
     assumptions = [item for item in state.ledger if item.kind == "assumption"]
     integrations = [
@@ -624,6 +732,7 @@ def ensure_boundary_blocks(body: str, state: SessionState) -> str:
         needle = _SECTION6_MATCH.get(key, (title.lower().split()[0],))
         match = next((block for block in unused if any(word in block[0].lower() for word in needle)), None)
         out.append(f"### {title}")
+        out.append("")
         if match is not None:
             unused.remove(match)
             out.append(match[1] or fill[key])
@@ -644,7 +753,7 @@ def ensure_nfr_subsections(body: str, state: SessionState) -> str:
     """
     intro, blocks = _split_h3_blocks(body)
     unused = list(blocks)
-    out: list[str] = [intro] if intro else []
+    out: list[str] = [intro, ""] if intro else []
     for title, topic in NFR_SUBSECTIONS:
         match = next(
             (
@@ -655,15 +764,14 @@ def ensure_nfr_subsections(body: str, state: SessionState) -> str:
             ),
             None,
         )
-        out.append(f"### {title}")
+        out += [f"### {title}", ""]
         if match is not None:
             unused.remove(match)
-            out.append(match[1] or _nfr_block_for_topic(state, topic))
+            out += [match[1] or _nfr_block_for_topic(state, topic), ""]
         else:
-            out.append(_nfr_block_for_topic(state, topic))
-        out.append("")
+            out += [_nfr_block_for_topic(state, topic), ""]
     for heading, text in unused:  # content written under another heading is relocated, never dropped
-        out += [f"### {heading}", text, ""]
+        out += [f"### {heading}", "", text, ""]
     return "\n".join(out).strip()
 
 
@@ -809,9 +917,8 @@ def assemble_spec(state: SessionState, version: str | None = None) -> str:
             else:
                 continue
         body = demote_headings(body)
-        if section.id == "scope" and "platforms and systems" not in body.lower():
-            # The model is asked for this subsection; when it skips it, the ledger still answers the question.
-            body = f"{body}\n\n### Platforms and Systems\n\n{render_platforms(state)}"
+        if section.id == "scope":
+            body = ensure_scope_subsections(body, state)
         if section.id == "functional_requirements":
             body = ensure_functional_tables(body, state)
         if section.id == "assumptions_constraints":
@@ -1008,6 +1115,18 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5) -> l
             LintFinding(
                 "missing_acceptance_criteria",
                 f"'must' requirements without acceptance criteria: {', '.join(must_without_acceptance[:12])}.",
+                "warning",
+                "internal",
+            )
+        )
+
+    unfilled_scope = scope_subsections_filled(state)
+    if unfilled_scope:
+        findings.append(
+            LintFinding(
+                "scope_subsections",
+                "Section 2 was rebuilt on its standard subsections; these had no drafted content and were filled "
+                "from the approved summary: " + ", ".join(unfilled_scope) + ".",
                 "warning",
                 "internal",
             )
