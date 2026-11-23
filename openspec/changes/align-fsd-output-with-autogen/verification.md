@@ -98,9 +98,23 @@ What the live run exposed, in the order that needs fixing:
    interview never reached — plus a one-row summary and the writer's drafted blocks relocated after it.
    Regression tests: `test_section_11_names_the_system_the_row_describes_not_the_interview_subject`,
    `test_one_system_named_loosely_and_precisely_is_one_subsection_but_two_products_are_two`.
-3. **Near-duplicate personas.** §5 emitted `Managers Persona` and `Manager Persona` (and a separate
-   `On-duty adjuster Persona` beside `Internal claims adjusters Persona`) because the approved role list carries
-   the same role with different wording; the lint finding `role_personas` fired for `Managers`.
+3. **Near-duplicate personas.** §5 emitted `Managers Persona` **and** `Manager Persona` for one actor group, and
+   the lint finding `role_personas` stayed open for `Managers`. **Fixed the same day.** The summary was not the
+   culprit — the live session's approved summary lists exactly four stakeholders (`Insurance brokers`, `Internal
+   claims adjusters`, `Managers`, `On-duty adjuster`). The writer drafted a §5 block headed `Manager`, and
+   `_role_matches_heading` intersected raw word sets, so `manager` never met `managers`: the drafted block counted
+   as unclaimed and was relocated as a fifth persona beside the generated one. Role words are now compared with
+   the trailing plural folded (`_role_word`), the same fold keys `_stakeholder_roles`, `_persona_needs`, the §9
+   story tables and the evidence searches in `_role_capabilities` / `_role_permissions`, so a role spelled two ways
+   contributes one subsection and keeps evidence recorded under either spelling. Re-rendering the live session's
+   own §5 from its state DB takes the shipped six headings
+   (`Insurance brokers / Internal claims adjusters / Managers / On-duty adjuster / Manager / Role Summary Table`)
+   down to five, with the drafted line — "Internal manager monitoring claims via dashboards." — adopted under
+   `Managers Persona` instead of standing alone. `On-duty adjuster` deliberately stays separate: folding plural
+   spellings is not the same as deciding two named actor groups are one. Regression tests:
+   `test_one_role_spelled_two_ways_in_the_summary_gets_one_persona`,
+   `test_a_drafted_heading_that_differs_only_by_plural_is_adopted_not_duplicated`,
+   `test_a_story_role_takes_the_summary_spelling_instead_of_a_second_table`.
 4. **The chat lane ignores the session model.** The session pinned `iq3_s` through `model_overrides`, the
    interview used it, but the post-delivery chat call ran on `default_model: q2_0` — not loaded on the running
    Strata instance — and failed with `400 Choose a loaded model ID`. That was the only non-zero exit in the run

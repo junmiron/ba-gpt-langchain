@@ -416,8 +416,40 @@ def ensure_scope_subsections(body: str, state: SessionState) -> str:
     return "\n".join(out).strip()
 
 
+def _role_key(label: str) -> str:
+    """One role, however the summary happens to spell it: case, punctuation and a trailing plural fold together.
+
+    The live run's approved summary carried both ``Managers`` and ``Manager``, so section 5 printed a persona for
+    each and section 9 split one role's stories across two tables. Only the trailing plural of the whole label is
+    folded, so ``Sales manager`` and ``Sales managers`` join while ``Business analysis`` stays itself.
+    """
+    return " ".join(_role_word(word) for word in re.sub(r"[^a-z0-9]+", " ", label.strip().lower()).split())
+
+
+def _role_word(word: str) -> str:
+    """One word with its trailing plural folded, so ``managers`` and ``manager`` are the same token."""
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    if word.endswith("s") and not word.endswith(("ss", "us", "is", "as")):
+        return word[:-1]
+    return word
+
+
+def _role_variants(role: str) -> list[str]:
+    """Every spelling a search for this role should answer to — the label and its plural neighbours.
+
+    Symmetric by construction: ``Manager`` and ``Managers`` produce the same set, so evidence recorded under one
+    spelling is found whichever spelling the section chose to print.
+    """
+    key = _role_key(role)
+    return sorted({role.strip().lower(), key, key + "s"} - {""})
+
+
 def _persona_needs(state: SessionState) -> dict[str, str]:
-    """Role label -> the need the approved summary records for it (``Role — need`` lines)."""
+    """Folded role key -> the need the approved summary records for it (``Role — need`` lines).
+
+    Keyed by the fold so a role spelled two ways in the summary still contributes one need.
+    """
     needs: dict[str, str] = {}
     for entry in (state.summary.stakeholders if state.summary else []):
         text = " ".join(str(entry).split())
@@ -428,21 +460,24 @@ def _persona_needs(state: SessionState) -> dict[str, str]:
         label = label[:1].upper() + label[1:]
         need = text[match.end(1) :].strip() if match else ""
         need = need.strip(" -—–:|()")
-        if label not in needs or (not needs[label] and need):
-            needs[label] = need
+        key = _role_key(label)
+        if key not in needs or (not needs[key] and need):
+            needs[key] = need
     return needs
 
 
 def _role_capabilities(state: SessionState, role: str) -> list[str]:
     """Requirement lines that belong to one role — by subject first, then by an explicit mention."""
-    wanted = role.lower()
+    variants = _role_variants(role)
     out: list[str] = []
     for item in state.requirements():
         if not (item.category and item.category.value == "functional"):
             continue
         subject = " ".join((item.subject or "").split()).lower()
         text = f"{item.title} {item.body}".lower()
-        if wanted in subject or wanted in text or (subject and subject in wanted):
+        if any(needle in subject or needle in text for needle in variants) or (
+            subject and any(subject in needle for needle in variants)
+        ):
             label = _cell(item.body or item.title, 160)
             if label and label not in out:
                 out.append(label)
@@ -451,13 +486,14 @@ def _role_capabilities(state: SessionState, role: str) -> list[str]:
 
 def _role_permissions(state: SessionState, role: str) -> list[str]:
     """Boundaries the interview already recorded for a role — decisions, constraints, assumptions naming it."""
-    wanted = role.lower()
+    variants = _role_variants(role)
     out: list[str] = []
     for item in state.ledger:
         if item.kind not in {"decision", "constraint", "assumption"}:
             continue
         text = (item.body or item.title or "").strip()
-        if wanted in " ".join(text.split()).lower() and text not in out:
+        normalised = " ".join(text.split()).lower()
+        if any(needle in normalised for needle in variants) and text not in out:
             out.append(_cell(text, 200))
     return out
 
@@ -474,13 +510,19 @@ def _role_summary_table(state: SessionState, roles: list[str]) -> str:
         capabilities = _role_capabilities(state, role)
         actions = "; ".join(c.rstrip(".") for c in capabilities[:3]) if capabilities else TBD
         access = "; ".join(_role_permissions(state, role)[:2]) if _role_permissions(state, role) else TBD
-        lines.append(f"| {_cell(role)} | {_cell(needs.get(role) or TBD)} | {_cell(access)} | {_cell(actions)} |")
+        lines.append(f"| {_cell(role)} | {_cell(needs.get(_role_key(role)) or TBD)} | {_cell(access)} | {_cell(actions)} |")
     return "\n".join(lines)
 
 
 def _role_matches_heading(role: str, heading: str) -> bool:
-    role_words = {w for w in re.findall(r"[a-z]+", role.lower()) if len(w) > 2}
-    heading_words = {w for w in re.findall(r"[a-z]+", heading.lower()) if len(w) > 2}
+    """Whether a drafted section 5 block belongs to this role.
+
+    Words are compared with the trailing plural folded: the live run drafted a block headed `Manager` while the
+    approved summary called the same group `Managers`, the two word sets did not intersect, and the drafted block
+    was relocated as an unclaimed leftover — a second persona for one role.
+    """
+    role_words = {_role_word(w) for w in re.findall(r"[a-z]+", role.lower()) if len(w) > 2}
+    heading_words = {_role_word(w) for w in re.findall(r"[a-z]+", heading.lower()) if len(w) > 2}
     return bool(role_words & heading_words) and "summary" not in heading_words
 
 
@@ -494,7 +536,7 @@ def _story_roles(state: SessionState) -> list[str]:
         match = _STORY_ROLE_RE.search(story.group(2))
         role = (match.group(1).strip() if match else "").strip()
         role = role[:1].upper() + role[1:]
-        if role and role not in roles:
+        if role and _role_key(role) not in {_role_key(existing) for existing in roles}:
             roles.append(role)
     return roles
 
@@ -518,9 +560,7 @@ def ensure_role_personas(body: str, state: SessionState) -> str:
     sections cannot disagree about who the users are. Each persona keeps whatever the writer drafted for that role;
     the rest are filled from the ledger, and a role with no evidence says so rather than going quiet.
     """
-    roles = _stakeholder_roles(state)
-    if not roles:
-        roles = sorted({role for role in (_story_roles(state) if _story_roles(state) else []) if role})
+    roles = _stakeholder_roles(state) or _story_roles(state)
     if not roles:
         return body
 
@@ -539,7 +579,7 @@ def ensure_role_personas(body: str, state: SessionState) -> str:
             continue
         capabilities = _role_capabilities(state, role)
         permissions = _role_permissions(state, role)
-        need = _persona_needs(state).get(role, "")
+        need = _persona_needs(state).get(_role_key(role), "")
         persona = [f"**Persona:** {need}" if need else f"**Persona:** _{TBD}: the summary records no need for the {role} role._", ""]
         persona += ["**Capabilities:**"]
         persona += [f"- {line}" for line in capabilities] or [f"_{TBD}: no capability was captured for the {role} role — confirm what this role does in the system._"]
@@ -753,6 +793,7 @@ _STAKEHOLDER_ROLE_RE = re.compile(r"^(.{2,40}?)(?:\s*[—–]\s*|\s*[:|]\s*|\s*\
 def _stakeholder_roles(state: SessionState) -> list[str]:
     """Role labels from the approved summary, so section 9 has a table per known role."""
     labels: list[str] = []
+    seen: set[str] = set()
     for entry in (state.summary.stakeholders if state.summary else []):
         text = " ".join(str(entry).split())
         if not text:
@@ -762,15 +803,18 @@ def _stakeholder_roles(state: SessionState) -> list[str]:
         if not label:
             continue
         label = label[:1].upper() + label[1:]
-        if label not in labels:
-            labels.append(label)
+        key = _role_key(label)
+        if key in seen:
+            continue
+        seen.add(key)
+        labels.append(label)
     return labels
 
 
 def render_user_stories_by_role(state: SessionState) -> str:
     """Regroup the user stories the use-case writer produced into one table per role."""
     body = state.sections.get("use_cases") or ""
-    seeded = {label.lower(): label for label in _stakeholder_roles(state)}
+    seeded = {_role_key(label): label for label in _stakeholder_roles(state)}
     roles: dict[str, list[dict[str, str]]] = {label: [] for label in seeded.values()}
     order: list[str] = list(seeded.values())
     current: dict[str, str] | None = None
@@ -788,7 +832,7 @@ def render_user_stories_by_role(state: SessionState) -> str:
                 text = text[: acceptance.start()].strip(" -–\t")
             role_match = _STORY_ROLE_RE.search(text)
             role = (role_match.group(1).strip() if role_match else "Unassigned").strip()
-            role = seeded.get(role.lower(), role[:1].upper() + role[1:])
+            role = seeded.get(_role_key(role), role[:1].upper() + role[1:])
             current = {
                 "id": story.group(1),
                 "story": text,

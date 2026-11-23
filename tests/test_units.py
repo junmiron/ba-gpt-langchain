@@ -23,6 +23,7 @@ from ba_agent.spec import (
     number_subsections,
     render_open_questions,
     render_process_flow,
+    render_user_stories_by_role,
     resolved_section_body,
     role_personas_filled,
 )
@@ -644,6 +645,100 @@ def test_personas_fall_back_to_the_roles_named_in_the_user_stories():
     assert "### Shop clerk Persona" in body, body
     assert "### Role Summary Table" in body, body
 
+
+def test_one_role_spelled_two_ways_in_the_summary_gets_one_persona():
+    """`Managers` and `Manager` in the approved summary are one role, not two subsections.
+
+    The live run's summary carried both spellings (and `Internal claims adjusters` beside `On-duty adjuster`),
+    so section 5 printed a persona per spelling — two profiles for one group of people, each half-evidenced —
+    and the lint finding `role_personas` fired on the pair.
+    """
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(roles_personas="Framing paragraph about who uses the portal.\n" + "r" * 200)
+    state.summary = SummaryDoc(
+        project_name="Claims Portal",
+        stakeholders=[
+            "Managers — approve exceptions",
+            "Manager — sign off refunds",
+            "Brokers — submit claims without rekeying",
+        ],
+    )
+    state.ledger.extend(
+        [
+            LedgerItem(
+                id="FR-001",
+                kind="requirement",
+                title="Approve exception",
+                body="The system shall let a manager approve a claim exception.",
+                category=RequirementCategory.FUNCTIONAL,
+                subject="Manager",
+            ),
+            LedgerItem(
+                id="DEC-001",
+                kind="decision",
+                title="Refund limit",
+                body="Managers may refund up to 500 without finance sign-off.",
+            ),
+        ]
+    )
+
+    body = ensure_role_personas(state.sections["roles_personas"], state)
+    numbered = number_subsections(body, 5)
+    headings = [line for line in numbered.splitlines() if line.startswith("### ")]
+    assert headings == ["### 5.1 Managers Persona", "### 5.2 Brokers Persona", "### 5.3 Role Summary Table"], numbered
+    # Evidence recorded under the other spelling still reaches the persona that survived.
+    assert "- The system shall let a manager approve a claim exception." in body, body
+    assert "Managers may refund up to 500 without finance sign-off" in body, body
+    assert "| Managers | approve exceptions |" in body, body
+    assert "Manager Persona" not in body.replace("Managers Persona", ""), body
+
+
+def test_a_drafted_heading_that_differs_only_by_plural_is_adopted_not_duplicated():
+    """The live run drafted a `Manager` block while the approved summary said `Managers`; section 5 shipped both.
+
+    `_role_matches_heading` compared raw word sets, so "manager" never met "managers": the drafted block counted as
+    unclaimed and was relocated as its own persona subsection next to the generated one — six headings for four
+    actor groups, and the lint finding `role_personas` stayed open.
+    """
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        roles_personas=(
+            "Framing paragraph about who uses the portal.\n"
+            + "r" * 200
+            + "\n\n### Manager\n**Persona:** Internal manager monitoring claims via dashboards.\n\n"
+            "**Permissions:**\n- May view only.\n"
+        )
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Managers — view read-only dashboards"])
+
+    body = ensure_role_personas(state.sections["roles_personas"], state)
+    headings = [line for line in number_subsections(body, 5).splitlines() if line.startswith("### ")]
+    assert headings == ["### 5.1 Managers Persona", "### 5.2 Role Summary Table"], headings
+    # The drafted content is adopted under the summary's spelling, not dropped.
+    assert "Internal manager monitoring claims via dashboards." in body, body
+    assert "- May view only." in body, body
+    assert role_personas_filled(state) == [], role_personas_filled(state)
+
+def test_a_story_role_takes_the_summary_spelling_instead_of_a_second_table():
+    """Section 9 must not undo what section 5 merged: "as a manager" belongs in the Managers table."""
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        use_cases=(
+            "### UC-01 · Approve exception\n"
+            "- **US-01** As a manager, I want to approve an exception in one click.\n"
+            "- **US-02** As a Manager, I want the refund amount shown before approving.\n"
+        )
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Managers — approve exceptions"])
+
+    body = render_user_stories_by_role(state)
+    assert body.count("### Managers") == 1, body
+    assert "### Manager\n" not in body, body
+    table = body.split("### Managers", 1)[1]
+    assert "US-01" in table and "US-02" in table, body
 
 def test_section_7_reads_the_swimlane_lanes_off_its_own_diagram():
     """The swimlane summary is generated from the figure above it, not written by a model (9.1, 7.3)."""
