@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal
 
-from .schemas import LedgerItem, Phase, SessionState
+from .schemas import LedgerItem, Phase, SessionState, question_is_duplicate
 
 SectionKind = Literal["llm", "use_cases", "glossary", "static"]
 
@@ -250,8 +250,15 @@ def render_open_questions(state: SessionState) -> str:
     unique: list[str] = []
     for item in items:
         text = re.sub(r"\s+", " ", (item or "").strip())
-        if text and text.lower() not in {u.lower() for u in unique}:
-            unique.append(text)
+        if not text:
+            continue
+        # The same gap arrives three ways in a real session: as a logged open question, as an
+        # unanswered raised issue, and in the analyst's own list. Case folding catches verbatim
+        # repeats; question_is_duplicate catches the re-asked ones, which are the common case and
+        # read as two gaps to the sponsor.
+        if any(question_is_duplicate(text, kept, unique) for kept in unique):
+            continue
+        unique.append(text)
     if not unique:
         return "No open questions. All elicited subjects were answered during the interview."
     return "\n".join(f"{index}. {text}" for index, text in enumerate(unique, start=1))
@@ -333,11 +340,21 @@ def render_process_flow(state: SessionState) -> str:
         )
 
     blocks += ["### Process Diagram", ""]
-    blocks.append(
-        "The diagram is typeset from the Mermaid source in the deliverable bundle."
-        if diagrams
-        else "_No process diagram was produced for this run._"
-    )
+    sourced = [d for d in diagrams if (d.get("code") or "").strip()]
+    if sourced:
+        # The reference deliverable prints the Mermaid source inside section 7, and the Markdown file is
+        # itself a deliverable. Typst/PDF skip fenced Mermaid (they typeset the rendered SVG figure), and
+        # HTML folds the source into a collapsed block under the inline figure, so this does not duplicate.
+        for diagram in sourced:
+            code = (diagram.get("code") or "").strip()
+            if code.startswith("```"):
+                code = code.strip("`").strip()  # the writer fenced its own fence
+            title = " ".join((diagram.get("title") or "Process flow").split())
+            blocks += [f"_Mermaid source — {title}._", "", "```mermaid", code, "```", ""]
+    elif diagrams:
+        blocks.append("The diagram is typeset from the Mermaid source in the deliverable bundle.")
+    else:
+        blocks.append("_No process diagram was produced for this run._")
     return "\n".join(blocks).strip()
 
 

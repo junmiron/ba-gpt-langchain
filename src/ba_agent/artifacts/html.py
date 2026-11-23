@@ -172,7 +172,12 @@ def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str
             index += 1
             if language.lower() == "mermaid":
                 body = "\n".join(block)
-                out.append(f'<pre class="mermaid-src">{escape(body)}</pre>')
+                # The rendered SVG sits above this as a <figure>; the source belongs folded away underneath
+                # so the section is not two tall blocks of the same picture.
+                out.append(
+                    f'<details class="mermaid-src"><summary>Diagram source (Mermaid)</summary>'
+                    f"<pre>{escape(body)}</pre></details>"
+                )
             else:
                 body = "\n".join(block)
                 out.append(f"<pre>{escape(body)}</pre>")

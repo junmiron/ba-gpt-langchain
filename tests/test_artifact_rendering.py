@@ -17,8 +17,20 @@ from ba_agent.artifacts.html import build_html, markdown_to_html
 def test_fenced_code_blocks_render_as_code_and_mermaid_is_marked():
     markdown = "```mermaid\ngraph TD; A-->B;\n```\n\n```python\nx = 1 < 2\n```\n"
     html = markdown_to_html(markdown, [])
-    assert '<pre class="mermaid-src">graph TD; A--&gt;B;</pre>' in html
+    assert "<details" in html and "Diagram source (Mermaid)" in html
+    assert "<pre>graph TD; A--&gt;B;</pre>" in html, "the Mermaid source stays folded under the rendered figure"
     assert "<pre>x = 1 &lt; 2</pre>" in html, "a plain code block must be escaped, not interpreted"
+
+
+def test_diagram_source_is_folded_and_the_figure_stays_primary():
+    html = build_html(
+        "Claims",
+        "### 7.2 Process Diagram\n\n```mermaid\nflowchart TD\n  A-->B\n```\n",
+        [{"title": "Claim flow", "code": "flowchart TD\n  A-->B", "svg": "<svg viewBox=\"0 0 10 10\"></svg>"}],
+    )
+    body = html.split("<main>", 1)[1]
+    assert "<figure>" in body, html
+    assert body.index("<figure>") < body.index("<details"), "the picture comes first, the source folds after it"
 
 
 def test_a_table_without_a_separator_row_stays_plain_text():

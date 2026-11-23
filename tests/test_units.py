@@ -8,7 +8,15 @@ from ba_agent.jsonx import extract_json
 from ba_agent.knowledge import KnowledgeService, chunk_text, extract_main_content
 from ba_agent.mermaid_utils import clean_mermaid, close_open_blocks, quote_risky_labels, validate_mermaid
 from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
-from ba_agent.spec import assemble_spec, deterministic_gaps, lint_spec, resolved_section_body
+from ba_agent.spec import (
+    assemble_spec,
+    deterministic_gaps,
+    lint_spec,
+    number_subsections,
+    render_open_questions,
+    render_process_flow,
+    resolved_section_body,
+)
 from ba_agent.tools.sandbox import Sandbox, SandboxError
 
 # --------------------------------------------------------------------------- chunking
@@ -147,6 +155,40 @@ def test_clean_mermaid_strips_fences_and_comments():
 
 
 # --------------------------------------------------------------------------- linter
+
+
+def test_the_markdown_carries_the_diagram_source_under_the_diagram_heading():
+    state = _state_with_sections()
+    state.diagrams = [
+        {"title": "Claim submission", "code": "flowchart TD\n  A[\"Broker submits claim\"] --> B{\"Valid?\"}", "notes": "Claim submission."},
+        {"title": "Claim review", "code": "flowchart TD\n  C[\"Broker submits claim\"] --> D[\"Rejection notice\"]", "notes": "Claim review."},
+    ]
+    body = render_process_flow(state)
+    assert body.count("```mermaid") == 2, body
+    assert "Broker submits claim" in body, body
+    assert "### 7.2 Process Diagram" in number_subsections(body, 7), number_subsections(body, 7)
+
+
+def test_open_questions_are_numbered_without_repeating_a_gap():
+    state = _state_with_sections()
+    ask = lambda text: state.ledger.append(  # noqa: E731 - the same gap arrives from three places
+        LedgerItem(id=f"Q{len(state.ledger) + 1}", kind="open_question", title=text, body=text)
+    )
+    ask(
+        "Will the portal replace email for claim submission and tracking only, or also "
+        "replace manual review and payment steps?"
+    )
+    ask(
+        "For scope, does the portal replace email for submission/tracking only, or also "
+        "replace manual review and payment execution?"
+    )
+    ask("What is the expected monthly claim volume?")
+
+    rendered = render_open_questions(state)
+    lines = [line for line in rendered.splitlines() if line.strip()]
+    assert len(lines) == 2, rendered
+    assert lines[0].startswith("1. ") and lines[1].startswith("2. "), rendered
+    assert "monthly claim volume" in rendered, rendered
 
 
 def _state_with_sections(**sections) -> SessionState:

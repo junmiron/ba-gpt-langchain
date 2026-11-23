@@ -46,11 +46,11 @@
 
 ## 8. Open questions de-duplication (item 19 secondary)
 
-- [ ] 8.1 Dedupe `spec.py:render_open_questions` using `schemas.question_is_duplicate` (not exact match) and cap/segment long lists; verify a near-duplicate set collapses to distinct sequential entries.
+- [x] 8.1 Dedupe `spec.py:render_open_questions` using `schemas.question_is_duplicate` (not exact match) and cap/segment long lists; verify a near-duplicate set collapses to distinct sequential entries.
 
 ## 9. Cross-format integration check
 
-- [ ] 9.1 Run `python -m pytest -q` and a scripted end-to-end offline run (`python scripts/e2e_offline.py`) and confirm the assembled `functional_specification.md`, `deliverable.html`, and PDF agree on section set, numbering, and the new tables with no lint/QA regressions.
+- [x] 9.1 Run `python -m pytest -q` and a scripted end-to-end offline run (`python scripts/e2e_offline.py`) and confirm the assembled `functional_specification.md`, `deliverable.html`, and PDF agree on section set, numbering, and the new tables with no lint/QA regressions.
 
 ## Workflow follow-up
 

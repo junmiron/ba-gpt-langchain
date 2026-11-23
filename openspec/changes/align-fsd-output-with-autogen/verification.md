@@ -1,0 +1,59 @@
+# Verification record — `align-fsd-output-with-autogen`
+
+Gate command (run from the repo root, 2026-11-23):
+
+```
+python -m ruff check src tests            # All checks passed!
+python -m pytest -q                       # 617 passed, 1 deselected, 1 warning in 161.87s
+python scripts/e2e_offline.py --keep      # exit 0
+```
+
+Bundle inspected: `e2e_outputs/outputs/ba-20261123-181155-23ab9f/`
+(`metadata.json → pdf_engine: typst`, `pdf_qa.json → ok: true, warnings: []`).
+
+The comparison is shape-first: instance headings (`UC-07: …`, `Stripe`, `Customer Persona`) are content
+the two sessions produced independently, so they are counted, not demanded. Canonical subsections are
+compared by title.
+
+## Section spine — ours vs the reference
+
+| Our section | Ref `###` | Ours `###` | Canonical subsections the reference has and we do not |
+|---|---|---|---|
+| 1. Introduction | 0 | 0 | — |
+| 2. Scope | 4 | 1 | In Scope, Out of Scope, Key Business Objectives (ref 2.1/2.2/2.4) |
+| 3. Functional Requirements | 5 | 1 | capability grouping is data-driven: 1 group from 1 requirement in this fixture |
+| 4. Non-Functional Requirements | 5 | 5 | — (five reference subsections, all present) |
+| 5. User Roles & Personas | 4 | 0 | persona per role + Role Summary Table |
+| 6. Assumptions & Constraints | 4 | 4 | — (Assumptions, Constraints, Dependencies, Risks and Mitigations) |
+| 7. End-to-End Process Flow and Process Diagram | 4 | 2 | Swimlane Summary |
+| 8. Use Cases and User Stories | 18 | 2 | — (`UC-NN` shape matches; count follows the interview) |
+| 9. User Stories by Role | 4 | 1 | — (role table shape matches; count follows the approved summary) |
+| 10. KPIs, Success Metrics, and Reporting Cadence | 3 | 0 | Core KPIs, Reporting Cadence, Dashboard Requirements |
+| 11. Integrations and External Systems | 5 | 0 | one subsection per system + Integration Summary |
+| 12. Acceptance Criteria Summary | 0 | 0 | — |
+| 13. Glossary | 0 | 3 | — (ours groups terms; the reference keeps one flat table) |
+| 14. Open Questions & Gaps | — | 0 | ref calls this "Open Items Requiring Confirmation" |
+
+Table shapes now shared with the reference: `| ID | Requirement | Priority |`,
+`| ID | Requirement | Target |`, `| ID | User story | Acceptance criteria |`, `| Term | Definition |`,
+plus two ours-only shapes the reference writes as prose: `| Constraint | Type | Impact | Source |` and
+`| ID | Risk | Impact | Severity |`.
+
+Figure placement: the reference puts a Mermaid fence under `7.3 Process Diagram (Mermaid)`. Ours now emits
+the Mermaid fence under `### 7.2 Process Diagram` in the Markdown, an inline `<figure>` in HTML with the
+source folded into a collapsed `<details>` below it, and `#figure(image("process_diagram_1.svg", …))`
+immediately after the same heading in Typst. Before this check the Markdown had no diagram at all — only a
+sentence pointing at the bundle.
+
+## Remaining gaps (not part of this change)
+
+1. **§2 subsections** — In Scope / Out of Scope / Key Business Objectives as `2.1–2.4`.
+2. **§5 subsections** — one persona subsection per role, plus the Role Summary Table.
+3. **§7.3 Swimlane Summary** — the reference closes the process section with a lane-by-lane table.
+4. **§10 / §11 subsections** — Core KPIs / Reporting Cadence / Dashboard Requirements, and one subsection
+   per external system with an Integration Summary.
+5. **Reference sections 15–24** (Document Information, Reconciliation of Contradictions, RBAC Matrix,
+   Revision 1.1 gap-closure addenda) — deferred by the user on 2026-11-23 ("Agree lets park it for later").
+6. **Content volume** — 18 use cases and four role tables in the reference against 1–2 in the offline
+   fixture. The fixture is a short scripted interview; shape parity does not imply volume parity, and a
+   live run needs the `--live` gate to measure it.
