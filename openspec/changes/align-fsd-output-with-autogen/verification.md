@@ -103,8 +103,14 @@ What the live run exposed, in the order that needs fixing:
    the same role with different wording; the lint finding `role_personas` fired for `Managers`.
 4. **The chat lane ignores the session model.** The session pinned `iq3_s` through `model_overrides`, the
    interview used it, but the post-delivery chat call ran on `default_model: q2_0` — not loaded on the running
-   Strata instance — and failed with `400 Choose a loaded model ID`. That is the only non-zero exit in the run
-   (`e2e_lmstudio.py` exit 1 despite `phase=done`), and `config.yaml`'s `q2_0` is stale for this instance.
+   Strata instance — and failed with `400 Choose a loaded model ID`. That was the only non-zero exit in the run
+   (`e2e_lmstudio.py` exit 1 despite `phase=done`). **Fixed the same day:** `_chat_step` looked up
+   `model_overrides["chat"]`, a key nothing writes — the UI stores the session pin under `"default"` — so the
+   pin was dropped exactly where the reference's chat channel would need it. Chat now resolves through
+   `session_model(state, "chat")`, the helper all ten role lanes already use. Proven red before the fix
+   (`assert None == 'gemma3-e4b-it'`) and green after: `test_chat_lane_honours_the_model_pinned_for_the_session`.
+   The stale `strata.default_model: q2_0` in `config.yaml` is left to the operator (14.7): which id is loaded
+   depends on the running instance, and a pinned session no longer reaches that fallback.
 5. **Traceability and gap debt.** Lint reported 11 ledger rows not referenced in the body (`REP-037…REP-040`
    among them: §10.1 names the KPI but not its `REP-` id), and `too_many_tbd` at 73 placeholders; 7 blockers
    stayed open because the interview's gap-round budget (2), question budget (40) and review-round budget (2)

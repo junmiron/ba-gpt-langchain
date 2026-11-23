@@ -26,7 +26,7 @@ from .events import EventFanout, EventType, now_iso
 from .models import ModelGateway
 from .prompts import render as render_prompt
 from .schemas import AwaitKind, LedgerItem, Phase, RunStatus, SessionState
-from .services import Services
+from .services import Services, session_model
 from .tools.chat_tools import ChatContext, build_chat_tools
 from .workflow import WorkflowEngine
 
@@ -494,7 +494,10 @@ class SessionManager:
             user_message=message,
             tools=tools,
             gateway=self.gateway,
-            model=state.model_overrides.get("chat"),
+            # The same lane rule every role uses: a per-role chat pick wins, otherwise the model
+            # pinned for this session, otherwise the gateway default. Reading `model_overrides` directly
+            # skipped the session pin, which is stored under "default".
+            model=session_model(state, "chat"),
             emit=emit,
             step="chat",
         )

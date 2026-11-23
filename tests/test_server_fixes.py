@@ -229,6 +229,43 @@ def test_s3_chat_step_is_implemented_and_runs_through_the_background_path(servic
     assert EventType.ANSWER in kinds and EventType.SESSION in kinds
 
 
+def test_chat_lane_honours_the_model_pinned_for_the_session(services, monkeypatch):
+    """A session pinned to one model must not answer its own chat from the provider default.
+
+    The live run was pinned to `gemma3-e4b-it` and its chat replies came from the LM Studio default, because
+    `_chat_step` read `model_overrides["chat"]` — a key the session pin never writes (the pin lands under
+    `"default"`). Every role lane resolves through `session_model`, which falls back to the session default;
+    chat was the one caller that skipped it, so the transcript's model line disagreed with the session's lane.
+    """
+    from types import SimpleNamespace
+
+    from ba_agent import runtime as runtime_module
+    from ba_agent.runtime import SessionManager
+
+    seen: list[str | None] = []
+
+    async def fake_run_agent(**kwargs):
+        seen.append(kwargs.get("model"))
+        return SimpleNamespace(
+            text="noted", iterations=0, tool_calls=[], error=None, model=kwargs.get("model") or "provider default"
+        )
+
+    monkeypatch.setattr(runtime_module, "run_agent", fake_run_agent)
+
+    async def emit(event_type, payload=None):
+        return None
+
+    manager = SessionManager(services)
+
+    async def chat_with(pin: dict[str, str]) -> str | None:
+        state = services.store.create_session(brief="pinned session", model_overrides=pin)
+        await manager._chat_step(state, "what is still missing?", emit)
+        return seen[-1]
+
+    assert asyncio.run(chat_with({"default": "gemma3-e4b-it"})) == "gemma3-e4b-it"
+    assert asyncio.run(chat_with({"chat": "chat-lane", "default": "gemma3-e4b-it"})) == "chat-lane"
+    assert asyncio.run(chat_with({})) is None
+
 def test_s3_scheduled_chat_does_not_raise_attribute_error(services):
     from ba_agent.runtime import SessionManager
 
