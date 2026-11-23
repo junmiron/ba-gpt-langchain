@@ -13,6 +13,59 @@
 
 Read `docs/RETROSPECTIVE-2026-11-10.md` for what this sprint measured, what failed, and the rules carried forward.
 
+## v2 redesign status (Phase 1 closed at Gate 1; Phase 2 drafted, Gate 2 open)
+
+Phase 1 deliverables are written and every finding is either reproduced in `docs/redesign/01-assessment.md` §13 or explicitly marked as a reviewer claim that failed verification:
+
+- `docs/redesign/00-baseline.md` + `baseline_metrics.json` — offline baseline, and `docs/redesign/live2/` for the one valid full live run (3061.6 s, 63 calls, 410 ledger items, 26 pages, QA pass). `docs/redesign/live/` and `docs/redesign/probe/` are **not** baselines: the first hit the deadline with no PDF, the second was a 3-minute contention probe.
+- `docs/redesign/01-assessment.md` — 451 lines, 13 sections, extend/replace/keep verdict per subsystem.
+  Every finding carries the command that reproduced it. Headline corrections to the reviewer pass:
+  **Q1** triage (22 calls / 1251.9 s) is 41% of model time — not the review loop; **Q2**
+  `metrics.by_phase` attributes only 33 of 63 calls, and the UI shows two conflicting call counts on
+  the same screen; **U3** `log` and `status` are subscribed SSE types with no handler — the latency
+  telemetry the user asked for never reaches the browser; **D3** one `@` in the spec silently drops
+  Typst for ReportLab.
+- `docs/redesign/01-recommendations.md` — 64 lines, 20 ranked candidate changes (10 output-correctness, 10 structural), plus an explicit "not doing" list. Nothing implemented.
+- `docs/redesign/01-diagrams.md` — 212 lines, seven Mermaid diagrams (layering, the 26 real phase transitions, HITL, retrieval, deliverable pipeline, the answer path, the five roles), all validated with `mmdc`; §8 records that there is no MCP flow in `src/` to draw.
+- `docs/redesign/02-decision-records.md` — 96 lines. DR-001 (LangGraph), DR-002 (extension model) and DR-003 (open-spec) are OPEN; the six Gate 1 decisions are listed as settled so Phase 2 does not re-open them.
+
+**Gate 1 is closed.** The six decisions are recorded in `docs/redesign/01-assessment.md` §11 (G1.1-G1.6):
+the 46k-char spec is a symptom of an uncapped ledger, not the target; QA must eventually mean
+"complete", not "well-formed"; **there is no performance work in this redesign**; there is no
+benchmark until the redesigned engine exists — it will run against this Phase 0 record then; LangGraph
+stays parked; the tool is localhost-only for now. Phase 2 may start.
+
+Phase 1 changed **no code**. Every "Extend / Replace / Keep" verdict is a recommendation for Phase 3.
+Open items OP-1..OP-10 are in §12; OP-6 and OP-8 are closed by the Gate 1 answers.
+
+### The deeper second pass — `docs/redesign/v2/` (same phases, larger scope)
+
+`docs/redesign/v2/` is a second, wider pass at the same phases, written 12 Nov 2026 and currently the
+newest record of this workstream. It is also untracked and unimplemented:
+
+- `01-assessment.md` (76 KB) plus parts B and C, findings keyed **F-01…F-60**.
+- `01-recommendations.md` — 47 candidates in tiers T0-T3. **T0 is truth-telling**: four of the six
+  highest-impact items exist because the code reports something it does not do (it advertises hybrid
+  retrieval that a small corpus silently disables, it dedupes the ledger on two different keys, it
+  says "re-index once embeddings work" when the real cause is a dimension mismatch, and it prints a
+  relevance score whose scale depends on which scorer produced the hit).
+- `02-decision-records.md` — **Phase 2**: the synthesis of spikes A/B/C over 11 external standards,
+  with the full evidence tables in `02-decision-records-a/-b/-c.md`. Drafted **for Gate 2 sign-off**;
+  the verdicts are LangGraph *Adapt*, MCP *Skip* (v2 core, conditional reopen), Agent Skills *Adapt*,
+  AGENTS.md *Adopt*, A2A *Adapt* (build the export port, adopt the protocol when a receiver is named),
+  AG-UI *Adapt* (event names and interrupt/resume contract only), OpenSpec *Adopt convention, skip the
+  CLI*, open-specification.org *Skip as a standard*, EGM *Adopt pattern, skip the plugin*, memory
+  *Adapt* as a split store, soul/constitution *Adapt* as one company style profile.
+- Its latency figures come from a separate live baseline, `docs/redesign/v2/live/`
+  (session `ba-20261112-061954-1f6124`: 77 calls, 5,149.93 s model time, 5,545.95 s wall, 18 failed
+  calls); `docs/redesign/v2/00-baseline.md` is measured on commit `604fbfd`. Runs marked discarded
+  (`00-baseline-live-discarded.md`, `*-discarded*.json`) are not baselines.
+
+**Gate 2 is the open question.** Nothing in any decision record is implemented — per the Phase 1 rule,
+the build work is Phase 3, and DR-001 (LangGraph), DR-002 (extension model) and DR-003 (open-spec)
+stay OPEN until Gate 2 is signed. One of v2's T0 items, the two-key ledger dedupe, was closed on the
+output-parity workstream on 2026-11-23 (`fix(ledger): a restated requirement refines its row`).
+
 ## Repository boundary — important
 
 - This repo is `Ba_langchain`, at `D:\Code\Ba_gpt\Ba_langchain`.
@@ -83,7 +136,16 @@ Read `docs/RETROSPECTIVE-2026-11-10.md` for what this sprint measured, what fail
 
 ## Remaining work
 
-- **Tag + GitHub release.** The remote now exists: `https://github.com/junmiron/ba-gpt-langchain` (`main` pushed 2026-11-10, CI green on Python 3.11 and 3.13). `v1.0.0` is still untagged.
+- **v2 redesign — Phase 1 closed at Gate 1; Phase 2 drafted, Gate 2 open.** Deliverables:
+  `docs/redesign/01-assessment.md`
+  (measured baseline + verified findings with extend/replace/keep verdicts per subsystem),
+  `docs/redesign/01-recommendations.md` (effort/impact ranked), `docs/redesign/01-diagrams.md`
+  (seven Mermaid diagrams, all validated with `mmdc`), and the wider second pass in
+  `docs/redesign/v2/` described above. Phase 0 baseline: offline
+  `docs/redesign/00-baseline.md` + `baseline_metrics.json`; the valid live latency baseline is
+  `docs/redesign/live2/` (3061.61 s, 63 calls, 26 pages, QA pass) — `docs/redesign/live/` was cut by
+  a 25-minute deadline and is not a baseline. Run with
+  `uv run python scripts/baseline_sample.py --mode live --keep --root <dir> --out <dir>`. The corrected step-2 prompt is `docs/redesign/STEP_2_REDESIGN_PROMPT.md`. The remote now exists: `https://github.com/junmiron/ba-gpt-langchain` (`main` pushed 2026-11-10, CI green on Python 3.11 and 3.13). `v1.0.0` is still untagged.
 - **Real LM Studio run.** Not yet done: `curl http://127.0.0.1:1234/v1/models` → exit 7 (LM Studio not running). Run `scripts/e2e_lmstudio.py --provider lmstudio` when a chat model is loaded, to confirm the provider-specific rung ladder on a second backend.
 - **Vector retrieval is BM25-only under Strata** (no embedding endpoint). It works, but the UI should say so per provider rather than implying semantic search.
 - **Real-model runs are slow** (~25–35 min for a full interview on a local quantised model). Budget `--deadline-minutes` accordingly; the driver now nudges stalled sessions via `/api/sessions/{id}/resume`.
@@ -91,7 +153,7 @@ Read `docs/RETROSPECTIVE-2026-11-10.md` for what this sprint measured, what fail
 
 ## Explicitly dropped / deferred
 
-- **Phase 4 LangGraph engine is dropped.** Do not implement it.
+- **Phase 4 LangGraph engine was dropped for v1.0.** It is **reopened for the v2 redesign but PARKED**: the exclusion is a decision under review, not a law, and `tests/test_architecture_rules.py` currently fails if `langgraph`, `deepagents`, `create_agent`, `StateGraph`, `interrupt` or `Command` appear in `src/`. Do not pick a framework before the extension contract is written — see `docs/redesign/01-assessment.md` §9 and the open-items register in §12; the decision record stub is `docs/redesign/02-decision-records.md` (DR-001).
 - MCP adapter/beta integration is deferred; it is not required.
 - LAN exposure beyond the token gate is deferred until a deployment scope is approved.
 

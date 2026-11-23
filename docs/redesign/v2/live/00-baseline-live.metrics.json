@@ -1,0 +1,730 @@
+{
+  "schema": "baseline-live-metrics/v1",
+  "generated_at": "2026-11-12T07:27:50+00:00",
+  "generated_by_task": "t_da647c52",
+  "commit": "604fbfd",
+  "run": {
+    "session_id": "ba-20261112-055202-851745",
+    "mode": "live",
+    "pdf_engine": "typst",
+    "typst_available": true,
+    "command": "PYTHONPATH= uv run python scripts/baseline_sample.py --mode live --keep --deadline-minutes 60 --root e2e_outputs/v2-baseline-live2 --out docs/redesign/v2/live",
+    "command_source": "Phase 0b monitoring card t_445fa304 body (the command that produced these artifacts)",
+    "label": "Phase 0b live baseline, run 2 (brief mode, canned stakeholder answers)",
+    "sources": {
+      "gateway_counters": "docs/redesign/v2/live/baseline_metrics-run2-discarded.json (written by scripts/baseline_sample.py from gateway.usage / gateway.total_model_ms)",
+      "raw_events": "e2e_outputs/v2-baseline-live2/state/ba_agent.db (events table, session ba-20261112-055202-851745)",
+      "deliverables": "e2e_outputs/v2-baseline-live2/outputs/ba-20261112-055202-851745/"
+    }
+  },
+  "invalid": true,
+  "invalid_reason": "Run did not reach phase 'done': terminal state phase=review, status=waiting_user, awaiting=answer; the 3600 s deadline was exceeded (wall 3869.05 s) and the process exited with code 1; 5 of the 6 required deliverables are missing (deliverable.html, functional_specification.pdf, interview.jsonl, metadata.json, requirements_summary.md). QA verdict therefore does not exist.",
+  "validation": {
+    "phase_expected": "done",
+    "phase_measured": "review",
+    "status_measured": "waiting_user",
+    "awaiting": "answer",
+    "exit_code": 1,
+    "deadline_seconds": 3600,
+    "wall_seconds": 3869.05,
+    "db_session_span_seconds": 3870.0,
+    "required_deliverables": [
+      "deliverable.html",
+      "functional_specification.md",
+      "functional_specification.pdf",
+      "interview.jsonl",
+      "metadata.json",
+      "requirements_summary.md"
+    ],
+    "deliverables_present": [
+      "functional_specification.md"
+    ],
+    "deliverables_missing": [
+      "deliverable.html",
+      "functional_specification.pdf",
+      "interview.jsonl",
+      "metadata.json",
+      "requirements_summary.md"
+    ],
+    "qa_verdict": "not measured (no metadata.json / pdf_qa.json produced)"
+  },
+  "measured_totals": {
+    "wall_seconds": 3869.05,
+    "gateway_model_calls": 47,
+    "gateway_model_failures": 9,
+    "gateway_model_seconds": 3492.19,
+    "gateway_prompt_chars": 236243,
+    "gateway_completion_chars": 74313,
+    "model_call_log_events": 36,
+    "model_call_log_elapsed_seconds": 2621.027,
+    "model_call_log_prompt_chars": 236243,
+    "model_call_log_completion_chars": 38480,
+    "unlogged_successful_calls": 11,
+    "unattributed_model_seconds": 871.163,
+    "unattributed_completion_chars": 35833,
+    "pages": "not measured (no functional_specification.pdf was produced; harness recorded pdf_pages=0)",
+    "pdf_pages_recorded": 0,
+    "requirements_in_ledger": 90,
+    "ledger_items_total": 377,
+    "ledger_breakdown": {
+      "fact": 75,
+      "assumption": 86,
+      "requirement": 90,
+      "risk": 75,
+      "decision": 33,
+      "open_question": 18
+    },
+    "diagrams": 0,
+    "mermaid_code_chars": 0,
+    "deliverable_bytes": 51276,
+    "deliverable_file_bytes": {
+      "functional_specification.md": 51276
+    },
+    "spec_markdown_chars_in_state": 51158,
+    "spec_markdown_chars_on_disk": 51276,
+    "sections_in_state": 9,
+    "questions_asked": 19,
+    "answers_recorded": 18,
+    "approvals": 2,
+    "review_rounds": 1,
+    "open_issues": 12,
+    "event_counts": {
+      "answer": 18,
+      "approval": 2,
+      "artifact": 2,
+      "ledger": 17,
+      "log": 36,
+      "question": 19,
+      "review": 3,
+      "session": 1,
+      "spec": 13,
+      "step_end": 21,
+      "step_start": 21,
+      "warning": 10
+    },
+    "token_counts": "not measured (gateway recorded character counts only; no token usage recorded)"
+  },
+  "per_role_latency": {
+    "critic": {
+      "calls": 1,
+      "elapsed_seconds": 28.893,
+      "prompt_chars": 19921,
+      "completion_chars": 0
+    },
+    "interview": {
+      "calls": 16,
+      "elapsed_seconds": 596.408,
+      "prompt_chars": 123540,
+      "completion_chars": 5714
+    },
+    "plan": {
+      "calls": 1,
+      "elapsed_seconds": 23.699,
+      "prompt_chars": 2176,
+      "completion_chars": 4502
+    },
+    "summary": {
+      "calls": 1,
+      "elapsed_seconds": 61.767,
+      "prompt_chars": 36705,
+      "completion_chars": 0
+    },
+    "triage": {
+      "calls": 17,
+      "elapsed_seconds": 1910.26,
+      "prompt_chars": 53901,
+      "completion_chars": 28264
+    }
+  },
+  "per_role_latency_extremes": {
+    "critic": {
+      "fastest_seconds": 28.893,
+      "slowest_seconds": 28.893
+    },
+    "interview": {
+      "fastest_seconds": 7.127,
+      "slowest_seconds": 76.746
+    },
+    "plan": {
+      "fastest_seconds": 23.699,
+      "slowest_seconds": 23.699
+    },
+    "summary": {
+      "fastest_seconds": 61.767,
+      "slowest_seconds": 61.767
+    },
+    "triage": {
+      "fastest_seconds": 46.084,
+      "slowest_seconds": 340.198
+    }
+  },
+  "model_calls": [
+    {
+      "ts": "2026-11-12T05:52:27.110+00:00",
+      "role": "plan",
+      "step": "plan",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 23.699,
+      "prompt_chars": 2176,
+      "completion_chars": 4502
+    },
+    {
+      "ts": "2026-11-12T05:53:28.662+00:00",
+      "role": "interview",
+      "step": "question:Business Processes",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 61.369,
+      "prompt_chars": 3648,
+      "completion_chars": 342
+    },
+    {
+      "ts": "2026-11-12T05:54:34.533+00:00",
+      "role": "triage",
+      "step": "triage:Business Processes",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 65.64,
+      "prompt_chars": 1580,
+      "completion_chars": 3944
+    },
+    {
+      "ts": "2026-11-12T05:55:03.122+00:00",
+      "role": "interview",
+      "step": "probe:Business Processes",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 28.423,
+      "prompt_chars": 4903,
+      "completion_chars": 598
+    },
+    {
+      "ts": "2026-11-12T05:56:10.451+00:00",
+      "role": "triage",
+      "step": "triage:Business Processes",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 67.149,
+      "prompt_chars": 1932,
+      "completion_chars": 3876
+    },
+    {
+      "ts": "2026-11-12T05:56:25.417+00:00",
+      "role": "interview",
+      "step": "question:Users, Roles & Personas",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 14.743,
+      "prompt_chars": 4882,
+      "completion_chars": 418
+    },
+    {
+      "ts": "2026-11-12T05:57:36.850+00:00",
+      "role": "triage",
+      "step": "triage:Users, Roles & Personas",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 71.219,
+      "prompt_chars": 2147,
+      "completion_chars": 3759
+    },
+    {
+      "ts": "2026-11-12T05:58:10.882+00:00",
+      "role": "interview",
+      "step": "probe:Users, Roles & Personas",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 33.81,
+      "prompt_chars": 5800,
+      "completion_chars": 598
+    },
+    {
+      "ts": "2026-11-12T05:59:11.271+00:00",
+      "role": "interview",
+      "step": "question:Data & Integrations",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 60.31,
+      "prompt_chars": 5300,
+      "completion_chars": 320
+    },
+    {
+      "ts": "2026-11-12T06:01:04.541+00:00",
+      "role": "triage",
+      "step": "triage:Data & Integrations",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 113.039,
+      "prompt_chars": 2237,
+      "completion_chars": 4394
+    },
+    {
+      "ts": "2026-11-12T06:01:18.985+00:00",
+      "role": "interview",
+      "step": "probe:Data & Integrations",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 14.161,
+      "prompt_chars": 5750,
+      "completion_chars": 506
+    },
+    {
+      "ts": "2026-11-12T06:03:01.174+00:00",
+      "role": "triage",
+      "step": "triage:Non-Functional Requirements (performance, security, compliance, availability)",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 102.002,
+      "prompt_chars": 2591,
+      "completion_chars": 3851
+    },
+    {
+      "ts": "2026-11-12T06:03:08.546+00:00",
+      "role": "interview",
+      "step": "probe:Non-Functional Requirements (performance, security, compliance, availability)",
+      "model": "q2_0",
+      "method": "json_schema",
+      "attempts": 1,
+      "elapsed_seconds": 7.127,
+      "prompt_chars": 6277,
+      "completion_chars": 529
+    },
+    {
+      "ts": "2026-11-12T06:06:38.241+00:00",
+      "role": "triage",
+      "step": "triage:Non-Functional Requirements (performance, security, compliance, availability)",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 2,
+      "elapsed_seconds": 209.485,
+      "prompt_chars": 2801,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:07:28.952+00:00",
+      "role": "interview",
+      "step": "question:Objectives & KPIs",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 50.428,
+      "prompt_chars": 5895,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:08:20.441+00:00",
+      "role": "triage",
+      "step": "triage:Objectives & KPIs",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 51.259,
+      "prompt_chars": 2768,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:08:43.087+00:00",
+      "role": "interview",
+      "step": "probe:Objectives & KPIs",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 22.272,
+      "prompt_chars": 6334,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:09:55.552+00:00",
+      "role": "triage",
+      "step": "triage:Objectives & KPIs",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 72.254,
+      "prompt_chars": 3121,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:10:18.794+00:00",
+      "role": "interview",
+      "step": "question:Scope In/Out",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 22.873,
+      "prompt_chars": 6251,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:11:05.375+00:00",
+      "role": "triage",
+      "step": "triage:Scope In/Out",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 46.084,
+      "prompt_chars": 3174,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:11:57.678+00:00",
+      "role": "interview",
+      "step": "probe:Scope In/Out",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 51.83,
+      "prompt_chars": 6930,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:12:21.734+00:00",
+      "role": "interview",
+      "step": "question:Reporting & Analytics",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 23.781,
+      "prompt_chars": 6637,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:18:02.179+00:00",
+      "role": "triage",
+      "step": "triage:Reporting & Analytics",
+      "model": "q2_0",
+      "method": "prompt",
+      "attempts": 3,
+      "elapsed_seconds": 340.198,
+      "prompt_chars": 5033,
+      "completion_chars": 4953
+    },
+    {
+      "ts": "2026-11-12T06:18:54.692+00:00",
+      "role": "interview",
+      "step": "probe:Reporting & Analytics",
+      "model": "q2_0",
+      "method": "prompt",
+      "attempts": 1,
+      "elapsed_seconds": 51.988,
+      "prompt_chars": 7916,
+      "completion_chars": 556
+    },
+    {
+      "ts": "2026-11-12T06:20:06.382+00:00",
+      "role": "triage",
+      "step": "triage:Dependencies & Risks",
+      "model": "q2_0",
+      "method": "prompt",
+      "attempts": 1,
+      "elapsed_seconds": 71.494,
+      "prompt_chars": 5116,
+      "completion_chars": 1309
+    },
+    {
+      "ts": "2026-11-12T06:20:34.081+00:00",
+      "role": "interview",
+      "step": "probe:Dependencies & Risks",
+      "model": "q2_0",
+      "method": "prompt",
+      "attempts": 1,
+      "elapsed_seconds": 25.056,
+      "prompt_chars": 7909,
+      "completion_chars": 490
+    },
+    {
+      "ts": "2026-11-12T06:21:51.021+00:00",
+      "role": "interview",
+      "step": "gap_analysis",
+      "model": "q2_0",
+      "method": "prompt",
+      "attempts": 1,
+      "elapsed_seconds": 76.746,
+      "prompt_chars": 19966,
+      "completion_chars": 1357
+    },
+    {
+      "ts": "2026-11-12T06:29:25.829+00:00",
+      "role": "triage",
+      "step": "triage:Service catalog & pricing",
+      "model": "q2_0",
+      "method": "prompt",
+      "attempts": 1,
+      "elapsed_seconds": 94.085,
+      "prompt_chars": 5098,
+      "completion_chars": 2178
+    },
+    {
+      "ts": "2026-11-12T06:34:32.893+00:00",
+      "role": "triage",
+      "step": "triage:Order lifecycle & exceptions",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 3,
+      "elapsed_seconds": 306.496,
+      "prompt_chars": 3325,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:35:24.906+00:00",
+      "role": "interview",
+      "step": "gap_analysis",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 51.491,
+      "prompt_chars": 19142,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:36:18.812+00:00",
+      "role": "triage",
+      "step": "triage:Scope boundary",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 53.534,
+      "prompt_chars": 3288,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:38:09.977+00:00",
+      "role": "triage",
+      "step": "triage:Service and exception rules",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 110.491,
+      "prompt_chars": 3168,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:39:12.792+00:00",
+      "role": "triage",
+      "step": "triage:Delivery scope under budget",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 61.808,
+      "prompt_chars": 3239,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:40:15.463+00:00",
+      "role": "summary",
+      "step": "summary",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 61.767,
+      "prompt_chars": 36705,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:51:53.533+00:00",
+      "role": "critic",
+      "step": "review:critic",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 28.893,
+      "prompt_chars": 19921,
+      "completion_chars": 0
+    },
+    {
+      "ts": "2026-11-12T06:53:08.034+00:00",
+      "role": "triage",
+      "step": "triage:3. Functional Requirements",
+      "model": "q2_0",
+      "method": "function_calling",
+      "attempts": 1,
+      "elapsed_seconds": 74.023,
+      "prompt_chars": 3283,
+      "completion_chars": 0
+    }
+  ],
+  "timeout_evidence": {
+    "warning_events": 10,
+    "explicit_120s_rung_timeouts": 7,
+    "explicit_timeout_seconds": 840.0,
+    "triage_steps_with_retries": [
+      {
+        "step": "triage:Non-Functional Requirements (performance, security, compliance, availability)",
+        "attempts": 2,
+        "elapsed_seconds": 209.485
+      },
+      {
+        "step": "triage:Reporting & Analytics",
+        "attempts": 3,
+        "elapsed_seconds": 340.198
+      },
+      {
+        "step": "triage:Order lifecycle & exceptions",
+        "attempts": 3,
+        "elapsed_seconds": 306.496
+      }
+    ],
+    "retry_attempt_elapsed_seconds": 856.179,
+    "events": [
+      {
+        "ts": "2026-11-12T06:05:08.762+00:00",
+        "role": "triage",
+        "step": "triage:Non-Functional Requirements (performance, security, compliance, availability)",
+        "message": "json_schema rung timed out after 120.0 s — moving to the next rung instead of retrying a hung request"
+      },
+      {
+        "ts": "2026-11-12T06:14:21.980+00:00",
+        "role": "triage",
+        "step": "triage:Reporting & Analytics",
+        "message": "function_calling rung timed out after 120.0 s — moving to the next rung instead of retrying a hung request"
+      },
+      {
+        "ts": "2026-11-12T06:16:22.020+00:00",
+        "role": "triage",
+        "step": "triage:Reporting & Analytics",
+        "message": "json_schema rung timed out after 120.0 s — moving to the next rung instead of retrying a hung request"
+      },
+      {
+        "ts": "2026-11-12T06:23:51.379+00:00",
+        "role": "triage",
+        "step": "triage:Scope boundary",
+        "message": "prompt rung timed out after 120.0 s — moving to the next rung instead of retrying a hung request"
+      },
+      {
+        "ts": "2026-11-12T06:25:51.430+00:00",
+        "role": "triage",
+        "step": "triage:Scope boundary",
+        "message": "json_schema rung timed out after 120.0 s — moving to the next rung instead of retrying a hung request"
+      },
+      {
+        "ts": "2026-11-12T06:27:51.475+00:00",
+        "role": "triage",
+        "step": "triage:Scope boundary",
+        "message": "every rung timed out (3 attempt(s)) — the backend is unresponsive, not picky about the output method"
+      },
+      {
+        "ts": "2026-11-12T06:27:51.511+00:00",
+        "role": "triage",
+        "step": "triage:Scope boundary",
+        "message": "answer could not be structured — stored verbatim as a fact so nothing is lost"
+      },
+      {
+        "ts": "2026-11-12T06:31:26.401+00:00",
+        "role": "triage",
+        "step": "triage:Order lifecycle & exceptions",
+        "message": "prompt rung timed out after 120.0 s — moving to the next rung instead of retrying a hung request"
+      },
+      {
+        "ts": "2026-11-12T06:33:26.445+00:00",
+        "role": "triage",
+        "step": "triage:Order lifecycle & exceptions",
+        "message": "json_schema rung timed out after 120.0 s — moving to the next rung instead of retrying a hung request"
+      },
+      {
+        "ts": "2026-11-12T06:39:13.535+00:00",
+        "role": "",
+        "step": "clarify",
+        "message": "gap-round budget (2) exhausted — 1 remaining gap(s) recorded as open questions"
+      }
+    ]
+  },
+  "counter_semantics": {
+    "gateway_model_calls": "scripts/baseline_sample.py reads gateway.usage['calls']; src/ba_agent/models.py increments it on every successful structured call (lines 484, 651) and on every successful streamed text call (line 760). Only structured calls emit a model_call log event, so the 11-call gap is streamed text generation (spec/narrative), not lost data.",
+    "gateway_model_failures": "gateway.usage['failures'], incremented in src/ba_agent/models.py lines 434, 517, 682, 717, 757 (rung/attempt failures); failed attempts are not logged as model_call events.",
+    "gateway_model_seconds": "gateway.total_model_ms (models.py lines 485, 654, 787) — includes streamed text calls and retry attempts; hence 3492.19 s vs 2621.027 s in the 36 log events.",
+    "prompt_chars_gap": "gateway prompt_chars (236243) equals the sum over the 36 log events exactly; streamed text calls record completion chars only, which accounts for the 74313 - 38480 = 35833 completion-char gap.",
+    "exit_code": "scripts/baseline_sample.py returns 1 unless every run has phase == 'done' and no missing deliverables (line 377); exit code 1 reported by the Phase 0b monitoring run t_445fa304."
+  },
+  "engine_internal_metrics": {
+    "calls": 22.0,
+    "model_seconds": 1347.262,
+    "wall_seconds": 1350.818,
+    "by_phase": {
+      "interview": {
+        "calls": 7.0,
+        "model_seconds": 257.203,
+        "wall_seconds": 258.295,
+        "steps": 7
+      },
+      "clarify": {
+        "calls": 2.0,
+        "model_seconds": 128.237,
+        "wall_seconds": 129.102,
+        "steps": 7
+      },
+      "summary": {
+        "calls": 0.0,
+        "model_seconds": 0.0,
+        "wall_seconds": 0.077,
+        "steps": 1
+      },
+      "approval": {
+        "calls": 1.0,
+        "model_seconds": 61.767,
+        "wall_seconds": 62.06399999999999,
+        "steps": 2
+      },
+      "review": {
+        "calls": 12.0,
+        "model_seconds": 900.0550000000001,
+        "wall_seconds": 901.2800000000001,
+        "steps": 4
+      }
+    },
+    "questions": 22.0
+  },
+  "engine_internal_metrics_caveat": "state.metrics in the session DB records only 22 calls / 1347.262 model s / 1350.818 wall s (interview 7, clarify 2, summary 0, approval 1, review 12); it does not cover triage/plan/critic and disagrees with the gateway counters. Reported as recorded, not reconciled.",
+  "out_of_scope_artifacts": {
+    "third_live_attempt": {
+      "path": "e2e_outputs/v2-baseline-live3/state/ba_agent.db",
+      "session_id": "ba-20261112-061954-1f6124",
+      "phase": "review",
+      "status": "waiting_user",
+      "awaiting": "answer",
+      "first_event": "2026-11-12T06:19:54.125+00:00",
+      "last_event": "2026-11-12T07:18:31+00:00",
+      "model_call_log_events": 44,
+      "model_call_log_elapsed_seconds": 2645.746,
+      "warning_events": 13,
+      "outputs_dir": "e2e_outputs/v2-baseline-live3/outputs/ba-20261112-061954-1f6124 (contains only functional_specification.md, 45596 bytes at the time of this extraction)",
+      "note": "Card t_e382e90a ran a third live attempt (120-minute deadline) concurrently with this extraction; its process was still writing to the state DB when this file was generated. It has no metrics JSON and 5 of 6 deliverables missing, so it is not part of this baseline; re-check it before citing it."
+    },
+    "run1_discarded": {
+      "path": "docs/redesign/v2/live/baseline_metrics-run1-discarded.json",
+      "session_id": "ba-20261112-043910-01d77b",
+      "wall_seconds": 3653.69,
+      "model_calls": 51,
+      "model_failures": 12,
+      "note": "Also invalid (phase=review, 5 deliverables missing); kept only as evidence that both attempts exceeded the 3600 s deadline."
+    }
+  },
+  "not_measured": [
+    "PDF page count (no PDF produced)",
+    "QA verdict (no metadata.json / pdf_qa.json)",
+    "Per-call token usage (gateway records chars only)",
+    "11 gateway calls not emitted as model_call log events (role/step/method unknown for them)",
+    "Phase-by-phase wall time (engine state metrics only covers 22 calls / 1350.818 s and disagrees with the gateway counters)"
+  ],
+  "reference_v1": {
+    "session_id": "sess-demo-washloop",
+    "wall_duration_s": 2696,
+    "event_count": 115,
+    "agent_messages": 93,
+    "stakeholder_answers": 18,
+    "source": "TFM_BA_GPT/examples/sample_session/replay/meta.json"
+  },
+  "lesson": "Both live attempts (run 1: 3653.69 s, run 2: 3869.05 s) exceeded the 60-minute deadline; a valid live baseline needs a deadline above ~4000 s."
+}

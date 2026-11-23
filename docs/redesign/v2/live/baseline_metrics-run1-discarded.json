@@ -1,0 +1,493 @@
+{
+  "generated_at": "2026-11-12T05:40:04.656561+00:00",
+  "mode": "live",
+  "pdf_engine": "typst",
+  "typst_available": true,
+  "sample_goal": "I want to launch \"WashLoop\", a laundry service shop app. The shop collects laundry from customers (same-day or next-day pickup), washes, folds, dry-cleans and irons it, and customers collect at the shop - home return delivery is out of scope for v1. We need a full functional specification: the end-to-end process flow, use cases, functional and non-functional requirements, roles, glossary, integrations (Stripe, Apple/Google Pay, Twilio SMS/email, our POS API for inventory and pricing), KPIs and a process diagram. Native iOS and Android apps plus a lightweight web admin portal. Budget is $15k-$18k over 12 weeks, around 200 active customers per week.",
+  "runs": [
+    {
+      "label": "brief mode",
+      "session_id": "ba-20261112-043910-01d77b",
+      "wall_seconds": 3653.69,
+      "model_calls": 51,
+      "model_failures": 12,
+      "model_seconds": 3268.85,
+      "prompt_chars": 218612,
+      "completion_chars": 48682,
+      "total_chars": 267294,
+      "estimated_tokens": 66824,
+      "events": {
+        "step_start": 31,
+        "log": 42,
+        "session": 1,
+        "step_end": 31,
+        "warning": 14,
+        "question": 24,
+        "answer": 23,
+        "ledger": 23,
+        "review": 4,
+        "spec": 16,
+        "approval": 2,
+        "artifact": 7
+      },
+      "questions": 24,
+      "answers": 23,
+      "approvals": 2,
+      "ledger": {
+        "fact": 86,
+        "assumption": 87,
+        "requirement": 64,
+        "risk": 90,
+        "open_question": 24,
+        "decision": 30
+      },
+      "total_ledger_items": 381,
+      "spec_chars": 44116,
+      "pdf_pages": 0,
+      "diagrams": 0,
+      "deliverables": [
+        "functional_specification.md"
+      ],
+      "deliverable_bytes": 44256,
+      "missing_deliverables": [
+        "deliverable.html",
+        "functional_specification.pdf",
+        "interview.jsonl",
+        "metadata.json",
+        "requirements_summary.md"
+      ],
+      "phase_metrics": {},
+      "qa_ok": null,
+      "phase": "review",
+      "status": "waiting_user"
+    }
+  ],
+  "reference_v1": {
+    "session_id": "sess-demo-washloop",
+    "wall_duration_s": 2696,
+    "event_count": 115,
+    "agent_messages": 93,
+    "stakeholder_answers": 18,
+    "source": "TFM_BA_GPT/examples/sample_session/replay/meta.json"
+  },
+  "valid_reference": false,
+  "invalid_reason": "Run exceeded the 60-minute deadline and ended at phase=review/status=waiting_user; five required deliverables are missing.",
+  "terminal_state": {
+    "phase": "review",
+    "status": "waiting_user",
+    "awaiting": "answer",
+    "updated_at": "2026-11-12T05:40:04+00:00"
+  },
+  "model_call_log": {
+    "event_count": 42,
+    "role_breakdown": {
+      "critic": {
+        "count": 2,
+        "elapsed_seconds": 77.968
+      },
+      "interview": {
+        "count": 16,
+        "elapsed_seconds": 727.076
+      },
+      "plan": {
+        "count": 1,
+        "elapsed_seconds": 51.724
+      },
+      "triage": {
+        "count": 23,
+        "elapsed_seconds": 1851.202
+      }
+    },
+    "calls": [
+      {
+        "role": "plan",
+        "step": "plan",
+        "model": "q2_0",
+        "method": "json_schema",
+        "elapsed_seconds": 51.724,
+        "prompt_chars": 2176,
+        "completion_chars": 3959
+      },
+      {
+        "role": "interview",
+        "step": "question:Objectives & KPIs",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 132.545,
+        "prompt_chars": 3551,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Objectives & KPIs",
+        "model": "q2_0",
+        "method": "prompt",
+        "elapsed_seconds": 285.026,
+        "prompt_chars": 3469,
+        "completion_chars": 4713
+      },
+      {
+        "role": "interview",
+        "step": "probe:Objectives & KPIs",
+        "model": "q2_0",
+        "method": "prompt",
+        "elapsed_seconds": 82.435,
+        "prompt_chars": 5928,
+        "completion_chars": 408
+      },
+      {
+        "role": "triage",
+        "step": "triage:Scope In/Out",
+        "model": "q2_0",
+        "method": "json_schema",
+        "elapsed_seconds": 191.854,
+        "prompt_chars": 1877,
+        "completion_chars": 1778
+      },
+      {
+        "role": "interview",
+        "step": "probe:Scope In/Out",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 136.514,
+        "prompt_chars": 5231,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Users, Roles & Personas",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 47.22,
+        "prompt_chars": 1952,
+        "completion_chars": 0
+      },
+      {
+        "role": "interview",
+        "step": "probe:Users, Roles & Personas",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 31.647,
+        "prompt_chars": 5622,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Users, Roles & Personas",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 48.191,
+        "prompt_chars": 2152,
+        "completion_chars": 0
+      },
+      {
+        "role": "interview",
+        "step": "question:Business Processes",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 38.626,
+        "prompt_chars": 5481,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Business Processes",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 59.034,
+        "prompt_chars": 2063,
+        "completion_chars": 0
+      },
+      {
+        "role": "interview",
+        "step": "probe:Business Processes",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 100.04,
+        "prompt_chars": 6230,
+        "completion_chars": 0
+      },
+      {
+        "role": "interview",
+        "step": "question:Data & Integrations",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 15.189,
+        "prompt_chars": 5850,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Data & Integrations",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 21.271,
+        "prompt_chars": 2147,
+        "completion_chars": 0
+      },
+      {
+        "role": "interview",
+        "step": "probe:Data & Integrations",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 13.074,
+        "prompt_chars": 6331,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Data & Integrations",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 9.85,
+        "prompt_chars": 2267,
+        "completion_chars": 0
+      },
+      {
+        "role": "interview",
+        "step": "question:Non-Functional Requirements",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 11.934,
+        "prompt_chars": 6312,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Non-Functional Requirements",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 17.002,
+        "prompt_chars": 2161,
+        "completion_chars": 0
+      },
+      {
+        "role": "interview",
+        "step": "probe:Non-Functional Requirements",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 7.214,
+        "prompt_chars": 6768,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Non-Functional Requirements",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 26.18,
+        "prompt_chars": 2308,
+        "completion_chars": 0
+      },
+      {
+        "role": "interview",
+        "step": "question:Reporting & Analytics",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 10.918,
+        "prompt_chars": 6646,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Reporting & Analytics",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 50.194,
+        "prompt_chars": 2470,
+        "completion_chars": 0
+      },
+      {
+        "role": "interview",
+        "step": "probe:Reporting & Analytics",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 9.281,
+        "prompt_chars": 7169,
+        "completion_chars": 0
+      },
+      {
+        "role": "interview",
+        "step": "question:Constraints & Assumptions",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 10.789,
+        "prompt_chars": 7014,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Constraints & Assumptions",
+        "model": "q2_0",
+        "method": "json_schema",
+        "elapsed_seconds": 159.694,
+        "prompt_chars": 2694,
+        "completion_chars": 4419
+      },
+      {
+        "role": "interview",
+        "step": "probe:Constraints & Assumptions",
+        "model": "q2_0",
+        "method": "json_schema",
+        "elapsed_seconds": 43.226,
+        "prompt_chars": 7308,
+        "completion_chars": 540
+      },
+      {
+        "role": "interview",
+        "step": "gap_analysis",
+        "model": "q2_0",
+        "method": "json_schema",
+        "elapsed_seconds": 30.295,
+        "prompt_chars": 13849,
+        "completion_chars": 1080
+      },
+      {
+        "role": "triage",
+        "step": "triage:Scope boundary",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 182.324,
+        "prompt_chars": 3022,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Service catalog and pricing",
+        "model": "q2_0",
+        "method": "json_schema",
+        "elapsed_seconds": 147.77,
+        "prompt_chars": 2998,
+        "completion_chars": 2208
+      },
+      {
+        "role": "triage",
+        "step": "triage:Payment methods",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 170.054,
+        "prompt_chars": 2995,
+        "completion_chars": 0
+      },
+      {
+        "role": "interview",
+        "step": "gap_analysis",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 53.349,
+        "prompt_chars": 15417,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Scope boundary",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 56.838,
+        "prompt_chars": 3098,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Payment & refunds",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 67.342,
+        "prompt_chars": 3075,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Roles & permissions",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 45.56,
+        "prompt_chars": 3120,
+        "completion_chars": 0
+      },
+      {
+        "role": "critic",
+        "step": "review:critic",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 45.433,
+        "prompt_chars": 19596,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Specification review",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 58.95,
+        "prompt_chars": 3080,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Specification review",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 34.514,
+        "prompt_chars": 3047,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Specification review",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 49.415,
+        "prompt_chars": 3131,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Specification review",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 37.866,
+        "prompt_chars": 3040,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Specification review",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 50.529,
+        "prompt_chars": 3065,
+        "completion_chars": 0
+      },
+      {
+        "role": "triage",
+        "step": "triage:Specification review",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 34.524,
+        "prompt_chars": 3108,
+        "completion_chars": 0
+      },
+      {
+        "role": "critic",
+        "step": "review:critic",
+        "model": "q2_0",
+        "method": "function_calling",
+        "elapsed_seconds": 32.535,
+        "prompt_chars": 19794,
+        "completion_chars": 0
+      }
+    ]
+  },
+  "output_files": {
+    "functional_specification.md": 44256
+  },
+  "measurements": {
+    "requirements": 64,
+    "diagrams": 0,
+    "pdf_pages": null,
+    "pdf_pages_status": "not measured; PDF was not generated",
+    "qa_verdict": null,
+    "qa_verdict_status": "not measured; final QA was not reached"
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "generated_at": "2026-11-11T22:02:31.367871+00:00",
+  "mode": "live",
+  "pdf_engine": "typst",
+  "typst_available": true,
+  "sample_goal": "I want to launch \"WashLoop\", a laundry service shop app. The shop collects laundry from customers (same-day or next-day pickup), washes, folds, dry-cleans and irons it, and customers collect at the shop - home return delivery is out of scope for v1. We need a full functional specification: the end-to-end process flow, use cases, functional and non-functional requirements, roles, glossary, integrations (Stripe, Apple/Google Pay, Twilio SMS/email, our POS API for inventory and pricing), KPIs and a process diagram. Native iOS and Android apps plus a lightweight web admin portal. Budget is $15k-$18k over 12 weeks, around 200 active customers per week.",
+  "runs": [
+    {
+      "label": "brief mode",
+      "session_id": "ba-20261111-213618-5953a5",
+      "wall_seconds": 1571.47,
+      "model_calls": 45,
+      "model_failures": 5,
+      "model_seconds": 1558.12,
+      "prompt_chars": 210406,
+      "completion_chars": 56100,
+      "total_chars": 266506,
+      "estimated_tokens": 66626,
+      "events": {
+        "step_start": 19,
+        "log": 36,
+        "session": 1,
+        "step_end": 19,
+        "question": 17,
+        "answer": 16,
+        "ledger": 16,
+        "warning": 6,
+        "review": 3,
+        "spec": 10,
+        "approval": 2,
+        "artifact": 1
+      },
+      "questions": 17,
+      "answers": 16,
+      "approvals": 2,
+      "ledger": {
+        "fact": 68,
+        "assumption": 66,
+        "requirement": 50,
+        "risk": 58,
+        "decision": 34,
+        "open_question": 17
+      },
+      "total_ledger_items": 293,
+      "spec_chars": 41486,
+      "pdf_pages": 0,
+      "diagrams": 0,
+      "deliverables": [
+        "functional_specification.md"
+      ],
+      "deliverable_bytes": 41604,
+      "missing_deliverables": [
+        "deliverable.html",
+        "functional_specification.pdf",
+        "interview.jsonl",
+        "metadata.json",
+        "requirements_summary.md"
+      ],
+      "phase_metrics": {},
+      "qa_ok": null,
+      "phase": "review",
+      "status": "waiting_user"
+    }
+  ],
+  "reference_v1": {
+    "session_id": "sess-demo-washloop",
+    "wall_duration_s": 2696,
+    "event_count": 115,
+    "agent_messages": 93,
+    "stakeholder_answers": 18,
+    "source": "TFM_BA_GPT/examples/sample_session/replay/meta.json"
+  }
+}

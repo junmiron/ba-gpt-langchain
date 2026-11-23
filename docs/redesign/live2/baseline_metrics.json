@@ -1,0 +1,125 @@
+{
+  "generated_at": "2026-11-11T23:03:06.374752+00:00",
+  "mode": "live",
+  "pdf_engine": "typst",
+  "typst_available": true,
+  "sample_goal": "I want to launch \"WashLoop\", a laundry service shop app. The shop collects laundry from customers (same-day or next-day pickup), washes, folds, dry-cleans and irons it, and customers collect at the shop - home return delivery is out of scope for v1. We need a full functional specification: the end-to-end process flow, use cases, functional and non-functional requirements, roles, glossary, integrations (Stripe, Apple/Google Pay, Twilio SMS/email, our POS API for inventory and pricing), KPIs and a process diagram. Native iOS and Android apps plus a lightweight web admin portal. Budget is $15k-$18k over 12 weeks, around 200 active customers per week.",
+  "runs": [
+    {
+      "label": "brief mode",
+      "session_id": "ba-20261111-221203-9d2910",
+      "wall_seconds": 3061.61,
+      "model_calls": 63,
+      "model_failures": 4,
+      "model_seconds": 3031.37,
+      "prompt_chars": 282200,
+      "completion_chars": 119598,
+      "total_chars": 401798,
+      "estimated_tokens": 100450,
+      "events": {
+        "step_start": 34,
+        "log": 45,
+        "session": 2,
+        "step_end": 34,
+        "question": 22,
+        "answer": 22,
+        "ledger": 22,
+        "review": 5,
+        "warning": 6,
+        "spec": 26,
+        "approval": 2,
+        "artifact": 19,
+        "diagram": 4
+      },
+      "questions": 22,
+      "answers": 22,
+      "approvals": 2,
+      "ledger": {
+        "fact": 69,
+        "assumption": 96,
+        "requirement": 84,
+        "risk": 99,
+        "decision": 39,
+        "open_question": 23
+      },
+      "total_ledger_items": 410,
+      "spec_chars": 46302,
+      "pdf_pages": 26,
+      "diagrams": 4,
+      "deliverables": [
+        "deliverable.html",
+        "functional_specification.md",
+        "functional_specification.pdf",
+        "functional_specification.typ",
+        "interview.jsonl",
+        "metadata.json",
+        "pdf_qa.json",
+        "process_diagram.mmd",
+        "process_diagram_1.mmd",
+        "process_diagram_1.svg",
+        "process_diagram_1_band_1.svg",
+        "process_diagram_1_band_2.svg",
+        "process_diagram_2.mmd",
+        "process_diagram_2.svg",
+        "requirements_summary.md"
+      ],
+      "deliverable_bytes": 2049033,
+      "missing_deliverables": [],
+      "phase_metrics": {
+        "interview": {
+          "calls": 6.0,
+          "model_seconds": 82.868,
+          "wall_seconds": 84.958,
+          "steps": 6
+        },
+        "clarify": {
+          "calls": 2.0,
+          "model_seconds": 83.242,
+          "wall_seconds": 84.01400000000001,
+          "steps": 7
+        },
+        "summary": {
+          "calls": 0.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.065,
+          "steps": 1
+        },
+        "approval": {
+          "calls": 1.0,
+          "model_seconds": 43.762,
+          "wall_seconds": 44.071000000000005,
+          "steps": 2
+        },
+        "review": {
+          "calls": 20.0,
+          "model_seconds": 1201.332,
+          "wall_seconds": 1206.2010000000002,
+          "steps": 15
+        },
+        "diagram": {
+          "calls": 1.0,
+          "model_seconds": 52.388,
+          "wall_seconds": 52.572,
+          "steps": 1
+        },
+        "deliver": {
+          "calls": 3.0,
+          "model_seconds": 141.327,
+          "wall_seconds": 144.274,
+          "steps": 1
+        }
+      },
+      "qa_ok": true,
+      "phase": "done",
+      "status": "done"
+    }
+  ],
+  "reference_v1": {
+    "session_id": "sess-demo-washloop",
+    "wall_duration_s": 2696,
+    "event_count": 115,
+    "agent_messages": 93,
+    "stakeholder_answers": 18,
+    "source": "TFM_BA_GPT/examples/sample_session/replay/meta.json"
+  }
+}
