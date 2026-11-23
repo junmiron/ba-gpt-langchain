@@ -50,7 +50,13 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
         if not description and not title:
             continue
         body = description or title
-        if state.has_similar(body):
+        criteria = [" ".join(a.split()) for a in draft.acceptance_criteria if a and a.strip()]
+        restated = state.find_similar(body, title, draft.category)
+        if restated is not None:
+            # Not a second ledger row, and not a discard either: the restatement refines the row it repeats.
+            # `Broker claim submission` and `Broker claim submission with attachments` arrived as FR-004 and FR-011
+            # from two subjects, and dropping the later one would have dropped the attachment criteria with it.
+            restated.absorb(title=title or body[:60], acceptance=criteria)
             continue
         item = LedgerItem(
             id=state.new_requirement_id(draft.category),
@@ -59,7 +65,7 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
             body=body,
             category=draft.category,
             priority=draft.priority,
-            acceptance=[" ".join(a.split()) for a in draft.acceptance_criteria if a and a.strip()],
+            acceptance=criteria,
             subject=subject_name,
             source_q=q_index,
         )

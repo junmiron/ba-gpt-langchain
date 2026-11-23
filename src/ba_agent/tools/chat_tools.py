@@ -14,7 +14,7 @@ from typing import Any
 from langchain_core.tools import tool
 
 from ..retriever import document_citation
-from ..schemas import LedgerItem, LedgerKind, SessionState
+from ..schemas import LedgerItem, LedgerKind, RequirementCategory, SessionState
 from .sandbox import Sandbox
 
 
@@ -29,6 +29,32 @@ class ChatContext:
     #: ``langchain-core`` Runnable over the same index (Phase 1.1); falls back to ``knowledge`` if unset.
     retriever: Any = None
     store: Any = None
+
+
+#: Category words a chat model will plausibly write for a requirement row.
+_REQUIREMENT_CATEGORIES = {
+    "functional": RequirementCategory.FUNCTIONAL,
+    "nonfunctional": RequirementCategory.NON_FUNCTIONAL,
+    "non_functional": RequirementCategory.NON_FUNCTIONAL,
+    "non-functional": RequirementCategory.NON_FUNCTIONAL,
+    "integration": RequirementCategory.INTEGRATION,
+    "integrations": RequirementCategory.INTEGRATION,
+    "data": RequirementCategory.DATA,
+    "reporting": RequirementCategory.REPORTING,
+    "report": RequirementCategory.REPORTING,
+}
+
+
+def _requirement_category(word: str) -> RequirementCategory:
+    """Map a chat model's category word onto the enum; anything unknown reads as functional.
+
+    A requirement row with no category is a row no register prints: section 3's capability tables take functional
+    rows, section 4's quality tables take non-functional and data rows, section 11 takes integration rows. The row
+    still reaches Appendix A, so the document carries an id it never uses — the traceability lint reports it every
+    time a stakeholder note is recorded from chat without a category.
+    """
+    key = str(word or "").strip().lower().replace(" ", "_")
+    return _REQUIREMENT_CATEGORIES.get(key, RequirementCategory.FUNCTIONAL)
 
 
 def build_chat_tools(ctx: ChatContext) -> list[Any]:
@@ -96,8 +122,13 @@ def build_chat_tools(ctx: ChatContext) -> list[Any]:
             return f"Could not read '{safe_name}' ({exc}). Available artefacts: {available}"
 
     @tool
-    async def add_ledger_note(kind: str, title: str, body: str) -> str:
-        """Record something the stakeholder just decided. kind: fact | requirement | risk | constraint | assumption | decision."""
+    async def add_ledger_note(kind: str, title: str, body: str, category: str = "functional") -> str:
+        """Record something the stakeholder just decided.
+
+        kind: fact | requirement | risk | constraint | assumption | decision. When kind is requirement, also pass
+        category: functional | non_functional | integration | data | reporting — a requirement with no category is
+        printed nowhere but the appendix.
+        """
         allowed: dict[str, LedgerKind] = {
             "fact": "fact",
             "requirement": "requirement",
@@ -112,13 +143,31 @@ def build_chat_tools(ctx: ChatContext) -> list[Any]:
             return f"Invalid kind '{kind}'. Use one of: {', '.join(sorted(allowed))}."
 
         def apply(state: SessionState) -> str:
+            if normalised == "requirement":
+                row_category = _requirement_category(category)
+                restated = state.find_similar(body.strip(), title.strip(), row_category)
+                if restated is not None:
+                    restated.absorb(title=title.strip())
+                    return (
+                        f"Refined {restated.id} ({restated.title or restated.body[:60]}) — this note restates a "
+                        "requirement already in the ledger, so it did not become a second row."
+                    )
+            else:
+                row_category = None
             item_id = (
-                state.new_requirement_id()
+                state.new_requirement_id(row_category)
                 if normalised == "requirement"
                 else f"{normalised.upper()}-{len(state.ledger) + 1}"
             )
             state.ledger.append(
-                LedgerItem(id=item_id, kind=allowed[normalised], title=title.strip(), body=body.strip(), subject="chat")
+                LedgerItem(
+                    id=item_id,
+                    kind=allowed[normalised],
+                    title=title.strip(),
+                    body=body.strip(),
+                    category=row_category,
+                    subject="chat",
+                )
             )
             return f"Recorded {item_id} ({normalised}): {title.strip() or body.strip()[:60]}"
 

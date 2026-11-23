@@ -143,6 +143,24 @@ What the live run exposed, in the order that needs fixing:
    produced it. Tests: `test_a_row_the_assembler_prints_with_its_id_is_not_reported_untraceable`,
    `test_a_drafted_quality_subsection_still_registers_the_rows_it_omitted`, and
    `test_lint_requires_traceability_and_acceptance_criteria` retargeted onto a row with no quality wording at all.
+6. **Duplicate rows in the ledger, and a chat row no register prints.** The same interview fact reached the ledger
+   twice from two different subjects — `Policy number validation on claim open` (`INT-014`) and
+   `Policy number validation on claim open via REST` (`INT-021`), and likewise `FR-004`/`FR-011` and
+   `INT-015`/`INT-022` — because the near-duplicate guard compared only bodies. The twins restate the verb
+   (*validate against the REST API* versus *call the system over REST*) while their titles differ by three words, and
+   the guard never looked at titles for a row that has a body. A restatement inside one category now refines the row
+   it repeats — the fuller title is adopted, acceptance criteria are unioned — instead of becoming a second row; across
+   categories the body rule stands, so a rate limit recorded both as an integration constraint and as a
+   non-functional target keeps its place in both registers. Replaying the live session's 41 requirement rows through
+   the guard keeps 38 and grows `FR-004` from one acceptance criterion to three, so the attachments requirement that
+   arrived as `FR-011` survives the deduplication rather than being dropped. Separately, the chat tool
+   `add_ledger_note` wrote requirement rows with no category, and no register prints an uncategorised row: the id
+   appeared in Appendix A and nowhere it was used, so every session with a chat-captured requirement carried an
+   untraceable row. It takes a category now (`FR-`/`NFR-`/`INT-`/`DAT-`/`REP-` ids) and applies the same guard.
+   Tests: `test_a_restated_requirement_refines_the_row_it_repeats_instead_of_joining_the_ledger`,
+   `test_the_same_rule_recorded_under_two_categories_stays_two_rows`,
+   `test_a_chat_requirement_that_restates_a_ledger_row_refines_it_instead_of_doubling`,
+   `test_a_chat_requirement_carries_a_category_so_a_register_prints_it`.
 
 ## Remaining gaps (not part of this change)
 

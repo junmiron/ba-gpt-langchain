@@ -263,6 +263,62 @@ async def test_add_ledger_note_persists_a_requirement_with_a_real_requirement_id
 
 
 @pytest.mark.asyncio
+async def test_a_chat_requirement_carries_a_category_so_a_register_prints_it(tmp_path: Path) -> None:
+    """A chat requirement lands in a register, not only in the appendix.
+
+    Uncategorised rows are invisible to section 3's capability tables, section 4's quality tables and section 11's
+    integration register, so the assembled document carried the id in Appendix A and nowhere it was used — and the
+    traceability lint reported it on every session where a note had been recorded from chat.
+    """
+    from ba_agent.spec import lint_spec
+
+    ctx = make_context(tmp_path)
+    tool = tools_by_name(ctx)["add_ledger_note"]
+    await tool.ainvoke(
+        {
+            "kind": "requirement",
+            "title": "Claim export to CSV",
+            "body": "The system shall export every claim to a CSV file.",
+            "category": "functional",
+        }
+    )
+    await tool.ainvoke(
+        {
+            "kind": "Requirement",
+            "title": "Policy lookup throttling",
+            "body": "The system shall keep policy lookups within 10 requests per second.",
+            "category": "integration",
+        }
+    )
+
+    rows = [item for item in ctx.get_state().ledger if item.kind == "requirement"]
+    assert [row.id.split("-")[0] for row in rows] == ["FR", "INT"], [row.as_line() for row in rows]
+    codes = {finding.code for finding in lint_spec(ctx.get_state())}
+    assert "untraceable_requirements" not in codes, codes
+
+
+@pytest.mark.asyncio
+async def test_a_chat_requirement_that_restates_a_ledger_row_refines_it_instead_of_doubling(tmp_path: Path) -> None:
+    """The chat lane writes the same ledger the interview does, so it needs the same near-duplicate guard."""
+    ctx = make_context(tmp_path)
+    tool = tools_by_name(ctx)["add_ledger_note"]
+    await tool.ainvoke(
+        {"kind": "requirement", "title": "Claim export to CSV", "body": "The system shall export every claim to CSV."}
+    )
+    out = await tool.ainvoke(
+        {
+            "kind": "requirement",
+            "title": "Claim export to CSV",
+            "body": "The stakeholder wants all of the claims available in a CSV export.",
+        }
+    )
+
+    rows = [item for item in ctx.get_state().ledger if item.kind == "requirement"]
+    assert len(rows) == 1, [row.as_line() for row in rows]
+    assert "Refined" in out, out
+
+
+@pytest.mark.asyncio
 async def test_add_ledger_note_ids_do_not_collide_across_kinds(tmp_path: Path) -> None:
     ctx = make_context(tmp_path)
     tool = tools_by_name(ctx)["add_ledger_note"]

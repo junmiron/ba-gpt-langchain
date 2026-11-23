@@ -574,6 +574,105 @@ def test_merge_triage_stores_risk_severity_and_constraint_rows():
     assert constraint.constraint_type == "Budget" and constraint.source_q == 4, constraint
 
 
+def test_a_restated_requirement_refines_the_row_it_repeats_instead_of_joining_the_ledger():
+    """A later subject that re-asks a covered requirement grows the existing row; it does not create a twin.
+
+    The live ledger carried `Policy number validation on claim open` as INT-014 (subject: Data & Integrations) and
+    `Policy number validation on claim open via REST` as INT-021 (subject: Policy-system integration failure
+    handling). The bodies were rephrased around the same verb — *validate against the REST API* versus *call the
+    system over REST* — so the body comparison let the pair through, and the client read the same integration rule
+    twice. The restatement's title and acceptance criteria are the useful part, so they fold into the first row.
+    """
+    from ba_agent.roles.analysis import merge_triage
+    from ba_agent.schemas import RequirementDraft, TriageResult
+
+    state = SessionState(session_id="s-fold", brief="brief")
+    merge_triage(
+        state,
+        TriageResult(
+            requirements=[
+                RequirementDraft(
+                    title="Policy number validation on claim open",
+                    description="The system shall validate the broker's policy number against the existing "
+                    "policy system REST API when a claim is opened.",
+                    category=RequirementCategory.INTEGRATION,
+                    acceptance_criteria=["Opening a claim triggers a policy-system REST API validation call."],
+                )
+            ]
+        ),
+        subject_name="Data & Integrations",
+        q_index=7,
+    )
+    added = merge_triage(
+        state,
+        TriageResult(
+            requirements=[
+                RequirementDraft(
+                    title="Policy number validation on claim open via REST",
+                    description="The system shall call the existing policy system over REST to validate the "
+                    "broker's policy number when a claim is opened.",
+                    category=RequirementCategory.INTEGRATION,
+                    acceptance_criteria=[
+                        "Opening a claim triggers a REST policy-number validation request to the existing policy "
+                        "system."
+                    ],
+                )
+            ]
+        ),
+        subject_name="Policy-system integration failure handling",
+        q_index=14,
+    )
+
+    rows = state.requirements()
+    assert len(rows) == 1, [row.as_line() for row in rows]
+    assert added == [], added
+    assert rows[0].title == "Policy number validation on claim open via REST", rows[0]
+    assert len(rows[0].acceptance) == 2, rows[0]
+
+
+def test_the_same_rule_recorded_under_two_categories_stays_two_rows():
+    """The title guard is scoped to one category: a rate limit belongs in the integration and the quality register."""
+    from ba_agent.roles.analysis import merge_triage
+    from ba_agent.schemas import RequirementDraft, TriageResult
+
+    state = SessionState(session_id="s-two-cats", brief="brief")
+    merge_triage(
+        state,
+        TriageResult(
+            requirements=[
+                RequirementDraft(
+                    title="Policy API rate limit compliance",
+                    description="The system shall keep its request rate to the policy API within the published cap.",
+                    category=RequirementCategory.NON_FUNCTIONAL,
+                    acceptance_criteria=["Measured request rate never exceeds the published cap."],
+                )
+            ]
+        ),
+        subject_name="Non-functional targets",
+        q_index=8,
+    )
+    merge_triage(
+        state,
+        TriageResult(
+            requirements=[
+                RequirementDraft(
+                    title="Policy API rate limit compliance at 10 rps",
+                    description="Requests to the policy API are throttled client-side to a sustained 10 requests "
+                    "per second per client.",
+                    category=RequirementCategory.INTEGRATION,
+                    acceptance_criteria=["A client never sends more than 10 policy API requests per second."],
+                )
+            ]
+        ),
+        subject_name="Data & Integrations",
+        q_index=9,
+    )
+
+    rows = state.requirements()
+    assert len(rows) == 2, [row.as_line() for row in rows]
+    assert {getattr(row.category, "value", None) for row in rows} == {"non_functional", "integration"}, rows
+
+
 def test_triage_still_accepts_risks_written_as_plain_strings():
     from ba_agent.schemas import TriageResult
 

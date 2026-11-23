@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from enum import Enum, StrEnum
@@ -83,6 +83,15 @@ def match_canonical(value: Any, options: tuple[str, ...], default: str) -> str:
 #: Two ledger entries are duplicates only when both the character ratio and the word overlap clear this bar.
 #: The ratio alone is not enough: "The system shall provide invoice export" and "...claim export" score 0.87.
 NEAR_DUPLICATE_RATIO = 0.85
+
+
+def _row_category(category: RequirementCategory | None) -> str:
+    """One comparable spelling of a row's category.
+
+    Uncategorised rows (a note recorded from chat has no category yet) compare equal to each other, so a stakeholder
+    restating a requirement in conversation refines the existing row instead of adding a second one.
+    """
+    return category.value if category is not None else ""
 
 
 def _is_near_duplicate(a: str, b: str) -> bool:
@@ -707,6 +716,27 @@ class LedgerItem(BaseModel):
     source_q: int | None = None
     created_at: str = Field(default_factory=utcnow)
 
+    def absorb(self, *, title: str = "", acceptance: Sequence[str] = ()) -> None:
+        """Fold a restatement of this row into it, instead of letting the ledger grow a second row.
+
+        A later interview subject re-states a requirement it has already covered — `Policy number validation on
+        claim open via REST` against `Policy number validation on claim open`, from two different subjects — and the
+        useful part of the restatement is its title and its acceptance criteria. The body stays as first captured:
+        it is the sentence the requirement was written from, and a longer paraphrase is not automatically the more
+        accurate one.
+        """
+        incoming, current = _normalise(title), _normalise(self.title)
+        if len(incoming) >= 12 and len(incoming) > len(current) and current and current in incoming:
+            self.title = title
+        for criterion in acceptance:
+            clean = " ".join((criterion or "").split())
+            if not clean:
+                continue
+            needle = _normalise(clean)
+            if any(_is_near_duplicate(needle, _normalise(existing)) for existing in self.acceptance):
+                continue
+            self.acceptance.append(clean)
+
     def as_line(self) -> str:
         prefix = {
             "requirement": self.id,
@@ -887,12 +917,35 @@ class SessionState(BaseModel):
         self.requirement_seq = number
         return f"{prefix}-{number:03d}"
 
-    def has_similar(self, text: str) -> bool:
-        """Cheap near-duplicate guard so repeated answers do not bloat the ledger."""
+    def find_similar(self, text: str, title: str = "", category: RequirementCategory | None = None) -> LedgerItem | None:
+        """Cheap near-duplicate guard so repeated answers do not bloat the ledger.
+
+        `title` and `category` sharpen the guard for requirement rows. A later interview subject re-states a row it
+        has already covered — the live ledger gained `Policy number validation on claim open` and
+        `Policy number validation on claim open via REST` as `INT-014` and `INT-021`, from two different subjects —
+        and the two bodies differ enough (one says *validate against the REST API*, the other *call the system over
+        REST*) that body comparison alone lets the pair through. Within one category, near-identical titles are one
+        requirement. Across categories the body rule stands: a rate limit recorded as an integration constraint and
+        again as a non-functional target belongs in both registers.
+        """
         needle = _normalise(text)
-        if len(needle) < 12:
-            return False
-        return any(_is_near_duplicate(needle, _normalise(item.body or item.title)) for item in self.ledger)
+        key = _normalise(title)
+        if len(needle) < 12 and len(key) < 12:
+            return None
+        for item in self.ledger:
+            existing_body = _normalise(item.body or item.title)
+            if len(existing_body) >= 12 and (
+                _is_near_duplicate(needle, existing_body) or (key and _is_near_duplicate(key, existing_body))
+            ):
+                return item
+            if key and item.kind == "requirement" and _row_category(category) == _row_category(item.category):
+                existing_title = _normalise(item.title)
+                if len(existing_title) >= 12 and _is_near_duplicate(key, existing_title):
+                    return item
+        return None
+
+    def has_similar(self, text: str, title: str = "", category: RequirementCategory | None = None) -> bool:
+        return self.find_similar(text, title, category) is not None
 
     def touch(self) -> None:
         self.updated_at = utcnow()
