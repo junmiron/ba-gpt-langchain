@@ -219,6 +219,41 @@ locally from the vendored JS; the PDF simply omits that figure and the QA report
 
 ---
 
+## Subdirectories & System Boundaries (EGM)
+
+- `src/` ([src/README.md](src/README.md)) — source root; contains the `ba_agent` package
+- `src/ba_agent/` ([src/ba_agent/README.md](src/ba_agent/README.md)) — core package: config, workflow, roles, knowledge, persistence, models, server, artifacts, tools, web
+  - `artifacts/` ([src/ba_agent/artifacts/README.md](src/ba_agent/artifacts/README.md)) — deterministic deliverable rendering (HTML, PDF, QA)
+  - `roles/` ([src/ba_agent/roles/README.md](src/ba_agent/roles/README.md)) — role implementations
+  - `server/` ([src/ba_agent/server/README.md](src/ba_agent/server/README.md)) — FastAPI app + REST/SSE API
+  - `tools/` ([src/ba_agent/tools/README.md](src/ba_agent/tools/README.md)) — chat tools + sandbox
+  - `web/` ([src/ba_agent/web/README.md](src/ba_agent/web/README.md)) — frontend assets
+- `scripts/` ([scripts/README.md](scripts/README.md)) — operational/demo/e2e scripts
+- `prompts/` ([prompts/README.md](prompts/README.md)) — Jinja2 prompt templates
+
+## Global Invariants
+
+- No LangGraph; control flow deterministic in `WorkflowEngine`.
+- Config validated with Pydantic; provider `lmstudio` or `strata`.
+- Structured output ladder: json_schema → function_calling → prompt+repair.
+- Events persisted (except token/reasoning) and replayed on reconnect.
+- Model calls serialized by global semaphore; bounded timeouts/retries.
+- SVG sanitized before embedding.
+
+## Global Side Effects
+
+- SQLite DB read/write (`state/ba_agent.db`).
+- Model calls to configured backend.
+- Filesystem writes under `outputs/<session_id>/` and logs.
+- Network fetches for knowledge ingestion and optional validators.
+- Background asyncio workflow tasks.
+
+## System Verification
+
+- Run: `python -m pytest -q`
+
+---
+
 ## Privacy
 
 Every model call goes to your local model server (Strata or LM Studio). Nothing is sent anywhere else unless you explicitly set

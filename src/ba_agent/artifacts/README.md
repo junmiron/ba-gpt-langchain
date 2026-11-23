@@ -1,0 +1,26 @@
+# ba_agent.artifacts
+
+## Overview
+Deterministic deliverable rendering helpers: HTML/Markdown rendering, PDF typesetting (Typst preferred, ReportLab fallback), SVG sanitization-adjacent rendering, and QA audits. No model calls.
+
+## Interface
+- `artifacts/__init__.py`: `pdf_engine()`, `_reportlab_ready()`, `render_spec_pdf(...)`, `_render_spec_pdf(...)`
+- `artifacts/html.py`: `_slug(text, used)`, `_inline(text)`, `_cells(line)`, `markdown_to_html(markdown, headings)`, `build_html(state_title, spec_markdown, diagrams, *, meta="")`
+- `artifacts/qa.py`: `_extract_text(pdf_path)`, `_outline_titles(pdf_path)`, `_link_annotations(pdf_path)`, `audit_html(html_path)`, `audit_pdf(pdf_path, spec_markdown, diagrams)`, `MARKDOWN_LEAKS`
+- `artifacts/reportlab_pdf.py`: `_available()`, `_paragraph(text)`, `_split_row(line)`, `render_pdf(...)`, `SpecDoc`, `_diagram_svg_text(chunk)`, `_diagram_block(...)`, `_fallback_note(figure)`
+- `artifacts/typst.py`: `find_typst()`, `typst_version(binary)`, `_escape(value)`, `_typst_string(value)`, `inline_markdown(text)`, `_cells(line)`, `_column_widths(rows)`, `_header_expr(cell)`, `_code_string(value)`, `_inline_code(text)`, `_content_expr(cell)`, `_table_to_typst(lines)`, `markdown_to_typst(markdown)`, `svg_native_size(svg_text)`, `_svg_viewbox(svg_text)`, `_compose(first, second)`, `_transform_y(...)`, `_apply_transform(raw, parent)`, `_path_points(d)`, `_attribute_number(...)`, `_shape_bboxes(svg_text)`, `_ink_profile(svg_text, rows)`, `_crop_svg(svg_text, y0, y1)`, `DiagramFigure`, `_window_weight(profile, row, span)`, `cut_ink(svg, cut_rows, rows)`, `prepare_diagrams(diagrams, directory)`, `figures_to_typst(figures)`, `build_typst_source(title, version, date, status, body)`, `render_pdf(...)`, `pdf_pages(pdf_path), `CELL_PAD_PT`, `CONTENT_HEIGHT_PT`, `CONTENT_WIDTH_PT`, `CUT_WINDOW_SPAN`, `DIAGRAM_CAP_PT`, `GLYPH_ADVANCE_PT`, `IDENTITY_TRANSFORM`, `MAX_DIAGRAM_HEIGHT_PT`, `PROJECT_ROOT``
+- Subpackages: none.
+
+## Invariants
+- PDF rendering never raises into the run; missing engine or render failure leaves Markdown/HTML intact (`export.write_pdf`).
+- QA audit is always written (`pdf_qa.json`), even when no PDF is produced.
+- Typst is preferred when discoverable (`BA_TYPST_BIN`, PATH, `vendor/typst/`); otherwise ReportLab + svglib.
+- SVG text is sanitized before embedding (see `ba_agent.sanitize`).
+
+## Side Effects
+- Filesystem writes for PDF/SVG/PNG outputs and `pdf_qa.json`.
+- Spawns external binaries: `typst`, optional `mmdc` (mermaid-cli). PDF text extraction uses the `pypdf` library (no external tool).
+- Reads existing PDFs for QA checks.
+
+## Verification
+- Run: `python -m pytest -q`
