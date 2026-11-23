@@ -745,7 +745,14 @@ class WorkflowEngine:
         cfg = self.config.review
         if await self._drain_queue(state, emit):  # blockers queued last round, asked one at a time
             return
-        findings: list[LintFinding] = lint_spec(state, min_functional_requirements=cfg.min_functional_requirements)
+        # The document in hand was assembled at the end of the draft phase; the review round appends ledger rows of
+        # its own, so measuring that text would report a row the current ledger already places. Lint the document
+        # this ledger would produce — assembly is deterministic, no model call.
+        findings: list[LintFinding] = lint_spec(
+            state,
+            min_functional_requirements=cfg.min_functional_requirements,
+            document=assemble_spec(state),
+        )
         verdict = await review_role.critique(self.services, state, findings, emit=emit)
 
         state.lint_report = [finding.line() for finding in findings]

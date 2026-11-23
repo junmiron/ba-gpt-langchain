@@ -2120,7 +2120,13 @@ def _narrative_of_document(doc: str) -> str:
     return "\n".join(kept)
 
 
-def lint_spec(state: SessionState, *, min_functional_requirements: int = 5) -> list[LintFinding]:
+def lint_spec(state: SessionState, *, min_functional_requirements: int = 5, document: str = "") -> list[LintFinding]:
+    """Judge a session. `document` names the text to measure; empty means the session's shipped document.
+
+    Passing a freshly assembled document matters during review: the review round appends ledger rows of its own,
+    while `state.spec_markdown` was assembled in the draft phase, so measuring the stored text reports rows the
+    current ledger already places.
+    """
     findings: list[LintFinding] = []
 
     for section in SPEC_TEMPLATE:
@@ -2160,9 +2166,9 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5) -> l
             )
         )
 
-    doc = state.spec_markdown or assemble_spec(state)
+    doc = document or state.spec_markdown or assemble_spec(state)
 
-    # Traceability is checked against the *narrative* sections of the assembled document. The appendix lists every
+    # Traceability is checked against the *narrative* sections of the assembled document.
     # id by construction, so including it would make this check vacuous — what matters is whether the document a
     # reader gets actually uses them. Measuring the pre-assembly section bodies instead made the check cry wolf on
     # the live run: it named eleven uncited rows, and all eleven were printed with their ids in `10.2 Reporting

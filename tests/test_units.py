@@ -251,6 +251,34 @@ def test_lint_requires_traceability_and_acceptance_criteria():
     assert "DAT-900" in finding.message, finding.message
 
 
+def test_lint_can_measure_the_document_the_current_ledger_would_produce():
+    """A review round that appends a row must not be judged against the document the draft phase assembled.
+
+    `state.spec_markdown` is the text assembled before the review round ran, and the review step adds requirements of
+    its own: on the live session that is how `NFR-034`, `NFR-036` and `DAT-035` arrived. Measuring the stored text
+    reports those rows as unreferenced even though a fresh assembly of the same ledger places them in a register,
+    so the review step passes the document it is about to ship.
+    """
+    state = _state_with_sections()
+    state.ledger.append(
+        LedgerItem(
+            id="INT-050",
+            kind="requirement",
+            title="Adjuster portal single sign-on",
+            body="The system shall sign adjusters into the adjuster portal with the broker's policy system identity.",
+            category=RequirementCategory.INTEGRATION,
+            priority=None,
+        )
+    )
+    state.spec_markdown = "# Functional specification\n\nThe policy system integration is pending.\n"
+
+    stale = {finding.code for finding in lint_spec(state)}
+    fresh = {finding.code for finding in lint_spec(state, document=assemble_spec(state))}
+
+    assert "untraceable_requirements" in stale, stale
+    assert "untraceable_requirements" not in fresh, fresh
+
+
 def test_a_drafted_quality_subsection_still_registers_the_rows_it_omitted():
     """Section 4 keeps a written subsection's prose, but registers the rows its topic covers underneath.
 
