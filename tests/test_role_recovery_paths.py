@@ -95,7 +95,7 @@ async def test_an_empty_section_emits_a_warning_instead_of_silently_vanishing(se
 
 
 async def test_a_glossary_written_as_a_table_is_normalised_to_term_definitions(services):
-    """The spec assembler expects `- **Term** — definition`; models often emit a Markdown table instead."""
+    """Bullets or a Markdown table in, the deliverable's `| Term | Definition |` rows out (item 18)."""
 
     class _TableGateway(FakeGateway):
         async def stream_text(self, **kwargs):
@@ -111,8 +111,23 @@ async def test_a_glossary_written_as_a_table_is_normalised_to_term_definitions(s
 
     services.gateway = _TableGateway()
     text = await write_glossary(services, SessionState(session_id="glossary", title="Glossary"), "claims and brokers")
-    assert "- **Claim** — A reimbursement request" in text, text
-    assert "- **Broker** — The submitting party" in text, text
+    assert "| Term | Definition |" in text, text
+    assert "| Claim | A reimbursement request |" in text, text
+    assert "| Broker | The submitting party |" in text, text
+    assert "| Meaning |" not in text, "the writer's own header row is not a definition"
+
+    class _BulletGateway(_TableGateway):
+        async def stream_text(self, **kwargs):
+            return TextResult(
+                text="### Business terms\n- **Claim** — A reimbursement request\n- **Broker** — The submitting party\n",
+                model="fake",
+                latency_ms=1,
+            )
+
+    services.gateway = _BulletGateway()
+    bulleted = await write_glossary(services, SessionState(session_id="glossary2", title="Glossary"), "claims")
+    assert "### Business terms" in bulleted and "| Claim | A reimbursement request |" in bulleted, bulleted
+    assert "- **Claim**" not in bulleted, bulleted
 
 
 # --------------------------------------------------------------------------- knowledge readers

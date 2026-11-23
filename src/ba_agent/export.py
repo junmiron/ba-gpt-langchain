@@ -19,9 +19,9 @@ from typing import Any
 
 from .artifacts import render_spec_pdf
 from .context import render_summary_markdown
-from .schemas import ArtifactRef, Phase, SessionState
+from .schemas import ArtifactRef, SessionState
 from .services import Services
-from .spec import assemble_spec
+from .spec import assemble_spec, cover_fields, document_status, document_version
 
 
 @dataclass
@@ -182,16 +182,11 @@ def build_html(state: SessionState, spec_markdown: str, diagrams: list[dict]) ->
         f"{len(state.questions)} interview questions · {len(state.requirements())} requirements"
     )
     title = state.plan.project_name if state.plan and state.plan.project_name else state.title
-    return _build(title, spec_markdown, diagrams, meta=meta)
+    return _build(title, spec_markdown, diagrams, meta=meta, cover=cover_fields(state))
 
 
-def document_status(state: SessionState) -> str:
-    """A cover-page status a human can read: the phase enum value ("deliver") is an internal detail."""
-    if state.phase is Phase.DONE:
-        return "Approved draft" if state.approved_summary else "Draft for review"
-    if state.approved_summary:
-        return "Approved — drafting"
-    return "Draft — awaiting approval"
+# document_status and document_version live in spec.py so the Markdown title page, the HTML cover block and the
+# PDF cover cannot drift apart; they are re-exported here because that is where callers reach them.
 
 
 def write_pdf(
@@ -214,11 +209,12 @@ def write_pdf(
         spec_markdown,
         pdf_path,
         title=state.plan.project_name if state.plan and state.plan.project_name else state.title,
-        version=f"1.{state.review_rounds}",
+        version=document_version(state),
         date=date.today().isoformat(),
         status=document_status(state),
         diagrams=diagrams,
         working_dir=directory,
+        cover=cover_fields(state),
     )
 
     from .artifacts.qa import audit_html, audit_pdf

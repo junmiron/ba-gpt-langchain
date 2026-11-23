@@ -66,8 +66,39 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
         state.ledger.append(item)
         added.append(item)
 
+    for draft in result.risks:
+        clean = " ".join((draft.risk or "").split())
+        if not clean or state.has_similar(clean):
+            continue
+        item = LedgerItem(
+            id=f"RISK-{len(state.ledger) + 1}",
+            kind="risk",
+            body=clean,
+            impact=" ".join((draft.impact or "").split()),
+            severity=draft.severity,
+            subject=subject_name,
+            source_q=q_index,
+        )
+        state.ledger.append(item)
+        added.append(item)
+
+    for draft in result.constraints:
+        clean = " ".join((draft.constraint or "").split())
+        if not clean or state.has_similar(clean):
+            continue
+        item = LedgerItem(
+            id=f"CONSTRAINT-{len(state.ledger) + 1}",
+            kind="constraint",
+            body=clean,
+            impact=" ".join((draft.impact or "").split()),
+            constraint_type=" ".join((draft.type or "").split()).title(),
+            subject=subject_name,
+            source_q=q_index,
+        )
+        state.ledger.append(item)
+        added.append(item)
+
     grouped: tuple[tuple[LedgerKind, list[str]], ...] = (
-        ("risk", result.risks),
         ("assumption", result.assumptions),
         ("decision", result.decisions),
     )

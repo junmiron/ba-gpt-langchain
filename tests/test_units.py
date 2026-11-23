@@ -8,7 +8,7 @@ from ba_agent.jsonx import extract_json
 from ba_agent.knowledge import KnowledgeService, chunk_text, extract_main_content
 from ba_agent.mermaid_utils import clean_mermaid, close_open_blocks, quote_risky_labels, validate_mermaid
 from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
-from ba_agent.spec import assemble_spec, deterministic_gaps, lint_spec
+from ba_agent.spec import assemble_spec, deterministic_gaps, lint_spec, resolved_section_body
 from ba_agent.tools.sandbox import Sandbox, SandboxError
 
 # --------------------------------------------------------------------------- chunking
@@ -215,8 +215,400 @@ def test_assemble_spec_owns_heading_levels():
     state = _state_with_sections(introduction="# Not allowed\n## Nor this\ntext " + "y" * 300)
     document = assemble_spec(state)
 
-    assert "\n### Not allowed" in document
+    assert "\n### 1.1 Not allowed" in document
+    assert "\n### 1.2 Nor this" in document
     assert "\n# Not allowed" not in document
+
+
+def test_assemble_numbers_subsections_but_leaves_entity_ids():
+    state = _state_with_sections(scope="### In Scope\n" + "s" * 250 + "\n### 9. Out of Scope\n" + "o" * 250)
+    document = assemble_spec(state)
+    assert "### 2.1 In Scope" in document, document
+    assert "### 2.2 Out of Scope" in document, document
+    assert "### 9. Out of Scope" not in document, "the model's stale number must be stripped and renumbered"
+
+    state2 = _state_with_sections(use_cases="### UC-01 Login\n" + "u" * 600)
+    document2 = assemble_spec(state2)
+    assert "### UC-01 Login" in document2, "use-case ids must not be renumbered"
+    assert "### 8.1 UC-01" not in document2, document2
+
+
+#: The section spine the deliverable must carry (AutoGen parity, items 5, 7, 8, 13, 17).
+PARITY_SECTIONS = (
+    "## 1. Introduction",
+    "## 2. Scope",
+    "## 3. Functional Requirements",
+    "## 4. Non-Functional Requirements",
+    "## 5. User Roles & Personas",
+    "## 6. Assumptions & Constraints",
+    "## 7. End-to-End Process Flow and Process Diagram",
+    "## 8. Use Cases and User Stories",
+    "## 9. User Stories by Role",
+    "## 10. KPIs, Success Metrics, and Reporting Cadence",
+    "## 11. Integrations and External Systems",
+    "## 12. Acceptance Criteria Summary",
+    "## 13. Glossary",
+    "## 14. Open Questions & Gaps",
+    "## Appendix A — Requirements Traceability",
+)
+
+
+def test_assembled_document_carries_the_parity_sections():
+    state = _state_with_sections(
+        introduction="### Background\n" + "i" * 250,
+        scope="### In Scope\n" + "s" * 250 + "\n### Out of Scope\n" + "o" * 250,
+        functional_requirements="### Booking\n" + "f" * 450,
+        non_functional_requirements="### Performance\n" + "n" * 250,
+        roles_personas="### Staff\n" + "r" * 200,
+        assumptions_constraints="### Assumptions\n" + "a" * 250,
+        kpis="| KPI | Definition | Target |\n|---|---|---|\n| Orders | Count | 100 |\n" + "k" * 200,
+        integrations="### POS API\n" + "t" * 250,
+    )
+    state.sections["use_cases"] = "### UC-01 · Submit claim\n" + "u" * 600
+    state.sections["glossary"] = "### Business terms\n- **Claim** — a request for reimbursement.\n" + "g" * 200
+
+    document = assemble_spec(state)
+    for heading in PARITY_SECTIONS:
+        assert heading in document, f"missing {heading!r} in\n{document}"
+    assert "7. Risks & Dependencies" not in document, "risks live in §6.4 now, not a section of their own"
+    assert "### 7.1 Process Flow Narrative" in document, document
+    assert "### 7.2 Process Diagram" in document, document
+    assert "### UC-01 · Submit claim" in document, "use-case headings stay unnumbered"
+    assert "### Business terms" in document, "glossary groups stay unnumbered"
+
+
+def test_scope_gets_a_deterministic_platforms_and_systems_subsection():
+    state = _state_with_sections(scope="### In Scope\n" + "s" * 250)
+    state.ledger.append(
+        LedgerItem(
+            id="INT-001",
+            kind="requirement",
+            title="Stripe card payment processing",
+            body="The system shall take card payments through Stripe.",
+            category=RequirementCategory.INTEGRATION,
+        )
+    )
+    document = assemble_spec(state)
+    assert "### 2.2 Platforms and Systems" in document, document
+    assert "Stripe card payment processing" in document, document
+
+    # A model that already wrote the subsection must not be doubled.
+    written_state = _state_with_sections(
+        scope="### In Scope\n" + "s" * 250 + "\n### Platforms and Systems\niOS and Android apps.\n"
+    )
+    written_state.ledger = list(state.ledger)
+    written_doc = assemble_spec(written_state)
+    assert written_doc.count("### 2.2 Platforms and Systems") == 1, written_doc
+    assert "iOS and Android apps." in written_doc
+
+
+def test_user_stories_are_regrouped_into_one_table_per_role():
+    state = _state_with_sections(
+        use_cases=(
+            "### UC-01 · Submit claim\n**Main flow:**\n1. Broker uploads documents\n\n"
+            "### User Stories\n"
+            "- **US-01** As a broker, I want to upload attachments.\n"
+            "    Acceptance: Given valid files, when submitting, then the claim is registered\n"
+            "- **US-02** As an admin, I want a correction audit trail.\n"
+        )
+    )
+    body = resolved_section_body(state, "user_stories")
+    assert "### Broker" in body and "### Admin" in body, body
+    assert "| US-01 | As a broker, I want to upload attachments. | Given valid files, when submitting, then the claim is registered |" in body, body
+    assert "| US-02 | As an admin, I want a correction audit trail. | _missing_ |" in body, body
+
+    document = assemble_spec(state)
+    assert "### 9.1 Broker" not in document, "role headings stay plain, like the reference deliverable"
+
+
+def test_acceptance_summary_lists_the_demonstrable_outcomes():
+    from ba_agent.schemas import PlanResult
+
+    state = SessionState(session_id="s-3", brief="b", title="Portal")
+    state.plan = PlanResult(project_name="Claims Portal", subjects=[])
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Submit claim online",
+            body="The system shall let a broker submit a claim.",
+            category=RequirementCategory.FUNCTIONAL,
+            acceptance=["A claim with 5 PDFs uploads in under 10 seconds"],
+        )
+    )
+    body = resolved_section_body(state, "acceptance_summary")
+    assert body.startswith("The Claims Portal build is considered complete when"), body
+    assert "1. FR-001 — Submit claim online: A claim with 5 PDFs uploads in under 10 seconds" in body, body
+
+
+def test_section_3_renders_one_table_per_capability_group():
+    from ba_agent.schemas import Priority
+
+    state = _state_with_sections(functional_requirements="Requirements are grouped by capability.\n" + "f" * 420)
+    for index, (subject, priority) in enumerate(
+        [("Booking", Priority.MUST), ("Notifications", Priority.SHOULD)], start=1
+    ):
+        state.ledger.append(
+            LedgerItem(
+                id=f"FR-00{index}",
+                kind="requirement",
+                title=f"Capability {index}",
+                body=f"The system shall do capability number {index}.",
+                category=RequirementCategory.FUNCTIONAL,
+                priority=priority,
+                subject=subject,
+            )
+        )
+
+    document = assemble_spec(state)
+    assert "### 3.1 Booking" in document and "### 3.2 Notifications" in document, document
+    assert document.count("| ID | Requirement | Priority |") == 2, document
+    assert "| FR-001 | The system shall do capability number 1. | Must Have |" in document, document
+    assert "| FR-002 | The system shall do capability number 2. | Should Have |" in document, document
+
+
+def test_a_source_artifact_subject_does_not_become_a_capability_heading():
+    state = _state_with_sections(functional_requirements="Framing paragraph for the register.\n" + "f" * 420)
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Submit claim",
+            body="The system shall accept claims.",
+            category=RequirementCategory.FUNCTIONAL,
+            subject="Transcript",
+        )
+    )
+    document = assemble_spec(state)
+    assert "### 3.1 Requirements" in document, document
+    assert "### 3.1 Transcript" not in document, document
+
+
+def test_constraints_and_risk_register_render_as_tables():
+    state = _state_with_sections(assumptions_constraints="These limits shape v1.\n" + "a" * 250)
+    state.ledger.extend(
+        [
+            LedgerItem(
+                id="CONSTRAINT-1",
+                kind="constraint",
+                body="Budget is fixed at $18,000.",
+                constraint_type="Budget",
+                impact="v1 must stay lightweight.",
+                source_q=3,
+            ),
+            LedgerItem(
+                id="RISK-1",
+                kind="risk",
+                body="POS outage affects pricing",
+                impact="Incorrect or stale prices displayed",
+                severity="High",
+            ),
+        ]
+    )
+
+    document = assemble_spec(state)
+    assert "### 6.2 Constraints" in document, document
+    assert "| Constraint | Type | Impact | Source |" in document, document
+    assert "| Budget is fixed at $18,000. | Budget | v1 must stay lightweight. | Q3 |" in document, document
+    assert "### 6.4 Risks and Mitigations" in document, document
+    assert "| RISK-1 | POS outage affects pricing | Incorrect or stale prices displayed | High |" in document, document
+
+
+def test_merge_triage_stores_risk_severity_and_constraint_rows():
+    from ba_agent.roles.analysis import merge_triage
+    from ba_agent.schemas import ConstraintDraft, RiskDraft, TriageResult
+
+    result = TriageResult(
+        risks=[RiskDraft.model_validate({"risk": "POS outage affects pricing", "impact": "Stale prices displayed", "severity": "high"})],
+        constraints=[ConstraintDraft(constraint="Budget is fixed at $18,000", type="budget", impact="v1 stays light")],
+    )
+    state = SessionState(session_id="s-r1", brief="brief")
+    added = merge_triage(state, result, subject_name="Operations", q_index=4)
+
+    risk = next(item for item in added if item.kind == "risk")
+    assert (risk.severity, risk.impact) == ("High", "Stale prices displayed"), risk
+    constraint = next(item for item in added if item.kind == "constraint")
+    assert constraint.constraint_type == "Budget" and constraint.source_q == 4, constraint
+
+
+def test_triage_still_accepts_risks_written_as_plain_strings():
+    from ba_agent.schemas import TriageResult
+
+    result = TriageResult.model_validate({"risks": ["POS may rate-limit"], "constraints": ["$18,000 budget cap"]})
+    assert result.risks[0].risk == "POS may rate-limit"
+    assert result.risks[0].severity == "Medium"
+    assert result.constraints[0].constraint == "$18,000 budget cap"
+
+
+def test_use_cases_get_acceptance_criteria_from_the_ledger():
+    state = _state_with_sections(
+        use_cases=(
+            "### UC-01 · Submit claim\n**Main flow:**\n1. Broker uploads files covering FR-001\n\n"
+            "### UC-02 · Approve claim\n**Main flow:**\n1. Manager approves\n"
+            "**Acceptance criteria:** Given a pending claim, when approved, then it is closed\n"
+        )
+    )
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Submit claim",
+            body="The system shall accept claim uploads.",
+            category=RequirementCategory.FUNCTIONAL,
+            acceptance=["Under 10 seconds"],
+        )
+    )
+
+    document = assemble_spec(state)
+    assert "**Acceptance criteria:** FR-001: Under 10 seconds" in document, document
+    assert document.count("**Acceptance criteria:**") == 2, document
+
+    codes = {finding.code for finding in lint_spec(state, min_functional_requirements=1)}
+    assert "uc_acceptance" in codes, codes
+
+
+def test_user_story_tables_are_seeded_from_the_summary_stakeholders():
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(use_cases="### UC-01 · Submit claim\n**Main flow:**\n1. Broker uploads a file\n")
+    state.summary = SummaryDoc(
+        project_name="Claims Portal",
+        stakeholders=["Customer — books and tracks orders", "Shop staff — check-in and status updates"],
+    )
+
+    state.sections["use_cases"] += (
+        "\n### User Stories\n"
+        "- **US-01** As a customer, I want to track my order.\n"
+        "    Acceptance: Status history visible for the last 90 days\n"
+    )
+
+    body = resolved_section_body(state, "user_stories")
+    assert "### Customer" in body and "### Shop staff" in body, body
+    assert body.count("| ID | User story | Acceptance criteria |") == 1, body
+    assert "| US-01 | As a customer, I want to track my order. | Status history visible for the last 90 days |" in body, body
+    # A known role with no story yet is an honest gap, not an empty table.
+    assert "_TBD: no user story has been captured for the Shop staff role yet._" in body, body
+
+
+def test_glossary_is_a_term_definition_table_and_the_lint_counts_rows():
+    from ba_agent.spec import glossary_term_count, glossary_to_table
+
+    drafted = "### Business terms\n- **Claim** — a request for reimbursement.\n- **Policy** — the contract behind it.\n"
+    table = glossary_to_table(drafted)
+    assert "### Business terms" in table and "| Term | Definition |" in table, table
+    assert "| Claim | a request for reimbursement. |" in table, table
+    assert glossary_term_count(table) == 2, table
+
+    populated = "### Business terms\n" + "\n".join(f"- **Term {index}** — definition {index}." for index in range(6))
+    state = _state_with_sections(glossary=glossary_to_table(populated))
+    codes = {finding.code for finding in lint_spec(state, min_functional_requirements=1)}
+    assert "thin_glossary" not in codes, codes
+    assert glossary_term_count(state.sections["glossary"]) == 6
+
+
+def test_nfr_topics_detect_usability_and_maintainability():
+    from ba_agent.spec import nfr_topics_mentioned
+
+    topics = nfr_topics_mentioned(
+        "The portal must meet WCAG 2.2 AA accessibility on staff screens, and every release must ship through a "
+        "testable CI build with a documented deployment and rollback plan."
+    )
+    assert {"usability", "maintainability"} <= topics, topics
+
+
+def test_section_4_is_rebuilt_on_the_five_reference_subsections():
+    state = _state_with_sections(
+        non_functional_requirements="### Security\nAll traffic is encrypted in transit.\n" + "s" * 300
+    )
+    for ledger_id, title, body, acceptance in (
+        ("NFR-001", "Portal uptime", "The system shall hold 99.5% monthly uptime.",
+         ["99.5% availability, measured monthly"]),
+        ("NFR-002", "Claim list speed", "The system shall render the claim list with a response time under 2 seconds.",
+         ["under 2 seconds with 50 claims"]),
+        ("NFR-003", "Accessible staff screens", "The system shall meet WCAG 2.2 AA on staff screens.",
+         ["keyboard navigable, audited each release"]),
+        ("NFR-004", "Rollback plan", "The system shall keep a documented deployment and rollback plan.",
+         ["staging deploy and rollback rehearsed per release"]),
+    ):
+        state.ledger.append(
+            LedgerItem(
+                id=ledger_id,
+                kind="requirement",
+                title=title,
+                body=body,
+                category=RequirementCategory.NON_FUNCTIONAL,
+                acceptance=acceptance,
+            )
+        )
+
+    document = assemble_spec(state)
+    expected = [
+        "### 4.1 Availability and Reliability",
+        "### 4.2 Security and Compliance",
+        "### 4.3 Performance and Capacity",
+        "### 4.4 Usability",
+        "### 4.5 Maintainability and Integration Lifecycle",
+    ]
+    positions = [document.index(heading) for heading in expected]
+    assert positions == sorted(positions), document
+
+    # Ledger rows land in their subsection as `| ID | Requirement | Target |`, threshold in the Target column.
+    assert "| NFR-001 | The system shall hold 99.5% monthly uptime. | 99.5% availability, measured monthly |" in document, document
+    # Written prose survives under the canonical heading; the model's ad-hoc heading is replaced, not duplicated.
+    assert "### 4.2 Security and Compliance\nAll traffic is encrypted in transit." in document, document
+    assert "### Security\n" not in document, document
+
+    codes = {finding.code for finding in lint_spec(state, min_functional_requirements=1)}
+    assert "nfr_subsections" in codes, codes
+
+
+def test_italic_tbd_placeholders_are_counted_as_gaps():
+    from ba_agent.spec import assemble_spec, spec_stats
+
+    state = _state_with_sections(introduction="_TBD: name the sponsor._ " + "i" * 400)
+    assemble_spec(state)
+    assert spec_stats(state)["tbd_placeholders"] >= 1
+
+
+def test_lint_flags_metric_and_integration_gaps_and_clears_when_ledger_has_them():
+    state = _state_with_sections(
+        introduction="### Background\n" + "i" * 250,
+        scope="### In Scope\n" + "s" * 250,
+        functional_requirements="### Booking\n" + "f" * 450,
+        non_functional_requirements="### Performance\n" + "n" * 250,
+        roles_personas="### Staff\n" + "r" * 200,
+        assumptions_constraints="### Assumptions\n" + "a" * 250,
+        kpis="| KPI | Definition | Target |\n|---|---|---|\n| Orders | Count | 100 |\n" + "k" * 200,
+        integrations="### POS API\n" + "t" * 250,
+    )
+    state.sections["use_cases"] = "### UC-01 · Submit claim\n" + "u" * 600
+    state.sections["glossary"] = "### Business terms\n- **Claim** — a request.\n" + "g" * 200
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Submit claim online",
+            body="The system shall submit claims; FR-001 is referenced here.",
+            category=RequirementCategory.FUNCTIONAL,
+            acceptance=["Under 10 seconds"],
+        )
+    )
+
+    codes = {finding.code for finding in lint_spec(state, min_functional_requirements=1)}
+    assert {"no_success_metrics", "no_integrations"} <= codes, codes
+
+    for ledger_id, category in (("REP-001", RequirementCategory.REPORTING), ("INT-001", RequirementCategory.INTEGRATION)):
+        state.ledger.append(
+            LedgerItem(
+                id=ledger_id,
+                kind="requirement",
+                title="Orders by status daily",
+                body="The system shall report order counts daily.",
+                category=category,
+            )
+        )
+    codes_after = {finding.code for finding in lint_spec(state, min_functional_requirements=1)}
+    assert not ({"no_success_metrics", "no_integrations"} & codes_after), codes_after
 
 
 # --------------------------------------------------------------------------- sandbox

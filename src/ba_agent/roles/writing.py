@@ -22,7 +22,7 @@ from ..events import Emitter, EventType, null_emitter
 from ..prompts import render
 from ..schemas import SessionState, clean_markdown
 from ..services import Services, session_model
-from ..spec import SectionSpec, outline_text
+from ..spec import SectionSpec, glossary_to_table, outline_text
 
 
 def _summary_block(state: SessionState) -> str:
@@ -144,39 +144,9 @@ async def write_glossary(services: Services, state: SessionState, corpus: str, *
         step="write:glossary",
         model_override=session_model(state, "glossary"),
     )
-    markdown = clean_markdown(result.text)
-    if not markdown:
-        return ""
-    if not re.search(r"^-\s+\*\*", markdown, flags=re.M):
-        # Model produced a table or plain list — normalise to the "- **Term** — definition" shape.
-        lines = []
-        table_rows: list[list[str]] = []
-        for line in markdown.splitlines():
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#"):
-                continue
-            if stripped.startswith("|"):
-                table_rows.append([cell.strip() for cell in stripped.strip("|").split("|")])
-                continue
-            stripped = stripped.lstrip("-*•").strip()
-            if not stripped:
-                continue
-            parts = re.split(r"\s+[—:-]\s+", stripped, maxsplit=1)
-            if len(parts) == 2 and len(parts[0]) <= 60:
-                lines.append(f"- **{parts[0].strip()}** — {parts[1].strip()}")
-
-        if table_rows:
-            # In `| Term | Meaning |` / `| --- | --- |` / `| Claim | ... |`, the row above the separator is
-            # the header, not a definition. A table with no separator keeps all of its rows.
-            for position, row in enumerate(table_rows):
-                if all(set(cell) <= set("-: ") for cell in row):
-                    if lines and lines[-1].startswith("- **") and position > 0:
-                        lines.pop()  # header emitted on the previous iteration
-                    continue
-                if len(row) >= 2 and row[0] and row[1]:
-                    lines.append(f"- **{row[0]}** — {row[1]}")
-        markdown = "\n".join(lines) or markdown
-    return markdown
+    # The reference deliverable keeps its glossary as a `| Term | Definition |` table. Bullets, plain lists and
+    # whatever table the writer produced all normalise to that shape, group headings preserved.
+    return glossary_to_table(clean_markdown(result.text))
 
 
 def glossary_corpus(state: SessionState) -> str:

@@ -367,7 +367,9 @@ class Priority(StrEnum):
 
 
 SubjectStatus = Literal["pending", "asking", "done", "skipped", "covered"]
-LedgerKind = Literal["fact", "requirement", "risk", "assumption", "decision", "open_question"]
+LedgerKind = Literal["fact", "requirement", "risk", "assumption", "decision", "constraint", "open_question"]
+#: The risk register states severity as a word, not a numeric score (High | Medium | Low).
+RiskSeverity = Literal["High", "Medium", "Low"]
 QuestionKind = Literal["open", "closed", "confirm"]
 QuestionPurpose = Literal["agenda", "gap", "review"]
 
@@ -391,6 +393,14 @@ class PlanResult(_Strict):
 
     project_name: str = Field(description="Short human-readable project name inferred from the brief.")
     objective: str = Field(default="", description="One-sentence statement of what the project must achieve.")
+    sponsor: str = Field(
+        default="",
+        description="Who commissions and signs off the specification (role or org), as stated in the brief.",
+    )
+    related_area: str = Field(
+        default="",
+        description="Short list of the systems/areas this project touches (e.g. 'billing, mobile apps, POS').",
+    )
     summary: str = Field(default="", description="2-4 sentence restatement of the brief in BA language.")
     subjects: list[SubjectSpec] = Field(
         default_factory=list,
@@ -452,15 +462,64 @@ class ProbeDecision(_Strict):
         return QuestionDraft(question=text, rationale=self.follow_up_rationale)
 
 
+class RiskDraft(_Strict):
+    """A risk as the reference deliverable records it: the risk, its consequence, and how bad it is."""
+
+    risk: str = Field(description="The risk itself, one clause.")
+    impact: str = Field(default="", description="What goes wrong operationally or financially if it happens.")
+    severity: RiskSeverity = Field(default="Medium", description="High | Medium | Low.")
+
+    @field_validator("severity", mode="before")
+    @classmethod
+    def _lenient_severity(cls, value: Any) -> RiskSeverity:
+        text = " ".join(str(value or "").split()).lower()
+        if text.startswith("high") or "critical" in text or "severe" in text:
+            return "High"
+        if text.startswith("low") or "minor" in text:
+            return "Low"
+        return "Medium"
+
+
+class ConstraintDraft(_Strict):
+    """A boundary the solution must respect, with the kind of boundary it is."""
+
+    constraint: str = Field(description="The constraint itself (budget, deadline, mandate, technology).")
+    type: str = Field(default="", description="Budget | Timeline | Regulatory | Technical | Resource | Operational.")
+    impact: str = Field(default="", description="What the constraint forces or forbids in v1.")
+
+
 class TriageResult(_Strict):
     """Structured extraction from one Q&A pair."""
 
     facts: list[str] = Field(default_factory=list, description="Concrete facts stated by the user.")
     requirements: list[RequirementDraft] = Field(default_factory=list)
-    risks: list[str] = Field(default_factory=list)
+    risks: list[RiskDraft] = Field(default_factory=list)
+    constraints: list[ConstraintDraft] = Field(
+        default_factory=list, description="Boundaries the solution must respect (budget, deadline, mandate)."
+    )
     assumptions: list[str] = Field(default_factory=list)
     decisions: list[str] = Field(default_factory=list, description="Explicit choices made by the user.")
     coverage_note: str = Field(default="", description="One line on what is still unclear after this answer.")
+
+    @field_validator("risks", mode="before")
+    @classmethod
+    def _lenient_risks(cls, value: Any) -> Any:
+        # Weaker models keep answering risks as bare strings; the register needs impact and severity, so wrap
+        # rather than discard the entry.
+        if isinstance(value, str):
+            return [{"risk": value}]
+        if isinstance(value, list):
+            return [{"risk": item} if isinstance(item, str) else item for item in value]
+        return value
+
+    @field_validator("constraints", mode="before")
+    @classmethod
+    def _lenient_constraints(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return [{"constraint": value}]
+        if isinstance(value, list):
+            return [{"constraint": item} if isinstance(item, str) else item for item in value]
+        return value
 
 
 class RequirementDraft(_Strict):
@@ -642,6 +701,9 @@ class LedgerItem(BaseModel):
     priority: Priority | None = None
     acceptance: list[str] = Field(default_factory=list)
     subject: str = ""
+    severity: RiskSeverity | None = None
+    impact: str = Field(default="", description="Consequence of a risk, or what a constraint forces.")
+    constraint_type: str = Field(default="", description="Budget | Timeline | Regulatory | Technical | ...")
     source_q: int | None = None
     created_at: str = Field(default_factory=utcnow)
 
@@ -652,6 +714,7 @@ class LedgerItem(BaseModel):
             "risk": "RISK",
             "assumption": "ASSUMPTION",
             "decision": "DECISION",
+            "constraint": "CONSTRAINT",
             "open_question": "OPEN",
         }.get(self.kind, "-")
         head = f"{prefix}: {self.title or self.body[:60]}"

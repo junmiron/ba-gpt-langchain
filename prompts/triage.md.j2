@@ -27,5 +27,9 @@ Requirement titles already in the ledger (avoid duplicates, extend instead):
 Return JSON with:
 - facts: plain statements of fact the answer establishes
 - requirements: [{title, description, category, priority, acceptance_criteria}]
-- risks / assumptions / decisions: strings
+- risks: [{risk, impact, severity}] — `impact` is what goes wrong if the risk materialises, `severity` is High, Medium or Low
+- constraints: [{constraint, type, impact}] — a boundary the solution must respect (money, deadline, mandate, technology,
+  staff). `type` is one of Budget, Timeline, Regulatory, Technical, Resource, Operational; `impact` is what it forces or
+  forbids in this release. Extract one only when the stakeholder actually set that boundary.
+- assumptions / decisions: strings
 - coverage_note: one line on what is still unclear after this answer

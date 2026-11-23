@@ -72,7 +72,9 @@ async def test_happy_path_reaches_done_and_writes_deliverables(services):
     spec = state.spec_markdown
     assert "Functional Specification" in spec
     assert requirements[0].id in spec, "spec must reference the ledger requirement id"
-    assert "UC-01" in spec and "**Claim**" in spec
+    assert "UC-01" in spec, "the use-case section must survive assembly"
+    # item 18: the glossary is a table, so a defined term shows up as a row, not a bolded bullet
+    assert "| Claim | a request for reimbursement filed by a broker. |" in spec, spec
     assert "Appendix A" in spec  # deterministic traceability table
 
     names = {artifact.name for artifact in state.artifacts}

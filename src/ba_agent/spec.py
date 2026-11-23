@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal
 
-from .schemas import SessionState
+from .schemas import LedgerItem, Phase, SessionState
 
 SectionKind = Literal["llm", "use_cases", "glossary", "static"]
 
@@ -30,6 +30,9 @@ class SectionSpec:
     required: bool = True
     target_words: int = 260
     min_chars: int = 180
+    #: ``###`` headings in this section get ``N.M`` numbers. Off where the headings are the entries
+    #: themselves (use cases keyed by UC-id, glossary term groups, stories keyed by role).
+    numbered: bool = True
 
 
 SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
@@ -44,23 +47,28 @@ SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
     SectionSpec(
         id="scope",
         title="2. Scope",
-        guidance="In scope / out of scope lists, plus explicit boundaries with adjacent systems.",
-        target_words=220,
+        guidance="Three sub-headings: ### In Scope and ### Out of Scope (what the project does and does not take "
+        "on, with explicit boundaries against adjacent systems) and ### Platforms and Systems (the applications, "
+        "devices and channels the product touches).",
+        target_words=260,
         min_chars=200,
     ),
     SectionSpec(
         id="functional_requirements",
         title="3. Functional Requirements",
-        guidance="Numbered requirements reusing the ledger ids (FR-001 …). One behaviour per requirement, "
-        "grouped by capability with ### sub-headings.",
+        guidance="Frame the section in a short paragraph per capability group and name the groups with ### "
+        "sub-headings. The requirement tables themselves (| ID | Requirement | Priority |) are generated from "
+        "the ledger — do not restate requirements as your own table or list.",
         target_words=420,
         min_chars=400,
     ),
     SectionSpec(
         id="non_functional_requirements",
         title="4. Non-Functional Requirements",
-        guidance="Performance, security, compliance, availability and usability targets as a table with "
-        "measurable values; mark unknown targets TBD.",
+        guidance="Write the five subsections — Availability and Reliability, Security and Compliance, Performance "
+        "and Capacity, Usability, Maintainability and Integration Lifecycle. One table per subsection "
+        "(| ID | Requirement | Target |) whose Target column states a measurable threshold and how it will be "
+        "verified; mark an unknown target TBD instead of inventing a number.",
         target_words=260,
         min_chars=220,
     ),
@@ -74,34 +82,75 @@ SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
     SectionSpec(
         id="assumptions_constraints",
         title="6. Assumptions & Constraints",
-        guidance="Technical, organisational and regulatory constraints; assumptions that must be validated.",
-        target_words=180,
-        min_chars=150,
+        guidance="Four sub-headings: ### Assumptions (working assumptions that must be validated, each with how it "
+        "will be checked); ### Constraints (each with its type — budget, timeline, regulatory, technical, resource — "
+        "and what it forces or forbids); ### Dependencies (systems, teams and data the delivery relies on, with the "
+        "owner of each); and ### Risks and Mitigations (each risk with its consequence and a High/Medium/Low "
+        "severity). The constraints table and the risk register are generated from the ledger, so explain rather "
+        "than restate them.",
+        target_words=320,
+        min_chars=220,
     ),
     SectionSpec(
-        id="risks_dependencies",
-        title="7. Risks & Dependencies",
-        guidance="Risks with impact/likelihood/mitigation and external dependencies (systems, teams, data).",
-        target_words=180,
-        min_chars=140,
+        id="process_flow",
+        title="7. End-to-End Process Flow and Process Diagram",
+        guidance="",
+        kind="static",
+        min_chars=40,
+        required=False,
     ),
     SectionSpec(
         id="use_cases",
-        title="8. Use Cases & User Stories",
+        title="8. Use Cases and User Stories",
         guidance="Use cases UC-01… plus user stories with acceptance criteria.",
         kind="use_cases",
+        numbered=False,
         target_words=700,
         min_chars=500,
     ),
     SectionSpec(
+        id="user_stories",
+        title="9. User Stories by Role",
+        guidance="",
+        kind="static",
+        numbered=False,
+        min_chars=40,
+        required=False,
+    ),
+    SectionSpec(
+        id="kpis",
+        title="10. KPIs, Success Metrics, and Reporting Cadence",
+        guidance="One table of measurable success metrics reusing the ledger ids (REP-001 …): metric, current "
+        "baseline, target, how it is measured, who reports it and the reporting cadence. Mark unknowns TBD.",
+        target_words=260,
+        min_chars=200,
+    ),
+    SectionSpec(
+        id="integrations",
+        title="11. Integrations and External Systems",
+        guidance="Every external system the product touches, keyed to the ledger ids (INT-001 …): system, direction "
+        "of data flow, mechanism/protocol, owner, and what happens when it is unavailable.",
+        target_words=260,
+        min_chars=200,
+    ),
+    SectionSpec(
+        id="acceptance_summary",
+        title="12. Acceptance Criteria Summary",
+        guidance="",
+        kind="static",
+        min_chars=60,
+        required=False,
+    ),
+    SectionSpec(
         id="glossary",
-        title="9. Glossary",
+        title="13. Glossary",
         guidance="Project-specific terms and acronyms.",
         kind="glossary",
+        numbered=False,
         target_words=260,
         min_chars=180,
     ),
-    SectionSpec(id="open_questions", title="10. Open Questions & Gaps", guidance="", kind="static", min_chars=40),
+    SectionSpec(id="open_questions", title="14. Open Questions & Gaps", guidance="", kind="static", min_chars=40),
     SectionSpec(
         id="traceability",
         title="Appendix A — Requirements Traceability",
@@ -132,7 +181,43 @@ def outline_text(current_id: str | None = None) -> str:
 # --------------------------------------------------------------------------- deterministic sections
 
 
-def render_title(state: SessionState, version: str = "0.1") -> str:
+def document_version(state: SessionState) -> str:
+    """The version stamp on every renderer. Review rounds only move when the critic runs, so a re-run of the
+    same session bumps the version in Markdown, HTML and PDF together."""
+    return f"1.{state.review_rounds}"
+
+
+def document_status(state: SessionState) -> str:
+    """A cover-page status a human can read: the phase enum value ("deliver") is an internal detail."""
+    if state.phase is Phase.DONE:
+        return "Approved draft" if state.approved_summary else "Draft for review"
+    if state.approved_summary:
+        return "Approved — drafting"
+    return "Draft — awaiting approval"
+
+
+#: Shown when the brief never named the field; the deliverable footer explains what TBD means.
+TBD = "TBD"
+
+
+def cover_fields(state: SessionState, version: str | None = None) -> list[tuple[str, str]]:
+    """The title-page metadata as an ordered label/value list — one source for Markdown, HTML and PDF.
+
+    ``Sponsor`` and ``Related Area`` come from the intake plan; when the brief did not name them they are
+    rendered as ``TBD`` rather than dropped, so the reviewer sees the gap instead of a missing row.
+    """
+    plan = state.plan
+    return [
+        ("Version", version or document_version(state)),
+        ("Date", date.today().isoformat()),
+        ("Status", document_status(state)),
+        ("Author", "BA agent (LangChain)"),
+        ("Sponsor", (plan.sponsor if plan else "") or TBD),
+        ("Related Area", (plan.related_area if plan else "") or TBD),
+    ]
+
+
+def render_title(state: SessionState, version: str | None = None) -> str:
     plan = state.plan
     name = (plan.project_name if plan and plan.project_name else state.title) or "Untitled project"
     objective = (plan.objective if plan else "") or ""
@@ -143,12 +228,9 @@ def render_title(state: SessionState, version: str = "0.1") -> str:
         "",
         "| | |",
         "|---|---|",
-        f"| **Version** | {version} |",
-        f"| **Date** | {date.today().isoformat()} |",
-        f"| **Status** | {'Approved' if state.approved_summary else 'Draft — pending stakeholder review'} |",
-        "| **Author** | BA agent (LangChain) |",
-        "",
     ]
+    rows += [f"| **{label}** | {value} |" for label, value in cover_fields(state, version)]
+    rows.append("")
     if objective:
         rows += [f"> **Objective.** {objective}", ""]
     return "\n".join(rows)
@@ -199,6 +281,161 @@ def _cell(text: str, limit: int = 160) -> str:
     return clean if len(clean) <= limit else clean[: limit - 1] + "…"
 
 
+# --------------------------------------------------------------------------- deterministic subsections
+
+
+def render_platforms(state: SessionState) -> str:
+    """The ``Platforms and Systems`` subsection of Scope: every system the ledger already names.
+
+    Deterministic because these are exactly the integration/data requirements the interview captured — a model
+    restating them tends to invent products the stakeholder never mentioned.
+    """
+    named: list[str] = []
+    for item in state.ledger:
+        category = item.category.value if item.category else ""
+        if item.kind == "requirement" and category in {"integration", "data"}:
+            label = _cell(item.title or item.body, 90)
+            if label and label not in named:
+                named.append(label)
+    if not named:
+        return (
+            "TBD — no platforms or external systems were named during the interview. Confirm the applications, "
+            "devices and channels this product touches; they drive section 11."
+        )
+    bullets = [name if name.endswith((".", ":", ";")) else f"{name}." for name in named]
+    return "The solution includes:\n\n" + "\n".join(f"- {bullet}" for bullet in bullets)
+
+
+def render_process_flow(state: SessionState) -> str:
+    """The End-to-End Process Flow section: the diagram notes as narrative, then the figure's home.
+
+    Both subsections are always emitted — a run that produced no diagram still owes the reader the heading and
+    an explicit statement that the flow is missing, rather than a silently shorter document.
+    """
+    diagrams = [d for d in (state.diagrams or []) if isinstance(d, dict)]
+
+    blocks: list[str] = ["### Process Flow Narrative", ""]
+    if diagrams:
+        for diagram in diagrams:
+            title = " ".join((diagram.get("title") or "Process flow").split())
+            notes = " ".join((diagram.get("notes") or "").split())
+            if notes:
+                blocks.append(f"**{title}.** {notes}\n")
+            else:
+                blocks.append(
+                    f"**{title}.** Read the diagram below in order: each edge is a hand-off between the roles "
+                    "listed in section 5.\n"
+                )
+    else:
+        blocks.append(
+            "_No end-to-end flow was captured for this run. Confirm the steps from trigger to outcome so the "
+            "process diagram can be drawn._\n"
+        )
+
+    blocks += ["### Process Diagram", ""]
+    blocks.append(
+        "The diagram is typeset from the Mermaid source in the deliverable bundle."
+        if diagrams
+        else "_No process diagram was produced for this run._"
+    )
+    return "\n".join(blocks).strip()
+
+
+_USER_STORY_RE = re.compile(r"^\s*[-*]\s*(?:\*\*)?\b(US-[A-Za-z0-9-]+)\b[*)\]\s:.|-]*\s*(.*)$")
+_STORY_ROLE_RE = re.compile(r"\bas\s+(?:a|an|the)\s+([^,;]+)", re.I)
+_ACCEPTANCE_RE = re.compile(r"accept(?:ance|ed)\s*[:\-–]\s*(.+)", re.I)
+#: A stakeholder line is "Role — short need"; the role is the part before the need.
+_STAKEHOLDER_ROLE_RE = re.compile(r"^(.{2,40}?)(?:\s*[—–]\s*|\s*[:|]\s*|\s*\().*$")
+
+
+def _stakeholder_roles(state: SessionState) -> list[str]:
+    """Role labels from the approved summary, so section 9 has a table per known role."""
+    labels: list[str] = []
+    for entry in (state.summary.stakeholders if state.summary else []):
+        text = " ".join(str(entry).split())
+        if not text:
+            continue
+        match = _STAKEHOLDER_ROLE_RE.match(text)
+        label = ((match.group(1) if match else text) or "").strip(" .,;")[:40].strip()
+        if not label:
+            continue
+        label = label[:1].upper() + label[1:]
+        if label not in labels:
+            labels.append(label)
+    return labels
+
+
+def render_user_stories_by_role(state: SessionState) -> str:
+    """Regroup the user stories the use-case writer produced into one table per role."""
+    body = state.sections.get("use_cases") or ""
+    seeded = {label.lower(): label for label in _stakeholder_roles(state)}
+    roles: dict[str, list[dict[str, str]]] = {label: [] for label in seeded.values()}
+    order: list[str] = list(seeded.values())
+    current: dict[str, str] | None = None
+
+    for raw in body.splitlines():
+        line = raw.strip()
+        if not line:
+            current = None
+            continue
+        acceptance = _ACCEPTANCE_RE.search(line)
+        story = _USER_STORY_RE.match(line)
+        if story:
+            text = story.group(2).strip()
+            if acceptance:
+                text = text[: acceptance.start()].strip(" -–\t")
+            role_match = _STORY_ROLE_RE.search(text)
+            role = (role_match.group(1).strip() if role_match else "Unassigned").strip()
+            role = seeded.get(role.lower(), role[:1].upper() + role[1:])
+            current = {
+                "id": story.group(1),
+                "story": text,
+                "acceptance": acceptance.group(1).strip() if acceptance else "",
+            }
+            if role not in roles:
+                roles[role] = []
+                order.append(role)
+            roles[role].append(current)
+            continue
+        if current is not None and acceptance and not current["acceptance"]:
+            current["acceptance"] = acceptance.group(1).strip()
+
+    if not order:
+        return "_No standalone user stories were captured; they are listed with the use cases above._"
+
+    blocks: list[str] = []
+    for role in order:
+        blocks += [f"### {role}", ""]
+        if not roles[role]:
+            blocks += [f"_{TBD}: no user story has been captured for the {role} role yet._", ""]
+            continue
+        blocks += ["| ID | User story | Acceptance criteria |", "|---|---|---|"]
+        for entry in roles[role]:
+            blocks.append(f"| {entry['id']} | {_cell(entry['story'])} | {_cell(entry['acceptance']) or '_missing_'} |")
+        blocks.append("")
+    return "\n".join(blocks).strip()
+
+
+def render_acceptance_summary(state: SessionState) -> str:
+    """The Acceptance Criteria Summary: the demonstrable outcomes, straight from the ledger."""
+    named = (state.plan.project_name if state.plan and state.plan.project_name else state.title) or "the solution"
+    items: list[str] = []
+    for item in state.requirements():
+        criteria = [c.strip() for c in (item.acceptance or []) if c.strip()]
+        title = _cell(item.title or item.body, 120)
+        if not title and not criteria:
+            continue
+        if criteria:
+            items.append(f"{item.id} — {title}: {'; '.join(criteria)}")
+        else:
+            items.append(f"{item.id} — {title} (acceptance criteria still TBD)")
+    if not items:
+        return "_No acceptance criteria were captured — every requirement still needs a demonstrable outcome._"
+    lines = [f"The {named} build is considered complete when the following are demonstrated:", ""]
+    lines += [f"{index}. {text}" for index, text in enumerate(items, start=1)]
+    return "\n".join(lines)
+
+
 # --------------------------------------------------------------------------- assembly
 
 
@@ -206,7 +443,322 @@ def _cell(text: str, limit: int = 160) -> str:
 STATIC_RENDERERS = {
     "open_questions": render_open_questions,
     "traceability": render_traceability,
+    "process_flow": render_process_flow,
+    "user_stories": render_user_stories_by_role,
+    "acceptance_summary": render_acceptance_summary,
 }
+
+
+def _normalize_title(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+
+
+def _split_h3_blocks(body: str) -> tuple[str, list[tuple[str, str]]]:
+    """Split a section body into ``(intro, [(heading, block), ...])`` on its ``###`` subsections."""
+    matches = list(re.finditer(r"(?m)^###\s+(.+?)\s*$", body))
+    if not matches:
+        return body.strip(), []
+    intro = body[: matches[0].start()].strip()
+    blocks: list[tuple[str, str]] = []
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(body)
+        blocks.append((match.group(1), body[match.end() : end].strip()))
+    return intro, blocks
+
+
+def _nfr_block_for_topic(state: SessionState, topic: str) -> str:
+    """The non-functional ledger rows for one quality attribute, in the reference table shape."""
+    rows = [
+        item
+        for item in state.requirements()
+        if item.category
+        and item.category.value == "non_functional"
+        and topic in nfr_topics_mentioned(f"{item.title} {item.body}")
+    ]
+    if not rows:
+        spaced = topic.replace("_", " ")
+        return f"_{TBD}: no {spaced} target has been captured — confirm the measurable threshold with the sponsor._"
+    lines = ["| ID | Requirement | Target |", "|---|---|---|"]
+    for item in rows:
+        requirement = item.body if item.body and not item.body.startswith(TBD) else item.title
+        target = item.acceptance[0] if item.acceptance else TBD
+        lines.append(f"| {item.id} | {_cell(requirement)} | {_cell(target)} |")
+    return "\n".join(lines)
+
+
+#: MoSCoW priorities read as prose in a stakeholder-facing table, not as the raw enum value.
+_MOSCOW_LABEL = {"must": "Must Have", "should": "Should Have", "could": "Could Have", "wont": "Won't Have"}
+
+
+def _requirement_table(items: list[LedgerItem]) -> str:
+    lines = ["| ID | Requirement | Priority |", "|---|---|---|"]
+    for item in items:
+        text = item.body if item.body and not item.body.startswith(TBD) else item.title
+        priority = _MOSCOW_LABEL.get(item.priority.value, TBD) if item.priority else TBD
+        lines.append(f"| {item.id} | {_cell(text)} | {priority} |")
+    return "\n".join(lines)
+
+
+#: Subjects that name where the fact came from rather than what it is about; they make poor capability headings.
+_SOURCE_LABEL_SUBJECTS = frozenset({"", "transcript", "brief", "interview", "document", "unknown", "general"})
+
+
+def ensure_functional_tables(body: str, state: SessionState) -> str:
+    """Section 3 is the ledger rendered as one capability table per subsection.
+
+    The writer frames the section; the tables come from the ledger, so every row carries a real FR id, a real
+    MoSCoW priority and traceability the linter can check. A model-written register would only duplicate it.
+    """
+    functional = [item for item in state.requirements() if item.category and item.category.value == "functional"]
+    if not functional:
+        return body
+
+    groups: dict[str, list[LedgerItem]] = {}
+    for item in functional:
+        name = " ".join((item.subject or "").split()).title()
+        if name.lower() in _SOURCE_LABEL_SUBJECTS:
+            name = "Requirements"  # a subject naming the source artifact is not a capability
+        groups.setdefault(name, []).append(item)
+
+    intro, _drafted = _split_h3_blocks(body)
+    parts: list[str] = [intro.strip()] if intro.strip() else []
+    for name, items in groups.items():
+        parts += [f"### {name}", "", _requirement_table(items), ""]
+    return "\n".join(parts).strip()
+
+
+#: Section 6's subsection spine, each filled from the ledger when the writer leaves it out.
+_SECTION6_SUBSECTIONS: tuple[tuple[str, str], ...] = (
+    ("Assumptions", "assumptions"),
+    ("Constraints", "constraints"),
+    ("Dependencies", "dependencies"),
+    ("Risks and Mitigations", "risks"),
+)
+
+#: Heading words that identify a drafted section-6 subsection.
+_SECTION6_MATCH = {
+    "assumptions": ("assumption",),
+    "constraints": ("constraint",),
+    "dependencies": ("depend",),
+    "risks": ("risk",),
+}
+
+
+def _ledger_bullets(items: list[LedgerItem]) -> str:
+    return "\n".join(f"- {item.body or item.title}" for item in items)
+
+
+def _source_label(item: LedgerItem) -> str:
+    return f"Q{item.source_q}" if item.source_q else ("brief" if item.subject == "brief" else TBD)
+
+
+def _constraints_block(state: SessionState) -> str:
+    """Constraints as a table: a numbered list hides the type and the consequence (item 11)."""
+    items = [item for item in state.ledger if item.kind == "constraint"]
+    if not items:
+        return f"_{TBD}: no boundaries (budget, deadline, mandate, technology) have been captured yet._"
+    lines = ["| Constraint | Type | Impact | Source |", "|---|---|---|---|"]
+    for item in items:
+        lines.append(
+            f"| {_cell(item.body or item.title)} | {_cell(item.constraint_type or TBD)} "
+            f"| {_cell(item.impact or TBD)} | {_source_label(item)} |"
+        )
+    return "\n".join(lines)
+
+
+def _risks_block(state: SessionState) -> str:
+    """The risk register: Impact as its own column, Severity from the ledger (item 12)."""
+    items = [item for item in state.ledger if item.kind == "risk"]
+    if not items:
+        return f"_{TBD}: no risks have been recorded — name the failure modes the delivery team must manage._"
+    lines = ["| ID | Risk | Impact | Severity |", "|---|---|---|---|"]
+    for item in items:
+        lines.append(
+            f"| {item.id} | {_cell(item.body or item.title)} | {_cell(item.impact or TBD)} "
+            f"| {_cell(item.severity or TBD)} |"
+        )
+    return "\n".join(lines)
+
+
+def ensure_boundary_blocks(body: str, state: SessionState) -> str:
+    """Give section 6 its four canonical subsections, filling each from the ledger."""
+    intro, blocks = _split_h3_blocks(body)
+    unused = list(blocks)
+    out: list[str] = [intro] if intro else []
+
+    assumptions = [item for item in state.ledger if item.kind == "assumption"]
+    integrations = [
+        item
+        for item in state.requirements()
+        if item.category and item.category.value in {"integration", "data"}
+    ]
+    fill = {
+        "assumptions": _ledger_bullets(assumptions)
+        if assumptions
+        else f"_{TBD}: no assumptions recorded — state what this plan rests on._",
+        "constraints": _constraints_block(state),
+        "dependencies": _ledger_bullets(integrations)
+        if integrations
+        else f"_{TBD}: no external systems or accounts the delivery depends on have been captured._",
+        "risks": _risks_block(state),
+    }
+
+    for title, key in _SECTION6_SUBSECTIONS:
+        needle = _SECTION6_MATCH.get(key, (title.lower().split()[0],))
+        match = next((block for block in unused if any(word in block[0].lower() for word in needle)), None)
+        out.append(f"### {title}")
+        if match is not None:
+            unused.remove(match)
+            out.append(match[1] or fill[key])
+        else:
+            out.append(fill[key])
+        out.append("")
+    for heading, text in unused:
+        out += [f"### {heading}", text, ""]
+    return "\n".join(out).strip()
+
+
+def ensure_nfr_subsections(body: str, state: SessionState) -> str:
+    """Give section 4 its five canonical subsections, in the reference document's order.
+
+    A drafted subsection survives under its canonical heading when its title names the quality attribute; the
+    missing ones are filled from the non-functional ledger. A deliverable must not silently drop Usability or the
+    maintainability commitments a delivery team tests against.
+    """
+    intro, blocks = _split_h3_blocks(body)
+    unused = list(blocks)
+    out: list[str] = [intro] if intro else []
+    for title, topic in NFR_SUBSECTIONS:
+        match = next(
+            (
+                block
+                for block in unused
+                if topic in nfr_topics_mentioned(block[0])
+                or _normalize_title(block[0]) == _normalize_title(title)
+            ),
+            None,
+        )
+        out.append(f"### {title}")
+        if match is not None:
+            unused.remove(match)
+            out.append(match[1] or _nfr_block_for_topic(state, topic))
+        else:
+            out.append(_nfr_block_for_topic(state, topic))
+        out.append("")
+    for heading, text in unused:  # content written under another heading is relocated, never dropped
+        out += [f"### {heading}", text, ""]
+    return "\n".join(out).strip()
+
+
+#: A use-case block and the field that closes it out.
+_UC_HEADING_RE = re.compile(r"(?m)^###\s+UC-[A-Za-z0-9-]+.*$")
+_UC_ACCEPTANCE_RE = re.compile(r"(?im)^\s*(?:\*\*)?acceptance\s+criteria")
+
+
+def ensure_use_case_acceptance(body: str, state: SessionState) -> str:
+    """Every use case must say how it is judged done, with the criteria sourced from the ledger.
+
+    A writer that omits the field is not silently shipped: the block gets the ledger's acceptance criteria for the
+    requirement ids it references, or a TBD line naming what is missing.
+    """
+    headings = list(_UC_HEADING_RE.finditer(body))
+    if not headings:
+        return body
+
+    requirements = state.requirements()
+    parts: list[str] = []
+    cursor = 0
+    for index in range(len(headings)):
+        end = headings[index + 1].start() if index + 1 < len(headings) else len(body)
+        block = body[cursor:end]
+        cursor = end
+        parts.append(block)
+        if _UC_ACCEPTANCE_RE.search(block):
+            continue
+        criteria = "; ".join(
+            f"{item.id}: {criterion}"
+            for item in requirements
+            if item.id in block and item.acceptance
+            for criterion in item.acceptance[:2]
+        ) or f"{TBD}: state the Given/When/Then conditions that prove this use case works"
+        parts.append(f"\n**Acceptance criteria:** {criteria}\n")
+    return "".join(parts).rstrip() + "\n"
+
+
+#: A glossary entry as the writer tends to produce it: `- **Term** — definition` or `- Term: definition`.
+_GLOSSARY_PAIR_RE = re.compile(
+    r"^[-*]\s*(?:\*\*(?P<bold>[^*]+)\*\*|(?P<plain>[^—–:|]{2,80}))\s*(?:[—–]|[:|-]{1,3})\s*(?P<defn>.+)$"
+)
+_GLOSSARY_HEADER_WORDS = {"term", "word", "glossary term"}
+
+
+def glossary_to_table(markdown: str) -> str:
+    """Render a glossary as `| Term | Definition |` tables, one per group heading (item 18).
+
+    Group headings survive; bullets, plain lists and the writer's own tables all collapse into the same row shape,
+    so the coverage check can count rows instead of guessing at prose.
+    """
+    intro, drafted = _split_h3_blocks(markdown)
+    groups: list[tuple[str, str]] = ([("(intro)", intro)] if intro.strip() else []) + list(drafted)
+
+    def pairs_from(text: str) -> list[tuple[str, str]]:
+        pairs: list[tuple[str, str]] = []
+        table_rows: list[list[str]] = []
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.startswith("|"):
+                cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+                if all(set(cell) <= set("-: ") for cell in cells):
+                    continue
+                table_rows.append(cells)
+                continue
+            match = _GLOSSARY_PAIR_RE.match(stripped)
+            if match:
+                term = (match.group("bold") or match.group("plain") or "").strip()
+                if term:
+                    pairs.append((term, match.group("defn").strip()))
+        for cells in table_rows:
+            if len(cells) >= 2 and cells[0] and cells[1] and cells[0].strip().lower() not in _GLOSSARY_HEADER_WORDS:
+                pairs.append((cells[0].strip(), cells[1].strip()))
+        return pairs
+
+    def table(pairs: list[tuple[str, str]]) -> str:
+        if not pairs:
+            return ""
+        lines = ["| Term | Definition |", "|---|---|"]
+        lines += [f"| {_cell(term, 80)} | {_cell(definition, 400)} |" for term, definition in pairs]
+        return "\n".join(lines)
+
+    out: list[str] = []
+    for heading, text in groups:
+        rendered = table(pairs_from(text))
+        if heading == "(intro)":
+            out += [rendered or text.strip(), ""]
+        else:
+            out += [f"### {heading}", "", rendered or f"_{TBD}: no terms defined in this group._", ""]
+    return "\n".join(out).strip()
+
+
+def glossary_term_count(text: str) -> int:
+    """Defined terms in a glossary: table rows (headers and separators excluded), plus legacy bullets."""
+    count, after_header = 0, False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("|"):
+            if after_header:
+                after_header = False
+                continue
+            if set(stripped) <= set("|-: "):
+                continue
+            if stripped.strip("|").split("|")[0].strip().lower() in _GLOSSARY_HEADER_WORDS:
+                after_header = True
+                continue
+            count += 1
+        elif re.match(r"^[-*]\s+\*\*\s*\S", stripped):
+            count += 1
+    return count
 
 
 def resolved_section_body(state: SessionState, section_id: str) -> str:
@@ -221,7 +773,7 @@ def resolved_section_body(state: SessionState, section_id: str) -> str:
     return (state.sections.get(section_id) or "").strip()
 
 
-def assemble_spec(state: SessionState, version: str = "0.1") -> str:
+def assemble_spec(state: SessionState, version: str | None = None) -> str:
     """Deterministic assembly in template order — the model never controls document structure."""
     parts: list[str] = []
     for section in SPEC_TEMPLATE:
@@ -239,9 +791,53 @@ def assemble_spec(state: SessionState, version: str = "0.1") -> str:
                 body = "_Section pending — see Open Questions._"
             else:
                 continue
-        parts.append(f"## {section.title}\n\n{demote_headings(body)}\n")
+        body = demote_headings(body)
+        if section.id == "scope" and "platforms and systems" not in body.lower():
+            # The model is asked for this subsection; when it skips it, the ledger still answers the question.
+            body = f"{body}\n\n### Platforms and Systems\n\n{render_platforms(state)}"
+        if section.id == "functional_requirements":
+            body = ensure_functional_tables(body, state)
+        if section.id == "assumptions_constraints":
+            body = ensure_boundary_blocks(body, state)
+        if section.id == "use_cases":
+            body = ensure_use_case_acceptance(body, state)
+        if section.id == "non_functional_requirements":
+            body = ensure_nfr_subsections(body, state)
+        number_match = re.match(r"^(\d+)\.\s", section.title)
+        if number_match and section.numbered:
+            body = number_subsections(body, int(number_match.group(1)))
+        parts.append(f"## {section.title}\n\n{body}\n")
     document = "\n".join(parts).strip() + "\n"
     return re.sub(r"\n{4,}", "\n\n\n", document)
+
+
+_NUMBER_PREFIX_RE = re.compile(r"^\s*\d+(?:\.\d+)*[.\)]?\s+")
+#: Sub-sections keyed by an entity id (use cases, requirements) keep their own id and are not renumbered.
+_ENTITY_SUBSECTION_RE = re.compile(r"^(?:UC|US|FR|NFR|INT|KPI|REP|RISK|ASM|DEC|Q)-\d", re.I)
+
+
+def number_subsections(markdown: str, section_number: int) -> str:
+    """Give each ``###`` sub-heading in a section its ``N.M`` number, matching the AutoGen deliverable.
+
+    The model's own numbers (which drift, collide, or restart) are stripped first; sub-sections whose
+    title already carries an entity id (``### UC-01 …``) are left untouched so their ids stay stable.
+    ``####`` and deeper headings are not renumbered.
+    """
+    lines: list[str] = []
+    sub = 0
+    for line in markdown.splitlines():
+        match = re.match(r"^###\s+(.*)$", line)
+        if match:
+            title = match.group(1).strip()
+            if _ENTITY_SUBSECTION_RE.match(title):
+                lines.append(line)
+                continue
+            title = _NUMBER_PREFIX_RE.sub("", title).strip()
+            sub += 1
+            lines.append(f"### {section_number}.{sub} {title}")
+        else:
+            lines.append(line)
+    return "\n".join(lines)
 
 
 def demote_headings(markdown: str) -> str:
@@ -280,7 +876,30 @@ NFR_TOPICS = {
     "security": ("security", "authentication", "authorisation", "authorization", "encryption", "rbac", "gdpr"),
     "availability": ("availability", "uptime", "sla", "recovery", "backup", "rto", "rpo", "resilience"),
     "scalability": ("scal", "capacity", "concurrent", "volume"),
+    # The two quality attributes the reference deliverable treats as first-class subsections. Without them the
+    # document quietly drops the usability and lifecycle commitments a delivery team tests against.
+    "usability": ("usability", "accessible", "accessibility", "wcag", "usab"),
+    "maintainability": (
+        "maintainab",
+        "supportab",
+        "testab",
+        "extensib",
+        "modular",
+        "observab",
+        "lifecycle",
+        "deployment",
+        "ci/cd",
+    ),
 }
+
+# Section 4's subsection spine, in document order, each keyed to the NFR topic that fills it.
+NFR_SUBSECTIONS: tuple[tuple[str, str], ...] = (
+    ("Availability and Reliability", "availability"),
+    ("Security and Compliance", "security"),
+    ("Performance and Capacity", "performance"),
+    ("Usability", "usability"),
+    ("Maintainability and Integration Lifecycle", "maintainability"),
+)
 
 #: Needles that must match as whole words. Plain substring search made "sla" fire on "island" and "slate".
 _WHOLE_WORD_NEEDLES = frozenset({"sla", "rto", "rpo", "rbac", "gdpr"})
@@ -297,6 +916,10 @@ def nfr_topics_mentioned(text: str) -> set[str]:
     lowered = text.lower()
     return {topic for topic, needles in NFR_TOPICS.items() if any(_mentions(lowered, n) for n in needles)}
 
+
+#: A placeholder written as `_TBD: …_` still reads as a word-adjacent token to `\\bTBD\\b`, so counting the
+#: honest gaps needs boundaries that only exclude letters and digits.
+_TBD_RE = re.compile(r"(?<![A-Za-z0-9])TBD(?![A-Za-z0-9])", re.I)
 
 #: Uncovered-topic count at which both the linter and the gap detector report a missing quality attribute group.
 NFR_UNCOVERED_THRESHOLD = 3
@@ -373,7 +996,29 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5) -> l
             )
         )
 
-    covered_topics = nfr_topics_mentioned(doc)
+    drafted_titles = re.findall(
+        r"(?m)^###\s+(.+?)\s*$", state.sections.get("non_functional_requirements", "")
+    )
+    unfilled = [
+        title
+        for title, topic in NFR_SUBSECTIONS
+        if not any(topic in nfr_topics_mentioned(drafted) for drafted in drafted_titles)
+    ]
+    if unfilled:
+        findings.append(
+            LintFinding(
+                "nfr_subsections",
+                "Section 4 was rebuilt on its standard subsections; these had no drafted content and were filled "
+                "from the ledger: " + ", ".join(unfilled) + ".",
+                "warning",
+                "internal",
+            )
+        )
+
+    # Coverage is judged on what the evidence actually says (the ledger), not on the assembled document: the
+    # section-4 subsection headings we generate ourselves would otherwise read as coverage of every topic.
+    ledger_text = " ".join(f"{item.body} {item.title}" for item in state.ledger)
+    covered_topics = nfr_topics_mentioned(ledger_text)
     uncovered = sorted(set(NFR_TOPICS) - covered_topics)
     if len(uncovered) >= NFR_UNCOVERED_THRESHOLD:
         findings.append(
@@ -382,18 +1027,65 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5) -> l
             )
         )
 
+    #: Section 10 and section 11 are only as good as the ledger rows behind them: metrics come from
+    #: REPORTING requirements, external systems from INTEGRATION ones.
+    captured_categories = {r.category.value for r in requirements if r.category}
+    if "reporting" not in captured_categories:
+        findings.append(
+            LintFinding(
+                "no_success_metrics",
+                "No reporting/success-metric requirement (REP-) was captured, so section 10 has no measurable "
+                "target to list.",
+                "warning",
+                "user",
+                "kpis",
+            )
+        )
+    if "integration" not in captured_categories:
+        findings.append(
+            LintFinding(
+                "no_integrations",
+                "No integration requirement was captured, so section 11 cannot name the external systems this "
+                "product depends on.",
+                "warning",
+                "user",
+                "integrations",
+            )
+        )
+
     use_cases = state.sections.get("use_cases", "")
     if "UC-" not in use_cases and len(functional) > 0:
         findings.append(
             LintFinding("no_use_cases", "Use Cases section has no UC- identifiers.", "blocker", "internal", "use_cases")
         )
+    use_cases = state.sections.get("use_cases", "")
+    uc_titles = re.findall(r"(?m)^###\s+(UC-[A-Za-z0-9-]+[^\n]*)$", use_cases)
+    uc_blocks = re.split(r"(?m)^###\s+UC-[A-Za-z0-9-]+[^\n]*$", use_cases)
+    uc_missing = [
+        title.strip()
+        for title, block in zip(uc_titles, uc_blocks[1:], strict=False)
+        if not _UC_ACCEPTANCE_RE.search(block)
+    ]
+    if uc_missing:
+        findings.append(
+            LintFinding(
+                "uc_acceptance",
+                "Use cases written without acceptance criteria (filled from the ledger at assembly): "
+                + ", ".join(uc_missing[:8])
+                + ".",
+                "warning",
+                "internal",
+                "use_cases",
+            )
+        )
+
     glossary = state.sections.get("glossary", "")
-    if len([line for line in glossary.splitlines() if line.strip().startswith("- **")]) < 5:
+    if glossary_term_count(glossary) < 5:
         findings.append(
             LintFinding("thin_glossary", "Glossary defines fewer than 5 terms.", "warning", "internal", "glossary")
         )
 
-    tbd_count = len(re.findall(r"\bTBD\b", doc, flags=re.I))
+    tbd_count = len(_TBD_RE.findall(doc))
     if tbd_count > 8:
         findings.append(
             LintFinding("too_many_tbd", f"{tbd_count} 'TBD' placeholders remain in the document.", "warning", "user")
@@ -443,5 +1135,5 @@ def spec_stats(state: SessionState) -> dict[str, Any]:
         "functional": sum(1 for r in requirements if r.category and r.category.value == "functional"),
         "non_functional": sum(1 for r in requirements if r.category and r.category.value == "non_functional"),
         "with_acceptance": sum(1 for r in requirements if r.acceptance),
-        "tbd_placeholders": len(re.findall(r"\bTBD\b", doc, flags=re.I)),
+        "tbd_placeholders": len(_TBD_RE.findall(doc)),
     }

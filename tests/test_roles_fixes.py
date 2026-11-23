@@ -290,8 +290,9 @@ def test_r10_sla_matches_as_a_whole_word_only():
 
 def test_r10_nfr_gap_threshold_matches_lint():
     state = SessionState(session_id="s-r10b", brief="brief")
-    # Mention exactly one quality attribute: 3 of 4 topics are uncovered, which both lint (>=3) and the gap
-    # detector must report. Under the old >=2 gap threshold the gap detector fired a case lint treats as fine.
+    # Mention exactly one quality attribute: at least 3 topics stay uncovered, which both lint (>=3) and the gap
+    # detector must report, from the same evidence base (the ledger). Under the old >=2 gap threshold the gap
+    # detector fired a case lint treats as fine.
     state.ledger.append(_req(1, "Response time must stay under two seconds at peak."))
     lint_nfr = [f for f in lint_spec(state, min_functional_requirements=1) if f.code == "nfr_coverage"]
     gap_nfr = [g for g in deterministic_gaps(state) if "quality attributes" in g]

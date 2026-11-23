@@ -35,6 +35,10 @@ Project brief (as written by the stakeholder):
 Return JSON with these fields:
 - project_name: short name for the project
 - objective: one sentence
+- sponsor: who commissions and signs off this specification, as stated or clearly implied in the brief
+  (a role or organisation, e.g. "WashLoop Shop Owner"); use an empty string if the brief does not say
+- related_area: the systems or business areas this project touches, as a short comma-separated list
+  (e.g. "customer mobile apps, shop operations, payment integration"); empty string if unknown
 - summary: 2-4 sentences restating the brief in BA language
 - subjects: ordered list of {name, why, priority} — {{ max_subjects_min }} to {{ max_subjects }} items
 - known_facts: facts already given (do not ask about them again)

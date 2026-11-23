@@ -97,11 +97,12 @@ def build_chat_tools(ctx: ChatContext) -> list[Any]:
 
     @tool
     async def add_ledger_note(kind: str, title: str, body: str) -> str:
-        """Record something the stakeholder just decided. kind: fact | requirement | risk | assumption | decision."""
+        """Record something the stakeholder just decided. kind: fact | requirement | risk | constraint | assumption | decision."""
         allowed: dict[str, LedgerKind] = {
             "fact": "fact",
             "requirement": "requirement",
             "risk": "risk",
+            "constraint": "constraint",
             "assumption": "assumption",
             "decision": "decision",
             "open_question": "open_question",
