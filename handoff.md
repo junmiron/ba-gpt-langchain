@@ -63,8 +63,26 @@ newest record of this workstream. It is also untracked and unimplemented:
 
 **Gate 2 is the open question.** Nothing in any decision record is implemented — per the Phase 1 rule,
 the build work is Phase 3, and DR-001 (LangGraph), DR-002 (extension model) and DR-003 (open-spec)
-stay OPEN until Gate 2 is signed. One of v2's T0 items, the two-key ledger dedupe, was closed on the
+stay OPEN until Gate 2 is signed. Phase 3 drafts already exist out of sequence in
+`docs/redesign/v2/_out_of_order/` (`03-future-architecture.md` — target architecture for the
+*approved* items — and `03-diagrams.md`); they are parked there precisely because Gate 2 has not
+approved the items they assume. One of v2's T0 items, the two-key ledger dedupe, was closed on the
 output-parity workstream on 2026-11-23 (`fix(ledger): a restated requirement refines its row`).
+
+### Output parity with the AutoGen reference — closed and archived (2026-11-23)
+
+Separate workstream, now finished: the OpenSpec change `align-fsd-output-with-autogen` is applied,
+verified and archived as `openspec/changes/archive/2026-11-23-align-fsd-output-with-autogen`. 44/44
+tasks; its 15 requirements were merged into `openspec/specs/deliverable-rendering/spec.md` (4) and
+`openspec/specs/functional-specification-document/spec.md` (11), and both pass
+`openspec validate --specs --all --strict`. Ten live-gate findings (14.1-14.10) were fixed at their
+source rather than in a renderer: code-owned section spines and ledger registers in `spec.py`, a
+near-duplicate guard that consults titles within one category (`roles/analysis.py`, `schemas.py`
+`LedgerItem.absorb`), `lint_spec(..., document=assemble_spec(state))` so a review round is measured
+against its own assembly, and a Strata profile that names no model so the backend's loaded id wins.
+Suite: 648 passed, 1 deselected. Still open on that axis, and unchanged by the fixes: content depth
+(the live gate's FSD is 10,711 words against the reference's 13,861 — 77%; 21 functional requirements
+against 66) and the reference's sections 15-24, parked by the owner.
 
 ## Repository boundary — important
 
