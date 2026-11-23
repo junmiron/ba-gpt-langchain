@@ -12,6 +12,7 @@ from pathlib import Path
 
 from ba_agent.artifacts import pdf_engine, render_spec_pdf
 from ba_agent.artifacts.html import build_html, markdown_to_html
+from ba_agent.artifacts.typst import build_typst_source, markdown_to_typst
 
 
 def test_fenced_code_blocks_render_as_code_and_mermaid_is_marked():
@@ -45,6 +46,28 @@ def test_duplicate_heading_titles_get_distinct_anchors():
     html = build_html("Portal", "## Setup\n\nbody\n\n## Setup\n\nmore\n", [])
     assert 'id="setup"' in html and 'id="setup-2"' in html, html
     assert '<a href="#setup-2">Setup</a>' in html, "the Contents nav must link to every occurrence"
+
+
+def test_a_subsection_carries_one_number_in_markdown_html_and_typst():
+    """The number is written once, into the heading text, and no renderer may invent its own.
+
+    `assemble_spec` puts `4.2` in the heading (`number_subsections`), so the formats agree only because each one
+    is prevented from numbering on its own. Typst is the format that numbers by default: leave it on and a reader
+    sees `4.2 4.2 Performance and Capacity` in the PDF while the HTML shows one number, and a citation to "4.2"
+    stops naming one thing.
+    """
+    markdown = "## 4 Quality Attributes\n\n### 4.2 Performance and Capacity\n\nRows matter.\n"
+
+    html = build_html("Claims", markdown, [])
+    assert '<h3 id="4-2-performance-and-capacity">4.2 Performance and Capacity</h3>' in html, html
+    assert '<a href="#4-2-performance-and-capacity">4.2 Performance and Capacity</a>' in html, (
+        "the contents entry must link to the numbered heading, not to a renumbered one"
+    )
+    assert html.count("4.2 Performance and Capacity") == 2, "heading plus contents entry, nothing else"
+
+    typst = build_typst_source("Claims", "Draft v0.1", "2026-11-23", "Draft", markdown_to_typst(markdown))
+    assert "=== 4.2 Performance and Capacity" in typst, typst
+    assert "set heading(numbering: none)" in typst, "Typst numbers headings itself unless told not to"
 
 
 def test_lists_and_quotes_survive_inline_markup():

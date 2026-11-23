@@ -19,7 +19,7 @@ See `proposal.md` — Why. The FSD is assembled by `spec.py:assemble_spec` from 
 
 - **Split into two capabilities** (`functional-specification-document` content vs `deliverable-rendering` rendering). Rationale: the "all 1." defect and the sidebar are rendering, while the section set and numbering are content; they change at different rates and can be tested independently. Alternative (one capability) rejected as a catch-all.
 - **Fix `markdown_to_html` grouping first.** Current code wraps each item in its own `<ol>`/`<ul>` (`html.py:129-136`), which is why In Scope and Open Questions restart at 1. Grouping consecutive items (with nesting) is the single root cause behind items 3 and 19's HTML symptom; PDF (Typst/ReportLab) is already numerically correct.
-- **Number subsections in a deterministic pass in `assemble_spec`**, not in the prompt. The model already emits numbers inconsistently; a code pass (`number_sections`) guarantees md/HTML/Typst/ReportLab agree and keeps QA (`qa.audit_html`/`audit_pdf`) heading regexes valid. Alternative (prompt-only numbering) rejected — untestable and drifts.
+- **Number subsections in a deterministic pass in `assemble_spec`**, not in the prompt. The model already emits numbers inconsistently; a code pass (`number_subsections`) guarantees md/HTML/Typst/ReportLab agree, and the renderers are kept from numbering on their own (`artifacts/typst.py` sets `heading(numbering: none)`) and keeps QA (`qa.audit_html`/`audit_pdf`) heading regexes valid. Alternative (prompt-only numbering) rejected — untestable and drifts.
 - **New sections are a mix of static renderers and LLM sections**, chosen by data availability: Acceptance Criteria Summary is deterministic over `LedgerItem.acceptance` (cheap, like `render_open_questions`); KPIs and Integrations are LLM sections keyed off existing `REP-`/`INT-` categories with lint coverage. Glossary-to-table and FR-per-subsection require changing the normalizer (`write_glossary`) and linter (`thin_glossary`) in lockstep to avoid false "thin" reports.
 - **New backing fields only where genuinely needed**: `sponsor`/`related_area` (title page) and a `severity` on risk items. Contradiction/RBAC/approver state is intentionally NOT added now (deferred).
 
@@ -32,4 +32,4 @@ See `proposal.md` — Why. The FSD is assembled by `spec.py:assemble_spec` from 
 
 ## Open Questions
 
-- Where do `sponsor` and `related_area` come from at capture time (a dedicated interview subject vs derived from `SummaryDoc.stakeholders`)? Answering it changes capture, not the FSD contract, so it can be resolved at apply time.
+- ~~Where do `sponsor` and `related_area` come from at capture time?~~ Answered at apply time: they are `ProjectPlan` fields (`schemas.py`), captured with the project plan rather than by a dedicated subject, and the title page renders them with `TBD` when the plan left them empty (`spec.py`, title-page block). Capture was not touched; the FSD contract got the fields.
