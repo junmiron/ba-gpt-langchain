@@ -1,0 +1,96 @@
+# Spec Delta
+
+## Purpose
+
+Defines the observable content and structure of the Functional Specification Document — its section set, subsection numbering, title-page fields, table shapes, and the coverage checks that keep those sections honest.
+
+## ADDED Requirements
+
+### Requirement: Title page identifies sponsor and related area
+The FSD title page SHALL show the project sponsor and the related business area alongside project name, version, date, status, and author. The markdown, HTML, and PDF title/cover blocks SHALL render the same values for these fields.
+
+#### Scenario: Sponsor and related area are populated
+- **WHEN** a run has a sponsor and related area captured from the session
+- **THEN** `functional_specification.md` and `deliverable.html` title blocks each contain a "Sponsor:" and a "Related Area:" line with those values
+
+#### Scenario: Status and version agree across formats
+- **WHEN** the same finished run is exported to markdown and PDF
+- **THEN** the status label and version string are identical in both
+
+### Requirement: Functional Requirements grouped into per-subsection tables
+The FSD Functional Requirements section SHALL present requirements grouped by capability, and each capability subsection SHALL carry its own requirements table (columns include ID, Requirement, Priority) rather than a single register followed by prose.
+
+#### Scenario: Two capabilities render two tables
+- **WHEN** requirements span two distinct subject groups
+- **THEN** the section contains one `N.M` subsection per group, each with its own requirement table
+
+### Requirement: Non-functional requirements expose five subsections
+The Non-Functional Requirements section SHALL contain subsections titled Availability and Reliability, Security and Compliance, Performance and Capacity, Usability, and Maintainability and Integration Lifecycle.
+
+#### Scenario: Missing NFR subsection is flagged
+- **WHEN** the drafted spec omits any of the five NFR subsections
+- **THEN** the spec linter reports that NFR subsection as missing or thin
+
+### Requirement: Scope exposes a Platforms and Systems subsection
+The Scope section SHALL contain a Platforms and Systems subsection enumerating the target applications, devices, or portals.
+
+#### Scenario: Platforms subsection present
+- **WHEN** the FSD is assembled
+- **THEN** the Scope section contains a `N.M Platforms and Systems` subsection listing at least the platforms named in the run
+
+### Requirement: Document includes KPIs, Integrations, and Acceptance Criteria Summary
+The FSD SHALL contain a KPIs and Success Metrics section, an Integrations and External Systems section, and an Acceptance Criteria Summary section.
+
+#### Scenario: New sections present after assembly
+- **WHEN** a run reaches the deliver phase
+- **THEN** the assembled spec contains headings for KPIs/Success Metrics, Integrations and External Systems, and Acceptance Criteria Summary
+
+#### Scenario: Empty new sections fail the linter
+- **WHEN** any of those sections is missing or contains no content
+- **THEN** `lint_spec` reports it as missing
+
+### Requirement: Process diagram appears inside the document
+The FSD SHALL contain a Process Diagram subsection within the document body (not appended only after the footer), with the diagram figure anchored under that heading.
+
+#### Scenario: Diagram heading in body
+- **WHEN** a run produces a process diagram
+- **THEN** the assembled document contains a Process Diagram heading and the figure is rendered under it in HTML and PDF
+
+### Requirement: Use cases state acceptance criteria
+Each use case SHALL include an explicit Acceptance Criteria field.
+
+#### Scenario: Use case lists acceptance criteria
+- **WHEN** use cases are written from the ledger
+- **THEN** every `UC-` block includes an "Acceptance criteria" entry sourced from the ledger's acceptance data
+
+### Requirement: User stories are tabulated per role
+The user stories SHALL be presented as tables grouped by role, one table per role, with columns for ID, user story, and acceptance criteria.
+
+#### Scenario: One table per role
+- **WHEN** user stories exist for two or more roles
+- **THEN** the document contains one user-story table per role, each with an ID and acceptance criteria column
+
+### Requirement: Constraints and risk register use table shapes
+The Assumptions and Constraints section SHALL render constraints as a table, and the risk register SHALL present Impact as a text column and add a Severity column valued High, Medium, or Low.
+
+#### Scenario: Constraints render as a table
+- **WHEN** constraints exist in the ledger
+- **THEN** the Constraints subsection is a table, not an ordered list
+
+#### Scenario: Risk rows carry severity
+- **WHEN** risks are rendered
+- **THEN** each risk row has a separate text Impact cell and a Severity cell in {High, Medium, Low}
+
+### Requirement: Glossary is rendered as a table
+The glossary SHALL be rendered as a `| Term | Definition |` table, and the glossary coverage check SHALL count table rows rather than bullet lines.
+
+#### Scenario: Table glossary passes the coverage check
+- **WHEN** a glossary of at least the required number of terms is rendered as a table
+- **THEN** the linter counts it as adequately populated rather than reporting a thin glossary
+
+### Requirement: Open questions are uniquely numbered
+The Open Questions and Gaps section SHALL number its items sequentially and avoid near-duplicate entries.
+
+#### Scenario: Sequential unique open questions
+- **WHEN** open questions and unresolved issues are collected
+- **THEN** the section lists them with distinct sequential numbers and without exact-duplicate phrasing

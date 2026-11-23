@@ -1,0 +1,58 @@
+# Tasks
+
+## 1. Root-cause HTML list grouping (fixes items 3 & 19 in HTML)
+
+- [x] 1.1 Rework `artifacts/html.py:markdown_to_html` to merge consecutive list items of the same kind into one `<ol>`/`<ul>` with nested `<li>`s (indent = nesting) and verify a 1.–5. block renders as a single ordered list 1–5 in `deliverable.html`.
+- [x] 1.2 Add a `tests/test_artifact_rendering.py` case asserting one `<ol>` with N `<li>`s (not N lists) and that a nested sub-bullet stays inside its parent `<li>`; verify it fails before 1.1 and passes after.
+- [x] 1.3 Verify `tests/test_pdf_export.py:481 test_html_contents_links_resolve` and `:493 broken anchor flagged` still pass after the change.
+
+## 2. HTML sidebar / TOC layout (item 1)
+
+- [x] 2.1 Replace the flat in-`<main>` Contents block in `artifacts/html.py:build_html`/`_CSS` with a two-column `.layout` grid + sticky `aside.toc`, per-level indent classes, scroll-spy `.active`, and `@media print`/narrow-viewport rules; verify opening `deliverable.html` shows a persistent sidebar that highlights the current section.
+- [x] 2.2 Ensure TOC entries include the numbered subsections (anchors from the numbering pass in group 3) and skip a literal "Contents" entry; verify via `tests/test_artifact_rendering.py:64`/`:86` TOC-anchor QA.
+
+## 3. Deterministic subsection numbering (item 4)
+
+- [x] 3.1 Add a numbering pass in `spec.py:assemble_spec` that assigns `N.M` numbers to `###` subsections under each numbered `##` section, keeping top-level titles as-is; verify `tests/test_units.py:214 test_assemble_spec_owns_heading_levels` is updated and passes.
+- [x] 3.2 Keep numbering consistent across Typst (`typst.py:64` heading numbering) and ReportLab bookmarks/outline; verify `tests/test_typst_markup.py` and `tests/test_reportlab_fallback.py` cover the numbered headings.
+- [x] 3.3 Confirm `artifacts/qa.py:audit_html` (h1–h3 heading anchors) and `audit_pdf` (outline-title comparison) still validate; verify `tests/test_pdf_export.py:143`/`:174` outline/contents tests pass.
+
+## 4. Title page fields + status/version parity (item 2)
+
+- [x] 4.1 Add `sponsor` and `related_area` backing fields (schemas + capture path) and render `Sponsor:`/`Related Area:` in `spec.py:render_title`, `artifacts/html.py` cover, and PDF cover; verify `tests/test_pdf_export.py:503 cover status readable` still passes and a new assertion shows the two fields.
+- [x] 4.2 Reconcile the markdown status/version vs PDF (`spec.py:148` vs `export.py:document_status`/`write_pdf:217`) to one source of truth; verify a finished run prints the same status and version in `.md` and PDF.
+
+## 5. New FSD sections and in-document process diagram (items 5, 7, 8, 13, 17)
+
+- [x] 5.1 Add `Platforms and Systems` to the Scope section (guidance + deterministic render over ledger platforms/integration items); verify the assembled spec has a `N.M Platforms and Systems` subsection (`tests/test_units.py`).
+- [x] 5.2 Add LLM sections `KPIs and Success Metrics` and `Integrations and External Systems` to `SPEC_TEMPLATE`, with lint coverage keyed off `REP-`/`INT-` categories; verify `lint_spec` flags them missing when empty and `spec_stats.sections_present` reports them.
+- [x] 5.3 Add `Acceptance Criteria Summary` as a static renderer over `LedgerItem.acceptance` registered in `spec.py:STATIC_RENDERERS`; verify `test_pipeline.py:72-76` still passes and the new heading is present.
+- [x] 5.4 Emit an in-document `Process Diagram` subsection in `assemble_spec` (figure anchored under it rather than appended after the footer); verify `test_pdf_export.py:86 test_mermaid_fence_is_dropped_not_printed` and the HTML figure placement.
+- [x] 5.5 Register every new prompt/subsection template introduced here in `prompt_context.py:PROMPT_CONTRACTS`; verify `tests/test_prompt_contracts.py` passes.
+
+## 6. NFR subsections enforcement (item 9)
+
+- [x] 6.1 Add `usability` and `maintainability` to `spec.py:NFR_TOPICS` and map the five target subsection titles; verify `nfr_topics_mentioned`/`lint_spec.nfr_coverage` flag any omitted subsection in `tests/test_units.py`.
+- [x] 6.2 Update the NFR section guidance so the five named subsections are requested; verify a two-NFR-subsection draft fails lint and a five-subsection draft passes.
+
+## 7. Table shapes: FRs, constraints, risks, user stories, glossary, use cases (items 6, 11, 12, 14, 15, 18)
+
+- [x] 7.1 Make Functional Requirements render one table per `N.M` capability subsection (group by `LedgerItem.subject`); verify the assembled §3 has one ID/Requirement/Priority table per subsection.
+- [x] 7.2 Render Constraints as a table (`Constraint | Type | Impact | Source`) in §6; verify the §6 constraints block is a table in the deliverable.
+- [x] 7.3 Add a risk `severity` field (schemas + `roles/analysis.py:merge_triage` write path) and render the risk register with a text `Impact` column plus a `Severity` ∈ {High,Medium,Low} column; verify each risk row carries both.
+- [x] 7.4 Add `Acceptance criteria` to the use-case contract (`prompts/use_cases.md.j2` + `PROMPT_CONTRACTS`) and a deterministic per-`UC-` presence check; verify `lint_spec` flags a UC missing acceptance criteria.
+- [x] 7.5 Render User Stories as one table per role (`| ID | User Story | Acceptance Criteria |`) partitioned from `SummaryDoc.stakeholders`; verify two roles produce two tables.
+- [x] 7.6 Switch the glossary to `| Term | Definition |` in `prompts/glossary.md.j2`, `roles/writing.py:write_glossary`, and `lint_spec.thin_glossary` together; verify `tests/test_roles_fixes.py` and a table-glossary lint case pass.
+
+## 8. Open questions de-duplication (item 19 secondary)
+
+- [ ] 8.1 Dedupe `spec.py:render_open_questions` using `schemas.question_is_duplicate` (not exact match) and cap/segment long lists; verify a near-duplicate set collapses to distinct sequential entries.
+
+## 9. Cross-format integration check
+
+- [ ] 9.1 Run `python -m pytest -q` and a scripted end-to-end offline run (`python scripts/e2e_offline.py`) and confirm the assembled `functional_specification.md`, `deliverable.html`, and PDF agree on section set, numbering, and the new tables with no lint/QA regressions.
+
+## Workflow follow-up
+
+- Archive this change after review; `openspec sync specs` folds the two new capabilities into `openspec/specs/`.
+- Open a separate follow-up change for the deferred gap-closure-only sections (Revision 1.1, Document Information, Reconciliation of Contradictions, RBAC Matrix, sections 18–24) once the new ledger kinds / approver model are scoped.
