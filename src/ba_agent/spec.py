@@ -1421,12 +1421,293 @@ def _integration_items(state: SessionState) -> list[LedgerItem]:
 
 
 def _integration_name(item: LedgerItem) -> str:
-    """The system's own name, not the requirement sentence about it."""
-    for candidate in (item.subject, item.title):
-        text = " ".join(str(candidate or "").split()).strip(" .,;")
-        if text and text.lower() not in _SOURCE_LABEL_SUBJECTS and len(text) <= 60:
-            return text[:1].upper() + text[1:]
-    return _cell(item.title or item.id, 60)
+    """The system's own name, read out of the row's words — never the interview subject.
+
+    The subject names the part of the interview a row came from ("Users, Roles & Personas", "Data &
+    Integrations"), which is not a system the product touches; using it produced headings that no reader could
+    match against section 2.3. When a row never names a system, the row's own title is the heading, so the
+    register still shows what the interview recorded.
+    """
+    named = _system_name(item)
+    if named:
+        return named
+    title = " ".join(str(item.title or "").split()).strip(" .,;")
+    return _cell(title or item.id, 60)
+
+
+#: Head nouns that mean "an external system" — but only when something in front of them qualifies them.
+_SYSTEM_HEAD_NOUNS = (
+    r"api|apis|endpoint|endpoints|system|systems|service|services|platform|gateway|server|database|db|"
+    r"schema|webhook|queue|scheduler|feed|connector|sdk|cli|library|driver|rest|soap|graphql|sftp|ftp|"
+    r"smtp|imap|mail server|email server|sms gateway|batch file|csv|excel|spreadsheet|file share|bucket|"
+    r"identity provider|sso|oauth|active directory|ldap|dashboard|reporting tool|data warehouse|"
+    r"payment gateway|payment rail|point of sale|pos|terminal|kiosk|card reader|printer|scanner"
+)
+
+#: Brands are a system name on their own; a bare generic noun never is.
+_SYSTEM_BRANDS = (
+    "stripe",
+    "paypal",
+    "adyen",
+    "worldpay",
+    "square",
+    "braintree",
+    "twilio",
+    "sendgrid",
+    "amazon ses",
+    "salesforce",
+    "hubspot",
+    "shopify",
+    "magento",
+    "woocommerce",
+    "sap",
+    "oracle",
+    "netsuite",
+    "quickbooks",
+    "xero",
+    "jira",
+    "servicenow",
+    "zendesk",
+    "intercom",
+    "slack",
+    "microsoft teams",
+    "okta",
+    "auth0",
+    "active directory",
+)
+
+#: Grammar words end the walk backwards from a head noun, so a name never swallows the sentence around it.
+_SYSTEM_NAME_STOP = frozenset(
+    {
+        "the",
+        "a",
+        "an",
+        "its",
+        "it",
+        "their",
+        "his",
+        "her",
+        "our",
+        "this",
+        "that",
+        "these",
+        "those",
+        "existing",
+        "current",
+        "legacy",
+        "old",
+        "new",
+        "same",
+        "other",
+        "both",
+        "all",
+        "any",
+        "each",
+        "every",
+        "some",
+        "for",
+        "from",
+        "into",
+        "onto",
+        "with",
+        "without",
+        "by",
+        "of",
+        "to",
+        "in",
+        "on",
+        "at",
+        "and",
+        "or",
+        "as",
+        "is",
+        "are",
+        "be",
+        "using",
+        "use",
+        "uses",
+        "used",
+        "call",
+        "calls",
+        "called",
+        "read",
+        "reads",
+        "send",
+        "sends",
+        "push",
+        "pushes",
+        "pull",
+        "validate",
+        "validates",
+        "through",
+        "against",
+        "over",
+        "per",
+        "they",
+        "we",
+        "will",
+        "shall",
+        "must",
+        "should",
+        "can",
+        "via",
+        "which",
+        "when",
+        "where",
+        "who",
+        "given",
+        "during",
+        "after",
+        "before",
+        "until",
+        "once",
+        "then",
+        "than",
+        "if",
+    }
+)
+
+#: Bare generic words. "Data & Integrations" and "the system" name no product.
+_GENERIC_SYSTEM_NAMES = frozenset(
+    {
+        "system",
+        "api",
+        "service",
+        "platform",
+        "data",
+        "integration",
+        "provider",
+        "endpoint",
+        "dashboard",
+        "reporting",
+        "tool",
+        "product",
+        "application",
+        "portal",
+        "interface",
+        "module",
+        # Protocol words: "over REST" names a mechanism, and "Claim open via REST" is a
+        # sentence fragment, not a product.
+        "rest",
+        "soap",
+        "graphql",
+        "sftp",
+        "ftp",
+        "smtp",
+        "imap",
+        "oauth",
+        "sso",
+        "ldap",
+        "webhook",
+    }
+)
+
+_SYSTEM_HEAD_RE = re.compile(
+    # Look-arounds keep "policy-system" from being read as the noun "system" with a
+    # stray "policy-" in front of it; a hyphenated token is one word.
+    r"(?<![-\w])(?:" + "|".join(_SYSTEM_BRANDS) + r"|" + _SYSTEM_HEAD_NOUNS + r")(?![-\w])",
+    re.I,
+)
+
+
+def _singular(word: str) -> str:
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    if word.endswith("ses") or word.endswith("xes"):
+        return word[:-2]
+    if word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+        return word[:-1]
+    return word
+
+
+def _name_key(phrase: str) -> str:
+    """A comparison key for system names: lowercase, punctuation-free, singular."""
+    cleaned = re.sub(r"[^a-z0-9&+ ]", " ", " ".join(phrase.lower().split()))
+    return " ".join(_singular(word) for word in cleaned.split())
+
+
+def _system_phrase(text: str) -> str:
+    """The external system named in a sentence, or "" when it names none.
+
+    The walk back from the head noun stops at the first grammar word, so "the existing policy system REST API"
+    reads as "policy system REST API" while "call the existing policy system over REST" reads as "policy system"
+    — the same product, and the grouping below folds one into the other.
+    """
+    best: list[str] = []
+    for match in _SYSTEM_HEAD_RE.finditer(text):
+        phrase = [match.group(0)]
+        for word in reversed(text[: match.start()].split()):
+            clean = word.strip(",.;:()[]{}\"'\u201c\u201d\u2019")
+            if not clean or len(clean) < 2 or clean.lower() in _SYSTEM_NAME_STOP or any(ch.isdigit() for ch in clean):
+                break
+            phrase.insert(0, clean)
+            if len(phrase) >= 5:
+                break
+        key = _name_key(" ".join(phrase))
+        if key in _SYSTEM_BRANDS:
+            pass
+        elif key in _GENERIC_SYSTEM_NAMES or (len(key.split()) == 1 and key.split()[0] in _GENERIC_SYSTEM_NAMES):
+            continue
+        if len(phrase) > len(best):
+            best = phrase
+    return " ".join(" ".join(best).split())
+
+
+def _system_name(item: LedgerItem) -> str:
+    """The system a row is about, looked for in the title first because a title is shorter and more named."""
+    for text in (item.title, item.body):
+        phrase = _system_phrase(" ".join(str(text or "").split()))
+        if phrase:
+            return phrase[:1].upper() + phrase[1:]
+    return ""
+
+
+class _SystemGroup(TypedDict):
+    """One external system and every integration row that talks about it."""
+
+    name: str
+    items: list[LedgerItem]
+
+
+def _integration_systems(state: SessionState) -> list[_SystemGroup]:
+    """Integration rows collected by system, in the order the ledger introduces them.
+
+    Seven rows about one REST API are one integration, not seven. The reference gives each system a single
+    subsection, and sections 2.3 and 11 read the same rows, so a reader must see the same systems in both.
+    A row may name the system loosely ("policy system") or precisely ("policy system REST API"), so the first
+    pass files rows under the exact name they use and the second pass folds a name whose words are all inside
+    another name's into it, keeping the most precise spelling. Disjoint word sets stay separate: "order api"
+    and "order database" are two products.
+    """
+    groups: list[_SystemGroup] = []
+    for item in _integration_items(state):
+        name = _integration_name(item)
+        key = _name_key(name)
+        home = next((group for group in groups if _name_key(group["name"]) == key), None)
+        if home is None:
+            groups.append({"name": name, "items": [item]})
+        else:
+            home["items"].append(item)
+
+    # Merge the loosest names last: seeding a cluster with its most precise spelling is what keeps
+    # "policy system" and "policy REST API" in the same subsection as "policy system REST API".
+    position = {id(group): index for index, group in enumerate(groups)}
+    merged: list[_SystemGroup] = []
+    for group in sorted(groups, key=lambda entry: -len(set(_name_key(entry["name"]).split()))):
+        words = set(_name_key(group["name"]).split())
+        home = None
+        for other in merged:
+            here = set(_name_key(other["name"]).split())
+            if words <= here or here <= words:
+                home = other
+                if len(words) > len(here):
+                    other["name"] = group["name"]
+                break
+        if home is None:
+            merged.append(group)
+        else:
+            home["items"].extend(group["items"])
+    return sorted(merged, key=lambda entry: position[id(entry)])
 
 
 #: What an integration subsection owes the reader. The last two are the ones interviews most often skip.
@@ -1498,68 +1779,125 @@ def _and_join(words: list[str]) -> str:
     return ", ".join(words[:-1]) + " and " + words[-1]
 
 
-def _integration_block(item: LedgerItem) -> str:
-    """One system's subsection: the reference's four fields, filled only from what the ledger says."""
-    read = _integration_fields(item)
+class _GroupRead(TypedDict):
+    """Every row about one system, merged into the fields that system's subsection carries."""
+
+    purpose: str
+    uses: list[str]
+    behaviours: list[str]
+    failure: str
+    credential: str
+    extras: list[str]
+    gaps: list[str]
+
+
+def _group_read(group: _SystemGroup) -> _GroupRead:
+    reads = [_integration_fields(item) for item in group["items"]]
+    uses: list[str] = []
+    behaviours: list[str] = []
+    extras: list[str] = []
+    gaps: list[str] = []
+    failure = credential = ""
+    for item, read in zip(group["items"], reads, strict=True):
+        title = " ".join(str(item.title or "").split()).strip(" .;")
+        if title and title.lower() != group["name"].lower() and title not in uses:
+            uses.append(title)
+        behaviour = read["fields"].get("Behaviour", "")
+        if behaviour and behaviour not in behaviours:
+            behaviours.append(behaviour)
+        failure = failure or read["fields"].get("Failure handling", "")
+        credential = credential or read["fields"].get("Credential lifecycle", "")
+        for sentence in read["extras"]:
+            if sentence not in extras:
+                extras.append(sentence)
+        for gap in read["gaps"]:
+            if gap not in gaps:
+                gaps.append(gap)
+    purpose = next((read["purpose"] for read in reads if read["purpose"] and read["purpose"] != group["name"]), "")
+    return {
+        "purpose": purpose or (_and_join(uses) if uses else group["name"]),
+        "uses": uses,
+        "behaviours": behaviours,
+        "failure": failure,
+        "credential": credential,
+        "extras": extras,
+        "gaps": gaps,
+    }
+
+
+def _integration_block(group: _SystemGroup) -> str:
+    """One system's subsection: the reference's fields, filled only from what the ledger says about it."""
+    read = _group_read(group)
     lines = [f"- Purpose: {_cell(read['purpose'])}"]
-    for field, _needle, _gap in _INTEGRATION_FIELDS[1:]:
-        value = read["fields"].get(field)
-        if value:
-            lines.append(f"- {field}: {_cell(value)}")
+    if len(read["uses"]) > 1:
+        lines.append(f"- Used for: {_cell('; '.join(read['uses']))}")
+    for behaviour in read["behaviours"]:
+        lines.append(f"- Behaviour: {_cell(behaviour)}")
+    for field, sentence in (("Failure handling", read["failure"]), ("Credential lifecycle", read["credential"])):
+        if sentence:
+            lines.append(f"- {field}: {_cell(sentence)}")
     for sentence in read["extras"]:
         lines.append(f"- Also recorded: {_cell(sentence)}")
     if read["gaps"]:
         lines += [
             "",
-            f"_{TBD}: not confirmed for {read['name']} — {_and_join(read['gaps'])}. "
+            f"_{TBD}: not confirmed for {group['name']} — {_and_join(read['gaps'])}. "
             "Each one changes the delivery plan._",
         ]
     return "\n".join(lines)
 
 
-def _integration_summary(items: list[LedgerItem]) -> str:
+def _strongest_priority(items: list[LedgerItem]) -> str:
+    rank = {"must": 0, "should": 1, "could": 2, "wont": 3}
+    values = [item.priority.value for item in items if item.priority]
+    if not values:
+        return TBD
+    return _MOSCOW_LABEL.get(min(values, key=lambda value: rank.get(value, 9)), TBD)
+
+
+def _integration_summary(groups: list[_SystemGroup]) -> str:
     lines = ["| Integration | Purpose | Key Behaviour | Priority |", "|---|---|---|---|"]
-    for item in items:
-        read = _integration_fields(item)
-        behaviour = read["fields"].get("Behaviour") or (item.acceptance[0] if item.acceptance else "") or TBD
-        priority = _MOSCOW_LABEL.get(item.priority.value, TBD) if item.priority else TBD
+    for group in groups:
+        read = _group_read(group)
+        behaviour = read["behaviours"][0] if read["behaviours"] else TBD
         lines.append(
-            f"| {_cell(read['name'])} | {_cell(read['purpose'], 70)} | {_cell(behaviour)} | {priority} |"
+            f"| {_cell(group['name'])} | {_cell(read['purpose'], 70)} | {_cell(behaviour)} | "
+            f"{_strongest_priority(group['items'])} |"
         )
     return "\n".join(lines)
 
 
-def _system_for_heading(heading: str, items: list[LedgerItem]) -> LedgerItem | None:
+def _system_for_heading(heading: str, groups: list[_SystemGroup]) -> _SystemGroup | None:
     """Which named system a drafted subsection belongs to ("Stripe notes" -> Stripe)."""
     words = " ".join(heading.lower().split())
-    for item in items:
-        name = _integration_name(item).lower()
+    for group in groups:
+        name = _name_key(group["name"])
         if name == words or name in words or (len(words) > 3 and words in name):
-            return item
+            return group
     return None
 
 
 def integration_subsections_filled(state: SessionState) -> list[str]:
     """What section 11 is missing: the summary when no system was named, or the systems themselves."""
-    items = _integration_items(state)
-    if not items:
+    groups = _integration_systems(state)
+    if not groups:
         return ["Integration Summary"]
     drafted = [heading for heading, text in _split_h3_blocks(state.sections.get("integrations", ""))[1] if text.strip()]
-    return [_integration_name(item) for item in items if not any(_system_for_heading(h, [item]) for h in drafted)]
+    return [group["name"] for group in groups if not any(_system_for_heading(h, [group]) for h in drafted)]
 
 
 def ensure_integration_subsections(body: str, state: SessionState) -> str:
     """Give section 11 one subsection per named system, closed by the Integration Summary table.
 
     The systems come from the same integration rows section 2.3 lists, so the two sections cannot disagree about
-    what the product touches. Each subsection carries the reference's fields; a field the interview never covered is
-    written as a gap in those words rather than left out, and the drafted prose is relocated under the right system
-    rather than dropped.
+    what the product touches. Every row that names a system lands in that system's subsection, which carries the
+    reference's fields; a field the interview never covered is written as a gap in those words rather than left
+    out, and drafted prose is relocated under the right system rather than dropped.
     """
-    items = _integration_items(state)
+    groups = _integration_systems(state)
     intro, blocks = _split_h3_blocks(body)
     out: list[str] = [intro, ""] if intro else []
-    if not items:
+    if not groups:
         out += [
             "### Integration Summary",
             "",
@@ -1572,20 +1910,19 @@ def ensure_integration_subsections(body: str, state: SessionState) -> str:
     by_name: dict[str, str] = {}
     leftovers: list[tuple[str, str]] = []
     for heading, text in blocks:
-        item = _system_for_heading(heading, items)
-        if item and text.strip():
-            name = _integration_name(item)
+        group = _system_for_heading(heading, groups)
+        if group and text.strip():
+            name = group["name"]
             # The generated fields carry the structure; the writer's prose is kept below them.
             by_name[name] = f"{by_name[name]}\n\n{text}" if name in by_name else text
         else:
             leftovers.append((heading, text))
 
-    for item in items:
-        name = _integration_name(item)
-        generated = _integration_block(item)
-        drafted = by_name.get(name, "")
-        out += [f"### {name}", "", f"{generated}\n\n{drafted}" if drafted else generated, ""]
-    out += ["### Integration Summary", "", _integration_summary(items)]
+    for group in groups:
+        generated = _integration_block(group)
+        drafted = by_name.get(group["name"], "")
+        out += [f"### {group['name']}", "", f"{generated}\n\n{drafted}" if drafted else generated, ""]
+    out += ["### Integration Summary", "", _integration_summary(groups)]
     for heading, text in leftovers:  # written content is relocated, never dropped
         out += ["", f"### {heading}", "", text]
     return "\n".join(out).strip()

@@ -88,7 +88,16 @@ What the live run exposed, in the order that needs fixing:
    (`Users, Roles & Personas`, `Business Processes`, `Data & Integrations`, `Policy-system integration failure
    handling`) and a distinct `title`. `_integration_name` took the subject, so seven rows became seven
    subsections including two pairs of identically titled ones, none of them naming the policy-system REST API
-   the interview actually described.
+   the interview actually described. **Fixed the same day:** `_integration_name` now reads a system phrase out of
+   the row's title and body (a qualified head noun — `policy system REST API` — never a bare `system`, a protocol
+   word like `REST`, or the subject), and `_integration_systems` files every row under its system, folding a name
+   whose words sit inside another name's ("policy system" into "policy system REST API") while disjoint word sets
+   stay separate ("order api" vs "order database"). Re-rendered against the live session's own seven rows from
+   the run's state DB, section 11 collapses to one `### Policy system REST API` subsection — Purpose, a `Used
+   for:` list of all seven uses, seven `Behaviour` sentences, and the gap line naming the two fields the
+   interview never reached — plus a one-row summary and the writer's drafted blocks relocated after it.
+   Regression tests: `test_section_11_names_the_system_the_row_describes_not_the_interview_subject`,
+   `test_one_system_named_loosely_and_precisely_is_one_subsection_but_two_products_are_two`.
 3. **Near-duplicate personas.** §5 emitted `Managers Persona` and `Manager Persona` (and a separate
    `On-duty adjuster Persona` beside `Internal claims adjusters Persona`) because the approved role list carries
    the same role with different wording; the lint finding `role_personas` fired for `Managers`.

@@ -830,6 +830,83 @@ def test_section_11_writes_one_subsection_per_named_system_plus_the_summary():
     assert "integration_subsections" in codes, codes
 
 
+def _integration_row(item_id: str, title: str, subject: str, body: str) -> LedgerItem:
+    from ba_agent.schemas import Priority
+
+    return LedgerItem(
+        id=item_id,
+        kind="requirement",
+        title=title,
+        subject=subject,
+        body=body,
+        category=RequirementCategory.INTEGRATION,
+        priority=Priority.MUST,
+    )
+
+
+def test_section_11_names_the_system_the_row_describes_not_the_interview_subject():
+    """A heading reading "Users, Roles & Personas" tells a reader nothing about what the product touches.
+
+    The live run's seven integration rows each took their heading from the interview subject, because
+    `ensure_integration_subsections` accepted the subject before the sentence that names the system. The system
+    has to come out of the row's own words.
+    """
+    state = _state_with_sections(integrations="Every external system this product touches.\n" + "i" * 250)
+    state.ledger.extend(
+        [
+            _integration_row(
+                "INT-010",
+                "Broker policy-system sign-in",
+                "Users, Roles & Personas",
+                "The system shall authenticate brokers using credentials already used for the policy system.",
+            ),
+            _integration_row(
+                "INT-014",
+                "Policy number validation on claim open",
+                "Data & Integrations",
+                "The system shall validate the policy number against the existing policy system REST API.",
+            ),
+            _integration_row(
+                "INT-023",
+                "Policy API rate limit compliance at 10 rps",
+                "Policy-system integration failure handling",
+                "The system shall keep policy system REST API requests within 10 requests per second.",
+            ),
+        ]
+    )
+
+    body = number_subsections(ensure_integration_subsections(state.sections["integrations"], state), 11)
+    headings = [line for line in body.splitlines() if line.startswith("### ")]
+    assert headings == ["### 11.1 Policy system REST API", "### 11.2 Integration Summary"], body
+    assert body.count("| Policy system REST API |") == 1, body
+    assert "- Used for: Policy number validation on claim open; Broker policy-system sign-in;" in body, body
+
+
+def test_one_system_named_loosely_and_precisely_is_one_subsection_but_two_products_are_two():
+    """"policy system" and "policy system REST API" are one integration; "order database" is another."""
+    state = _state_with_sections(integrations="Every external system this product touches.\n" + "i" * 250)
+    state.ledger.extend(
+        [
+            _integration_row(
+                "INT-001", "Sign in", "Access", "The system shall sign staff in against the policy system."
+            ),
+            _integration_row(
+                "INT-002", "Validate", "Data", "The system shall call the policy system REST API when a claim opens."
+            ),
+            _integration_row(
+                "INT-003", "Prices", "Data", "The system shall read prices from the order database every hour."
+            ),
+        ]
+    )
+
+    body = number_subsections(ensure_integration_subsections(state.sections["integrations"], state), 11)
+    headings = [line for line in body.splitlines() if line.startswith("### ")]
+    assert headings == [
+        "### 11.1 Policy system REST API",
+        "### 11.2 Order database",
+        "### 11.3 Integration Summary",
+    ], body
+
 def test_a_section_11_with_no_system_named_points_at_the_hole_it_leaves():
     state = _state_with_sections(integrations="Framing paragraph about external systems. " + "i" * 250)
     body = number_subsections(ensure_integration_subsections(state.sections["integrations"], state), 11)
