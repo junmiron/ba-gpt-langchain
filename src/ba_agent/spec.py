@@ -15,7 +15,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 from .schemas import LedgerItem, Phase, SessionState, question_is_duplicate
 
@@ -1209,6 +1209,10 @@ def assemble_spec(state: SessionState, version: str | None = None) -> str:
             body = ensure_functional_tables(body, state)
         if section.id == "assumptions_constraints":
             body = ensure_boundary_blocks(body, state)
+        if section.id == "kpis":
+            body = ensure_kpi_subsections(body, state)
+        if section.id == "integrations":
+            body = ensure_integration_subsections(body, state)
         if section.id == "use_cases":
             body = ensure_use_case_acceptance(body, state)
         if section.id == "non_functional_requirements":
@@ -1261,6 +1265,330 @@ def demote_headings(markdown: str) -> str:
         else:
             lines.append(line)
     return "\n".join(lines).strip()
+
+
+#: Section 10's subsection spine, in the reference document's order.
+_SECTION10_SUBSECTIONS: tuple[tuple[str, str], ...] = (
+    ("Core KPIs", "core_kpis"),
+    ("Reporting Cadence", "cadence"),
+    ("Dashboard Requirements", "dashboards"),
+)
+
+#: Heading words that identify a drafted section-10 subsection. ``dashboards`` is tested before ``cadence``
+#: because a dashboard heading routinely promises reporting as well, and the first match wins.
+_SECTION10_MATCH: dict[str, tuple[str, ...]] = {
+    "dashboards": ("dashboard", "report requirement", "analytics", "export", "visual", "admin portal"),
+    "cadence": ("cadence", "frequency", "review", "reporting", "how often"),
+    "core_kpis": ("kpi", "metric", "measure", "success", "target"),
+}
+
+#: Cadence words an interview may already have used. Each becomes a labelled group in 10.2.
+_CADENCE_WORDS: tuple[tuple[str, str], ...] = (
+    ("real-time", "real-time"),
+    ("real time", "real-time"),
+    ("continuous", "continuous"),
+    ("hourly", "hourly"),
+    ("daily", "daily"),
+    ("weekly", "weekly"),
+    ("monthly", "monthly"),
+    ("quarterly", "quarterly"),
+    ("on demand", "on demand"),
+)
+
+#: Words that mark a reporting row as something an interface has to show, rather than a number to track.
+_DASHBOARD_WORDS = ("dashboard", "report", "view", "export", "print", "admin", "monitor", "visible", "log")
+
+_UNSTATED_CADENCE = "Cadence not stated"
+
+
+def _reporting_items(state: SessionState) -> list[LedgerItem]:
+    """The ledger rows promising a measurement or a report — section 10's only honest source."""
+    return [item for item in state.requirements() if item.category and item.category.value == "reporting"]
+
+
+def _cadences_mentioned(text: str) -> list[str]:
+    lowered = text.lower()
+    found: list[str] = []
+    for needle, label in _CADENCE_WORDS:
+        if needle in lowered and label not in found:
+            found.append(label)
+    return found
+
+
+def _kpi_fills(state: SessionState) -> dict[str, str]:
+    """Section 10's content, built from the reporting rows the interview actually captured.
+
+    A KPI table a model invents is a wish list; this one lists only what was asked for, and says out loud where a
+    target or a cadence was never agreed.
+    """
+    items = _reporting_items(state)
+    if not items:
+        return {
+            "core_kpis": f"_{TBD}: no success metric (REP-) was captured — the sponsor must name how this product "
+            "is judged to be working and what the v1 target is._",
+            "cadence": f"_{TBD}: no reporting cadence was confirmed — say who reviews which number, and how "
+            "often._",
+            "dashboards": f"_{TBD}: no reporting or dashboard requirement was captured, so there is nothing for a "
+            "reporting interface to show._",
+        }
+
+    lines = ["| KPI | Definition | v1 Target |", "|---|---|---|"]
+    for item in items:
+        definition = item.body if item.body and not item.body.startswith(TBD) else item.title
+        target = item.acceptance[0] if item.acceptance else TBD
+        lines.append(f"| {_cell(item.title or item.id)} | {_cell(definition)} | {_cell(target)} |")
+    core = "\n".join(lines)
+
+    groups: dict[str, list[str]] = {}
+    silent: list[str] = []
+    for item in items:
+        named = _cadences_mentioned(f"{item.title} {item.body}")
+        if not named:
+            silent.append(item.id)
+        label = ", ".join(named) if named else _UNSTATED_CADENCE
+        groups.setdefault(label, []).append(f"{item.id} — {_cell(item.title or item.body, 90)}")
+    blocks = [
+        f"**{label}**\n\n" + "\n".join(f"- {entry}" for entry in entries) for label, entries in groups.items()
+    ]
+    cadence = "\n\n".join(blocks)
+    if list(groups) == [_UNSTATED_CADENCE]:
+        cadence += (
+            f"\n\n_{TBD}: these metrics were captured without a review rhythm — say who looks at them and how "
+            "often, or they will not be looked at._"
+        )
+    elif silent:
+        cadence += (
+            f"\n\n_{TBD}: {', '.join(silent)} have no stated review rhythm — name who looks at them and how often._"
+        )
+
+    dash = [
+        item
+        for item in items
+        if any(word in f"{item.title} {item.body}".lower() for word in _DASHBOARD_WORDS)
+    ]
+    dashboards = (
+        _requirement_table(dash)
+        if dash
+        else f"_{TBD}: {len(items)} metric(s) were captured but none says what a report or dashboard must show — "
+        "confirm what the reporting interface has to display._"
+    )
+    return {"core_kpis": core, "cadence": cadence, "dashboards": dashboards}
+
+
+def _section10_key(heading: str) -> str | None:
+    for key, needles in _SECTION10_MATCH.items():
+        if any(needle in heading.lower() for needle in needles):
+            return key
+    return None
+
+
+def kpi_subsections_filled(state: SessionState) -> list[str]:
+    """Which canonical section-10 subsections carry no drafted content, so the assembler supplied them."""
+    _intro, blocks = _split_h3_blocks(state.sections.get("kpis", ""))
+    drafted = {key for heading, text in blocks if text.strip() for key in [_section10_key(heading)] if key}
+    return [title for title, key in _SECTION10_SUBSECTIONS if key not in drafted]
+
+
+def ensure_kpi_subsections(body: str, state: SessionState) -> str:
+    """Give section 10 its three canonical subsections, in the reference document's order.
+
+    A drafted block survives under the canonical heading its words identify; the rest are filled from the reporting
+    rows. A run that captured no metric still shows all three headings with the gap named — section 10 is where a
+    sponsor sees whether the project can be measured at all.
+    """
+    intro, blocks = _split_h3_blocks(body)
+    fill = _kpi_fills(state)
+    by_key: dict[str, str] = {}
+    leftovers: list[tuple[str, str]] = []
+    for heading, text in blocks:
+        key = _section10_key(heading)
+        if key and key not in by_key and text.strip():
+            by_key[key] = text
+        else:
+            leftovers.append((heading, text))
+
+    out: list[str] = [intro, ""] if intro else []
+    for title, key in _SECTION10_SUBSECTIONS:
+        out += [f"### {title}", "", by_key.get(key) or fill[key], ""]
+    for heading, text in leftovers:  # written content is relocated, never dropped
+        out += [f"### {heading}", "", text, ""]
+    return "\n".join(out).strip()
+
+
+def _integration_items(state: SessionState) -> list[LedgerItem]:
+    """External systems the ledger names — section 11's spine and section 2.3's list are the same rows."""
+    return [item for item in state.requirements() if item.category and item.category.value == "integration"]
+
+
+def _integration_name(item: LedgerItem) -> str:
+    """The system's own name, not the requirement sentence about it."""
+    for candidate in (item.subject, item.title):
+        text = " ".join(str(candidate or "").split()).strip(" .,;")
+        if text and text.lower() not in _SOURCE_LABEL_SUBJECTS and len(text) <= 60:
+            return text[:1].upper() + text[1:]
+    return _cell(item.title or item.id, 60)
+
+
+#: What an integration subsection owes the reader. The last two are the ones interviews most often skip.
+_INTEGRATION_FIELDS: tuple[tuple[str, str, str], ...] = (
+    ("Purpose", "", "what this system is for"),
+    ("Behaviour", "", "how the product uses it"),
+    (
+        "Failure handling",
+        r"unavail|outage|fail|retry|down|fallback|timeout|degrad|error|stale|offline|retries",
+        "what happens when it is unavailable",
+    ),
+    ("Credential lifecycle", r"sandbox|credential|api key|token|secret|environment|auth", "how access is granted "
+    "in test and in production"),
+)
+
+
+class _IntegrationRead(TypedDict):
+    """One integration row read into the fields section 11 asks for."""
+
+    name: str
+    purpose: str
+    fields: dict[str, str]
+    extras: list[str]
+    gaps: list[str]
+
+
+def _integration_fields(item: LedgerItem) -> _IntegrationRead:
+    """One integration row read into the reference's fields: its own sentences, sorted, nothing added.
+
+    A field the interview never covered is recorded as a gap rather than filled with plausible text — the
+    difference between a short integration section and an unimplemented one.
+    """
+    text = " ".join(str(item.body or item.title or "").split())
+    sentences = [s.strip(" -") for s in re.split(r"(?<=[.;])\s+", text) if s.strip(" -.")]
+    named = _integration_name(item)
+    purpose = str(next((s for s in sentences if named.lower() in s.lower()), "") or (item.title or "").strip())
+    rest = [s for s in sentences if s != purpose]
+    fields: dict[str, str] = {}
+    gaps: list[str] = []
+    for field, needle, gap in _INTEGRATION_FIELDS:
+        if field == "Purpose":
+            continue
+        hit = next((s for s in rest if re.search(needle, s, re.I)), "")
+        if hit:
+            rest = [s for s in rest if s != hit]
+            fields[field] = hit
+        elif field == "Behaviour":
+            behaviour = str(item.acceptance[0] if item.acceptance else "") or (rest[0] if rest else "")
+            if behaviour:
+                rest = [s for s in rest if s != behaviour]
+                fields[field] = behaviour
+            else:
+                gaps.append(gap)
+        else:
+            gaps.append(gap)
+    read: _IntegrationRead = {
+        "name": named,
+        "purpose": purpose or named,
+        "fields": fields,
+        "extras": rest,
+        "gaps": gaps,
+    }
+    return read
+
+
+def _and_join(words: list[str]) -> str:
+    if len(words) == 1:
+        return words[0]
+    return ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def _integration_block(item: LedgerItem) -> str:
+    """One system's subsection: the reference's four fields, filled only from what the ledger says."""
+    read = _integration_fields(item)
+    lines = [f"- Purpose: {_cell(read['purpose'])}"]
+    for field, _needle, _gap in _INTEGRATION_FIELDS[1:]:
+        value = read["fields"].get(field)
+        if value:
+            lines.append(f"- {field}: {_cell(value)}")
+    for sentence in read["extras"]:
+        lines.append(f"- Also recorded: {_cell(sentence)}")
+    if read["gaps"]:
+        lines += [
+            "",
+            f"_{TBD}: not confirmed for {read['name']} — {_and_join(read['gaps'])}. "
+            "Each one changes the delivery plan._",
+        ]
+    return "\n".join(lines)
+
+
+def _integration_summary(items: list[LedgerItem]) -> str:
+    lines = ["| Integration | Purpose | Key Behaviour | Priority |", "|---|---|---|---|"]
+    for item in items:
+        read = _integration_fields(item)
+        behaviour = read["fields"].get("Behaviour") or (item.acceptance[0] if item.acceptance else "") or TBD
+        priority = _MOSCOW_LABEL.get(item.priority.value, TBD) if item.priority else TBD
+        lines.append(
+            f"| {_cell(read['name'])} | {_cell(read['purpose'], 70)} | {_cell(behaviour)} | {priority} |"
+        )
+    return "\n".join(lines)
+
+
+def _system_for_heading(heading: str, items: list[LedgerItem]) -> LedgerItem | None:
+    """Which named system a drafted subsection belongs to ("Stripe notes" -> Stripe)."""
+    words = " ".join(heading.lower().split())
+    for item in items:
+        name = _integration_name(item).lower()
+        if name == words or name in words or (len(words) > 3 and words in name):
+            return item
+    return None
+
+
+def integration_subsections_filled(state: SessionState) -> list[str]:
+    """What section 11 is missing: the summary when no system was named, or the systems themselves."""
+    items = _integration_items(state)
+    if not items:
+        return ["Integration Summary"]
+    drafted = [heading for heading, text in _split_h3_blocks(state.sections.get("integrations", ""))[1] if text.strip()]
+    return [_integration_name(item) for item in items if not any(_system_for_heading(h, [item]) for h in drafted)]
+
+
+def ensure_integration_subsections(body: str, state: SessionState) -> str:
+    """Give section 11 one subsection per named system, closed by the Integration Summary table.
+
+    The systems come from the same integration rows section 2.3 lists, so the two sections cannot disagree about
+    what the product touches. Each subsection carries the reference's fields; a field the interview never covered is
+    written as a gap in those words rather than left out, and the drafted prose is relocated under the right system
+    rather than dropped.
+    """
+    items = _integration_items(state)
+    intro, blocks = _split_h3_blocks(body)
+    out: list[str] = [intro, ""] if intro else []
+    if not items:
+        out += [
+            "### Integration Summary",
+            "",
+            f"_{TBD}: no external system was named during the interview — section 2.3 has nothing to list and this "
+            "table has no rows. Name every system this product touches (APIs, payment rails, messengers, batch "
+            "files, identity providers); each one changes the delivery plan._",
+        ]
+        return "\n".join(out).strip()
+
+    by_name: dict[str, str] = {}
+    leftovers: list[tuple[str, str]] = []
+    for heading, text in blocks:
+        item = _system_for_heading(heading, items)
+        if item and text.strip():
+            name = _integration_name(item)
+            # The generated fields carry the structure; the writer's prose is kept below them.
+            by_name[name] = f"{by_name[name]}\n\n{text}" if name in by_name else text
+        else:
+            leftovers.append((heading, text))
+
+    for item in items:
+        name = _integration_name(item)
+        generated = _integration_block(item)
+        drafted = by_name.get(name, "")
+        out += [f"### {name}", "", f"{generated}\n\n{drafted}" if drafted else generated, ""]
+    out += ["### Integration Summary", "", _integration_summary(items)]
+    for heading, text in leftovers:  # written content is relocated, never dropped
+        out += ["", f"### {heading}", "", text]
+    return "\n".join(out).strip()
 
 
 # --------------------------------------------------------------------------- linter
@@ -1425,6 +1753,30 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5) -> l
                 "scope_subsections",
                 "Section 2 was rebuilt on its standard subsections; these had no drafted content and were filled "
                 "from the approved summary: " + ", ".join(unfilled_scope) + ".",
+                "warning",
+                "internal",
+            )
+        )
+
+    unfilled_kpis = kpi_subsections_filled(state)
+    if unfilled_kpis:
+        findings.append(
+            LintFinding(
+                "kpi_subsections",
+                "Section 10 was rebuilt on its standard subsections; these had no drafted content and were filled "
+                "from the reporting rows: " + ", ".join(unfilled_kpis) + ".",
+                "warning",
+                "internal",
+            )
+        )
+
+    missing_systems = integration_subsections_filled(state)
+    if missing_systems:
+        findings.append(
+            LintFinding(
+                "integration_subsections",
+                "Section 11 was rebuilt on the systems the ledger names; these had no drafted content and were "
+                "filled from the integration rows: " + ", ".join(missing_systems) + ".",
                 "warning",
                 "internal",
             )

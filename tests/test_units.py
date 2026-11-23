@@ -13,8 +13,12 @@ from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
 from ba_agent.spec import (
     assemble_spec,
     deterministic_gaps,
+    ensure_integration_subsections,
+    ensure_kpi_subsections,
     ensure_role_personas,
     ensure_scope_subsections,
+    integration_subsections_filled,
+    kpi_subsections_filled,
     lint_spec,
     number_subsections,
     render_open_questions,
@@ -325,6 +329,13 @@ def test_assembled_document_carries_the_parity_sections():
     assert "### 7.1 Process Flow Narrative" in document, document
     assert "### 7.2 Process Diagram" in document, document
     assert "### 7.3 Swimlane Summary" in document, document
+    for heading in (
+        "### 10.1 Core KPIs",
+        "### 10.2 Reporting Cadence",
+        "### 10.3 Dashboard Requirements",
+        "### 11.1 Integration Summary",
+    ):
+        assert heading in document, document
     assert "### UC-01 · Submit claim" in document, "use-case headings stay unnumbered"
     assert "### Business terms" in document, "glossary groups stay unnumbered"
 
@@ -695,6 +706,137 @@ def test_an_unattributed_step_reaches_the_lint_report():
     finding = next(f for f in findings if f.code == "swimlane_actors")
     assert "2 step(s)" in finding.message, finding.message
     assert finding.section_id == "process_flow" and finding.kind == "internal"
+
+
+def test_section_10_gets_the_reference_kpi_subsections_from_the_reporting_rows():
+    from ba_agent.schemas import Priority
+
+    state = _state_with_sections(
+        kpis="These are the numbers the sponsor agreed to be judged on.\n" + "k" * 250
+    )
+    state.ledger.extend(
+        [
+            LedgerItem(
+                id="REP-001",
+                kind="requirement",
+                title="Completed orders",
+                body="The system shall report orders reaching Collected or Closed status daily.",
+                category=RequirementCategory.REPORTING,
+                priority=Priority.MUST,
+                acceptance=["Baseline captured from day 1 of go-live"],
+            ),
+            LedgerItem(
+                id="REP-002",
+                kind="requirement",
+                title="On-time readiness",
+                body="The admin portal must show the share of orders marked Ready within the promised turnaround.",
+                category=RequirementCategory.REPORTING,
+                priority=Priority.SHOULD,
+                acceptance=["At least 90% weekly"],
+            ),
+            LedgerItem(
+                id="REP-003",
+                kind="requirement",
+                title="Payment failures",
+                body="The system shall count failed payment attempts.",
+                category=RequirementCategory.REPORTING,
+            ),
+        ]
+    )
+
+    body = number_subsections(ensure_kpi_subsections(state.sections["kpis"], state), 10)
+    for heading in ("### 10.1 Core KPIs", "### 10.2 Reporting Cadence", "### 10.3 Dashboard Requirements"):
+        assert heading in body, body
+    assert "| KPI | Definition | v1 Target |" in body, body
+    assert (
+        "| Completed orders | The system shall report orders reaching Collected or Closed status daily. | "
+        "Baseline captured from day 1 of go-live |" in body
+    ), body
+    # A metric with no agreed number keeps its row and shows the gap; a wish-list target would be invented.
+    assert "| Payment failures | The system shall count failed payment attempts. | TBD |" in body, body
+    assert "**daily**\n\n- REP-001 — Completed orders" in body, body
+    assert "REP-002, REP-003 have no stated review rhythm" in body, body
+    assert "| ID | Requirement | Priority |" in body, body
+    assert "| REP-002 | The admin portal must show" in body, body
+
+    codes = {finding.code for finding in lint_spec(state, min_functional_requirements=0)}
+    assert "kpi_subsections" in codes, codes
+
+
+def test_a_section_10_with_no_metric_says_the_project_cannot_be_measured_yet():
+    state = _state_with_sections(kpis="Framing paragraph about success. " + "k" * 250)
+    body = ensure_kpi_subsections(state.sections["kpis"], state)
+    for heading in ("### Core KPIs", "### Reporting Cadence", "### Dashboard Requirements"):
+        assert heading in body, body
+    assert "no success metric (REP-) was captured" in body, body
+    assert kpi_subsections_filled(state) == ["Core KPIs", "Reporting Cadence", "Dashboard Requirements"]
+
+
+def test_section_11_writes_one_subsection_per_named_system_plus_the_summary():
+    from ba_agent.schemas import Priority
+
+    state = _state_with_sections(
+        integrations="Every external system this product touches.\n"
+        + "i" * 250
+        + "\n\n### Stripe notes\nSyncs in near real time.\n"
+    )
+    state.ledger.extend(
+        [
+            LedgerItem(
+                id="INT-001",
+                kind="requirement",
+                title="Stripe",
+                subject="Stripe",
+                body=(
+                    "The system shall take card payments through Stripe. Raw card data is never stored. "
+                    "If Stripe is unavailable the customer sees a retry prompt and staff see the failure reason. "
+                    "Sandbox keys are used until launch."
+                ),
+                category=RequirementCategory.INTEGRATION,
+                priority=Priority.MUST,
+                acceptance=["PCI-compliant handling"],
+            ),
+            LedgerItem(
+                id="INT-002",
+                kind="requirement",
+                title="POS API",
+                subject="POS API",
+                body="The system shall read prices from the POS API every 15 minutes.",
+                category=RequirementCategory.INTEGRATION,
+                priority=Priority.MUST,
+            ),
+        ]
+    )
+
+    body = number_subsections(ensure_integration_subsections(state.sections["integrations"], state), 11)
+    for heading in ("### 11.1 Stripe", "### 11.2 POS API", "### 11.3 Integration Summary"):
+        assert heading in body, body
+    # Each field is filled from the sentence that actually covers it — nothing is invented.
+    assert "- Failure handling: If Stripe is unavailable the customer sees a retry prompt" in body, body
+    assert "- Credential lifecycle: Sandbox keys are used until launch." in body, body
+    assert "| Integration | Purpose | Key Behaviour | Priority |" in body, body
+    assert "| Stripe |" in body and "| POS API |" in body, body
+    # The second system was named but never explored: the gap names the three unanswered fields.
+    assert (
+        "not confirmed for POS API — how the product uses it, what happens when it is unavailable "
+        "and how access is granted in test and in production" in body
+    ), body
+    # The writer's prose about a system lands under that system, not in a stray subsection.
+    assert "Syncs in near real time." in body.split("### 11.2")[0], body
+    assert "### 11.4" not in body, body
+    assert integration_subsections_filled(state) == ["POS API"], integration_subsections_filled(state)
+
+    codes = {finding.code for finding in lint_spec(state, min_functional_requirements=0)}
+    assert "integration_subsections" in codes, codes
+
+
+def test_a_section_11_with_no_system_named_points_at_the_hole_it_leaves():
+    state = _state_with_sections(integrations="Framing paragraph about external systems. " + "i" * 250)
+    body = number_subsections(ensure_integration_subsections(state.sections["integrations"], state), 11)
+    assert "### 11.1 Integration Summary" in body, body
+    assert "no external system was named during the interview" in body, body
+    assert "section 2.3 has nothing to list" in body, body
+    assert integration_subsections_filled(state) == ["Integration Summary"]
 
 
 def test_section_2_renders_the_four_reference_subsections_from_the_summary():
