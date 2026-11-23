@@ -54,6 +54,7 @@ def test_the_shipped_metadata_carries_the_summary_and_the_backend():
         config = AppConfig(provider="strata")
         usage = {"calls": 5, "failures": 0, "prompt_chars": 100, "completion_chars": 50}
         rung_counts: dict[str, int] = {}
+        served_default_model = "iq3_s"
         _learned_rung: dict[str, str] = {}
 
     metadata = build_metadata(state, gateway=GatewayWithConfig())
@@ -61,7 +62,8 @@ def test_the_shipped_metadata_carries_the_summary_and_the_backend():
     backend = metadata["backend"]
     assert backend["provider"] == "strata", backend
     assert backend["base_url"] == "http://127.0.0.1:47831/v1", backend
-    assert backend["default_model"] == "q2_0", backend
+    # The shipped config leaves the id to the backend, so the bundle records what that backend reported.
+    assert backend["default_model"] == "iq3_s", backend
     assert backend["embedding_model"] is None, "the bundle must not imply embeddings that do not exist"
 
     # A bundle without a gateway makes no backend claim.

@@ -161,6 +161,15 @@ What the live run exposed, in the order that needs fixing:
    `test_the_same_rule_recorded_under_two_categories_stays_two_rows`,
    `test_a_chat_requirement_that_restates_a_ledger_row_refines_it_instead_of_doubling`,
    `test_a_chat_requirement_carries_a_category_so_a_register_prints_it`.
+7. **Which document lint measures.** `lint_spec` judged `state.spec_markdown`, assembled at the end of the draft
+   phase, while the review step appends ledger rows of its own — that is how the live session's `NFR-034`, `NFR-036`
+   and `DAT-035` arrived — so every re-lint of that session called those rows unreferenced even though the code
+   running now places them in a register. `lint_spec(..., document=)` lets a caller name the text it wants judged,
+   and `_step_review` passes `assemble_spec(state)`: a review round is now measured against the document its own
+   ledger would ship. Re-linting the shipped bundle still names those three ids, correctly — they are absent from the
+   file that was actually delivered. Test: `test_lint_can_measure_the_document_the_current_ledger_would_produce`.
+
+8. **The lane shipped a model id the backend does not run.** Both `config.yaml` and `AppConfig` pinned `strata.default_model: q2_0`, and the Strata instance on this machine serves exactly one model, `iq3_s` (`GET /v1/models`): a completion posted with `model: q2_0` returns `400 invalid_request_error`, "Choose a loaded model ID.", while `iq3_s` answers. Because `resolve_model` handed back the config default without consulting the server, a session with no pin passed the preflight check and died on its first drafting call. Writing this box's id into code would move the failure, not fix it, so the default is now unset: `resolve_model` already knew how to ask a backend what it serves, and it does. Because `build_metadata` recorded `profile.default_model`, an unset default would have shipped bundles with `null` provenance, so the gateway keeps the id it discovered (`served_default_model`) and the bundle records that. Live: `resolve_model(None) == iq3_s`, config audit reports no drift and no dead fields. Tests: `test_the_strata_lane_takes_the_id_the_backend_serves`, plus the three assertions that used to carry `q2_0`.
 
 ## Remaining gaps (not part of this change)
 

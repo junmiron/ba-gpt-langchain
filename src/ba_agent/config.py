@@ -143,7 +143,10 @@ class StrataConfig(BaseModel):
     request_timeout_s: float = 120.0
     connect_timeout_s: float = 10.0
     max_concurrency: int = 1
-    default_model: str | None = "q2_0"
+    #: Unset by default: `resolve_model` asks the backend what it serves (`GET /v1/models`) rather than baking one
+    #: operator's id into the code. A pinned id that the instance has not loaded fails every lane that falls
+    #: through to the provider default — the state this file used to ship with `q2_0`.
+    default_model: str | None = None
     embedding_model: str | None = None  # no embeddings served -> BM25-only retrieval
     # auto | json_schema | function_calling | prompt
     structured_output_method: str = "auto"

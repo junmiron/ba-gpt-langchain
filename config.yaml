@@ -14,7 +14,7 @@ server:
 
 
 # Which backend the agents call: lmstudio | strata (local Strata server on the 5090).
-# strata is the default so the app runs on the same model lane (q2_0) the AutoGen version uses.
+# strata is the default so the app runs on the same model lane the AutoGen version uses.
 provider: strata
 
 lmstudio:
@@ -38,7 +38,7 @@ strata:
                                           # call that keeps emitting tokens is never cut off by it
   connect_timeout_s: 10
   max_concurrency: 1
-  default_model: "q2_0"                     # Qwen3.8-Flash-Next Q2_0
+  default_model: null                       # null → the id the instance reports from GET /v1/models (iq3_s here). It used to pin q2_0, which this server never loaded, so every lane that fell through to the provider default died.
   embedding_model: null                     # Strata serves no embeddings -> BM25-only retrieval
   structured_output_method: auto            # q2_0 supports json_schema and tool calling
   structured_output_rungs: []               # explicit rung order; [] = probe the model and learn what works
@@ -48,7 +48,7 @@ strata:
 # Per-role model + sampling overrides. `model: null` means "use the active provider's default_model".
 # Tip on small hardware: a fast 8B for interview/triage and a bigger one for writer/use_cases works well.
 #
-# Note on max_output_tokens: thinking models (q2_0 on Strata, Qwen3 in LM Studio) spend thousands of tokens on
+# Note on max_output_tokens: thinking models (the Qwen3.8 lane on Strata, Qwen3 in LM Studio) spend thousands of tokens on
 # internal reasoning before any visible output — a small cap starves them and the section comes back empty.
 # Keep these generous; if a capped call still returns nothing visible, the gateway retries once without a cap.
 roles:

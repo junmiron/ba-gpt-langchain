@@ -149,7 +149,9 @@ def build_metadata(state: SessionState, gateway: Any | None = None) -> dict:
             metadata["backend"] = {
                 "provider": config.provider,
                 "base_url": profile.base_url,
-                "default_model": profile.default_model,
+                # A config may leave the lane to the backend (`default_model: null`), but a shipped bundle still has
+                # to name the model that produced it, so fall back to the id the gateway discovered from that server.
+                "default_model": profile.default_model or getattr(gateway, "served_default_model", None),
                 "embedding_model": profile.embedding_model,
             }
         # Which rung of the structured-output ladder actually satisfied each call. A run that quietly

@@ -15,12 +15,16 @@ from ba_agent.models import ModelGateway, ModelInfo, no_model_message
 
 
 def test_the_shipped_default_is_the_strata_lane():
-    """The app must default to the same model lane the AutoGen reference runs on, so a fresh
-    clone exercises q2_0 without any env juggling."""
+    """The app defaults to the Strata lane, and lets that server say which model it is running.
+
+    The shipped config used to pin `q2_0`. That id was never loaded on the instance this repo runs against, so every
+    call that fell through to the provider default died on the backend, and a clone on another box would pin an id
+    that machine has never heard of. The lane is shipped, the id is discovered.
+    """
     cfg = load_config()
     assert cfg.provider == "strata"
     assert cfg.active_profile is cfg.strata
-    assert cfg.active_profile.default_model == "q2_0"
+    assert cfg.active_profile.default_model is None
 
 
 def test_lmstudio_is_still_selectable():

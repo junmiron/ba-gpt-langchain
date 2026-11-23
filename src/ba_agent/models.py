@@ -201,6 +201,8 @@ class ModelGateway:
         #: How many structured calls each rung actually satisfied, so a run that silently fell back to
         #: prompt-mode JSON for every step is visible in metadata rather than hidden inside the ladder.
         self.rung_counts: dict[str, int] = {}
+        #: The id `resolve_model(None)` discovered from the backend, for when the config names none.
+        self.served_default_model: str | None = None
         #: Cumulative time actually spent inside model calls (used for per-step metrics in the UI).
         self.total_model_ms: int = 0
 
@@ -284,10 +286,16 @@ class ModelGateway:
         if cfg_default:
             return cfg_default
         models = [m for m in await self.list_models() if m.is_chat]
+        discovered: str | None = None
         for model in models:
             if model.state == "loaded":
-                return model.id
-        return models[0].id if models else None
+                discovered = model.id
+                break
+        else:
+            discovered = models[0].id if models else None
+        # Remembered so a shipped bundle can name the model its config left the backend to choose.
+        self.served_default_model = discovered
+        return discovered
 
     async def model_info(self, model_id: str | None) -> ModelInfo | None:
         if not model_id:

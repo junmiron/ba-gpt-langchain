@@ -146,6 +146,32 @@ def test_resolve_model_prefers_explicit_then_config_then_loaded(monkeypatch):
     assert asyncio.run(gateway.resolve_model(None)) == "qwen3-8b"
 
 
+def test_the_strata_lane_takes_the_id_the_backend_serves(monkeypatch):
+    """No operator-specific model id baked into code: Strata asks its own `/v1/models`.
+
+    The strata profile defaulted to `q2_0`, an id this machine's Strata instance never loaded, so every call that
+    fell through to the provider default died on the backend. Resolution now falls to the id the endpoint reports,
+    which is the only answer that is right on whichever box the app runs on.
+    """
+    config = AppConfig()
+    config.provider = "strata"
+    assert config.strata.default_model is None, config.strata.default_model
+
+    gateway = ModelGateway(config)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "iq3_s", "object": "model", "owned_by": "strata"}]})
+        raise AssertionError(f"unexpected call to {request.url}")
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+
+    assert asyncio.run(gateway.resolve_model(None)) == "iq3_s"
+    # A bundle shipped from this run has to name that id; the config no longer does.
+    assert gateway.served_default_model == "iq3_s"
+
+
 def test_resolve_model_returns_none_when_nothing_is_reachable(monkeypatch):
     config = AppConfig()
     config.provider = "lmstudio"
