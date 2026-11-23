@@ -23,7 +23,7 @@ compared by title.
 | 2. Scope | 4 | 4 | — (closed 2026-11-23: In Scope · Out of Scope · Platforms and Systems · Key Business Objectives) |
 | 3. Functional Requirements | 5 | 1 | capability grouping is data-driven: 1 group from 1 requirement in this fixture |
 | 4. Non-Functional Requirements | 5 | 5 | — (five reference subsections, all present) |
-| 5. User Roles & Personas | 4 | 0 | persona per role + Role Summary Table |
+| 5. User Roles & Personas | 4 | 2 | — (closed 2026-11-23: one `### <Role> Persona` subsection per approved role, plus the `Role Summary Table`; the reference splits staff into more personas than this fixture has roles) |
 | 6. Assumptions & Constraints | 4 | 4 | — (Assumptions, Constraints, Dependencies, Risks and Mitigations) |
 | 7. End-to-End Process Flow and Process Diagram | 4 | 2 | Swimlane Summary |
 | 8. Use Cases and User Stories | 18 | 2 | — (`UC-NN` shape matches; count follows the interview) |
@@ -47,12 +47,11 @@ sentence pointing at the bundle.
 
 ## Remaining gaps (not part of this change)
 
-1. **§5 subsections** — one persona subsection per role, plus the Role Summary Table.
-2. **§7.3 Swimlane Summary** — the reference closes the process section with a lane-by-lane table.
-3. **§10 / §11 subsections** — Core KPIs / Reporting Cadence / Dashboard Requirements, and one subsection
+1. **§7.3 Swimlane Summary** — the reference closes the process section with a lane-by-lane table.
+2. **§10 / §11 subsections** — Core KPIs / Reporting Cadence / Dashboard Requirements, and one subsection
    per external system with an Integration Summary.
-4. **Reference sections 15–24** (Document Information, Reconciliation of Contradictions, RBAC Matrix,
+3. **Reference sections 15–24** (Document Information, Reconciliation of Contradictions, RBAC Matrix,
    Revision 1.1 gap-closure addenda) — deferred by the user on 2026-11-23 ("Agree lets park it for later").
-5. **Content volume** — 18 use cases and four role tables in the reference against 1–2 in the offline
+4. **Content volume** — 18 use cases and four role tables in the reference against 1–2 in the offline
    fixture. The fixture is a short scripted interview; shape parity does not imply volume parity, and a
    live run needs the `--live` gate to measure it.

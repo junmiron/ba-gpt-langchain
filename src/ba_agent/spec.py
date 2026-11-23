@@ -78,7 +78,9 @@ SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
     SectionSpec(
         id="roles_personas",
         title="5. User Roles & Personas",
-        guidance="Who uses the system, their goals, permissions and frequency of use — as a table.",
+        guidance="One ### <Role> Persona sub-heading per role from the approved summary, each with a **Persona:** "
+        "line, a **Capabilities:** list and a **Permissions:** list — what the role may change and what it must not. "
+        "The closing Role Summary Table is generated from the ledger, so do not restate it as your own table.",
         target_words=220,
         min_chars=180,
     ),
@@ -411,6 +413,145 @@ def ensure_scope_subsections(body: str, state: SessionState) -> str:
         out += [f"### {title}", "", by_key.get(key) or fill[key], ""]
     for heading, text in leftovers:  # written content is relocated, never dropped
         out += [f"### {heading}", "", text, ""]
+    return "\n".join(out).strip()
+
+
+def _persona_needs(state: SessionState) -> dict[str, str]:
+    """Role label -> the need the approved summary records for it (``Role — need`` lines)."""
+    needs: dict[str, str] = {}
+    for entry in (state.summary.stakeholders if state.summary else []):
+        text = " ".join(str(entry).split())
+        match = _STAKEHOLDER_ROLE_RE.match(text)
+        label = ((match.group(1) if match else text) or "").strip(" .,;")[:40].strip()
+        if not label:
+            continue
+        label = label[:1].upper() + label[1:]
+        need = text[match.end(1) :].strip() if match else ""
+        need = need.strip(" -—–:|()")
+        if label not in needs or (not needs[label] and need):
+            needs[label] = need
+    return needs
+
+
+def _role_capabilities(state: SessionState, role: str) -> list[str]:
+    """Requirement lines that belong to one role — by subject first, then by an explicit mention."""
+    wanted = role.lower()
+    out: list[str] = []
+    for item in state.requirements():
+        if not (item.category and item.category.value == "functional"):
+            continue
+        subject = " ".join((item.subject or "").split()).lower()
+        text = f"{item.title} {item.body}".lower()
+        if wanted in subject or wanted in text or (subject and subject in wanted):
+            label = _cell(item.body or item.title, 160)
+            if label and label not in out:
+                out.append(label)
+    return out
+
+
+def _role_permissions(state: SessionState, role: str) -> list[str]:
+    """Boundaries the interview already recorded for a role — decisions, constraints, assumptions naming it."""
+    wanted = role.lower()
+    out: list[str] = []
+    for item in state.ledger:
+        if item.kind not in {"decision", "constraint", "assumption"}:
+            continue
+        text = (item.body or item.title or "").strip()
+        if wanted in " ".join(text.split()).lower() and text not in out:
+            out.append(_cell(text, 200))
+    return out
+
+
+#: Section 5's closing subsection — the roll-up the reference ends the personas with.
+_ROLE_SUMMARY_HEADING = "Role Summary Table"
+_ROLE_SUMMARY_HEADER = "| Role | Primary Responsibility | Access Scope | Key Actions |"
+
+
+def _role_summary_table(state: SessionState, roles: list[str]) -> str:
+    needs = _persona_needs(state)
+    lines = [_ROLE_SUMMARY_HEADER, "|---|---|---|---|"]
+    for role in roles:
+        capabilities = _role_capabilities(state, role)
+        actions = "; ".join(c.rstrip(".") for c in capabilities[:3]) if capabilities else TBD
+        access = "; ".join(_role_permissions(state, role)[:2]) if _role_permissions(state, role) else TBD
+        lines.append(f"| {_cell(role)} | {_cell(needs.get(role) or TBD)} | {_cell(access)} | {_cell(actions)} |")
+    return "\n".join(lines)
+
+
+def _role_matches_heading(role: str, heading: str) -> bool:
+    role_words = {w for w in re.findall(r"[a-z]+", role.lower()) if len(w) > 2}
+    heading_words = {w for w in re.findall(r"[a-z]+", heading.lower()) if len(w) > 2}
+    return bool(role_words & heading_words) and "summary" not in heading_words
+
+
+def _story_roles(state: SessionState) -> list[str]:
+    """Roles named inside the user stories ("As a shop clerk, …") — the fallback when no summary exists."""
+    roles: list[str] = []
+    for raw in (state.sections.get("use_cases") or "").splitlines():
+        story = _USER_STORY_RE.match(raw.strip())
+        if not story:
+            continue
+        match = _STORY_ROLE_RE.search(story.group(2))
+        role = (match.group(1).strip() if match else "").strip()
+        role = role[:1].upper() + role[1:]
+        if role and role not in roles:
+            roles.append(role)
+    return roles
+
+
+def role_personas_filled(state: SessionState) -> list[str]:
+    """Which role personas the assembler had to write because section 5 drafted nothing for them."""
+    roles = _stakeholder_roles(state) or _story_roles(state)
+    if not roles:
+        return []
+    _intro, blocks = _split_h3_blocks(state.sections.get("roles_personas", ""))
+    drafted = {
+        role for role in roles if any(text.strip() and _role_matches_heading(role, heading) for heading, text in blocks)
+    }
+    return [role for role in roles if role not in drafted]
+
+
+def ensure_role_personas(body: str, state: SessionState) -> str:
+    """Give section 5 one persona subsection per known role, then the role summary table.
+
+    The roles come from the approved summary — the same list section 9 partitions its story tables by, so the two
+    sections cannot disagree about who the users are. Each persona keeps whatever the writer drafted for that role;
+    the rest are filled from the ledger, and a role with no evidence says so rather than going quiet.
+    """
+    roles = _stakeholder_roles(state)
+    if not roles:
+        roles = sorted({role for role in (_story_roles(state) if _story_roles(state) else []) if role})
+    if not roles:
+        return body
+
+    intro, blocks = _split_h3_blocks(body)
+    used: set[int] = set()
+    out: list[str] = [intro, ""] if intro else []
+    for role in roles:
+        match_index = next(
+            (i for i, (heading, text) in enumerate(blocks) if i not in used and text.strip() and _role_matches_heading(role, heading)),
+            None,
+        )
+        out += [f"### {role} Persona", ""]
+        if match_index is not None:
+            used.add(match_index)
+            out += [blocks[match_index][1], ""]
+            continue
+        capabilities = _role_capabilities(state, role)
+        permissions = _role_permissions(state, role)
+        need = _persona_needs(state).get(role, "")
+        persona = [f"**Persona:** {need}" if need else f"**Persona:** _{TBD}: the summary records no need for the {role} role._", ""]
+        persona += ["**Capabilities:**"]
+        persona += [f"- {line}" for line in capabilities] or [f"_{TBD}: no capability was captured for the {role} role — confirm what this role does in the system._"]
+        persona += ["", "**Permissions:**"]
+        persona += [f"- {line}" for line in permissions] or [
+            f"_{TBD}: no permission boundary was confirmed for the {role} role — what it may and may not change needs sign-off._"
+        ]
+        out += ["\n".join(persona), ""]
+    for index, (heading, text) in enumerate(blocks):  # drafted content is relocated, never dropped
+        if index not in used:
+            out += [f"### {heading}", "", text, ""]
+    out += [f"### {_ROLE_SUMMARY_HEADING}", "", _role_summary_table(state, roles), ""]
     return "\n".join(out).strip()
 
 
@@ -919,6 +1060,8 @@ def assemble_spec(state: SessionState, version: str | None = None) -> str:
         body = demote_headings(body)
         if section.id == "scope":
             body = ensure_scope_subsections(body, state)
+        if section.id == "roles_personas":
+            body = ensure_role_personas(body, state)
         if section.id == "functional_requirements":
             body = ensure_functional_tables(body, state)
         if section.id == "assumptions_constraints":
@@ -1115,6 +1258,18 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5) -> l
             LintFinding(
                 "missing_acceptance_criteria",
                 f"'must' requirements without acceptance criteria: {', '.join(must_without_acceptance[:12])}.",
+                "warning",
+                "internal",
+            )
+        )
+
+    unfilled_roles = role_personas_filled(state)
+    if unfilled_roles:
+        findings.append(
+            LintFinding(
+                "role_personas",
+                "Section 5 was rebuilt on the approved roles; these had no drafted persona and were filled from "
+                "the ledger: " + ", ".join(unfilled_roles) + ".",
                 "warning",
                 "internal",
             )

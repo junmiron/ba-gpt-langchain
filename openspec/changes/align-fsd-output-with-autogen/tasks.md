@@ -60,3 +60,7 @@
 
 - [x] 10.1 Section 2 gets the reference's four canonical subsections — `2.1 In Scope`, `2.2 Out of Scope`, `2.3 Platforms and Systems`, `2.4 Key Business Objectives` — rebuilt at assembly time from the approved summary (`scope_in` / `scope_out` / `objectives`), with an explicit `_TBD:` line when the evidence is missing, and a `scope_subsections` lint warning naming whatever was filled in.
 - [x] 10.2 Generated subsection headings are separated from the text above them by a blank line in every `ensure_*` pass, with a document-wide test holding the invariant.
+## 11. Follow-on from the 9.1 parity check (§5 personas)
+
+- [x] 11.1 Section 5 gets one `### <Role> Persona` subsection per role from the approved summary (falling back to the roles named in the user stories), each with **Persona:**, **Capabilities:** and **Permissions:** sourced from the ledger, followed by the reference's `| Role | Primary Responsibility | Access Scope | Key Actions |` summary table. Roles come from the same helper section 9 partitions by, and a role with no permission evidence states the gap instead of implying none exists.
+- [x] 11.2 `role_personas` lint warning names the personas the assembler had to write.

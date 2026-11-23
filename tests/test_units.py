@@ -13,12 +13,14 @@ from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
 from ba_agent.spec import (
     assemble_spec,
     deterministic_gaps,
+    ensure_role_personas,
     ensure_scope_subsections,
     lint_spec,
     number_subsections,
     render_open_questions,
     render_process_flow,
     resolved_section_body,
+    role_personas_filled,
 )
 from ba_agent.tools.sandbox import Sandbox, SandboxError
 
@@ -551,6 +553,84 @@ def test_no_heading_is_glued_to_the_line_above_it():
         if index and lines[index - 1].strip():
             glued.append(f"{lines[index - 1][-40:]!r} -> {line!r}")
     assert not glued, "\n".join(glued)
+
+
+def test_section_5_gets_a_persona_per_role_and_the_reference_summary_table():
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(roles_personas="Framing paragraph about who uses the portal.\n" + "r" * 200)
+    state.summary = SummaryDoc(
+        project_name="Claims Portal",
+        stakeholders=[
+            "Broker — submits claims without rekeying",
+            "Case handler — triages claims and requests evidence",
+        ],
+    )
+    state.ledger.extend(
+        [
+            LedgerItem(
+                id="FR-001",
+                kind="requirement",
+                title="Submit claim",
+                body="The system shall let a broker submit a claim with attachments.",
+                category=RequirementCategory.FUNCTIONAL,
+                subject="Broker",
+            ),
+            LedgerItem(
+                id="DEC-001",
+                kind="decision",
+                title="Handler permissions",
+                body="A case handler may request evidence but may not change the claim amount.",
+            ),
+        ]
+    )
+
+    body = ensure_role_personas(state.sections["roles_personas"], state)
+    numbered = number_subsections(body, 5)
+    assert "### 5.1 Broker Persona" in numbered, numbered
+    assert "### 5.2 Case handler Persona" in numbered, numbered
+    assert "### 5.3 Role Summary Table" in numbered, numbered
+    assert "| Role | Primary Responsibility | Access Scope | Key Actions |" in numbered, numbered
+    assert "**Persona:** submits claims without rekeying" in body, body
+    assert "- The system shall let a broker submit a claim with attachments." in body, body
+    assert "may request evidence but may not change the claim amount" in body, body
+    # The case handler has no requirement of its own, so its capability gap is stated, not hidden.
+    assert "no capability was captured for the Case handler role" in body, body
+    # Each role keeps its own row: the handler's permission must not leak into the broker's access scope.
+    broker_row = next(line for line in body.splitlines() if line.startswith("| Broker |"))
+    assert "case handler" not in broker_row, broker_row
+
+    codes = {finding.code for finding in lint_spec(state, min_functional_requirements=1)}
+    assert "role_personas" in codes, codes
+
+
+def test_a_drafted_persona_survives_under_the_canonical_heading():
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        roles_personas="Framing.\n"
+        + "r" * 200
+        + "\n\n### Customer\n**Frequency:** weekly. Books and tracks her own orders only.\n"
+    )
+    state.summary = SummaryDoc(project_name="Portal", stakeholders=["Customer — books and tracks orders"])
+    body = ensure_role_personas(state.sections["roles_personas"], state)
+    assert "### Customer Persona" in body, body
+    assert body.count("### Customer Persona") == 1, body
+    assert "**Frequency:** weekly" in body, body
+    assert role_personas_filled(state) == [], role_personas_filled(state)
+    assert "### Customer\n" not in body, body
+    assert body.count("| Role | Primary Responsibility | Access Scope | Key Actions |") == 1, body
+
+
+def test_personas_fall_back_to_the_roles_named_in_the_user_stories():
+    state = _state_with_sections(
+        roles_personas="Framing paragraph about the people involved.\n" + "r" * 200,
+        use_cases="### UC-01 · Submit claim\n- **US-01** As a shop clerk, I want to scan a claim ID.\n",
+    )
+    body = ensure_role_personas(state.sections["roles_personas"], state)
+    # The label is the stakeholder's own words with the first letter capitalised, not Title Cased.
+    assert "### Shop clerk Persona" in body, body
+    assert "### Role Summary Table" in body, body
 
 
 def test_section_2_renders_the_four_reference_subsections_from_the_summary():
