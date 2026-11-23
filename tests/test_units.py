@@ -15,6 +15,7 @@ from ba_agent.spec import (
     deterministic_gaps,
     ensure_integration_subsections,
     ensure_kpi_subsections,
+    ensure_nfr_subsections,
     ensure_role_personas,
     ensure_scope_subsections,
     integration_subsections_filled,
@@ -231,13 +232,15 @@ def test_lint_requires_traceability_and_acceptance_criteria():
     state.ledger.append(item)
     from ba_agent.schemas import Priority
 
-    # A row the document never prints anywhere — no capability table, no prose — is what this finding is for.
+    # A row the document never prints anywhere — no capability table, no quality-attribute register, no prose —
+    # is what this finding is for. (A data row that names a quality attribute — "audit log", for instance — now
+    # reaches the section 4 register, so it cannot be the example here.)
     state.ledger.append(
         LedgerItem(
             id="DAT-900",
             kind="requirement",
-            title="Claim audit log",
-            body="The system shall log every claim state change.",
+            title="Vendor price file format",
+            body="The system shall ingest the vendor price file supplied each quarter.",
             category=RequirementCategory.DATA,
             priority=Priority.SHOULD,
         )
@@ -246,6 +249,42 @@ def test_lint_requires_traceability_and_acceptance_criteria():
     finding = next((f for f in findings if f.code == "untraceable_requirements"), None)
     assert finding is not None, [f.code for f in findings]
     assert "DAT-900" in finding.message, finding.message
+
+
+def test_a_drafted_quality_subsection_still_registers_the_rows_it_omitted():
+    """Section 4 keeps a written subsection's prose, but registers the rows its topic covers underneath.
+
+    The live run wrote all five quality-attribute subsections and mentioned none of `NFR-034` (session inactivity
+    timeout), `NFR-036` (broker user population capacity) or `DAT-035` (claim state change audit log); those rows
+    reached the deliverable only through the acceptance summary and the appendix, while the prose looked complete.
+    A drafted subsection may add to the register, not swallow a row.
+    """
+    state = _state_with_sections(
+        quality="### Security and Compliance\n\n"
+        "Sessions expire after a period of inactivity configured by the deployment team.\n",
+    )
+    for row_id, category, title, body in (
+        ("NFR-034", "non_functional", "Session inactivity timeout", "The system shall end an inactive session."),
+        ("NFR-036", "non_functional", "Broker user population capacity", "The system shall serve the broker population."),
+        ("DAT-035", "data", "Claim state change audit log", "The system shall write an audit entry per claim state change."),
+    ):
+        state.ledger.append(
+            LedgerItem(
+                id=row_id,
+                kind="requirement",
+                title=title,
+                body=body,
+                category=RequirementCategory(category),
+                priority=None,
+            )
+        )
+
+    body = number_subsections(ensure_nfr_subsections(state.sections["quality"], state), 4)
+
+    assert "Sessions expire after a period of inactivity" in body, body
+    for row_id in ("NFR-034", "NFR-036", "DAT-035"):
+        assert f"| {row_id} |" in body, (row_id, body)
+    assert sum(1 for line in body.splitlines() if line.startswith("### ")) == 5, body
 
 
 def test_a_row_the_assembler_prints_with_its_id_is_not_reported_untraceable():

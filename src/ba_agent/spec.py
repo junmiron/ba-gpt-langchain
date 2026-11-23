@@ -912,24 +912,39 @@ def _split_h3_blocks(body: str) -> tuple[str, list[tuple[str, str]]]:
     return intro, blocks
 
 
-def _nfr_block_for_topic(state: SessionState, topic: str) -> str:
-    """The non-functional ledger rows for one quality attribute, in the reference table shape."""
-    rows = [
+def _nfr_rows_for_topic(state: SessionState, topic: str) -> list[LedgerItem]:
+    """The non-functional and data ledger rows that belong to one quality attribute.
+
+    Data rows belong here too: an audit trail or a retention rule is a quality commitment the delivery team tests,
+    and no other section's register prints them, so leaving them out of section 4 left them cited nowhere but
+    Appendix A. A row whose wording names no quality attribute still fails the traceability lint — that is the
+    check for a needle this table does not know, not something to paper over with a catch-all.
+    """
+    return [
         item
         for item in state.requirements()
         if item.category
-        and item.category.value == "non_functional"
+        and item.category.value in {"non_functional", "data"}
         and topic in nfr_topics_mentioned(f"{item.title} {item.body}")
     ]
-    if not rows:
-        spaced = topic.replace("_", " ")
-        return f"_{TBD}: no {spaced} target has been captured — confirm the measurable threshold with the sponsor._"
+
+
+def _nfr_table(rows: list[LedgerItem]) -> str:
+    """Those rows in the reference table shape."""
     lines = ["| ID | Requirement | Target |", "|---|---|---|"]
     for item in rows:
         requirement = item.body if item.body and not item.body.startswith(TBD) else item.title
         target = item.acceptance[0] if item.acceptance else TBD
         lines.append(f"| {item.id} | {_cell(requirement)} | {_cell(target)} |")
     return "\n".join(lines)
+
+
+def _nfr_block_for_topic(state: SessionState, topic: str) -> str:
+    rows = _nfr_rows_for_topic(state, topic)
+    if not rows:
+        spaced = topic.replace("_", " ")
+        return f"_{TBD}: no {spaced} target has been captured — confirm the measurable threshold with the sponsor._"
+    return _nfr_table(rows)
 
 
 #: MoSCoW priorities read as prose in a stakeholder-facing table, not as the raw enum value.
@@ -1093,11 +1108,19 @@ def ensure_nfr_subsections(body: str, state: SessionState) -> str:
             None,
         )
         out += [f"### {title}", ""]
-        if match is not None:
-            unused.remove(match)
-            out += [match[1] or _nfr_block_for_topic(state, topic), ""]
-        else:
+        if match is None:
             out += [_nfr_block_for_topic(state, topic), ""]
+            continue
+        unused.remove(match)
+        text = match[1] or _nfr_block_for_topic(state, topic)
+        # A drafted subsection keeps its prose, but it does not get to swallow a row: the live run wrote five
+        # quality-attribute subsections and never mentioned `NFR-034`, `NFR-036` or `DAT-035`, which then appeared
+        # in the deliverable only in the acceptance summary and the appendix. The rows its own topic covers are
+        # registered underneath, with their ids.
+        unwritten = [item for item in _nfr_rows_for_topic(state, topic) if item.id not in text]
+        if text.strip() and unwritten:
+            text = f"{text}\n\n{_nfr_table(unwritten)}"
+        out += [text, ""]
     for heading, text in unused:  # content written under another heading is relocated, never dropped
         out += [f"### {heading}", "", text, ""]
     return "\n".join(out).strip()
@@ -2007,8 +2030,27 @@ class LintFinding:
 
 
 NFR_TOPICS = {
-    "performance": ("performance", "latency", "throughput", "response time", "speed"),
-    "security": ("security", "authentication", "authorisation", "authorization", "encryption", "rbac", "gdpr"),
+    # "Performance and Capacity" is the heading, so capacity and scalability wording belongs to that
+    # subsection; the live run's `Broker user population capacity` row matched no topic at all and reached
+    # neither §4 nor any other section.
+    "performance": ("performance", "latency", "throughput", "response time", "speed", "scal", "capacity", "concurrent", "volume"),
+    # Audit trails, session lifetime and retention are security-and-compliance controls, and the interview
+    # recorded them in those words ("session inactivity timeout", "claim state change audit log").
+    "security": (
+        "security",
+        "authentication",
+        "authorisation",
+        "authorization",
+        "encryption",
+        "rbac",
+        "gdpr",
+        "audit",
+        "logging",
+        "retention",
+        "session",
+        "timeout",
+        "inactivity",
+    ),
     "availability": ("availability", "uptime", "sla", "recovery", "backup", "rto", "rpo", "resilience"),
     "scalability": ("scal", "capacity", "concurrent", "volume"),
     # The two quality attributes the reference deliverable treats as first-class subsections. Without them the

@@ -133,13 +133,16 @@ What the live run exposed, in the order that needs fixing:
    registers inside it — and then compared those ids against the document. Every one of the eleven rows was printed
    with its id in the shipped file, most of them in `10.2 Reporting Cadence` and `10.3 Dashboard Requirements`. The
    check now reads the assembled document with the static registers removed (Appendix A lists every id by
-   construction, so it stays out). Re-run against the live session, the finding shrinks from eleven ids to the three
-   that genuinely have no narrative home — `NFR-034` (session inactivity timeout), `NFR-036` (broker population
-   capacity) and `DAT-035` (claim state-change audit log), each cited only by §12 and Appendix A. Section 11 also
-   prints its ledger ids now (`Used for: … (INT-014)`, and a `Ledger rows` column in the summary table), so a
-   register line traces back to the interview row that produced it. Tests:
-   `test_a_row_the_assembler_prints_with_its_id_is_not_reported_untraceable`, and
-   `test_lint_requires_traceability_and_acceptance_criteria` retargeted onto a row the document never prints.
+   construction, so it stays out), which cut the eleven ids to three real ones — `NFR-034` (session inactivity
+   timeout), `NFR-036` (broker population capacity) and `DAT-035` (claim state-change audit log) — and those closed
+   the same day (14.8): a drafted quality subsection keeps its prose but no longer swallows the rows its topic
+   covers, `Performance and Capacity` claims capacity/scalability wording, `Security and Compliance` claims audit,
+   session, timeout and retention wording, and the section 4 register includes `data` rows. Re-assembling the live
+   session now reports **no** `untraceable_requirements` at all. Section 11 also prints its ledger ids
+   (`Used for: … (INT-014)` plus a `Ledger rows` column), so a register line traces back to the interview row that
+   produced it. Tests: `test_a_row_the_assembler_prints_with_its_id_is_not_reported_untraceable`,
+   `test_a_drafted_quality_subsection_still_registers_the_rows_it_omitted`, and
+   `test_lint_requires_traceability_and_acceptance_criteria` retargeted onto a row with no quality wording at all.
 
 ## Remaining gaps (not part of this change)
 
