@@ -47,14 +47,65 @@ source folded into a collapsed `<details>` below it, and `#figure(image("process
 immediately after the same heading in Typst. Before this check the Markdown had no diagram at all — only a
 sentence pointing at the bundle.
 
+## Live gate — 2026-11-23, strata lane, model `iq3_s`
+
+`scripts/e2e_lmstudio.py --model iq3_s --rag --deadline-minutes 45` against a copy of `config.yaml` whose
+`state_dir`/`logs_dir` point at scratch (the repo store keeps a saved `provider = lmstudio` choice, which
+overrides `config.yaml` for every entry point; LM Studio was not running, so the first two attempts died at
+`backend_unreachable`). Session `ba-20261123-194920-99cb29`, in the gitignored `outputs/` folder: reached
+`done` with 25 question/answer pairs, 41 ledger rows, 5 review findings rounds, two diagrams
+(5 PDF bands, 2 inline HTML SVGs), 58 LLM calls, ~17 min of model time, wall clock 25 min.
+
+| measure | reference | live run | offline fixture |
+| --- | --- | --- | --- |
+| sections (h2) / subsections (h3) | 25 / 86 | 16 / 66 | 16 / 29 |
+| tables / table rows | 40 / 389 | 33 / 212 | 11 / 28 |
+| words (whole doc / prose) | 13,861 / 8,349 | 10,711 / 6,234 | 1,182 / 960 |
+| FR / NFR / UC / US / KPI ids | 66 / 59 / 26 / 24 / 7 | 21 / 7 / 7 / 18 / 5 REP | 1 / – / 1 / 1 / – |
+| `TBD` placeholders | 5 | 73 | 24 |
+
+`pdf_qa.json` on the live document: `ok: true`, 35 pages, 92,154 extracted chars, 35 requirements expected and
+0 missing, no markdown leaks, 83 outline entries with 83 Contents links, 5 diagram bands, 0 render failures;
+HTML check `ok: true`, 81 TOC links / 83 headings, 0 unresolved links. Every subsection spine this change
+added is present and populated: `2.1–2.4`, `5.1–5.6` (five personas + summary table), `7.1–7.3`, `10.1–10.3`,
+`11.1–11.10`. The boilerplate writer paragraph that the offline fixture repeated verbatim appears **0** times
+in the live document, so gap 3 below was a fixture artefact rather than a writer defect.
+
+What the live run exposed, in the order that needs fixing:
+
+1. **The three renderers disagree about the diagram.** `state.diagrams` is filled by the `diagram` phase, which
+   runs after `draft`/`review`; `write_deliverables` renders the Markdown from `state.spec_markdown` (assembled
+   before the diagrams existed) and then injects the figures separately into HTML and Typst. The live Markdown
+   therefore says `_No process diagram was produced for this run._` under `7.2` — and `7.3` inherits that — while
+   the HTML and the PDF of the same session carry the figures. The Markdown deliverable is the one document in
+   the bundle that does not show the process.
+2. **Section 11 names the interview subject, not the system.** The `INT-` rows carry `subject`
+   (`Users, Roles & Personas`, `Business Processes`, `Data & Integrations`, `Policy-system integration failure
+   handling`) and a distinct `title`. `_integration_name` took the subject, so seven rows became seven
+   subsections including two pairs of identically titled ones, none of them naming the policy-system REST API
+   the interview actually described.
+3. **Near-duplicate personas.** §5 emitted `Managers Persona` and `Manager Persona` (and a separate
+   `On-duty adjuster Persona` beside `Internal claims adjusters Persona`) because the approved role list carries
+   the same role with different wording; the lint finding `role_personas` fired for `Managers`.
+4. **The chat lane ignores the session model.** The session pinned `iq3_s` through `model_overrides`, the
+   interview used it, but the post-delivery chat call ran on `default_model: q2_0` — not loaded on the running
+   Strata instance — and failed with `400 Choose a loaded model ID`. That is the only non-zero exit in the run
+   (`e2e_lmstudio.py` exit 1 despite `phase=done`), and `config.yaml`'s `q2_0` is stale for this instance.
+5. **Traceability and gap debt.** Lint reported 11 ledger rows not referenced in the body (`REP-037…REP-040`
+   among them: §10.1 names the KPI but not its `REP-` id), and `too_many_tbd` at 73 placeholders; 7 blockers
+   stayed open because the interview's gap-round budget (2), question budget (40) and review-round budget (2)
+   ran out — they are listed in §14 rather than asked.
+
 ## Remaining gaps (not part of this change)
 
 1. **Reference sections 15–24** (Document Information, Reconciliation of Contradictions, RBAC Matrix,
    Revision 1.1 gap-closure addenda) — deferred by the user on 2026-11-23 ("Agree lets park it for later").
-2. **Content volume** — 18 use cases and four role tables in the reference against 1–2 in the offline
-   fixture. The fixture is a short scripted interview; shape parity does not imply volume parity, and a
-   live run needs the `--live` gate to measure it.
-3. **Writer boilerplate in section intros** — with the subsection spines now owned by code, the one paragraph
-   the writer still supplies above §3/§10/§11 repeats verbatim ("The system shall provide the capability
-   described in the approved summary…"). Replacing that filler is a prompt/writer-quality task, not a
-   structural one, and is the next thing the parity check flags.
+2. **Content volume** — measured by the live run above: 10,711 words against the reference's 13,861 (77%),
+   21 functional requirements against 66, 7 use cases against 26. The gap is interview depth, not structure: the
+   scripted fixture holds one answer per subject, and the live run still hit its gap-round (2), question (40) and
+   review-round (2) budgets. Raising depth means raising those budgets or lengthening the interview, which is a
+   product decision rather than a parity fix.
+3. **The five live-run findings listed above** — the Markdown renderer losing the diagram, §11 naming the
+   subject instead of the system, near-duplicate personas, the chat lane ignoring the session model, and the
+   untraceable `REP-`/`INT-` rows. These are the next parity work; the first three are code-owned structure, so
+   they belong to this change's follow-on.
