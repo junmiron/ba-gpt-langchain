@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import math
 import re
 import uuid
@@ -37,6 +38,14 @@ DOCX_SUFFIXES = {".docx", ".doc"}
 ALLOWED_UPLOAD_SUFFIXES = TEXT_SUFFIXES | PDF_SUFFIXES | DOCX_SUFFIXES
 #: Hard cap for one uploaded file (the HTTP layer enforces the same limit on the whole request body).
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+#: `kb_docs.source` value for the pinned corpus, so it can be counted, replaced and audited as a set.
+CORPUS_SOURCE = "corpus"
+#: Setting that holds the sha256 of `corpus/manifest.json` last time it was indexed.
+CORPUS_MANIFEST_SETTING = "corpus_manifest_sha256"
+#: Source kinds the corpus gate indexes. The manifest also lists the link list itself and the
+#: unavailable-link record; those are bookkeeping, and indexing them once put 22 chunks of JSON into the
+#: search index.
+CORPUS_INDEXED_KINDS = frozenset({"pdf", "web", "text"})
 #: Hard cap for one fetched web page body.
 MAX_FETCH_BYTES = 10 * 1024 * 1024
 MAX_REDIRECTS = 5
@@ -484,6 +493,10 @@ class KnowledgeService:
         # Which producer the vectors come from — local ONNX on CPU, the gateway, or neither — resolved once,
         # with the reason a None answer was chosen. A missing producer never silently becomes another one.
         self._embedder, self._embed_choice = resolve_embedder(self.config, gateway)
+        # The pinned corpus is indexed once per process, lazily: the report is cached so `search()` can assert
+        # the guarantee without re-hashing the manifest on every retrieval.
+        self._corpus_ensured = False
+        self._corpus_report: dict[str, Any] = {}
 
     # -- indexing -----------------------------------------------------------
 
@@ -581,6 +594,96 @@ class KnowledgeService:
         outcome = await self._store_document(source="file", uri=str(path), title=safe_name, text=raw, key_digest=digest)
         self.invalidate()
         return {"ok": True, "path": str(path), "embedded": outcome}
+
+    # -- pinned corpus -------------------------------------------------------
+
+    async def ensure_pinned_corpus(self, *, force: bool = False) -> dict[str, Any]:
+        """Index the corpus the design pins, when it is not already in the index.
+
+        The pinned corpus is not optional user content: it is the material the interviewer is supposed to
+        reason over, so it has to be present in every project (design WP1). The manifest is the list rather
+        than a directory scan, because `index_directory("corpus")` also swallowed `manifest.json`,
+        `links-unavailable.json` and `links-source.txt` — 22 chunks of bookkeeping became searchable
+        documents. Idempotency is the manifest's own digest plus the chunk count it promises: an unchanged
+        corpus costs one file hash, and editing a source without re-running `corpus_manifest.py build` leaves
+        the digest stale, so the corpus is re-indexed rather than quietly kept.
+
+        The cheap start-up paths call this so the ~20 s of CPU embedding lands before the interview, not
+        inside the first retrieval; `search()` also calls it once as the guarantee that an interview can
+        never run against an empty pinned corpus.
+        """
+        if self._corpus_ensured and not force:
+            return self._corpus_report
+        manifest_path = self.config.root / self.config.knowledge.corpus_manifest
+        if not manifest_path.is_file():
+            self._corpus_ensured = True
+            self._corpus_report = {
+                "ok": False,
+                "indexed": 0,
+                "skipped": 0,
+                "reason": f"no corpus manifest at {manifest_path}: the pinned corpus is not installed",
+            }
+            return self._corpus_report
+
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        digest = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        entries = [
+            entry
+            for entry in manifest.get("sources", [])
+            if str(entry.get("kind")) in CORPUS_INDEXED_KINDS and entry.get("path")
+        ]
+        recorded = [entry for entry in manifest.get("sources", []) if not entry.get("path")]
+        promised = sum(int(entry.get("chunks") or 0) for entry in entries)
+        stored = [doc for doc in self.store.kb_docs() if doc.get("source") == CORPUS_SOURCE]
+        if (
+            not force
+            and self.store.get_setting(CORPUS_MANIFEST_SETTING) == digest
+            and sum(int(doc.get("chunks") or 0) for doc in stored) >= promised
+        ):
+            self._corpus_ensured = True
+            self._corpus_report = {
+                "ok": True,
+                "indexed": 0,
+                "skipped": len(entries),
+                "chunks": promised,
+                "recorded_unavailable": len(recorded),
+                "reason": "manifest digest unchanged and already indexed",
+            }
+            return self._corpus_report
+
+        outcomes: list[dict[str, Any]] = []
+        for entry in entries:
+            relative = str(entry.get("path", ""))
+            path = self.config.root / relative
+            if not path.is_file():
+                outcomes.append({"path": relative, "ok": False, "error": "listed in the manifest, missing on disk"})
+                continue
+            try:
+                raw = load_file(path)
+            except Exception as exc:  # noqa: BLE001 - one unreadable source must not lose the whole corpus
+                outcomes.append({"path": relative, "ok": False, "error": f"{type(exc).__name__}: {exc}"})
+                continue
+            embedded = await self._store_document(
+                source=CORPUS_SOURCE,
+                uri=relative,
+                title=str(entry.get("title") or path.name),
+                text=raw,
+                key_digest=hashlib.sha256(path.read_bytes()).hexdigest(),
+            )
+            outcomes.append({"path": relative, "ok": True, "embedded": embedded, "chars": len(raw)})
+
+        self.store.set_setting(CORPUS_MANIFEST_SETTING, digest)
+        self.invalidate()
+        self._corpus_ensured = True
+        self._corpus_report = {
+            "ok": all(outcome["ok"] for outcome in outcomes) if outcomes else False,
+            "indexed": sum(1 for outcome in outcomes if outcome["ok"]),
+            "skipped": 0,
+            "recorded_unavailable": len(recorded),
+            "failed": [outcome for outcome in outcomes if not outcome["ok"]],
+            "manifest": str(manifest_path),
+        }
+        return self._corpus_report
 
     def _embedding_tag(self) -> str:
         """`provider:model` — the identity of a vector space. Two tags in one index makes cosine meaningless."""
@@ -717,6 +820,7 @@ class KnowledgeService:
         has no embedding model, and calling it here used to leave `query_vector` None — 600 stored vectors and
         a lexical-only search, which is the quiet half of the failure this change exists to fix.
         """
+        await self.ensure_pinned_corpus()
         # Load first: `_matrix` and `_bm25` are caches, and after an `invalidate()` they are stale-None until
         # something reads the index. Deciding on them before that meant the very first search after indexing
         # skipped the dense leg while `status()` — which does load — kept reporting `active`.

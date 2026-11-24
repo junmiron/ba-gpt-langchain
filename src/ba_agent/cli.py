@@ -94,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
         services = Services.create(config)
         apply_saved_settings(services)
         result: dict = {}
+        result["corpus"] = asyncio.run(services.knowledge.ensure_pinned_corpus())
         if args.dir or not args.urls:
             result["directory"] = asyncio.run(services.knowledge.index_directory(args.dir))
         if args.urls:

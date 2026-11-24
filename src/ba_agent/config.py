@@ -248,6 +248,10 @@ class KnowledgeConfig(BaseModel):
     heading_aware: bool = True
     top_k: int = 6
     min_score: float = 0.05
+    #: The pinned corpus (design WP1): a hash manifest of documents every project must be able to retrieve,
+    #: shipped in the repo. `ensure_pinned_corpus()` indexes the sources it lists — never the directory, which
+    #: would also index the manifest and the unavailable-link record.
+    corpus_manifest: str = "corpus/manifest.json"
     embed_batch_size: int = 16
     #: Where the knowledge base's vectors come from (see `ba_agent.embeddings`). `local_onnx` computes them on
     #: CPU with fastembed/ONNX and needs no model loaded in an inference slot; `gateway` uses the active

@@ -24,7 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from ba_agent.config import load_config
-from ba_agent.knowledge import chunk_text, load_pdf_file
+from ba_agent.knowledge import chunk_text, load_file, load_pdf_file
 
 ROOT = Path(__file__).resolve().parents[1]
 _FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.S)
@@ -78,7 +78,10 @@ def build(out_path: Path, corpus_dir: Path) -> int:
 
     for path in sorted((corpus_dir / "web").glob("*.md")):
         fields = _front_matter(path)
-        body = _clean_body(path)
+        # Chunk the file exactly as the product will read it (`load_file`, front matter included). This used to
+        # count chunks over the front-matter-stripped body, and the manifest then promised 586 chunks for a
+        # corpus the index turns into 594 — a contract that disagreed with the thing it describes.
+        body = load_file(path)
         chunks = chunk_text(body, chunk_size, overlap)
         if len(chunks) == 1 and len(body) > 3 * chunk_size:
             problems.append(f"{path.name}: {len(body)} chars collapsed to 1 chunk")

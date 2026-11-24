@@ -145,8 +145,8 @@
       "title": "10 Requirements Gathering Questions Every Business Analyst Should Ask (2026)",
       "fetched_at": "2026-11-24T13:55:47+00:00",
       "origin": "live_fetch",
-      "text_chars": 28196,
-      "chunks": 50,
+      "text_chars": 28445,
+      "chunks": 51,
       "max_chunk_chars": 882,
       "embedded": false
     },
@@ -159,8 +159,8 @@
       "title": "Business Analyst Interview Questions & Answers 2026",
       "fetched_at": "2026-11-24T13:55:47+00:00",
       "origin": "live_fetch",
-      "text_chars": 8849,
-      "chunks": 19,
+      "text_chars": 9069,
+      "chunks": 20,
       "max_chunk_chars": 857,
       "embedded": false
     },
@@ -173,7 +173,7 @@
       "title": "Business analyst requirements gathering interview questions, with sample answers",
       "fetched_at": "2026-11-24T13:55:47+00:00",
       "origin": "live_fetch",
-      "text_chars": 13065,
+      "text_chars": 13343,
       "chunks": 34,
       "max_chunk_chars": 887,
       "embedded": false
@@ -187,8 +187,8 @@
       "title": "20 Requirements Analyst Interview Questions and Answers",
       "fetched_at": "2026-11-24T13:55:47+00:00",
       "origin": "live_fetch",
-      "text_chars": 33214,
-      "chunks": 65,
+      "text_chars": 33429,
+      "chunks": 66,
       "max_chunk_chars": 895,
       "embedded": false
     },
@@ -201,8 +201,8 @@
       "title": "8 Questions Every Business Analyst Should Ask",
       "fetched_at": "2026-11-24T13:55:47+00:00",
       "origin": "live_fetch",
-      "text_chars": 8540,
-      "chunks": 13,
+      "text_chars": 8793,
+      "chunks": 14,
       "max_chunk_chars": 898,
       "embedded": false
     },
@@ -215,8 +215,8 @@
       "title": "75 Business Analyst Interview Questions for Requirements Gathering",
       "fetched_at": "2026-11-24T13:55:47+00:00",
       "origin": "live_fetch",
-      "text_chars": 23026,
-      "chunks": 97,
+      "text_chars": 23251,
+      "chunks": 98,
       "max_chunk_chars": 850,
       "embedded": false
     },
@@ -229,8 +229,8 @@
       "title": "Requirements Elicitation: Most Valuable Questions",
       "fetched_at": "2026-11-24T13:55:47+00:00",
       "origin": "live_fetch",
-      "text_chars": 7872,
-      "chunks": 15,
+      "text_chars": 8091,
+      "chunks": 16,
       "max_chunk_chars": 835,
       "embedded": false
     },
@@ -243,8 +243,8 @@
       "title": "55 Business Analyst Requirements Gathering Interview Questions and Answers",
       "fetched_at": "2026-11-24T13:55:47+00:00",
       "origin": "live_fetch",
-      "text_chars": 29974,
-      "chunks": 69,
+      "text_chars": 30235,
+      "chunks": 70,
       "max_chunk_chars": 869,
       "embedded": false
     },
@@ -257,8 +257,8 @@
       "title": "Requirements Gathering Questions: The Most Asked Questions About Requirements Gathering",
       "fetched_at": "2026-11-24T13:55:47+00:00",
       "origin": "live_fetch",
-      "text_chars": 21682,
-      "chunks": 43,
+      "text_chars": 21942,
+      "chunks": 44,
       "max_chunk_chars": 899,
       "embedded": false
     },
@@ -272,8 +272,8 @@
   "totals": {
     "documents": 21,
     "unavailable_links": 1,
-    "chunks": 586,
-    "text_chars": 289508,
+    "chunks": 594,
+    "text_chars": 291688,
     "embedded_chunks": 0
   }
 }

@@ -129,13 +129,38 @@ Measured before writing the producer, because two assumptions in the plan were w
 
 ## 5. The corpus precondition
 
+The positive half of this section is in and measured; the refusal half is not, and saying so here is the point of
+the section — an always-on corpus that is only ever *tried* is not a precondition.
+
+- [x] 5.1a (added, not in the original list) `KnowledgeService.ensure_pinned_corpus()`: index the manifest's
+      sources — never the folder — and call it from the start-up paths (`server` lifespan, `cli index`,
+      `POST /api/knowledge/corpus`) and once per process from `search()`.
+      *Verify (unit):* `tests/test_pinned_corpus.py`, 4 tests — indexed **21 documents / 594 chunks**, the indexed
+      uri set equals the manifest's `path` entries, `manifest.json` / `links-unavailable.json` /
+      `links-source.txt` are absent from the index, `recorded_unavailable == 1` (the 403 link is recorded, not
+      indexed); a second process over the same database returns `indexed: 0, skipped: 21` with
+      "manifest digest unchanged"; `force=True` replaces instead of duplicating (still 21 rows); a root with no
+      manifest reports `no corpus manifest …` rather than passing as an empty corpus; and `search()` alone brings
+      the corpus into the ranked set.
+      *Contract bug found here:* `corpus/manifest.json` promised **586** chunks while the product chunks the same
+      files into **594** — the builder counted chunks over the front-matter-stripped body, the index chunks what
+      `load_file` returns. The builder now uses `load_file`, the manifest rebuilt at **21 documents / 594 chunks /
+      291,688 characters**, `check` reports 0 problems, and the census is **914 / 687 / 594** chunks
+      (327,923 / 315,141 / 312,871 characters) at 500 / 700 / 900 — superseding the 908 / 680 / 586 in §2.4.
 - [ ] 5.1 `workflow.py`: refuse `Phase.INTAKE` when the manifest documents are not present and embedded; emit an
       event naming the missing count and the command to build the index.
       *Verify:* a scripted start against an empty store returns the refusal and asks no question (the current
       behaviour asks 26 questions against 281 bytes of knowledge).
+      *Not implemented:* what exists indexes the corpus instead of refusing without it. A refusal also needs a
+      decision this change has not made: "present **and embedded**" would block an interview on a machine without
+      `fastembed` installed, where BM25-only retrieval over the corpus is a legitimate degrade.
 - [ ] 5.2 `knowledge.require_corpus: true` default; `false` is recorded in `metadata.json` and in the refusal event
       stream.
       *Verify:* a run with the hatch off reports `corpus_required: false` in its metadata.
+      *Measured context for whoever lands this:* the shipped `docs_dir` is `data`, and `index_directory` has two
+      callers — `cli.py:98` and `server/app.py:476` — both explicit, no start-up auto-scan. The 5,376 documents /
+      244,678 chunks with **0** vectors in the local `state/ba_agent.db` came from pointing one of those at a
+      broad tree, and are still there (the file is gitignored, so it is not a shipped artifact).
 
 ## 6. Measurement
 

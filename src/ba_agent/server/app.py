@@ -143,6 +143,14 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         interrupted = manager.mark_interrupted()
         app.state.services = services
         app.state.manager = manager
+        # The pinned corpus is neither user content nor optional (design WP1): warm it at start-up so an
+        # interview never pays for it mid-session and can never run against an empty knowledge base. Not
+        # fatal on failure — `search()` retries once per process, and the reason stays in `status()`.
+        corpus = await services.knowledge.ensure_pinned_corpus()
+        if corpus.get("indexed"):
+            print(f"[ba-agent] pinned corpus indexed: {corpus['indexed']} document(s)")
+        elif not corpus.get("ok"):
+            print(f"[ba-agent] pinned corpus not indexed: {corpus.get('reason')}")
         if interrupted:
             print(f"[ba-agent] {interrupted} interrupted run(s) marked resumable")
         try:
@@ -472,11 +480,18 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         _require_same_origin(request)
         service = mgr(request).services.knowledge
         result: dict[str, Any] = {}
+        result["corpus"] = await service.ensure_pinned_corpus()
         if payload.directory or not payload.urls:
             result["directory"] = await service.index_directory(payload.directory)
         if payload.urls:
             result["urls"] = await service.index_urls(payload.urls)
         return result
+
+    @app.post("/api/knowledge/corpus")
+    async def knowledge_corpus(request: Request, payload: dict = Body(default_factory=dict)) -> dict[str, Any]:
+        """Index (or re-index) the pinned corpus from its manifest. `force: true` rebuilds it."""
+        _require_same_origin(request)
+        return await mgr(request).services.knowledge.ensure_pinned_corpus(force=bool(payload.get("force")))
 
     @app.post("/api/knowledge/upload")
     async def knowledge_upload(request: Request) -> dict[str, Any]:

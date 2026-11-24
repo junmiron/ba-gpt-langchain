@@ -102,6 +102,7 @@ knowledge:
   embedding_provider: auto        # auto | local_onnx | gateway | off  (auto: the profile's embedding_model if set, else local_onnx)
   local_embedding_model: nomic-ai/nomic-embed-text-v1.5   # 768-dim, 0.52 GB, measured MRR@10 0.869 on the pinned corpus
   min_cosine: 0.35                # gate on the vector leg; BM25-only runs ignore it
+  corpus_manifest: corpus/manifest.json   # pinned corpus (design WP1): indexed from this list, always on
 
 paths:
   state_dir: state               # SQLite database (sessions, events, knowledge base)

@@ -141,15 +141,17 @@ calls, where run #9 recorded 282,924 across 50 of 73. The change is archived as
 
 Phase 2 (`add-cpu-embedding-corpus-phase`) is partly applied and not yet archived. The pinned corpus is a shipped
 artifact: 12 PDFs, 9 cleaned web documents, 1 link recorded unavailable with its reason (HTTP 403) — **21 documents,
-586 chunks, 289,508 characters** in `corpus/manifest.json`, hash-checked, with `check` refusing drift, a source that
+594 chunks, 291,688 characters** in `corpus/manifest.json`, hash-checked, with `check` refusing drift, a source that
 collapses to one oversized chunk, or a listed link with neither text nor recorded reason. The web-chunking defect is
 fixed at its root (`extract_main_content` keeps block structure, `_heading_chunks` no longer truncates an oversized
 single-section document to its first 900 characters): the requiment.com article went from 21,512 characters / 0
 newlines / **1 chunk** to 21,682 characters / 252 newlines / **43 chunks**, and the corpus as a whole went from 191
-chunks to 586. Two assumptions died in the process and are recorded in the change's `tasks.md`: fastembed needs the
+chunks to 594. Two assumptions died in the process and are recorded in the change's `tasks.md`: fastembed needs the
 `nomic-ai/`-prefixed model id, and its ONNX nomic build is blind past ~640 tokens (cos 0.99926 at 512, exactly 1.0
-from 768), not 2,048. `chunk_size` stays at 900 until the audit in task 6.1 says otherwise — the census at
-500 / 700 / 900 is 908 / 680 / 586 chunks.
+from 768), not 2,048. A third died later: the manifest counted **586** chunks because `corpus_manifest.py` measured
+the front-matter-stripped body while the index chunks what `load_file` returns — the builder now uses the product
+loader, and the census at 500 / 700 / 900 is **914 / 687 / 594** chunks. `chunk_size` stays at 900 until the audit in
+task 6.1 says otherwise.
 
 Embeddings are now live through the product path (tasks 3.1–3.4): `src/ba_agent/embeddings.py` resolves one producer
 per process (`auto` → the profile's declared gateway model, else the CPU ONNX path) and a producer change clears the
@@ -158,8 +160,12 @@ index rather than mixing vector widths. Measured on this machine with LM Studio 
 returning hits from **both** legs. That wiring surfaced two defects that only tests could find: `search()` embedded
 the query through the **gateway** — so with the CPU producer active and no gateway embedding model the dense leg
 never ran, despite 608 stored vectors and a `status()` that reported `active`; and `search()` tested `self._matrix`
-before the index was loaded, so the first search after indexing was lexical-only. Fusion is still equal-weight
-(measured MRR@10 0.789, below dense alone at 0.869), and the labelled audit on the new 586-chunk corpus is what
+before the index was loaded, so the first search after indexing was lexical-only. The corpus is also now a start-up
+precondition in its positive form: `ensure_pinned_corpus()` indexes the manifest's 21 sources (never the folder —
+`index_directory("corpus")` had swallowed `manifest.json` and the unavailable-link record as 22 chunks of
+bookkeeping), from the server lifespan, the CLI index command, `POST /api/knowledge/corpus`, and once per process
+inside `search()`. Fusion is still equal-weight
+(measured MRR@10 0.789, below dense alone at 0.869), and the labelled audit on the new 594-chunk corpus is what
 decides the weights (task 6.1) — until that number exists, this change's headline claim stays half-measured.
 
 ### WP0 — Measure honestly first (0 model calls)
