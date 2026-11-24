@@ -27,6 +27,7 @@ re-typesetting it, so the before/after difference is attributable to the assembl
 | KPI-019 | Functional Requirements grouped into per-capability subsections | Baseline bundle's §3 headings were elicitation topics: `Business Processes`, `Non-Functional Requirements`, `Scope In/Out`, `Project Scope Boundary`, `Specification Review`. Live §3: `Claim Submission and Attachments`, `Authentication and Claim Visibility`, `Policy Validation and Payment Integration`, `Claim Lifecycle and Adjuster Actions`, `Notifications`, plus the single catch-all `Requirements`. Each subsection carries its own table. | **Pass** |
 | KPI-020 | (measurement criterion from task 6.2) | `too_many_tbd` rose **115 → 132 → 141** (baseline → live → fixed rebuild); §10 alone carries 15 → 31 → 40. The +9 in the rebuild is the gap labels on the 8 metrics KPI-016 made visible: the placeholders were always owed, previously they were hidden inside an untracked table. | **Accepted, measured** |
 | KPI-021 | User stories tabulated per role | 21 stories, 21 unique ids, **0** restatements; 5 role tables including `Unassigned` with a "Role as stated" column (`Portal user`); §8 carries use cases only (`UC-01`–`UC-07`), no story list. One register defect: `US-21` renders acceptance criteria as the literal `_missing_`. | **Pass**; `_missing_` parked |
+| KPI-022 | Integration subsections — one per named system (residual) | A **second** live run (`ba-20261124-055840-ec94bf`, built with the KPI-016/017 fixes) split the same integration again: `11.1 REST API` (row `INT-015`, "Adjuster policy-data review via REST API") beside `11.2 Policy-system REST` (row `INT-024`, "call the existing policy system through its documented REST API"). Neither spelling contains the other and they share only the word "REST", so the two-word rule missed it: the row names the door, not the room. | **Fixed** |
 | — | Reporting cadence reflects the row | All three captured metrics state no rhythm, so §10.2 files them under `Cadence not stated` and adds the "captured without a review rhythm" note; the row that rules reports out (`KPI-029`, "not included in v1") is not filed under any cadence. | **Pass** |
 
 ## Measured deltas
@@ -45,6 +46,23 @@ re-typesetting it, so the before/after difference is attributable to the assembl
 | Words / tables / TBD | 11,725 / 32 / 115 | 11,662 / 30 / 132 | 11,697 / 29 / 141 |
 | Lint findings | — | 6 (`metrics_table_without_ids` when re-linted with the new code) | 6 (`kpi_rows_uncaptured` names `KPI-001`–`KPI-008`) |
 
+## Second live run, on the fixed code (`ba-20261124-055840-ec94bf`)
+
+`E2E RESULT: PASS — full pipeline reached done; all artifacts downloadable`, driver exit 0 (the chat-timeout fix
+held). This is the independent live confirmation the offline rebuild was predicting:
+
+| | value on live run #8 |
+|---|---|
+| §10 subsections | 3 — no stray metrics subsection (`10.4` never appeared) |
+| Unique `KPI-` ids | 11 in md, 11 in the Typst source, **11 in the PDF text layer** |
+| §11 subsections | 6 — but `11.1 REST API` and `11.2 Policy-system REST` are one system (finding `KPI-022`) |
+| §11 after the `KPI-022` fix (same state, offline rebuild) | **5**: `Policy-system REST`, `Email Notification Service`, `Excluded Notification Channels`, `Integration Summary`, `Integration Dependencies` |
+| `too_many_tbd` | **110** — below the 115 baseline, so the task 6.2 criterion holds on the fixed code (`KPI-020` closed) |
+| Story register | 17 stories, 17 unique ids, 0 restatements, **no `_missing_` markers** this run |
+| §3 subsections | 6 capabilities + the single catch-all `Requirements` |
+| PDF QA (`pdf_qa.json`) | `ok: true`, **0 warnings**, 49/49 requirement ids in the text layer, 0 markdown leaks, 70 outline entries / 70 contents links, 4 diagram bands with band-cut weight 1 |
+| Rebuilt + typeset offline | 32 pages, 599,478 bytes, 86,506 text chars, 0 warnings, 69 outline / 69 links |
+
 ## What the fixes are
 
 * `ensure_kpi_subsections`: drafted blocks that read as the **same** canonical subsection are folded together
@@ -53,7 +71,9 @@ re-typesetting it, so the before/after difference is attributable to the assembl
   (`KPI-001`–`KPI-008`) and are named out loud by `kpi_rows_uncaptured` as draft-only.
 * `_same_system` (shared by `_integration_systems` and `_system_for_heading`): two names that share a
   two-word phrase name one system; one shared loose word ("Order API" / "Order Database") still keeps systems
-  apart. Drafted prose about a named system is relocated into the register's subsection.
+  apart. A name made **entirely** of transport words (`REST API`) joins the one system that speaks that
+  transport — a row can name the door without owning a room. Drafted prose about a named system is relocated
+  into the register's subsection.
 * `lint_spec`: `metrics_table_without_ids` warning for any §10 table with a `Metric` column and no `ID` column.
 * `scripts/e2e_lmstudio.py`: 300 s timeout on the post-delivery chat POST (the agent turn is slower than the
   polling client's 30 s; the run lost its chat evidence after every artifact had been downloaded).
@@ -75,15 +95,21 @@ Harnesses stay in the scratch dir (not `scripts/`) so verification tooling does 
 
 ## Suite after the fixes
 
-`670 passed, 1 deselected in 177.05 s`, re-confirmed after the restated-row fix at **214.38 s** — same count
-(3 tests added by these fixes: metrics merged, id-less table linted, one-system-one-subsection).
-`ruff check` clean, `ruff format --check` 113 files clean, `mypy src` "no issues found in 39 source files".
+`670 passed, 1 deselected in 177.05 s`, re-confirmed after the restated-row fix at **214.38 s**, and
+**671 passed** after the transport-only-system fix (4 tests added by these fixes: metrics merged, id-less table
+linted, one-system-one-subsection, transport row joins its system). `ruff check` clean,
+`ruff format --check` 105 files clean, `mypy src` "no issues found in 39 source files".
 
 ## Still open
 
-* The live run's own warnings are elicitation-side, not layout: gap-round budget exhausted (1 open question),
-  review round budget reached with 7 unresolved blockers listed in the deliverable, and the `diagram:generate`
-  `json_schema` rung timing out after 120 s before falling to the next rung.
-* `US-21`'s `_missing_` acceptance criteria (register content, not structure).
-* The `REST API` integration subsection still names a protocol rather than a system: the ledger row behind it
-  (`INT-003`, "Policy data integration") never names the system it integrates with.
+* The live run's own warnings are elicitation-side, not layout: on run #7 the gap-round budget was exhausted
+  (1 open question), the review round budget closed with 7 unresolved blockers listed in the deliverable, and the
+  `diagram:generate` `json_schema` rung timed out after 120 s before falling to the next rung. Run #8 finished
+  with **0 PDF QA warnings**.
+* `US-21`'s `_missing_` acceptance criteria appeared on run #7 and not at all on run #8 — an occasional register
+  hole, not a structural one.
+* The data behind `KPI-022` is still thin: row `INT-015` ("Adjuster policy-data review via REST API") names no
+  system, so its subsection now borrows the transport-owning row's name. Elicitation should ask *which* system an
+  integration row reaches, not only how.
+* A third live run on the final code (`…/cache/scratch/live_gate9.log`, `live_state9`) is the artifact the
+  archive step should cite.

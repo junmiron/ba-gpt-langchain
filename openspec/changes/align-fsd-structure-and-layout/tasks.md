@@ -97,10 +97,9 @@ mechanism than the plan first sketched, the box says so and points at the decisi
 
 - [x] 6.1 `uv run ruff check src tests scripts`, `uv run ruff format --check src tests scripts`,
       `uv run mypy src`, `node --check src/ba_agent/web/app.js` and `uv run pytest -q` all pass;
-      **670 passed, 1 deselected in 176.04 s** (648 → 670 across the change; 15 tests added, 3 of them by the
-      KPI-016/KPI-017 fixes; re-run after the restated-row fix: 670 passed in 214.38 s). Re-run after the
-      last edit: ruff "All checks passed", format "113 files already formatted",
-      mypy "Success: no issues found in 39 source files".
+      **671 passed, 1 deselected in 217.35 s** (648 → 671 across the change; 16 tests added, 4 of them by the
+      KPI-016/KPI-017/KPI-022 fixes). Re-run after the last edit: ruff "All checks passed", format "105 files
+      already formatted", mypy "Success: no issues found in 39 source files".
 - [x] 6.2 Re-run the scripted broker-claims scenario live against Strata (`BA_CONFIG` scratch config, model
       `iq3_s`) into a new `outputs/ba-*` bundle; verify the spine shows capability-named §3 subsections, one
       user-story register, an id-bearing §10.1, §11 ending with summary then dependencies, and the same or
@@ -122,14 +121,20 @@ mechanism than the plan first sketched, the box says so and points at the decisi
 
 ## Workflow follow-up
 
-- Archive with `openspec archive align-fsd-structure-and-layout --yes` only after the live re-run in 6.2 is
-  reviewed, then re-validate the promoted specs with `openspec validate --strict`.
-- **State at the end of the session: 6.1–6.3 are closed** and the two live failures it surfaced (findings
-  `KPI-016`, `KPI-017` in `docs/baseline/02-gate7-live-verification.md`) are fixed and re-verified by an
-  offline re-assembly of the same saved state. A second live run with the fixed code is in flight
-  (session dir `…/cache/scratch/live_state8`, log `…/cache/scratch/live_gate8.log`, process
-  `proc_8a618cd59237`); archive once that bundle's §10/§11 shape matches the rebuild, i.e. 3 §10 subsections,
-  5 §11 subsections and one `KPI-` id per metric row.
+- **State at the end of the session: 6.1–6.3 are closed** and the failures the live gate surfaced are fixed —
+  findings `KPI-016` (stray id-less metrics table), `KPI-017` (one system, two §11 subsections) and
+  `KPI-022` (a transport-only name, `REST API`, restating the system beside it) — all in
+  `docs/baseline/02-gate7-live-verification.md`. A second live run on the fixed code
+  (`ba-20261124-055840-ec94bf`, bundle `outputs/…`, log `…/cache/scratch/live_gate8.log`) finished
+  `E2E RESULT: PASS` with 3 §10 subsections, 11 `KPI-` ids in the PDF text layer, `too_many_tbd` 110 (below the
+  115 baseline, closing `KPI-020`) and 0 PDF QA warnings; its §11 still showed the `KPI-022` split, which the
+  follow-up fix collapses to 5 subsections on that same saved state.
+- Archive with `openspec archive align-fsd-structure-and-layout --yes` once a live bundle built with the final
+  code shows: 3 §10 subsections, one §11 subsection per named system (Summary then Dependencies last), one
+  `KPI-` id per metric row, and no `metrics_table_without_ids` / `kpi_rows_uncaptured` beyond rows the register
+  labels as draft-only. **Run #9** is doing exactly that (`…/cache/scratch/live_gate9.log`, `live_state9`,
+  process `proc_4b687c9bf970`); cite it, then re-validate the promoted specs with
+  `openspec validate --strict`.
 - Commit per decision group where the edits separate cleanly. As executed they did not: D1–D7 all land inside
   `spec.py`'s shared helpers (`_capability_groups`, `_unused_metric_ids`, `render_user_stories_by_role`) and were
   written as one pass, so they shipped as one assembler commit (`fa234ab`) and the renderer as a second

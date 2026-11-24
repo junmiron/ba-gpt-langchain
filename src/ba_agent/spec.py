@@ -2115,6 +2115,51 @@ class _SystemGroup(TypedDict):
     items: list[LedgerItem]
 
 
+#: Words that name a transport or a container, never a system. A subsection whose whole name is built from
+#: these says "there is an interface" rather than "there is a system", which is how one live run gave the
+#: policy system's REST API a second subsection (`REST API`, from a row about adjuster review) beside its real
+#: one (`Policy-system REST`).
+_GENERIC_TRANSPORT_WORDS = frozenset(
+    {
+        "api",
+        "apis",
+        "rest",
+        "soap",
+        "graphql",
+        "http",
+        "https",
+        "sftp",
+        "ftp",
+        "endpoint",
+        "endpoints",
+        "interface",
+        "transport",
+        "protocol",
+        "integration",
+        "integrations",
+        "external",
+        "system",
+        "systems",
+        "service",
+        "services",
+        "channel",
+        "channels",
+        "feed",
+        "webhook",
+        "webhooks",
+        "file",
+        "files",
+        "batch",
+        "csv",
+        "excel",
+        "spreadsheet",
+        "database",
+        "db",
+        "schema",
+    }
+)
+
+
 def _integration_systems(state: SessionState) -> list[_SystemGroup]:
     """Integration rows collected by system, in the order the ledger introduces them.
 
@@ -2339,14 +2384,24 @@ def _name_words(phrase: str) -> set[str]:
     return set(_name_key(phrase).split())
 
 
+def _transport_only(words: set[str]) -> bool:
+    """True when a name says only how something is reached, never what it is (`REST API`, `SFTP files`)."""
+    return bool(words) and words & _GENERIC_TRANSPORT_WORDS == words
+
+
 def _same_system(left: set[str], right: set[str]) -> bool:
-    """Whether two word sets name one system: one contains the other, or they share a two-word phrase.
+    """Whether two word sets name one system: one contains the other, they share a two-word phrase, or one
+    side names nothing but a transport the other side speaks.
 
     Sharing one loose word is not enough — "order api" and "order database" are two products — but the live run
     wrote "Broker policy system" and "Existing Policy System (REST)" for the same integration, and neither
-    spelling contains the other.
+    spelling contains the other. A row that only ever says "REST API" is the same kind of restatement: it names
+    the door, not the room.
     """
-    return left <= right or right <= left or len(left & right) >= 2
+    if left <= right or right <= left or len(left & right) >= 2:
+        return True
+    smaller, larger = (left, right) if len(left) <= len(right) else (right, left)
+    return _transport_only(smaller) and bool(smaller & larger) and not _transport_only(larger)
 
 
 def _system_for_heading(heading: str, groups: list[_SystemGroup]) -> _SystemGroup | None:

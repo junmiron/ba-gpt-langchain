@@ -1743,6 +1743,44 @@ def test_two_spellings_of_one_system_share_one_subsection():
     assert "Integration Summary" in heads[-2] and "Integration Dependencies" in heads[-1], heads
 
 
+def test_a_rest_row_that_names_no_system_joins_the_system_it_reaches():
+    """A second live run split the same integration again: `REST API` and `Policy-system REST`.
+
+    The row behind `REST API` (an adjuster's policy-data review) never names a system, only the transport, so
+    neither spelling contains the other and they share one word. A name made entirely of transport words is a
+    restatement of the system that speaks it, not a system of its own.
+    """
+    state = _state_with_sections(integrations=("Systems the portal touches.\n" + "i" * 200))
+    for item_id, title, body in (
+        (
+            "INT-015",
+            "Adjuster policy-data review via REST API",
+            "The system shall retrieve policy data from the existing REST API for adjuster review of a claim.",
+        ),
+        (
+            "INT-024",
+            "Policy-system REST transport",
+            "The system shall call the existing policy system through its documented REST API.",
+        ),
+    ):
+        state.ledger.append(
+            LedgerItem(
+                id=item_id,
+                kind="requirement",
+                title=title,
+                body=body,
+                category=RequirementCategory.INTEGRATION,
+            )
+        )
+
+    body = number_subsections(ensure_integration_subsections(state.sections["integrations"], state), 11)
+    heads = re.findall(r"(?m)^###\s+(.+?)\s*$", body)
+    assert [head for head in heads if "rest" in head.lower()], heads
+    assert len([head for head in heads if "rest" in head.lower()]) == 1, heads
+    assert "INT-015" in body and "INT-024" in body, body
+    assert "Integration Summary" in heads[-2] and "Integration Dependencies" in heads[-1], heads
+
+
 def test_section_2_renders_the_four_reference_subsections_from_the_summary():
     from ba_agent.schemas import PlanResult, SummaryDoc
 
