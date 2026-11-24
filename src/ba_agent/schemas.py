@@ -694,6 +694,20 @@ class MermaidReviewResult(_Strict):
 
 # --------------------------------------------------------------------------- session state
 
+OPEN_GAP_MARKER = "open gap:"
+"""Marks a subject the interview pressed without an answer ever becoming a ledger row.
+
+The engine writes it (`workflow._after_agenda_answer`) and `spec.subject_open_gaps` reads it back into
+`metadata.json`, so a thin register can be traced to the subjects that caused it instead of being reported as a
+bare count. The phrasing is the artifact: `docs/baseline/09` §2 measured 16 questions producing 9
+requirement-family rows while every subject still read `done`.
+"""
+
+
+def open_gap_note(answers: int) -> str:
+    """The note for a subject whose answers have produced no ledger row."""
+    return f"{OPEN_GAP_MARKER} {answers} {'answer' if answers == 1 else 'answers'}, no ledger row"
+
 
 class SubjectState(BaseModel):
     name: str

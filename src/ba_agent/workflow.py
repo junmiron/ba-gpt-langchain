@@ -46,6 +46,7 @@ from .schemas import (
     SessionState,
     StakeholderAnswer,
     SubjectState,
+    open_gap_note,
     question_is_duplicate,
     utcnow,
 )
@@ -64,6 +65,16 @@ class WorkflowHalt(Exception):
 
 
 StepHandler = Callable[[SessionState, Emitter], Awaitable[None]]
+
+
+def _ledger_footprint(state: SessionState) -> tuple[int, int]:
+    """What the ledger holds right now: rows, and the acceptance criteria hanging off them.
+
+    Rows alone would misread a restatement. `merge_triage` folds a near-duplicate into the row it repeats
+    (`LedgerItem.absorb`), which adds a criterion without adding a row — counting only new rows would call that
+    genuine refinement an empty answer and press the subject again.
+    """
+    return len(state.ledger), sum(len(item.acceptance) for item in state.ledger)
 
 
 class WorkflowEngine:
@@ -261,14 +272,17 @@ class WorkflowEngine:
         usable = "" if (skipped or not_applicable) else text
 
         # 1. Structure the answer into the ledger (nothing is lost even when the model fails here).
+        landed = False
         if usable:
-            await analysis.triage(self.services, state, question.subject, question.text, usable, emit=emit)
+            footprint = _ledger_footprint(state)
+            added_rows = await analysis.triage(self.services, state, question.subject, question.text, usable, emit=emit)
+            landed = bool(added_rows) or _ledger_footprint(state) != footprint
 
         # 2. Route deterministically based on why the question was asked.
         if question.purpose == "agenda":
             if subject is not None:
                 subject.asked += 1
-            await self._after_agenda_answer(state, question, subject, usable, emit=emit)
+            await self._after_agenda_answer(state, question, subject, usable, landed=landed, emit=emit)
         elif question.purpose == "gap":
             state.phase = Phase.CLARIFY
         else:  # review follow-up → re-draft with the new information, then re-review
@@ -556,7 +570,14 @@ class WorkflowEngine:
             state.phase = Phase.CLARIFY
 
     async def _after_agenda_answer(
-        self, state: SessionState, question: QuestionState, subject: SubjectState | None, answer: str, emit: Emitter
+        self,
+        state: SessionState,
+        question: QuestionState,
+        subject: SubjectState | None,
+        answer: str,
+        emit: Emitter,
+        *,
+        landed: bool = True,
     ) -> None:
         if not answer:
             # Skipped / N/A closes the subject instead of nagging (v1 looped on exactly these).
@@ -588,9 +609,24 @@ class WorkflowEngine:
                 return
 
         if subject is not None and subject.status != "skipped":
-            subject.status = "done"
-            if decision.reason:
-                subject.notes = decision.reason[:160]
+            if not landed and subject.asked < self.config.interview.max_questions_per_subject:
+                # Task 4.1: the answer produced nothing in the ledger, so the subject stays open and says why.
+                # Before this rule a subject closed the moment it had spent its questions, which is how a
+                # 16-question interview ended with 9 requirement-family rows and no trace of which subjects had
+                # been pressed for nothing (`docs/baseline/09` §2).
+                subject.status = "pending"
+                subject.notes = open_gap_note(subject.asked)
+                await emit("warning", {"message": f"{subject.name}: {subject.notes}", "kind": "open_gap"})
+            else:
+                # The probe has already had its chance at a follow-up and declined to use it. When the per-subject
+                # budget is what ends the pressing, the gap is still recorded — on a closed subject, so the
+                # interview cannot spin re-asking the same one past its budget.
+                subject.status = "done"
+                if not landed:
+                    subject.notes = open_gap_note(subject.asked)
+                    await emit("warning", {"message": f"{subject.name}: {subject.notes}", "kind": "open_gap"})
+                elif decision.reason:
+                    subject.notes = decision.reason[:160]
         state.phase = Phase.INTERVIEW
 
         next_subject = state.next_subject()
@@ -598,6 +634,7 @@ class WorkflowEngine:
         if (
             decision.covered
             and next_subject is not None
+            and (subject is None or subject.closed)  # an open gap gets its own next question, not another subject's
             and next_question
             and len(state.questions) < self.config.interview.max_total_questions
         ):

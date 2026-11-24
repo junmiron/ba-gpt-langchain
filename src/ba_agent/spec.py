@@ -18,7 +18,7 @@ from datetime import date
 from typing import Any, Literal, TypedDict
 
 from .sanitize import ensure_table_separators, table_headers_without_separator
-from .schemas import LedgerItem, Phase, SessionState, question_is_duplicate
+from .schemas import OPEN_GAP_MARKER, LedgerItem, Phase, SessionState, question_is_duplicate
 
 SectionKind = Literal["llm", "use_cases", "glossary", "static"]
 
@@ -3245,6 +3245,21 @@ def claim_provenance(state: SessionState) -> dict[str, Any]:
     }
 
 
+def subject_open_gaps(state: SessionState) -> dict[str, Any]:
+    """The subjects the interview pressed without an answer ever becoming a ledger row (task 4.2).
+
+    `counts_from_ledger` says how thin the register is; this says which subjects caused it. The marker is written by
+    `workflow._after_agenda_answer` (`schemas.open_gap_note`), so the list is derived from what actually happened in
+    the run rather than from a post-hoc guess about which subjects went thin.
+    """
+    gaps = [
+        {"subject": subject.name, "answers": subject.asked, "status": subject.status, "notes": subject.notes}
+        for subject in state.subjects
+        if OPEN_GAP_MARKER in (subject.notes or "")
+    ]
+    return {"open_gaps": gaps, "open_gaps_total": len(gaps)}
+
+
 def spec_stats(state: SessionState) -> dict[str, Any]:
     doc = state.spec_markdown or assemble_spec(state)
     requirements = state.requirements()
@@ -3257,4 +3272,5 @@ def spec_stats(state: SessionState) -> dict[str, Any]:
         "with_acceptance": sum(1 for r in requirements if r.acceptance),
         "tbd_placeholders": len(_TBD_RE.findall(doc)),
         **claim_provenance(state),
+        **subject_open_gaps(state),
     }

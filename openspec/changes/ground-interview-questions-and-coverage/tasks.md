@@ -147,12 +147,23 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
 
 ## 4. Evidence-based closure and the category checklist
 
-- [ ] 4.1 Closure checks the ledger: a subject with no new rows attributed to its question stays `pending` with
+- [x] 4.1 Closure checks the ledger: a subject with no new rows attributed to its question stays `pending` with
   `notes = "open gap: N answers, no ledger row"` instead of being set `done` at `workflow.py:578`.
   *Verify: a unit test over a scripted exchange (answer yields no rows) asserts the subject is not closed and the
   marker is present; a second scripted exchange (answer yields a row with `source_q`) asserts it closes.*
-- [ ] 4.2 The open-gap list reaches `metadata.json` next to `claim_provenance` (`spec.py:3224`).
+  → `workflow._after_agenda_answer` (the line the task named has since moved). "Attributed to its question" is
+  measured as a change in the ledger *footprint* — rows plus acceptance criteria — because `merge_triage` folds a
+  restatement into the row it repeats (`LedgerItem.absorb`), which adds no row; counting rows alone would call a
+  real refinement an empty answer. When the per-subject budget is what ends the pressing the subject still closes,
+  carrying the same marker, so the interview cannot spin re-asking it. `tests/test_open_gap_closure.py`; the marker
+  itself (`schemas.open_gap_note`) is what `spec.subject_open_gaps` reads back.
+- [x] 4.2 The open-gap list reaches `metadata.json` next to `claim_provenance` (`spec.py:3224`).
   *Verify: an offline re-assembly of a run bundle shows the key and its counts.*
+  → `spec.subject_open_gaps(state)` is spread into `spec_stats`, so `open_gaps` / `open_gaps_total` sit beside
+  `claims_by_provenance` in the same block. Verified both ways: a unit test drives a real gap to a count of 1, and
+  re-assembling both retained phase-3 bundles (`scratch_e2e/live_state_on3`, `_off3`) through `spec_stats` prints the
+  keys with `open_gaps_total: 0` — correct for those runs, which predate the rule (all 8 subjects read `done`).
+  A non-zero count on a live bundle needs the next arm pair, not this one.
 - [ ] 4.3 `scripts/nfr_categories.py` extracts the numbered reference categories from the pinned corpus PDF text and
   writes `corpus/nfr_categories.yaml`, refusing to write when it finds fewer categories than the sources contain.
   *Verify: run it, print the category names and count — the design's claim is at least 11 categories ending in Data
