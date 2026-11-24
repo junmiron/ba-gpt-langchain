@@ -1,0 +1,777 @@
+{
+ "note": "Live Transplant B measurements (phase 2, task 7.3). Each run scored against its OWN state database. citation_against_treatment_index re-scores the corpusless runs against the treatment index, which is the falsification case for the citation rule - see docs/baseline/08-transplant-b-live-corpus-runs.md section 5.",
+ "generated_from": "outputs/<session>/metadata.json + <state_dir>/ba_agent.db, via scratch/compare_transplant_b.py",
+ "runs": {
+  "control #10": {
+   "session_id": "ba-20261124-130147-cb396b",
+   "questions_asked": 27,
+   "answer_chars_mean": 208,
+   "answer_empty": 0,
+   "ledger_entries": 268,
+   "review_rounds": 2,
+   "gap_rounds": 2,
+   "lint_total": 7,
+   "lint_blockers": [
+    "[blocker/internal] identifier_section_mismatch: 1 register row(s) filed in the wrong section: FR-015 (integrations). Move the row to its own register or re-capture it under the right kind."
+   ],
+   "lint_warnings": [
+    "[warning/internal] kpi_subsections: Section 10 was rebuilt on its standard subsections; these had no drafted content and were filled from the reporting rows: Reporting Cadence, Dashboard Requirements.",
+    "[warning/internal] integration_subsections: Section 11 was rebuilt on the systems the ledger names; these had no drafted content and were filled from the integration rows: REST API.",
+    "[warning/user] kpi_rows_uncaptured: Section 10 lists Adjuster-only state changes, Attachment limit enforcement, Concurrent user capacity, Dropped-upload recovery, Email intake reduction, Email notification coverage, Monthly manager report, Policy-system integration, Portal claims submitted per month, Status and history visibility with no interview-captured reporting requirement behind them — the metric came from the draft and must be confirmed before sign-off.",
+    "[warning/user] too_many_tbd: 110 'TBD' placeholders remain in the document.",
+    "[warning/internal] auto_filled_subsections: Section '7. End-to-End Process Flow and Process Diagram' ships without authored prose — drafting left it empty. Any rows in it are generated from the ledger and must be reviewed as such.",
+    "[warning/internal] auto_filled_subsections: Section '9. User Stories by Role' ships without authored prose — drafting left it empty. Any rows in it are generated from the ledger and must be reviewed as such."
+   ],
+   "corpus_metric": null,
+   "run_summary": "Model calls: 46 · Model time: 30m 24s · Questions asked: 27 · Slowest phases: review 19m 14s (30 calls), deliver 3m 31s (3 calls), interview 3m 04s (9 calls)",
+   "metrics": {
+    "calls": 46.0,
+    "model_seconds": 1824.484,
+    "wall_seconds": 1850.5190000000002,
+    "by_phase": {
+     "interview": {
+      "calls": 9.0,
+      "model_seconds": 184.808,
+      "wall_seconds": 184.91299999999998,
+      "steps": 9
+     },
+     "clarify": {
+      "calls": 2.0,
+      "model_seconds": 45.881,
+      "wall_seconds": 46.042,
+      "steps": 7
+     },
+     "summary": {
+      "calls": 0.0,
+      "model_seconds": 0.0,
+      "wall_seconds": 0.01,
+      "steps": 1
+     },
+     "approval": {
+      "calls": 1.0,
+      "model_seconds": 86.469,
+      "wall_seconds": 86.475,
+      "steps": 2
+     },
+     "review": {
+      "calls": 30.0,
+      "model_seconds": 1132.8210000000001,
+      "wall_seconds": 1154.055,
+      "steps": 15
+     },
+     "diagram": {
+      "calls": 1.0,
+      "model_seconds": 166.233,
+      "wall_seconds": 167.566,
+      "steps": 1
+     },
+     "deliver": {
+      "calls": 3.0,
+      "model_seconds": 208.272,
+      "wall_seconds": 211.458,
+      "steps": 1
+     }
+    },
+    "questions": 27.0
+   },
+   "spec_stats": {
+    "words": 12256,
+    "sections_present": [
+     "introduction",
+     "scope",
+     "functional_requirements",
+     "non_functional_requirements",
+     "roles_personas",
+     "assumptions_constraints",
+     "process_flow",
+     "use_cases",
+     "user_stories",
+     "kpis",
+     "integrations",
+     "acceptance_summary",
+     "glossary",
+     "open_questions",
+     "traceability"
+    ],
+    "requirements_total": 30,
+    "functional": 15,
+    "non_functional": 6,
+    "with_acceptance": 30,
+    "tbd_placeholders": 163,
+    "registers": {
+     "FACT": 82,
+     "ASSUMPTION": 32,
+     "FR": 15,
+     "INT": 4,
+     "RISK": 34,
+     "CONSTRAINT": 14,
+     "DECISION": 48,
+     "OPEN": 28,
+     "NFR": 6,
+     "KPI": 5
+    },
+    "claims_total": 128,
+    "claims_grounded": 128,
+    "claims_ungrounded": 0,
+    "claims_by_provenance": {
+     "said": 128,
+     "confirmed": 0,
+     "standard": 0
+    },
+    "sections_generated": [
+     "process_flow",
+     "user_stories"
+    ]
+   },
+   "spec_sections_present": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+   ],
+   "spec_highest_section": 14,
+   "register_ids": {
+    "FR": 15,
+    "INT": 4,
+    "KPI": 5,
+    "NFR": 6
+   },
+   "simulation_notices_in_document": 0,
+   "citation_own_index": {
+    "questions": 27,
+    "chunks_in_index": 0,
+    "cited": 0,
+    "cited_pct": 0.0
+   },
+   "citation_against_treatment_index": {
+    "index": "b1 (593 joinable chunks)",
+    "questions": 27,
+    "cited": 12,
+    "cited_pct": 44.4
+   },
+   "cited_corpus_sources": [],
+   "subjects": [
+    "11. Integrations and External Systems",
+    "2. Scope",
+    "3. Functional Requirements",
+    "4. Non-Functional Requirements",
+    "Business Processes",
+    "Claim data model & submission form",
+    "Claim lifecycle workflow",
+    "Claims submission data model",
+    "Data & Integrations",
+    "Migration & Rollout",
+    "Non-Functional Requirements (performance, security, compliance, availability)",
+    "Objectives & KPIs",
+    "Policy system integration contract",
+    "Reporting & Analytics",
+    "Scope & MVP boundary",
+    "Scope In/Out",
+    "Specification review",
+    "Users, Roles & Personas"
+   ]
+  },
+  "b1 corpus on": {
+   "session_id": "ba-20261124-154032-29d2b4",
+   "questions_asked": 16,
+   "answer_chars_mean": 139,
+   "answer_empty": 0,
+   "ledger_entries": 112,
+   "review_rounds": 2,
+   "gap_rounds": 2,
+   "lint_total": 9,
+   "lint_blockers": [
+    "[blocker/user] too_few_requirements: Only 2 functional requirements captured (expected ≥5)."
+   ],
+   "lint_warnings": [
+    "[warning/internal] kpi_subsections: Section 10 was rebuilt on its standard subsections; these had no drafted content and were filled from the reporting rows: Dashboard Requirements.",
+    "[warning/internal] integration_subsections: Section 11 was rebuilt on the systems the ledger names; these had no drafted content and were filled from the integration rows: Policy system.",
+    "[warning/user] no_success_metrics: No reporting/success-metric requirement (KPI-) was captured, so section 10 has no measurable target to list.",
+    "[warning/user] kpi_rows_uncaptured: Section 10 lists TBD — success metric not specified with no interview-captured reporting requirement behind them — the metric came from the draft and must be confirmed before sign-off.",
+    "[warning/user] too_many_tbd: 83 'TBD' placeholders remain in the document.",
+    "[warning/internal] auto_filled_subsections: Section '7. End-to-End Process Flow and Process Diagram' ships without authored prose — drafting left it empty. Any rows in it are generated from the ledger and must be reviewed as such.",
+    "[warning/internal] auto_filled_subsections: Section '9. User Stories by Role' ships without authored prose — drafting left it empty. Any rows in it are generated from the ledger and must be reviewed as such.",
+    "[warning/internal] register_empty_kind: No decision row was captured — the register is empty, not merely unnumbered."
+   ],
+   "corpus_metric": {
+    "required": true,
+    "blocked": false,
+    "indexed": 21,
+    "skipped": 0,
+    "chunks": 594,
+    "promised_chunks": 594,
+    "reason": null,
+    "failed": 0
+   },
+   "run_summary": "Model calls: 66 · Model time: 14m 44s · Questions asked: 16 · Slowest phases: review 8m 05s (17 calls), interview 1m 55s (26 calls), deliver 1m 44s (3 calls)",
+   "metrics": {
+    "corpus": {
+     "required": true,
+     "blocked": false,
+     "indexed": 21,
+     "skipped": 0,
+     "chunks": 594,
+     "promised_chunks": 594,
+     "reason": null,
+     "failed": 0
+    },
+    "calls": 66.0,
+    "model_seconds": 884.449,
+    "wall_seconds": 899.798,
+    "by_phase": {
+     "interview": {
+      "calls": 26.0,
+      "model_seconds": 113.84400000000001,
+      "wall_seconds": 115.24399999999999,
+      "steps": 10
+     },
+     "clarify": {
+      "calls": 8.0,
+      "model_seconds": 46.82599999999999,
+      "wall_seconds": 47.477,
+      "steps": 7
+     },
+     "summary": {
+      "calls": 0.0,
+      "model_seconds": 0.0,
+      "wall_seconds": 0.014,
+      "steps": 1
+     },
+     "approval": {
+      "calls": 1.0,
+      "model_seconds": 29.732,
+      "wall_seconds": 29.736,
+      "steps": 2
+     },
+     "review": {
+      "calls": 17.0,
+      "model_seconds": 477.21000000000004,
+      "wall_seconds": 485.7099999999999,
+      "steps": 11
+     },
+     "draft": {
+      "calls": 10.0,
+      "model_seconds": 82.368,
+      "wall_seconds": 83.483,
+      "steps": 5
+     },
+     "diagram": {
+      "calls": 1.0,
+      "model_seconds": 32.864,
+      "wall_seconds": 33.607,
+      "steps": 1
+     },
+     "deliver": {
+      "calls": 3.0,
+      "model_seconds": 101.605,
+      "wall_seconds": 104.527,
+      "steps": 1
+     }
+    },
+    "questions": 16.0
+   },
+   "spec_stats": {
+    "words": 4927,
+    "sections_present": [
+     "introduction",
+     "scope",
+     "functional_requirements",
+     "non_functional_requirements",
+     "roles_personas",
+     "assumptions_constraints",
+     "process_flow",
+     "use_cases",
+     "user_stories",
+     "kpis",
+     "integrations",
+     "acceptance_summary",
+     "glossary",
+     "open_questions",
+     "traceability"
+    ],
+    "requirements_total": 3,
+    "functional": 2,
+    "non_functional": 0,
+    "with_acceptance": 0,
+    "tbd_placeholders": 112,
+    "registers": {
+     "FACT": 69,
+     "ASSUMPTION": 6,
+     "RISK": 13,
+     "OPEN": 20,
+     "INT": 1,
+     "CONSTRAINT": 1,
+     "FR": 2
+    },
+    "claims_total": 20,
+    "claims_grounded": 20,
+    "claims_ungrounded": 0,
+    "claims_by_provenance": {
+     "said": 20,
+     "confirmed": 0,
+     "standard": 0
+    },
+    "sections_generated": [
+     "process_flow",
+     "user_stories"
+    ]
+   },
+   "spec_sections_present": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+   ],
+   "spec_highest_section": 14,
+   "register_ids": {
+    "FR": 2,
+    "INT": 1
+   },
+   "simulation_notices_in_document": 1,
+   "citation_own_index": {
+    "questions": 16,
+    "chunks_in_index": 593,
+    "cited": 11,
+    "cited_pct": 68.8
+   },
+   "cited_corpus_sources": [
+    "corpus\\pdf\\11 Effective Questions that every good BA should ask to gather the answer when starting a project.pdf",
+    "corpus\\pdf\\Business Analyst (BA) crucial questions to gather the requirements.pdf",
+    "corpus\\pdf\\NFRs - Catalogue.doc.pdf",
+    "corpus\\pdf\\NFRs Checklist.doc.pdf",
+    "corpus\\pdf\\NFRs Guidance.doc.pdf",
+    "corpus\\web\\requiment-the-most-asked-questions-about-requirements-gathering.md"
+   ],
+   "subjects": [
+    "Business Processes",
+    "Data & Integrations",
+    "Functional requirements and phase-1 scope",
+    "Migration & Rollout",
+    "Non-Functional Requirements (performance, security, compliance, availability)",
+    "Non-functional targets",
+    "Objectives & KPIs",
+    "Policy-system integration contract",
+    "Reporting & Analytics",
+    "Scope In/Out",
+    "Specification review",
+    "Users, Roles & Personas"
+   ]
+  },
+  "b2 corpus on": {
+   "session_id": "ba-20261124-160210-cdc158",
+   "questions_asked": 17,
+   "answer_chars_mean": 252,
+   "answer_empty": 0,
+   "ledger_entries": 179,
+   "review_rounds": 2,
+   "gap_rounds": 2,
+   "lint_total": 9,
+   "lint_blockers": [
+    "[blocker/user] too_few_requirements: Only 3 functional requirements captured (expected ≥5)."
+   ],
+   "lint_warnings": [
+    "[warning/internal] kpi_subsections: Section 10 was rebuilt on its standard subsections; these had no drafted content and were filled from the reporting rows: Dashboard Requirements.",
+    "[warning/user] no_success_metrics: No reporting/success-metric requirement (KPI-) was captured, so section 10 has no measurable target to list.",
+    "[warning/user] kpi_rows_uncaptured: Section 10 lists TBD — no success metric captured with no interview-captured reporting requirement behind them — the metric came from the draft and must be confirmed before sign-off.",
+    "[warning/user] too_many_tbd: 73 'TBD' placeholders remain in the document.",
+    "[warning/internal] auto_filled_subsections: Section '7. End-to-End Process Flow and Process Diagram' ships without authored prose — drafting left it empty. Any rows in it are generated from the ledger and must be reviewed as such.",
+    "[warning/internal] auto_filled_subsections: Section '9. User Stories by Role' ships without authored prose — drafting left it empty. Any rows in it are generated from the ledger and must be reviewed as such.",
+    "[warning/internal] register_empty_kind: No decision row was captured — the register is empty, not merely unnumbered.",
+    "[warning/internal] register_empty_kind: No constraint row was captured — the register is empty, not merely unnumbered."
+   ],
+   "corpus_metric": {
+    "required": true,
+    "blocked": false,
+    "indexed": 21,
+    "skipped": 0,
+    "chunks": 594,
+    "promised_chunks": 594,
+    "reason": null,
+    "failed": 0
+   },
+   "run_summary": "Model calls: 71 · Model time: 17m 48s · Questions asked: 17 · Slowest phases: review 7m 59s (20 calls), interview 5m 56s (26 calls), draft 1m 25s (12 calls)",
+   "metrics": {
+    "corpus": {
+     "required": true,
+     "blocked": false,
+     "indexed": 21,
+     "skipped": 0,
+     "chunks": 594,
+     "promised_chunks": 594,
+     "reason": null,
+     "failed": 0
+    },
+    "calls": 71.0,
+    "model_seconds": 1068.0110000000002,
+    "wall_seconds": 1089.2359999999999,
+    "by_phase": {
+     "interview": {
+      "calls": 26.0,
+      "model_seconds": 354.26200000000006,
+      "wall_seconds": 356.66999999999996,
+      "steps": 10
+     },
+     "clarify": {
+      "calls": 8.0,
+      "model_seconds": 41.538,
+      "wall_seconds": 42.247,
+      "steps": 7
+     },
+     "summary": {
+      "calls": 0.0,
+      "model_seconds": 0.0,
+      "wall_seconds": 0.024,
+      "steps": 1
+     },
+     "approval": {
+      "calls": 1.0,
+      "model_seconds": 24.07,
+      "wall_seconds": 24.255,
+      "steps": 2
+     },
+     "review": {
+      "calls": 20.0,
+      "model_seconds": 468.2300000000001,
+      "wall_seconds": 479.47499999999997,
+      "steps": 13
+     },
+     "draft": {
+      "calls": 12.0,
+      "model_seconds": 83.58,
+      "wall_seconds": 85.541,
+      "steps": 6
+     },
+     "diagram": {
+      "calls": 1.0,
+      "model_seconds": 19.301,
+      "wall_seconds": 20.284,
+      "steps": 1
+     },
+     "deliver": {
+      "calls": 3.0,
+      "model_seconds": 77.03,
+      "wall_seconds": 80.74,
+      "steps": 1
+     }
+    },
+    "questions": 17.0
+   },
+   "spec_stats": {
+    "words": 5243,
+    "sections_present": [
+     "introduction",
+     "scope",
+     "functional_requirements",
+     "non_functional_requirements",
+     "roles_personas",
+     "assumptions_constraints",
+     "process_flow",
+     "use_cases",
+     "user_stories",
+     "kpis",
+     "integrations",
+     "acceptance_summary",
+     "glossary",
+     "open_questions",
+     "traceability"
+    ],
+    "requirements_total": 4,
+    "functional": 3,
+    "non_functional": 0,
+    "with_acceptance": 3,
+    "tbd_placeholders": 111,
+    "registers": {
+     "FACT": 109,
+     "ASSUMPTION": 16,
+     "RISK": 29,
+     "OPEN": 21,
+     "FR": 3,
+     "INT": 1
+    },
+    "claims_total": 45,
+    "claims_grounded": 45,
+    "claims_ungrounded": 0,
+    "claims_by_provenance": {
+     "said": 45,
+     "confirmed": 0,
+     "standard": 0
+    },
+    "sections_generated": [
+     "process_flow",
+     "user_stories"
+    ]
+   },
+   "spec_sections_present": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+   ],
+   "spec_highest_section": 14,
+   "register_ids": {
+    "FR": 3,
+    "INT": 1
+   },
+   "simulation_notices_in_document": 1,
+   "citation_own_index": {
+    "questions": 17,
+    "chunks_in_index": 593,
+    "cited": 14,
+    "cited_pct": 82.4
+   },
+   "cited_corpus_sources": [
+    "corpus\\pdf\\11 Effective Questions that every good BA should ask to gather the answer when starting a project.pdf",
+    "corpus\\pdf\\Business Analyst (BA) crucial questions to gather the requirements.pdf",
+    "corpus\\pdf\\Functional Requirements Specification Template.doc.pdf",
+    "corpus\\pdf\\NFRs - Catalogue.doc.pdf",
+    "corpus\\pdf\\NFRs - RFP Catalogue.doc.pdf",
+    "corpus\\pdf\\NFRs Checklist.doc.pdf",
+    "corpus\\pdf\\Requirements Traceability Matrix (RTM) Guidelines.doc.pdf",
+    "corpus\\web\\businessanalyst-requirements-gathering-questions-for-ba.md"
+   ],
+   "subjects": [
+    "Business Processes",
+    "Data & Integrations",
+    "Functional requirements",
+    "Migration & Rollout",
+    "Non-Functional Requirements",
+    "Non-functional & integration constraints",
+    "Objectives & KPIs",
+    "Reporting & Analytics",
+    "Scope In/Out",
+    "Specification review",
+    "Users, Roles & Personas",
+    "Users, roles & claim workflow"
+   ]
+  },
+  "b0 corpus off": {
+   "session_id": "ba-20261124-162532-efe6f3",
+   "questions_asked": 18,
+   "answer_chars_mean": 299,
+   "answer_empty": 0,
+   "ledger_entries": 193,
+   "review_rounds": 2,
+   "gap_rounds": 2,
+   "lint_total": 8,
+   "lint_blockers": [
+    "[blocker/user] too_few_requirements: Only 2 functional requirements captured (expected ≥5).",
+    "[blocker/internal] drafted_identifiers_invented: Drafted prose carries 5 identifier(s) no ledger row owns: NFR-002 (non_functional_requirements), NFR-003 (non_functional_requirements), NFR-004 (non_functional_requirements), NFR-005 (non_functional_requirements), NFR-006 (non_functional_requirements). Assembly keeps the ledger-owned id.",
+    "[blocker/internal] identifier_section_mismatch: 1 register row(s) filed in the wrong section: INT-001 (functional_requirements). Move the row to its own register or re-capture it under the right kind."
+   ],
+   "lint_warnings": [
+    "[warning/internal] kpi_subsections: Section 10 was rebuilt on its standard subsections; these had no drafted content and were filled from the reporting rows: Dashboard Requirements.",
+    "[warning/user] no_success_metrics: No reporting/success-metric requirement (KPI-) was captured, so section 10 has no measurable target to list.",
+    "[warning/user] too_many_tbd: 54 'TBD' placeholders remain in the document.",
+    "[warning/internal] auto_filled_subsections: Section '7. End-to-End Process Flow and Process Diagram' ships without authored prose — drafting left it empty. Any rows in it are generated from the ledger and must be reviewed as such.",
+    "[warning/internal] auto_filled_subsections: Section '9. User Stories by Role' ships without authored prose — drafting left it empty. Any rows in it are generated from the ledger and must be reviewed as such."
+   ],
+   "corpus_metric": {
+    "required": false,
+    "blocked": false,
+    "indexed": 0,
+    "skipped": 0,
+    "chunks": null,
+    "promised_chunks": null,
+    "reason": "no corpus manifest at C:\\Users\\junmi\\AppData\\Local\\hermes\\profiles\\dev-lean\\cache\\scratch\\no_such_manifest.json: the pinned corpus is not installed",
+    "failed": 0
+   },
+   "run_summary": "Model calls: 81 · Model time: 24m 55s · Questions asked: 18 · Slowest phases: review 14m 14s (28 calls), interview 5m 42s (26 calls), deliver 2m 03s (3 calls)",
+   "metrics": {
+    "corpus": {
+     "required": false,
+     "blocked": false,
+     "indexed": 0,
+     "skipped": 0,
+     "chunks": null,
+     "promised_chunks": null,
+     "reason": "no corpus manifest at C:\\Users\\junmi\\AppData\\Local\\hermes\\profiles\\dev-lean\\cache\\scratch\\no_such_manifest.json: the pinned corpus is not installed",
+     "failed": 0
+    },
+    "calls": 81.0,
+    "model_seconds": 1495.155,
+    "wall_seconds": 1527.337,
+    "by_phase": {
+     "interview": {
+      "calls": 26.0,
+      "model_seconds": 339.70199999999994,
+      "wall_seconds": 342.331,
+      "steps": 10
+     },
+     "clarify": {
+      "calls": 10.0,
+      "model_seconds": 66.703,
+      "wall_seconds": 68.18499999999999,
+      "steps": 9
+     },
+     "summary": {
+      "calls": 0.0,
+      "model_seconds": 0.0,
+      "wall_seconds": 0.024,
+      "steps": 1
+     },
+     "approval": {
+      "calls": 1.0,
+      "model_seconds": 19.467,
+      "wall_seconds": 19.472,
+      "steps": 2
+     },
+     "review": {
+      "calls": 28.0,
+      "model_seconds": 834.6510000000002,
+      "wall_seconds": 854.973,
+      "steps": 13
+     },
+     "draft": {
+      "calls": 12.0,
+      "model_seconds": 99.064,
+      "wall_seconds": 101.447,
+      "steps": 6
+     },
+     "diagram": {
+      "calls": 1.0,
+      "model_seconds": 16.25,
+      "wall_seconds": 17.514,
+      "steps": 1
+     },
+     "deliver": {
+      "calls": 3.0,
+      "model_seconds": 119.318,
+      "wall_seconds": 123.391,
+      "steps": 1
+     }
+    },
+    "questions": 18.0
+   },
+   "spec_stats": {
+    "words": 5644,
+    "sections_present": [
+     "introduction",
+     "scope",
+     "functional_requirements",
+     "non_functional_requirements",
+     "roles_personas",
+     "assumptions_constraints",
+     "process_flow",
+     "use_cases",
+     "user_stories",
+     "kpis",
+     "integrations",
+     "acceptance_summary",
+     "glossary",
+     "open_questions",
+     "traceability"
+    ],
+    "requirements_total": 4,
+    "functional": 2,
+    "non_functional": 1,
+    "with_acceptance": 4,
+    "tbd_placeholders": 92,
+    "registers": {
+     "FACT": 112,
+     "ASSUMPTION": 13,
+     "FR": 2,
+     "INT": 1,
+     "RISK": 30,
+     "CONSTRAINT": 4,
+     "DECISION": 9,
+     "OPEN": 21,
+     "NFR": 1
+    },
+    "claims_total": 56,
+    "claims_grounded": 56,
+    "claims_ungrounded": 0,
+    "claims_by_provenance": {
+     "said": 56,
+     "confirmed": 0,
+     "standard": 0
+    },
+    "sections_generated": [
+     "process_flow",
+     "user_stories"
+    ]
+   },
+   "spec_sections_present": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+   ],
+   "spec_highest_section": 14,
+   "register_ids": {
+    "FR": 2,
+    "INT": 1,
+    "NFR": 6
+   },
+   "simulation_notices_in_document": 1,
+   "citation_own_index": {
+    "questions": 18,
+    "chunks_in_index": 0,
+    "cited": 0,
+    "cited_pct": 0.0
+   },
+   "citation_against_treatment_index": {
+    "index": "b1 (593 joinable chunks)",
+    "questions": 18,
+    "cited": 16,
+    "cited_pct": 88.9
+   },
+   "cited_corpus_sources": [],
+   "subjects": [
+    "11. Integrations and External Systems",
+    "Business Processes",
+    "Data & Integrations",
+    "Dependencies & Risks",
+    "End-to-end claim process & roles",
+    "End-to-end claim workflow and role-based access",
+    "Migration & Rollout",
+    "Non-Functional Requirements",
+    "Non-functional targets & integration constraints",
+    "Objectives & KPIs",
+    "Scope & first-version capabilities",
+    "Scope In/Out",
+    "Specification review",
+    "Users, Roles & Personas"
+   ]
+  }
+ }
+}

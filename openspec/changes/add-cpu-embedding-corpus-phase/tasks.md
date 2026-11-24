@@ -35,6 +35,18 @@ and its output recorded in this file.**
 - [ ] 1.4 Delete the poisoned local index and record it in a `CHANGELOG`-style note in `docs/baseline/07-*`.
       *Verify:* `state/ba_agent.db` is absent before the first gated run; `kb_status` afterwards reports only
       manifest sources (no `.csv`/`.txt` system files).
+      *Status (2026-11-24, deliberately left open):* **not done, because the file is live and holds more than the
+      index.** Re-measured on this machine: `state/ba_agent.db` is 364 MB with `sessions 94`, `qa_pairs 121`,
+      `kb_docs 5,397` / `kb_chunks 245,272` — still poisoned, and 21 docs / 604 chunks larger than
+      `docs/baseline/07-corpus-indexed-measurement.md` §1 recorded, because a `python -m ba_agent.cli serve` process
+      (uv Python 3.12, pid seen at 35500) had the file open with a live WAL as recently as 16:16. Deleting a
+      364 MB database that carries 94 sessions of the operator's own history, under a running server, is not a
+      cleanup an implementation phase should do silently. When that server is stopped, the safe form is to drop the
+      two index tables and let the start-up gate rebuild them:
+      `DELETE FROM kb_chunks; DELETE FROM kb_docs;` then start any process so `ensure_pinned_corpus()` installs
+      the 21 manifest sources / 594 chunks, and confirm with `/api/knowledge/status`
+      (`document_count: 21, chunks: 594`). The four phase-2 measurement runs were unaffected either way: they each
+      ran against their own scratch `state_dir`.
 
 ## 2. Chunking stops destroying web text
 
@@ -275,11 +287,39 @@ on the index, not on the vectors, and the spec's scenario wording was amended to
 
 ## 7. Gates
 
-- [ ] 7.1 Unit/lint/type gate: full pytest suite, `ruff check`, `ruff format --check`, `mypy src`.
-      *Verify:* zero failures; the new tests run in the default (non-live) selection or are marked accordingly.
-- [ ] 7.2 `openspec validate --all --strict` for this change.
-- [ ] 7.3 **Live proof:** one scripted interview with the corpus gate satisfied (task 5.1) — record the document
+- [x] 7.1 Unit/lint/type gate: full pytest suite, `ruff check`, `ruff format --check`, `mypy src`.
+      *Verify (run):* `pytest -q` → **716 passed, 1 deselected in 188.36 s**; `ruff check src tests scripts` →
+      All checks passed; `ruff format --check` → 121 files already formatted; `mypy src` → no issues in 40 source
+      files. Every test this change added runs in the default selection — the corpus audit reads recorded JSON
+      instead of loading ONNX (conftest's `_no_cpu_onnx_in_tests` keeps the suite off the 0.52 GB weights), and the
+      one test that does drive the real ONNX producer is `tests/test_local_embedding_providers.py`'s own, which
+      patches that fixture back per test.
+- [x] 7.2 `openspec validate --all --strict` for this change.
+      *Verify (run):* `Totals: 4 passed, 0 failed (4 items)` — re-run after the spec delta's two scenario edits
+      (term-overlap admissibility, fused-not-below-best-leg) and after the corpus-precondition edit that replaced
+      "no embedded pinned-corpus document" with the index rule plus the new degrade scenario.
+      `scripts/doc_link_check.py` on the same tree: checked 17 documents, 1 allow-listed pattern
+      (`corpus/nfr_categories.yaml`, held for `extend-spec-template-tiered`), **0 broken citations**.
+- [x] 7.3 **Live proof:** one scripted interview with the corpus gate satisfied (task 5.1) — record the document
       size, `spec_stats`, requirement-row count and lint findings; ≥2 runs because run-to-run variance measured
       33 %.
-      *Verify:* bundle path recorded here; `interview.jsonl` questions that cite corpus content are counted, not
-      assumed.
+      *Verify:* **four** live `serve` runs, each scored against **its own** state database, written up in
+      `docs/baseline/08-transplant-b-live-corpus-runs.md` and committed as
+      `docs/baseline/08-transplant-b-measurements.json`: control #10 (`ba-20261124-130147-cb396b`, transcript
+      supplied), b1 (`ba-20261124-154032-29d2b4`) and b2 (`ba-20261124-160210-cdc158`) with the corpus on and answered
+      by the product's own stakeholder simulator, and b0 (`ba-20261124-162532-efe6f3`, `--no-corpus`: the shipped
+      `config.yaml` with only `docs_dir`, `corpus_manifest` and `require_corpus` swapped).
+      The **plumbing and the precondition are proven**: `metrics["corpus"]` = `{required: true, blocked: false,
+      indexed: 21, chunks: 594, promised_chunks: 594, failed: 0}` in both treatment runs against `kb_docs 21 /
+      kb_chunks 594` in the live index, `/api/knowledge/status` reporting `bm25 true, vector_search true,
+      vector_search_reason "active"`, and b0 recording `{required: false, indexed: 0, reason: "no corpus manifest
+      at …: the pinned corpus is not installed"}` while still interviewing — the visible escape hatch, live.
+      The **quality delta is negative, so the claim is falsified**: register ids 30 (control) / 3 (b1) / 4 (b2) /
+      **9 (b0, corpus absent)**; functional rows 15 / 2 / 3 / 2; no run reached section 15.
+      The two counters built to *count* corpus-citing questions were themselves falsified: the token-overlap rule
+      scores the corpusless b0 at **88.9 %** against the treatment index — above the treatment runs' 68.8 % / 82.4 % —
+      and the distinctive-vocabulary probe saturates at 100 % on both runs, so neither can support a grounding claim.
+      The cause is in the code, not the corpus: `workflow.py:291-296` renders the simulator from brief + known facts
+      only, the engine's only knowledge-service calls are the gate at `workflow.py:389-390`, and the prompt-ready seam
+      (`retriever.py` `context_block`, `chat_tools.py`) is used by the chat agent alone. The handoff to
+      `ground-interview-questions-and-coverage` is §4-§6 of that document.

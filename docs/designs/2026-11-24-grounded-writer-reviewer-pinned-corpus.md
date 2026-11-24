@@ -441,6 +441,20 @@ artifact (rebuilt by the corpus gate in seconds with the ONNX backend) rather th
 committed SQLite index drifts against every schema migration and silently becomes the poisoned-index failure
 mode again. The gate's job is to prove it was built and is current before any interview question is asked.
 
+**Live correction (2026-11-24 evening) — the corpus-raises-coverage expectation is falsified.**
+`docs/baseline/08-transplant-b-live-corpus-runs.md`. Four live `serve` runs on the shipped `config.yaml`: the phase-1
+control, two treatment runs with the corpus indexed (21 docs / 594 chunks, hybrid retrieval active), and one
+isolation control with the corpus genuinely absent (`docs_dir`, `corpus_manifest` and `require_corpus` swapped,
+everything else byte-identical). Register ids came out **30 / 3 / 4 / 9** — the run *without* a corpus beat both
+runs with one — functional rows 15 / 2 / 3 / 2, and no run produced a section above 14. The corpus's live effect that
+*is* measured is the gate, the index and the telemetry (`metrics["corpus"]`, and the escape hatch recording its own
+reason); what is missing is the corpus reaching a prompt. `workflow.py:291-296` renders the stakeholder simulator
+from the brief and known facts only, the engine's only knowledge-service calls are the gate at `workflow.py:389-390`,
+and the prompt-ready seam (`retriever.py` `context_block`, `chat_tools.py`) belongs to the chat agent. Retrieval into
+the three elicitation/writing prompts is therefore the first work package of
+`ground-interview-questions-and-coverage`, and its measurement design must include a citation metric that can fail —
+both counters tried here (token overlap, distinctive vocabulary) saturated on generic BA phrasing.
+
 ## 5. Prompt-cost position (corrected)
 
 | | Measured | Note |
