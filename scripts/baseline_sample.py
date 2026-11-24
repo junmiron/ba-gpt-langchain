@@ -234,7 +234,7 @@ def measure_run(
 
 def markdown(runs: list[dict], mode: str, engine: str) -> str:
     lines = [
-        "# Phase 0 baseline — the current engine on a fixed sample",
+        "# Engine baseline — the current engine on a fixed sample",
         "",
         f"Measured {datetime.now(UTC).isoformat(timespec='seconds')} on commit `{git_sha()}`.",
         "",
