@@ -2709,12 +2709,12 @@ NFR_UNCOVERED_THRESHOLD = 3
 _METRIC_ROW_FIELDS = ("baseline", "target", "owner", "cadence")
 
 #: The three numbered registers the coverage floors count rows in.
-_COVERAGE_LABELS = {
+COVERAGE_LABELS = {
     "functional": "functional requirements",
     "non_functional": "non-functional requirements",
     "metrics": "reporting (KPI) requirements",
 }
-_COVERAGE_SECTIONS = {
+COVERAGE_SECTIONS = {
     "functional": "functional_requirements",
     "non_functional": "non_functional_requirements",
     "metrics": "kpis",
@@ -2831,7 +2831,7 @@ def coverage_gap_lines(
     lines = [
         f"We captured {have} {label}; the target is {floor}. Which {label} are still missing?"
         for kind, (have, floor) in sorted(coverage_shortfalls(state, coverage=coverage).items())
-        for label in (_COVERAGE_LABELS[kind],)
+        for label in (COVERAGE_LABELS[kind],)
     ]
     if coverage is not None and int(coverage.min_nfr_categories) > 0:
         touched, untouched = nfr_category_census(state, checklist=nfr_categories)
@@ -3126,14 +3126,14 @@ def lint_spec(
         "blocker" if (coverage is not None and coverage.enforce_targets) else "warning"
     )
     for kind, (have, floor) in sorted(coverage_shortfalls(state, coverage=coverage).items()):
-        label = _COVERAGE_LABELS[kind]
+        label = COVERAGE_LABELS[kind]
         findings.append(
             LintFinding(
                 f"{kind}_shortfall",
                 f"Coverage target: {label} captured {have}, target is {floor} — {floor - have} short.",
                 target_severity,
                 "user",
-                _COVERAGE_SECTIONS[kind],
+                COVERAGE_SECTIONS[kind],
                 question_for_user=(
                     f"We only have {have} {label}. What else should be on the list? "
                     "Name the ones we have missed and I will write them up."

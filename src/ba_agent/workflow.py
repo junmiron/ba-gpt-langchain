@@ -52,12 +52,16 @@ from .schemas import (
 )
 from .services import Services, session_model
 from .spec import (
+    COVERAGE_LABELS,
+    COVERAGE_SECTIONS,
     SECTION_BY_ID,
     LintFinding,
     assemble_spec,
     coverage_gap_lines,
+    coverage_shortfalls,
     deterministic_gaps,
     lint_spec,
+    nfr_category_census,
     section_title,
     spec_stats,
 )
@@ -1316,13 +1320,41 @@ class WorkflowEngine:
         closed = sum(1 for s in state.subjects if s.closed)
         return {"subjects": len(state.subjects), "covered": closed, "percent": round(100 * closed / total)}
 
+    def _coverage_hint_for(self, state: SessionState, section_id: str) -> str:
+        """The shortfall this section's register is missing, named (task 3.4).
+
+        The writer cannot invent the requirement that was never captured, but it can stop writing prose that implies
+        the category was discussed: naming the uncovered categories in the repair hint is what makes section 4 record
+        the gap out loud instead of filling the space with generic quality language. The hint goes first, ahead of the
+        critic's, because the character budget after it is what truncates.
+        """
+        coverage = self.config.coverage
+        pieces: list[str] = []
+        for kind, (have, floor) in sorted(coverage_shortfalls(state, coverage=coverage).items()):
+            if COVERAGE_SECTIONS[kind] == section_id:
+                pieces.append(
+                    f"Coverage: {have} of {floor} {COVERAGE_LABELS[kind]} captured — {floor - have} still missing."
+                )
+        if (
+            coverage is not None
+            and int(coverage.min_nfr_categories) > 0
+            and section_id == "non_functional_requirements"
+        ):
+            touched, untouched = nfr_category_census(state, checklist=self._coverage_kwargs()["nfr_categories"])
+            if len(touched) < int(coverage.min_nfr_categories) and untouched:
+                pieces.append(
+                    f"Quality-attribute categories with no requirement behind them ({len(touched)} of "
+                    f"{coverage.min_nfr_categories} expected): {', '.join(untouched)}."
+                )
+        return " ".join(pieces)
+
     def _fix_hint_for(self, state: SessionState, section_id: str) -> str:
         hints = [
             issue.fix_hint or issue.description
             for issue in state.open_issues
             if issue.section_id == section_id and (issue.kind == "internal" or not issue.question_for_user)
         ]
-        return " ".join(h.strip() for h in hints if h.strip())[:600]
+        return " ".join(filter(None, [self._coverage_hint_for(state, section_id), *(h.strip() for h in hints)]))[:600]
 
     def _write_text_artifact(self, state: SessionState, name: str, content: str) -> ArtifactRef | None:
         try:

@@ -256,3 +256,33 @@ async def test_the_open_item_is_not_written_twice(services):
     second = [row.body for row in state.ledger if row.kind == "open_question" and row.subject == "coverage"]
 
     assert first and first == second, (first, second)
+
+
+def test_the_repair_hint_names_the_uncovered_categories(services):
+    """Task 3.4: the writer gets the category names, not just 'section 4 is thin'."""
+    engine = WorkflowEngine(services)
+    state = _state(services, functional=30, non_functional=0, reporting=5)
+    hint = engine._fix_hint_for(state, "non_functional_requirements")
+    assert "Coverage: 0 of 12 non-functional requirements captured — 12 still missing." in hint, hint
+    assert "Quality-attribute categories with no requirement behind them" in hint, hint
+    named = [topic for topic in NFR_TOPICS if topic in hint]
+    assert named, hint
+
+
+def test_the_metrics_section_gets_its_own_shortfall_and_not_the_quality_hint(services):
+    engine = WorkflowEngine(services)
+    state = _state(services, functional=30, non_functional=12, reporting=0)
+    hint = engine._fix_hint_for(state, "kpis")
+    assert "Coverage: 0 of 5 reporting (KPI) requirements captured — 5 still missing." in hint, hint
+    assert "Quality-attribute" not in hint
+
+
+def test_the_coverage_hint_survives_a_long_critic_hint(services):
+    from ba_agent.schemas import Issue
+
+    engine = WorkflowEngine(services)
+    state = _state(services, functional=30, non_functional=0, reporting=5)
+    state.open_issues = [Issue(section_id="non_functional_requirements", kind="internal", fix_hint="restate §4 " * 200)]
+    hint = engine._fix_hint_for(state, "non_functional_requirements")
+    assert len(hint) <= 600
+    assert hint.startswith("Coverage:"), hint[:80]

@@ -159,8 +159,13 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   `subject="coverage"`, whether or not question budget is left, deduplicated by body so the two clarify rounds cannot
   double-book it. `nfr_category_census` deliberately ignores `open_question` rows: writing down "availability,
   performance, scalability are untouched" was making the next census read those categories as touched.
-- [ ] 3.4 Section-repair hint carries the uncovered category name through `extra_instructions` (`workflow.py:719`).
+- [x] 3.4 Section-repair hint carries the uncovered category name through `extra_instructions` (`workflow.py:719`).
   *Verify: a test captures the hint string for a section whose register is missing a category.*
+  → `WorkflowEngine._coverage_hint_for`, prepended inside `_fix_hint_for`: section 4 gets
+  "Coverage: 0 of 12 non-functional requirements captured — 12 still missing" plus the untouched category names, §3 and
+  §10 get their own kind's shortfall, and nothing leaks into a section that is not missing it. It is prepended rather
+  than appended because the hint is capped at 600 characters and the critic's prose was eating the part that named the
+  gap. `tests/test_coverage_floors.py` pins all three, including a 1,400-character critic hint.
 
 ## 4. Evidence-based closure and the category checklist
 
