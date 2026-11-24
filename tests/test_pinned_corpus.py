@@ -17,6 +17,7 @@ import ba_agent.knowledge as knowledge_module
 from ba_agent.config import AppConfig
 from ba_agent.events import EventType
 from ba_agent.knowledge import CORPUS_SOURCE, KnowledgeService
+from ba_agent.schemas import SessionState
 from ba_agent.store import Store
 
 REPO = Path(__file__).resolve().parents[1]
@@ -250,3 +251,77 @@ def test_a_corpus_without_vectors_is_a_degrade_and_not_a_halt(services) -> None:
     status = services.knowledge.status()
     assert status["document_count"] >= 1, status
     assert status["vector_search"] is False and status["vector_search_reason"] != "active", status
+
+
+# --- a closed store is a recorded outcome, not a traceback (tasks.md 2.5) -------------------------------
+
+
+def test_retrieval_on_a_closed_store_is_counted_as_a_refusal(tmp_path: Path) -> None:
+    """Phase 3 put three more prompt sites on `answer_context`, so a shutdown racing an in-flight retrieval is
+    now a run-level failure mode. It has to land in the counters: what hid it in the WP1 chunk-size sweep was
+    `sqlite3.ProgrammingError: Cannot operate on a closed database`, which killed two of three legs mid-run
+    while the third passed on the same state dirs.
+    """
+    knowledge = _corpus_knowledge(tmp_path, root=tmp_path)
+    knowledge.store.close()
+    state = SessionState(session_id="closed-store")
+
+    block = asyncio.run(knowledge.answer_context(state, "billing ledger", kind="witness", max_chars=400))
+
+    assert block == ""
+    assert state.metrics["knowledge_witness_queries"] == 1
+    assert state.metrics["knowledge_witness_empty"] == 1
+    assert state.metrics["knowledge_witness_refused"] == 1, (
+        "a store that closed must not be counted the same way as a corpus that had nothing to say"
+    )
+    reason = knowledge.status()["retrieval_refusal"]
+    assert reason and "closed" in reason, reason
+
+
+def test_search_on_a_closed_store_answers_empty_rather_than_raising(tmp_path: Path) -> None:
+    knowledge = _corpus_knowledge(tmp_path, root=tmp_path)
+    knowledge.store.close()
+
+    assert asyncio.run(knowledge.search("billing ledger")) == []
+    assert knowledge.search_sync("billing ledger") == []
+
+
+def test_the_embedding_guard_refuses_on_a_closed_store(tmp_path: Path) -> None:
+    """`_enforce_single_embedding_model` clears the whole index when the model tag changes (it measured 245k
+    chunks on this box). Half-clearing through a closed connection and then raising is the worst outcome, so
+    the guard records the refusal and writes nothing.
+    """
+
+    class StubProducer:
+        provider = "local_onnx"
+        model = "nomic-ai/nomic-embed-text-v1.5"
+
+    knowledge = _corpus_knowledge(tmp_path, root=tmp_path)
+    store = knowledge.store
+    store.kb_upsert_doc(
+        doc_id="d1",
+        source=CORPUS_SOURCE,
+        uri="corpus/mini.md",
+        sha256="deadbeef",
+        title="mini",
+        size_bytes=10,
+        chunks=1,
+        embedded=False,
+    )
+    store.set_setting("embedding_model", "gateway:text-embedding-3-small")
+    knowledge._embedder = StubProducer()  # type: ignore[assignment]
+    store.close()
+
+    knowledge._enforce_single_embedding_model()  # must not raise
+
+    assert knowledge._embed_note and "not recorded" in knowledge._embed_note, knowledge._embed_note
+    assert knowledge._retrieval_refusal and "not recorded" in knowledge._retrieval_refusal
+
+
+def test_closing_the_store_twice_is_not_an_error(tmp_path: Path) -> None:
+    """The lifespan closes the store and a test teardown may close it again; the second call used to be the
+    one that produced the ProgrammingError."""
+    store = Store(tmp_path / "twice.db")
+    store.close()
+    store.close()
+    assert not store.is_open

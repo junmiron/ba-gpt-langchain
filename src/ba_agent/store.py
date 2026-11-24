@@ -190,12 +190,22 @@ def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
 
 
+class StoreClosedError(RuntimeError):
+    """The store was closed while something still wanted to read or write it.
+
+    Typed on purpose: `sqlite3.ProgrammingError: Cannot operate on a closed database` escapes the retrieval
+    path as a traceback the caller cannot name, so a run that merely lost its store cannot record the fact
+    (openspec tasks.md 2.5).
+    """
+
+
 class Store:
     def __init__(self, db_path: Path | str, event_retention: int = DEFAULT_EVENT_RETENTION) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.event_retention = max(100, int(event_retention))
         self._lock = threading.RLock()
+        self._closed = False
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
@@ -206,8 +216,27 @@ class Store:
             self._migrate()
 
     def close(self) -> None:
+        """Idempotent: a second `close()` must not raise `sqlite3.ProgrammingError`."""
         with self._lock:
+            if self._closed:
+                return
             self._conn.close()
+            self._closed = True
+
+    @property
+    def is_open(self) -> bool:
+        return not self._closed
+
+    def _require_open(self) -> None:
+        """Guard the knowledge/settings surface so a closed store is a named condition, not a traceback.
+
+        `KnowledgeService` keeps its own reference to the Store, and the FastAPI lifespan closes it
+        (`SessionManager.aclose`, src/ba_agent/runtime.py:752) while an embedding or retrieval task can still
+        be in flight. Without this the failure is `ProgrammingError: Cannot operate on a closed database`,
+        which no caller can name and therefore no run can record as an outcome.
+        """
+        if self._closed:
+            raise StoreClosedError(f"store is closed ({self.db_path})")
 
     # -- schema -------------------------------------------------------------
 
@@ -534,6 +563,7 @@ class Store:
 
     def kb_hashes(self) -> dict[str, str]:
         """``source key → sha256`` used to decide what needs (re-)indexing."""
+        self._require_open()
         with self._lock:
             rows = self._conn.execute("SELECT source, uri, sha256 FROM kb_docs").fetchall()
         return {f"{row['source']}::{row['uri']}": row["sha256"] for row in rows}
@@ -550,6 +580,7 @@ class Store:
         chunks: int,
         embedded: bool,
     ) -> None:
+        self._require_open()
         ts = datetime.now(UTC).isoformat(timespec="seconds")
         with self._lock:
             self._conn.execute(
@@ -560,6 +591,7 @@ class Store:
             self._conn.commit()
 
     def kb_replace_chunks(self, doc_id: str, chunks: Sequence[tuple[str, dict[str, Any], list[float] | None]]) -> None:
+        self._require_open()
         with self._lock:
             self._conn.execute("DELETE FROM kb_chunks WHERE doc_id=?", (doc_id,))
             rows = []
@@ -582,6 +614,7 @@ class Store:
 
     def kb_find_doc_by_digest(self, sha256: str) -> dict[str, Any] | None:
         """The already-indexed document whose content hash is *sha256*, if any (upload dedup)."""
+        self._require_open()
         with self._lock:
             row = self._conn.execute(
                 "SELECT id, source, uri, title FROM kb_docs WHERE sha256=? LIMIT 1", (sha256,)
@@ -589,11 +622,13 @@ class Store:
         return dict(row) if row else None
 
     def kb_delete_doc(self, doc_id: str) -> None:
+        self._require_open()
         with self._lock:
             self._conn.execute("DELETE FROM kb_docs WHERE id=?", (doc_id,))
             self._conn.commit()
 
     def kb_all_chunks(self) -> list[dict[str, Any]]:
+        self._require_open()
         with self._lock:
             rows = self._conn.execute(
                 "SELECT c.id, c.doc_id, c.chunk_index, c.text, c.meta, c.embedding, d.title, d.uri, d.source"
@@ -611,6 +646,7 @@ class Store:
         return out
 
     def kb_docs(self) -> list[dict[str, Any]]:
+        self._require_open()
         with self._lock:
             rows = self._conn.execute("SELECT * FROM kb_docs ORDER BY indexed_at DESC").fetchall()
         return [dict(row) for row in rows]
@@ -618,6 +654,7 @@ class Store:
     # -- settings -----------------------------------------------------------
 
     def get_setting(self, key: str, default: Any = None) -> Any:
+        self._require_open()
         with self._lock:
             row = self._conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
         if not row:
@@ -628,6 +665,7 @@ class Store:
             return row["value"]
 
     def set_setting(self, key: str, value: Any) -> None:
+        self._require_open()
         with self._lock:
             self._conn.execute(
                 "INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)",

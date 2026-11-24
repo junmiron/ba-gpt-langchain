@@ -16,6 +16,7 @@ import hashlib
 import json
 import math
 import re
+import sqlite3
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -28,7 +29,7 @@ from lxml import html as lxml_html
 from .config import AppConfig, get_config
 from .embeddings import LocalOnnxEmbedder, resolve_embedder
 from .models import ModelGateway
-from .store import Store, sha256_text
+from .store import Store, StoreClosedError, sha256_text
 
 TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".rst", ".csv", ".json", ".yaml", ".yml"}
 PDF_SUFFIXES = {".pdf"}
@@ -539,6 +540,10 @@ class KnowledgeService:
         # Which producer the vectors come from — local ONNX on CPU, the gateway, or neither — resolved once,
         # with the reason a None answer was chosen. A missing producer never silently becomes another one.
         self._embedder, self._embed_choice = resolve_embedder(self.config, gateway)
+        # Set when a retrieval call could not run at all (a closed store, an unreadable index) as opposed to
+        # "the index answered nothing". The distinction is the whole point: an empty block with no reason
+        # recorded is indistinguishable from a corpus that genuinely has nothing to say (tasks.md 2.5).
+        self._retrieval_refusal: str | None = None
         # The pinned corpus is indexed once per process, lazily: the report is cached so `search()` can assert
         # the guarantee without re-hashing the manifest on every retrieval.
         self._corpus_ensured = False
@@ -834,14 +839,21 @@ class KnowledgeService:
         if self._embedder is None:
             return
         tag = self._embedding_tag()
-        previous = self.store.get_setting("embedding_model")
-        if previous and previous != tag and self.store.kb_docs():
-            for doc in self.store.kb_docs():
-                self.store.kb_delete_doc(str(doc["id"]))
-            self._embed_note = (
-                f"embedding model changed ({previous} → {tag}): the index was cleared and must be rebuilt"
-            )
-        self.store.set_setting("embedding_model", tag)
+        try:
+            previous = self.store.get_setting("embedding_model")
+            if previous and previous != tag and self.store.kb_docs():
+                for doc in self.store.kb_docs():
+                    self.store.kb_delete_doc(str(doc["id"]))
+                self._embed_note = (
+                    f"embedding model changed ({previous} → {tag}): the index was cleared and must be rebuilt"
+                )
+            self.store.set_setting("embedding_model", tag)
+        except StoreClosedError as exc:
+            # The store closed under us (shutdown racing an in-flight embedding). Record it and do nothing
+            # else: the tag stays unwritten so the next process still sees the old, honest value, and no
+            # document is deleted on a connection that can no longer answer for it.
+            self._retrieval_refusal = f"embedding model tag '{tag}' not recorded: {exc}"
+            self._embed_note = self._retrieval_refusal
 
     async def _embed(self, chunks: Sequence[str]) -> list[list[float]] | None:
         """Encode *chunks* through the resolved producer, or explain why nothing was encoded."""
@@ -907,7 +919,12 @@ class KnowledgeService:
     def _load_index(self) -> list[_IndexEntry]:
         if self._entries is not None:
             return self._entries
-        rows = self.store.kb_all_chunks()
+        try:
+            rows = self.store.kb_all_chunks()
+        except (StoreClosedError, sqlite3.ProgrammingError) as exc:
+            # No cache is written, so a later call against a live store can still build the index.
+            self._retrieval_refusal = f"index unreadable: {exc}"
+            return []
         entries = [
             _IndexEntry(
                 chunk_id=int(row["id"]),
@@ -960,15 +977,23 @@ class KnowledgeService:
         has no embedding model, and calling it here used to leave `query_vector` None — 600 stored vectors and
         a lexical-only search, which is the quiet half of the failure this change exists to fix.
         """
-        await self.ensure_pinned_corpus()
-        # Load first: `_matrix` and `_bm25` are caches, and after an `invalidate()` they are stale-None until
-        # something reads the index. Deciding on them before that meant the very first search after indexing
-        # skipped the dense leg while `status()` — which does load — kept reporting `active`.
-        self._load_index()
-        query_vector = None
-        if self._matrix is not None:
-            vectors = await self._embed([query])
-            query_vector = vectors[0] if vectors else None
+        self._retrieval_refusal = None
+        try:
+            await self.ensure_pinned_corpus()
+            # Load first: `_matrix` and `_bm25` are caches, and after an `invalidate()` they are stale-None until
+            # something reads the index. Deciding on them before that meant the very first search after indexing
+            # skipped the dense leg while `status()` — which does load — kept reporting `active`.
+            self._load_index()
+            query_vector = None
+            if self._matrix is not None:
+                vectors = await self._embed([query])
+                query_vector = vectors[0] if vectors else None
+        except (StoreClosedError, sqlite3.ProgrammingError) as exc:
+            # tasks.md 2.5: a store that closed under the run is a recorded outcome, not a traceback.
+            # `answer_context` counts it and `status()` names it, so an empty block is never mistaken for
+            # "the corpus had nothing to say".
+            self._retrieval_refusal = f"retrieval refused: {exc}"
+            return []
         return self.rank(query, k, query_vector=query_vector)
 
     def search_sync(self, query: str, k: int | None = None) -> list[Retrieved]:
@@ -1069,18 +1094,37 @@ class KnowledgeService:
         three falsifications in the phase-3 design). So the product reports it itself: ``metrics["knowledge_<kind>_
         queries"]`` counts the prompts that asked, ``..._chars`` the characters actually rendered into them, and
         ``..._empty`` the times the index answered nothing. A run that claims corpus-grounded answers with
-        ``..._chars`` at zero for ``witness`` is claiming a block that was never sent.
+        ``..._chars`` at zero for ``witness`` is claiming a block that was never sent. ``..._refused`` separates
+        the two ways a block can be empty: it counts retrieval that could not run at all (closed store,
+        unreadable index), whose reason is reported by ``status()["retrieval_refusal"]`` rather than swallowed
+        as a traceback.
         """
         block = await self.context_block(query, max_chars=max_chars)
         prefix = f"knowledge_{kind}"
-        for suffix, value in (("queries", 1), ("chars", len(block)), ("empty", 0 if block else 1)):
+        refusal = self._retrieval_refusal
+        counts = {
+            "queries": 1,
+            "chars": len(block),
+            "empty": 0 if block else 1,
+            # Distinct from `empty`: an empty block because the store closed under the run is a defect, an
+            # empty block because nothing matched is a retrieval result. Counting only `empty` made the two
+            # indistinguishable, which is how the closed-store crash went unnoticed (tasks.md 2.5).
+            "refused": 1 if refusal else 0,
+        }
+        for suffix, value in counts.items():
             key = f"{prefix}_{suffix}"
             state.metrics[key] = float(state.metrics.get(key, 0.0)) + float(value)
         return block
 
     def status(self) -> dict[str, Any]:
-        entries = self._load_index()
-        docs = self.store.kb_docs()
+        # `status()` is the panel that has to stay answerable when the store goes away under the process —
+        # raising here would hide the very reason a run produced no retrieval.
+        try:
+            entries = self._load_index()
+            docs = self.store.kb_docs()
+        except (StoreClosedError, sqlite3.ProgrammingError) as exc:
+            self._retrieval_refusal = f"status unreadable: {exc}"
+            entries, docs = [], []
         vectorised = sum(1 for entry in entries if entry.vector)
         return {
             "documents": [
@@ -1097,6 +1141,9 @@ class KnowledgeService:
             # `gateway:text-embedding-...`, or the reason for BM25-only.
             "embedding_provider": self._embed_choice,
             "embedding_model_tag": self._embedding_tag() if self._embedder is not None else None,
+            # Why retrieval could not run at all on the last call (closed store, unreadable index). None means
+            # the last retrieval executed; an empty result block with this set is a defect, not a corpus fact.
+            "retrieval_refusal": self._retrieval_refusal,
             # An embedding model can be configured and still produce no vectors: it was never loaded,
             # the provider serves no /embeddings endpoint, or the chunks were indexed before it was
             # chosen. Saying "no embedding model" in that case would be a lie, so the reason is explicit.

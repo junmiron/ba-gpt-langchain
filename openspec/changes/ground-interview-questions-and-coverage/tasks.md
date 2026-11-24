@@ -116,6 +116,17 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   *Verify: a unit test closes the store (or drives a `KnowledgeService` whose store was closed) and asserts the
   retrieval precondition/refusal is reported as a recorded outcome, not a `ProgrammingError` traceback; the sweep legs
   that failed then pass on a re-run without the state dir being deleted first.*
+  *Half-done 2026-11-24 — the unit gate landed, the sweep re-run has not.* `Store` now raises a typed
+  `StoreClosedError` (`store.py:193`) from its nine knowledge/settings methods via `_require_open()`
+  (`store.py:230`), and `close()` is idempotent (`is_open` at `store.py:227`). `KnowledgeService` turns the
+  condition into a recorded outcome instead of a traceback: `_load_index` (`knowledge.py:926`), `search`
+  (`knowledge.py:995`) and `status()` catch it and set `_retrieval_refusal` (`knowledge.py:546`),
+  `_enforce_single_embedding_model` refuses to write or delete on a closed connection (`knowledge.py:855`), and
+  `answer_context` counts `metrics["knowledge_<kind>_refused"]` **separately from** `..._empty`, so a closed store
+  can never be read as "the corpus had nothing to say". Four tests in `tests/test_pinned_corpus.py` (retrieval,
+  search, the embedding-model guard, double close) fail 4/4 against the pre-fix `store.py` — confirmed by stashing
+  the two source files — and 13/13 pass with the fix. Outstanding: re-run the WP1 chunk-size-sweep legs without
+  deleting the state dir first, and record the outcome here.
 
 ## 3. Coverage floors
 
