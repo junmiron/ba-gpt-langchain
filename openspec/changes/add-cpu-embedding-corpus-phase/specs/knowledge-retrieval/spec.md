@@ -34,13 +34,20 @@ absent flag.
 
 #### Scenario: Intake is refused with a reason
 
-- **WHEN** an interview is requested and the index holds no embedded pinned-corpus document
+- **WHEN** an interview is requested and the index holds no pinned-corpus document, or holds a number of corpus
+  chunks that disagrees with the manifest's promise at the configured chunk size
 - **THEN** no question is asked, and the response names the missing corpus and the command that builds it
 
 #### Scenario: The escape hatch is visible
 
 - **WHEN** an operator sets the corpus precondition off in configuration
 - **THEN** the run proceeds and the session record shows that the corpus precondition was disabled
+
+#### Scenario: A corpus indexed without vectors is a degrade, not a refusal
+
+- **WHEN** the pinned corpus is indexed and no embedding producer is available (the optional `local-embed` extra is
+  not installed, or the chosen provider serves no embeddings endpoint)
+- **THEN** the interview proceeds over the lexical leg, and the knowledge status names why the vector leg is off
 
 ### Requirement: A web page contributes more than one chunk
 

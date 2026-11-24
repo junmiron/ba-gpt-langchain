@@ -768,6 +768,57 @@ class KnowledgeService:
         }
         return self._corpus_report
 
+    def last_corpus_report(self) -> dict[str, Any]:
+        """The pinned-corpus gate's own report from this process (empty before the gate has run).
+
+        Public because the workflow records it in the session metrics, so a shipped bundle says what the
+        corpus guarantee saw at run time instead of leaving the reader to infer it from the index.
+        """
+        return dict(self._corpus_report)
+
+    async def corpus_block_reason(self) -> str | None:
+        """Why an interview must not start (design WP1), or None when it may.
+
+        The rule is about the *index*, not about the vectors. ``local-embed`` is an optional extra, so a corpus
+        indexed with BM25 only is a degrade this product reports and keeps working; halting an interview because
+        a 0.52 GB ONNX model is not installed would forbid a legitimate configuration. What is not legitimate is
+        an interview planning while the pinned corpus sits on disk un-indexed: that is the measured state of the
+        live runs before this phase (1 document, 281 bytes, 0 embedded - docs/baseline/03-corpus-and-quality-gap.md),
+        where 26 questions were asked against almost nothing and the FSD read as thin because the interviewer had
+        nothing to ask about.
+
+        A chunk count that disagrees with the manifest promise also blocks, but only when the manifest was
+        authored at the configured ``chunk_size``: the same condition that turns the audit's FINDING into a NOTE,
+        because a promise made at a different chunk size is not comparable with this index.
+        """
+        # The gate runs whether or not the rule is enforced: `require_corpus: false` turns the halt off, it does
+        # not make the corpus optional content, and the metrics a bundle carries should still say what was indexed.
+        report = await self.ensure_pinned_corpus()
+        if not self.config.knowledge.require_corpus:
+            return None
+        promised = int(report.get("promised_chunks") or 0)
+        written = int(report.get("chunks") or 0)
+        comparable = report.get("manifest_chunk_size") == self.config.knowledge.chunk_size
+        if report.get("ok") and not (comparable and promised and written != promised):
+            return None
+
+        parts = ["the pinned corpus is not in the knowledge index, so the interview would plan against nothing"]
+        parts.append(f"indexed corpus sources: {report.get('indexed', 0)}")
+        if report.get("reason"):
+            parts.append(f"reason: {report['reason']}")
+        failed = report.get("failed") or []
+        if failed:
+            shown = "; ".join(str(item.get("error") or item.get("path") or item) for item in failed[:3])
+            parts.append(f"failed corpus sources: {len(failed)} ({shown})")
+        if comparable and promised and written != promised:
+            parts.append(f"index holds {written} corpus chunks against the manifest's promised {promised}")
+        parts.append(
+            "repair: run `ba-agent index`, which re-indexes the corpus from corpus/manifest.json (rebuild that "
+            "manifest with `python scripts/corpus_manifest.py build` after changing corpus/); to run without the "
+            "corpus on purpose, set knowledge.require_corpus: false in config.yaml"
+        )
+        return "; ".join(parts)
+
     def _embedding_tag(self) -> str:
         """`provider:model` — the identity of a vector space. Two tags in one index makes cosine meaningless."""
         return f"{getattr(self._embedder, 'provider', 'none')}:{getattr(self._embedder, 'model', '') or ''}"

@@ -382,6 +382,26 @@ class WorkflowEngine:
         if not has_brief and not has_transcript:
             raise WorkflowHalt("No project brief or transcript was provided — cannot plan an interview.")
 
+        # WP1 precondition: the pinned corpus is the material the interviewer is supposed to reason over, so a
+        # run that would plan against an empty index stops here, before any model call, rather than asking 26
+        # questions over 281 bytes (docs/baseline/03-corpus-and-quality-gap.md). Recorded in the metrics whether
+        # it blocks or not, so a shipped bundle states what its retrieval had to work with.
+        block = await self.services.knowledge.corpus_block_reason()
+        gate = self.services.knowledge.last_corpus_report()
+        state.metrics["corpus"] = {
+            "required": self.services.config.knowledge.require_corpus,
+            "blocked": bool(block),
+            "indexed": gate.get("indexed"),
+            "skipped": gate.get("skipped"),
+            "chunks": gate.get("chunks"),
+            "promised_chunks": gate.get("promised_chunks"),
+            "reason": gate.get("reason"),
+            "failed": len(gate.get("failed") or []),
+        }
+        if block:
+            await emit(EventType.WARNING, {"phase": state.phase.value, "message": block})
+            raise WorkflowHalt(block)
+
         # Transcript mode (Phase 3): seed the ledger from the uploaded elicitation transcript *before*
         # planning, so the agenda is built from what is already known and the interview only fills gaps.
         transcript_items: list[LedgerItem] = []

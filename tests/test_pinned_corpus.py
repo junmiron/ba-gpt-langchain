@@ -15,6 +15,7 @@ from pathlib import Path
 
 import ba_agent.knowledge as knowledge_module
 from ba_agent.config import AppConfig
+from ba_agent.events import EventType
 from ba_agent.knowledge import CORPUS_SOURCE, KnowledgeService
 from ba_agent.store import Store
 
@@ -160,3 +161,92 @@ def test_the_indexer_refuses_a_document_that_chunked_to_one_block(tmp_path: Path
     assert result["failed"] and "single-chunk document" in result["failed"][0], result
     assert "flat.md" in result["failed"][0], result
     assert not knowledge.store.kb_docs(), "a refused document must not sit in the index"
+
+
+# --- WP1 precondition: an interview does not start without its corpus -------------------------------------
+
+BRIEF = "A landlord with eight units wants one place for leases, rent ledgers and pass-through utility charges."
+
+
+def _corpusless_services(tmp_path: Path, **knowledge_overrides):
+    """A services object whose root has no corpus at all — the state a fresh checkout with a deleted
+    `corpus/` directory, or a unit test that never got the fixture's mini corpus, would be in."""
+    from ba_agent.services import Services
+
+    cfg = AppConfig(root=tmp_path / "no-corpus")
+    cfg.lmstudio.embedding_model = None
+    cfg.ensure_dirs()
+    (tmp_path / "no-corpus" / "data").mkdir(exist_ok=True)
+    services = Services.create(cfg)
+    for key, value in knowledge_overrides.items():
+        setattr(services.config.knowledge, key, value)
+    return services
+
+
+def test_the_workflow_halts_instead_of_planning_against_an_empty_corpus(tmp_path: Path) -> None:
+    """The refusal has to happen before the first model call, and it has to say what to run.
+
+    Before this rule the run asked 26 questions over a 281-byte knowledge base and produced a 30-requirement
+    FSD that looked like a thin document rather than an empty retrieval (docs/baseline/03-*). A halt that only
+    said "corpus missing" would send the user to search the README, so the message names the repair command.
+    """
+    from ba_agent.workflow import WorkflowEngine
+
+    services = _corpusless_services(tmp_path)
+    events: list[tuple] = []
+
+    async def emit(event_type, payload=None) -> None:
+        events.append((event_type, payload or {}))
+
+    state = services.store.create_session(brief=BRIEF)
+    asyncio.run(WorkflowEngine(services).advance(state, emit=emit))
+
+    assert "pinned corpus is not in the knowledge index" in (state.error or ""), state.error
+    assert "not installed" in state.error, state.error
+    assert "ba-agent index" in state.error, state.error
+    assert not state.questions, "the refusal must ask no question"
+    assert not state.plan, "and must not plan"
+    assert any(kind is EventType.WARNING for kind, _ in events), [str(kind) for kind, _ in events]
+    corpus_metric = state.metrics.get("corpus")
+    assert corpus_metric and corpus_metric["blocked"] is True and corpus_metric["required"] is True, corpus_metric
+
+
+def test_a_corpusless_run_with_the_escape_hatch_proceeds_and_records_the_choice(
+    tmp_path: Path, fake_gateway_cls
+) -> None:
+    """`knowledge.require_corpus: false` is an opt-out an operator can see in `config.yaml`, not a code change.
+
+    It stays honest because the gate still reports the missing corpus: the session's metrics carry
+    `required: false` next to the gate's reason, so a bundle shipped without the corpus says so.
+    """
+    from ba_agent.workflow import WorkflowEngine
+
+    services = _corpusless_services(tmp_path, require_corpus=False)
+    services.gateway = fake_gateway_cls()  # the gate runs first, so nothing here touches a model
+    assert asyncio.run(services.knowledge.corpus_block_reason()) is None
+    report = services.knowledge.last_corpus_report()
+    assert report["ok"] is False and "not installed" in report["reason"], report
+
+    async def emit(event_type, payload=None) -> None:
+        del event_type, payload
+
+    state = services.store.create_session(brief=BRIEF)
+    asyncio.run(WorkflowEngine(services).advance(state, emit=emit))
+    corpus_metric = state.metrics.get("corpus")
+    assert corpus_metric and corpus_metric["required"] is False and corpus_metric["blocked"] is False, corpus_metric
+    assert "not installed" in (corpus_metric["reason"] or ""), corpus_metric
+
+
+def test_a_corpus_without_vectors_is_a_degrade_and_not_a_halt(services) -> None:
+    """BM25-only over the real corpus is allowed; an empty index is not.
+
+    `local-embed` is an optional extra, so halting here would forbid a legitimate install. The suite's config
+    resolves `auto` to no producer (conftest `_no_cpu_onnx_in_tests`), which makes this fixture the ordinary
+    case for the rule: the corpus gate passes, the vector leg reports itself off through `status()`.
+    """
+    assert asyncio.run(services.knowledge.corpus_block_reason()) is None
+    report = services.knowledge.last_corpus_report()
+    assert report["ok"] is True and report["chunks"] == report["promised_chunks"] and report["chunks"] > 0, report
+    status = services.knowledge.status()
+    assert status["document_count"] >= 1, status
+    assert status["vector_search"] is False and status["vector_search_reason"] != "active", status

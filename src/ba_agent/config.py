@@ -255,6 +255,12 @@ class KnowledgeConfig(BaseModel):
     #: shipped in the repo. `ensure_pinned_corpus()` indexes the sources it lists — never the directory, which
     #: would also index the manifest and the unavailable-link record.
     corpus_manifest: str = "corpus/manifest.json"
+    #: WP1 precondition: `advance()` refuses to plan an interview while the pinned corpus is not in the
+    #: index. The measured state before this phase was a live run that indexed 1 document / 281 bytes and
+    #: asked 26 questions against it (docs/baseline/03-corpus-and-quality-gap.md). The rule is on the
+    #: *index*, not on the vectors: `local-embed` is an optional extra, so BM25-only retrieval over the real
+    #: corpus is a reported degrade, not a halt. Set false only to run deliberately without the corpus.
+    require_corpus: bool = True
     embed_batch_size: int = 16
     #: Where the knowledge base's vectors come from (see `ba_agent.embeddings`). `local_onnx` computes them on
     #: CPU with fastembed/ONNX and needs no model loaded in an inference slot; `gateway` uses the active

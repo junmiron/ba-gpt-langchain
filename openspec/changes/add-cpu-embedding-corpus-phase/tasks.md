@@ -162,8 +162,11 @@ Measured before writing the producer, because two assumptions in the plan were w
       measurement that keeps that from being re-introduced.
 - [x] 4.3 `rank()` returns the leg provenance per hit (bm25 / vector / both) for the audit and the session log.
       *Verify (unit + run):* `Retrieved.leg` (`"both" | "vector" | "lexical" | "fallback"`) and `Retrieved.fallback`
-      are populated from the candidate depth and the cosine floor; `POST /api/search` rows now carry
-      `"mode": r.leg` instead of the constant `"bm25+vector"` that labelled every hit fused;
+      are populated from the candidate depth and the cosine floor; `POST /api/knowledge/search` rows now carry
+      `leg` and `fallback` next to `mode`, and `mode` keeps the vocabulary the API has always published through an
+      explicit leg→mode map instead of the constant `"bm25+vector"` that labelled every hit fused (renaming `mode`
+      outright was rejected: `tests/test_api.py` is its only consumer, so the rename would move a public field for
+      nothing);
       `scripts/corpus_audit.py` prints the mix (`{'both': 84}` over 84 top-6 hits at all three sizes), and each
       `corpus/audit-summary-*.json` records it. `tests/test_retriever.py`, `tests/test_knowledge_vector_index.py`
       and `tests/test_knowledge_url_indexing.py` pass on the new field; `context_block()` output is unchanged in
@@ -172,8 +175,10 @@ Measured before writing the producer, because two assumptions in the plan were w
 
 ## 5. The corpus precondition
 
-The positive half of this section is in and measured; the refusal half is not, and saying so here is the point of
-the section — an always-on corpus that is only ever *tried* is not a precondition.
+Both halves are in. The gate in 5.1a indexes the corpus; the refusal in 5.1 stops a run that would plan an
+interview over an empty index, and the hatch in 5.2 is a config value whose use is recorded in the session's own
+metadata. The decision the section owed — what "present **and embedded**" means — is answered in 5.1: the rule is
+on the index, not on the vectors, and the spec's scenario wording was amended to match.
 
 - [x] 5.1a (added, not in the original list) `KnowledgeService.ensure_pinned_corpus()`: index the manifest's
       sources — never the folder — and call it from the start-up paths (`server` lifespan, `cli index`,
@@ -190,16 +195,39 @@ the section — an always-on corpus that is only ever *tried* is not a precondit
       `load_file` returns. The builder now uses `load_file`, the manifest rebuilt at **21 documents / 594 chunks /
       291,688 characters**, `check` reports 0 problems, and the census is **914 / 687 / 594** chunks
       (327,923 / 315,141 / 312,871 characters) at 500 / 700 / 900 — superseding the 908 / 680 / 586 in §2.4.
-- [ ] 5.1 `workflow.py`: refuse `Phase.INTAKE` when the manifest documents are not present and embedded; emit an
-      event naming the missing count and the command to build the index.
-      *Verify:* a scripted start against an empty store returns the refusal and asks no question (the current
-      behaviour asks 26 questions against 281 bytes of knowledge).
-      *Not implemented:* what exists indexes the corpus instead of refusing without it. A refusal also needs a
-      decision this change has not made: "present **and embedded**" would block an interview on a machine without
-      `fastembed` installed, where BM25-only retrieval over the corpus is a legitimate degrade.
-- [ ] 5.2 `knowledge.require_corpus: true` default; `false` is recorded in `metadata.json` and in the refusal event
+- [x] 5.1 `workflow.py`: refuse the intake step when the pinned corpus is not in the index; emit an event naming
+      the missing count and the command to build the index.
+      *Verify (unit):* `tests/test_pinned_corpus.py::test_the_workflow_halts_instead_of_planning_against_an_empty_corpus`
+      — a session created against a root with no corpus ends `error` with
+      "the pinned corpus is not in the knowledge index … no corpus manifest at … : the pinned corpus is not
+      installed … repair: run `ba-agent index`", with `state.questions == []` and `state.plan` unset, so nothing was
+      asked and no model call happened; the warning event is emitted before the halt, and
+      `state.metrics["corpus"]["blocked"] is True`.
+      *The decision the task left open:* the task said "not present **and embedded**". Implemented as **index, not
+      vectors**, and the spec scenario was amended from "no embedded pinned-corpus document" to the index rule with a
+      new scenario for the degrade. Reason: `local-embed` is an optional extra, so requiring vectors would halt an
+      interview on any install that never installed fastembed — a BM25-only corpus is a reported degrade
+      (`status()["vector_search_reason"]`), asserted by
+      `test_a_corpus_without_vectors_is_a_degrade_and_not_a_halt`. The chunk-count clause blocks only when the
+      manifest was authored at the configured `chunk_size`, the same condition that turns the audit's FINDING into a
+      NOTE (`scripts/corpus_audit.py` §5). The check lives in `_step_plan` rather than `advance()` so it fires where
+      the interview begins — before transcript ingestion, which is where the model calls start.
+- [x] 5.2 `knowledge.require_corpus: true` default; `false` is recorded in `metadata.json` and in the refusal event
       stream.
-      *Verify:* a run with the hatch off reports `corpus_required: false` in its metadata.
+      *Verify (unit):* `test_a_corpusless_run_with_the_escape_hatch_proceeds_and_records_the_choice` — same
+      corpusless root, `require_corpus: False`: `corpus_block_reason()` returns None, and the session's recorded
+      metrics read `{"required": false, "blocked": false, "reason": "no corpus manifest … not installed"}`. The
+      value is written in `config.yaml` as `knowledge.require_corpus: true`, which `test_config_audit.py` and
+      `test_config_audit_rules.py` require for any new `AppConfig` field.
+      *Where the record actually lives:* `metadata.json` → `metrics.corpus.required`, not a top-level
+      `corpus_required` key. `metrics` is already carried verbatim by `build_metadata`, so the run summary did not
+      need a new top-level field; the gate still runs under the hatch (the corpus stays always-on content — the flag
+      turns the halt off, not the indexing), so the report is populated either way.
+      *Test-suite consequence of the precondition:* `tests/conftest.py` now installs a **mini corpus** (one markdown
+      file plus a manifest authored at the test config's own `chunk_size`, promising exactly the chunk count
+      `chunk_text` produces) in the `config` fixture. Without it, every tmp-root workflow test would trip the new
+      refusal — which would mean the suite tested the rule only by accident. The refusal and the hatch have their own
+      tests; the other 700 run with the precondition satisfied.
       *Measured context for whoever lands this:* the shipped `docs_dir` is `data`, and `index_directory` has two
       callers — `cli.py:98` and `server/app.py:476` — both explicit, no start-up auto-scan. The 5,376 documents /
       244,678 chunks with **0** vectors in the local `state/ba_agent.db` came from pointing one of those at a

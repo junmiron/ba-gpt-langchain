@@ -24,7 +24,10 @@ from ba_agent.services import Services
 from ba_agent.spec import assemble_spec
 from ba_agent.tools.sandbox import Sandbox
 from ba_agent.workflow import WorkflowEngine
-from conftest import FakeGateway
+
+# `install_mini_corpus`: WP1 makes the pinned corpus a precondition of planning an interview, and this file
+# builds its own AppConfig instead of taking the `config` fixture, so it has to install one too.
+from conftest import FakeGateway, install_mini_corpus
 
 BLOCKERS = [
     {
@@ -159,6 +162,7 @@ def blocker_config(tmp_path) -> AppConfig:
     cfg.review.min_functional_requirements = 1
     cfg.ensure_dirs()
     (tmp_path / "data").mkdir(exist_ok=True)
+    install_mini_corpus(tmp_path, cfg)
     return cfg
 
 

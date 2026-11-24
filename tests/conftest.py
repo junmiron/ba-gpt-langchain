@@ -7,6 +7,7 @@ running the full AutoGen team against Azure).
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -291,7 +292,41 @@ def config(tmp_path: Path) -> AppConfig:
     cfg.review.min_functional_requirements = 1
     cfg.ensure_dirs()
     (tmp_path / "data").mkdir(exist_ok=True)
+    install_mini_corpus(tmp_path, cfg)
     return cfg
+
+
+def install_mini_corpus(root: Path, cfg: AppConfig) -> None:
+    """Every tmp-root test gets a pinned corpus, because WP1 makes one a precondition of planning an interview.
+
+    This is not a bypass of the rule: the gate runs and is satisfied, so workflow tests exercise the real path.
+    The manifest is authored at the same ``chunk_size`` the test config uses and promises the chunk count the
+    product's own chunker produces, which is what the gate compares against. The refusal path and the
+    ``require_corpus: false`` escape hatch have their own tests in ``test_pinned_corpus.py``; a suite where the
+    precondition only ever fails by accident would test the rule nowhere.
+    """
+    from ba_agent.knowledge import chunk_text
+
+    corpus = root / "corpus"
+    corpus.mkdir(parents=True, exist_ok=True)
+    text = (
+        "# Mini corpus\n\n"
+        "The billing module records rent payments per unit and the pass-through utility charges taken from the "
+        "company invoice. A charge may not be posted to a tenant ledger without a written approval, and every "
+        "posted charge keeps a reference to the source document.\n"
+    )
+    (corpus / "mini.md").write_text(text, encoding="utf-8")
+    chunks = chunk_text(
+        text,
+        chunk_size=cfg.knowledge.chunk_size,
+        overlap=cfg.knowledge.chunk_overlap,
+        heading_aware=cfg.knowledge.heading_aware,
+    )
+    manifest = {
+        "chunk_size": cfg.knowledge.chunk_size,
+        "sources": [{"kind": "text", "path": "corpus/mini.md", "chunks": len(chunks), "chars": len(text)}],
+    }
+    (corpus / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
 
 @pytest.fixture()

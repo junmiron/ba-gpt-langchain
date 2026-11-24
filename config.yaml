@@ -105,6 +105,10 @@ knowledge:
   fusion_weight_dense: 1.0        # reciprocal-rank fusion weight for the vector leg
   fusion_weight_lexical: 1.0      # equal weights ship: measured on the pinned corpus at 900/700/500, fused 1/1 beat both single legs (0.565/0.627/0.604 MRR@10) and never lost to 1.5/1 — the design's dense-first premise was falsified (docs/baseline/07-corpus-indexed-measurement.md §4)
   corpus_manifest: corpus/manifest.json   # pinned corpus (design WP1): indexed from this list, always on
+  # WP1: refuse to plan an interview while the pinned corpus is not in the index (the rule is on the
+  # index, not on vectors - `local-embed` is optional, so BM25-only is a reported degrade).
+  require_corpus: true
+
 
 paths:
   state_dir: state               # SQLite database (sessions, events, knowledge base)
