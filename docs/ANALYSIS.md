@@ -86,9 +86,9 @@ message text. That single decision is the root cause of most of the issues below
 
 ### C. Duplication & drift (maintenance)
 
-16. **Two sources of truth for prompts**: `lib/agents_config.yaml` *and* ~700 lines of inline
-    system messages in `app2.py`, already diverged (e.g. the checker's "INTERNAL FIX TRIGGER" exists only
-    in YAML; `app2.py:530` starts with a typo `"YYou are the FUNCTIONAL_SPEC_CHECKER..."`).
+16. **Two sources of truth for prompts**: `lib/agents_config.yaml` *and* the inline system messages in
+    `lib/pipeline.py`, already diverged (e.g. the checker's "INTERNAL FIX TRIGGER" exists only
+    in YAML; `lib/pipeline.py:552` starts with a typo `"YYou are the FUNCTIONAL_SPEC_CHECKER..."`).
 17. **Two sources of truth for tools**: function tools in Python, MCP servers on disk, and agent-as-tool
     wiring done twice (YAML `agent_tools:` pass-2 rebuild + manual `AgentTool(...)` in `app2.py`).
 18. `PLANNING/INTERVIEWER/USER` constants are defined **twice** in the same file (agents_tools_helpers.py:345 and :390).

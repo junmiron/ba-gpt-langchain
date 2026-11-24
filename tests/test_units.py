@@ -2503,3 +2503,27 @@ async def test_streaming_calls_report_their_prompt_size(config, monkeypatch):
     assert gateway.usage["prompt_chars"] >= len(system_prompt) + 60, gateway.usage
     assert logged and logged[-1]["method"] == "stream_text", logged
     assert logged[-1]["prompt_chars"] >= len(system_prompt) + 60
+
+
+def test_evidence_documents_cite_paths_that_exist():
+    """The measurements in `docs/` are the argument for this project's design; a citation to a file that no longer
+    exists — or to a line past the end of a moved file — is how a stale number keeps looking authoritative.
+    `scripts/doc_link_check.py` turns the citation list into a gate, and this test keeps the gate honest.
+
+    The gate resolves baseline citations against the AutoGen reference project beside this repository, so it is only
+    meaningful where that checkout exists."""
+    import importlib.util
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    baseline = root.parent / "TFM_BA_GPT"
+    if not baseline.exists():  # pragma: no cover - the reference checkout is optional here
+        pytest.skip("the AutoGen reference project is not beside this repository")
+
+    spec = importlib.util.spec_from_file_location("doc_link_check", root / "scripts" / "doc_link_check.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    problems = module.main([str(root / "docs"), "--baseline-root", str(baseline)])
+    assert problems == 0, "broken citations in docs/ — see the printed list"

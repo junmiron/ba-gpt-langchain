@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Check that file paths cited in the evidence chain actually resolve.
+
+The documents under `docs/` carry the measurements this project's design is argued from, and they cite the code and
+documents those numbers came from (`src/ba_agent/spec.py:216`, `knowledge.py:646-710`). A citation to a file that no
+longer exists — or to a line past the end of a file that moved — is how a stale argument keeps looking authoritative,
+so this script turns the citation list into a gate.
+
+Usage:
+    python scripts/doc_link_check.py [--baseline-root DIR] [--allow-file FILE] [path ...]
+
+Resolution order for a citation:
+    1. this repository
+    2. `--baseline-root` (the AutoGen reference project at D:/Code/Ba_gpt/TFM_BA_GPT) — the baseline evidence
+       documents quote that codebase on purpose, so a citation resolving only there is legitimate
+    3. the allow-list (default `docs/.link-check-allow`): paths a named OpenSpec change has not created yet
+
+Recognised citation forms:
+    src/ba_agent/spec.py            docs/baseline/03-notes.md        (a repo-rooted path)
+    knowledge.py:646-710            CONTRIBUTING.md:29               (a bare name with a line anchor)
+
+Exit status: 0 when every citation resolves, 1 when any does not, 2 on a usage error.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+from fnmatch import fnmatch
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+#: A path fragment must look like a repo path, not prose or a URL.
+_PATH_RE = re.compile(
+    r"(?P<path>(?:src|tests|scripts|docs|openspec|corpus|data)/[\w./-]+\.(?:py|md|json|yaml|yml|toml|txt|html|js|css|pdf))"
+    r"(?::(?P<lines>\d+(?:-\d+)?))?"
+)
+#: `knowledge.py:646` — a bare module name with a line anchor, common in prose.
+_BARE_RE = re.compile(r"(?<![\w./-])(?P<name>[\w-]+\.(?:py|md)):(?P<lines>\d+(?:-\d+)?)")
+_SKIP_DIRS = {
+    ".git",
+    ".venv",
+    "venv",
+    "node_modules",
+    "__pycache__",
+    "outputs",
+    "e2e_outputs",
+    "state",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+}
+_index: dict[Path, dict[str, list[Path]]] = {}
+
+
+def _file_index(root: Path) -> dict[str, list[Path]]:
+    """One pruned walk per root, cached — a bare-name citation must not trigger its own filesystem scan."""
+    cached = _index.get(root)
+    if cached is not None:
+        return cached
+    found: dict[str, list[Path]] = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        for name in filenames:
+            found.setdefault(name, []).append(Path(dirpath) / name)
+    _index[root] = found
+    return found
+
+
+def _iter_docs(argv: list[str]) -> list[Path]:
+    out: list[Path] = []
+    for arg in argv:
+        p = Path(arg)
+        if p.is_dir():
+            out.extend(sorted(p.rglob("*.md")))
+        elif p.suffix == ".md":
+            out.append(p)
+    return out or sorted((ROOT / "docs").rglob("*.md"))
+
+
+def _allow_list(path: Path) -> set[str]:
+    """Planned paths, one glob per line, `#` introducing the change that will create it."""
+    if not path.exists():
+        return set()
+    return {line.split("#", 1)[0].strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()}
+
+
+def _allowed(rel: str, allow: set[str]) -> bool:
+    return any(fnmatch(rel, pattern) for pattern in allow)
+
+
+def _line_count(target: Path) -> int:
+    return len(target.read_text(encoding="utf-8", errors="replace").splitlines())
+
+
+def _resolve_bare(name: str, cited_in: Path, root: Path) -> list[Path]:
+    hits = _file_index(root).get(name, [])
+    # A citation of `04-y.md` inside `docs/baseline/03-x.md` means its neighbour, not a same-named file elsewhere.
+    same_dir = [p for p in hits if p.parent == cited_in.parent]
+    return same_dir or hits
+
+
+def check(doc: Path, baseline_root: Path | None, allow: set[str]) -> list[str]:
+    problems: list[str] = []
+    text = doc.read_text(encoding="utf-8", errors="replace")
+    rel_doc = doc.relative_to(ROOT)
+
+    for match in _PATH_RE.finditer(text):
+        rel = match["path"]
+        target = ROOT / rel
+        if not target.exists() and baseline_root is not None:
+            target = baseline_root / rel
+        if not target.exists():
+            if not _allowed(rel, allow):
+                problems.append(f"{rel_doc}: missing path `{rel}`")
+            continue
+        if match["lines"] and int(match["lines"].split("-")[0]) > _line_count(target):
+            problems.append(f"{rel_doc}: `{rel}:{match['lines']}` past end of file ({_line_count(target)} lines)")
+
+    for match in _BARE_RE.finditer(text):
+        name = match["name"]
+        hits = _resolve_bare(name, doc, ROOT)
+        if not hits and baseline_root is not None:
+            hits = _resolve_bare(name, doc, baseline_root)
+        if not hits:
+            if not _allowed(name, allow):
+                problems.append(f"{rel_doc}: missing file `{name}` (line anchor {match['lines']})")
+            continue
+        target = hits[0]
+        if int(match["lines"].split("-")[0]) > _line_count(target):
+            problems.append(f"{rel_doc}: `{name}:{match['lines']}` past end of {target} ({_line_count(target)} lines)")
+    return problems
+
+
+def main(argv: list[str]) -> int:
+    baseline_root: Path | None = None
+    allow_file = ROOT / "docs" / ".link-check-allow"
+    paths: list[str] = []
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--baseline-root":
+            baseline_root = Path(argv[i + 1]).resolve()
+            i += 2
+        elif argv[i] == "--allow-file":
+            allow_file = Path(argv[i + 1]).resolve()
+            i += 2
+        else:
+            paths.append(argv[i])
+            i += 1
+
+    docs = _iter_docs(paths)
+    if not docs:
+        print("no markdown documents found", file=sys.stderr)
+        return 2
+    allow = _allow_list(allow_file)
+    problems: list[str] = []
+    for doc in docs:
+        problems.extend(check(doc, baseline_root, allow))
+
+    note = f"; baseline root {baseline_root}" if baseline_root else ""
+    total = f"checked {len(docs)} document(s), {len(allow)} allow-listed pattern(s){note}"
+    print(f"{total}: {len(problems)} broken citation(s)")
+    for line in problems:
+        print(f"  {line}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
