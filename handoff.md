@@ -84,6 +84,30 @@ Suite: 648 passed, 1 deselected. Still open on that axis, and unchanged by the f
 (the live gate's FSD is 10,711 words against the reference's 13,861 — 77%; 21 functional requirements
 against 66) and the reference's sections 15-24, parked by the owner.
 
+**Post-archive live re-run (2026-11-24, session `ba-20261124-000624-b79116`)** — same driver and lane
+(`scripts/e2e_lmstudio.py --provider strata --model iq3_s --rag --deadline-minutes 45`), fresh scratch
+store (`live_state2`), 21 question/answer pairs, 799 s wall / 791 s model time. It lands 16 h2 / 59 h3,
+32 tables / 249 table rows, 10,767 words, 32 register rows (18 FR / 7 NFR / 4 INT / 3 REP), QA
+`ok: true`, 35 pages, 76 outline entries with 76 Contents links, 5 diagram bands.
+
+Confirmed live by that run: `metadata.json` now stamps `default_model: "iq3_s"` — the id the server
+serves, not a config pin — and the Markdown deliverable carries the Mermaid fence under `7.2`
+(the 2026-11-23 run wrote "No process diagram was produced for this run" there). The restatement twins
+that reached the 2026-11-23 document (`INT-014`/`INT-021` and `INT-015`/`INT-022` at 0.87-0.89 title
+similarity, `FR-004`/`FR-011` at 0.73) do not appear, while the pairs still scoring above 0.72 inside a
+category are genuinely different requirements (attachment *size* limit vs *count* limit; monthly volume
+vs winter volume vs winter concurrent users) — the guard folds restatements without collapsing distinct
+rows.
+
+What did not move, and now has a measured cause: volume. 10,713 → 10,767 words, FR ids 21 → 18, and
+`TBD` placeholders went **up**, 61 → 110, with QA still reporting `ok: true` — which is the concrete
+case for the Gate 1 ruling that QA must eventually mean *complete*, not well-formed. The scripted
+driver is part of the reason: over those 21 pairs, question-keyword uptake in the answer averages
+**0.20** (median 0.17), and four different questions were given the identical answer twice over
+("Roughly 400 claims per month…" and "The portal must call the existing policy system over REST…" each
+answered four questions). Next experiment before blaming model terseness: match fixture answers to the
+subject of the question actually asked, then re-measure words / FR ids / `TBD`.
+
 ## Repository boundary — important
 
 - This repo is `Ba_langchain`, at `D:\Code\Ba_gpt\Ba_langchain`.
