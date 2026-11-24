@@ -15,7 +15,7 @@ suffix. Evidence that a design cites stays in `docs/baseline/`, and every path t
 |---|---|---|---|
 | 1 | `fix-deterministic-spine-and-telemetry` | WP0, WP3, WP4 | **applied, archived** as `2026-11-24-fix-deterministic-spine-and-telemetry`; evidence `docs/baseline/06-*` incl. live run #10 |
 | 2 | `add-cpu-embedding-corpus-phase` | WP9, WP1 (corpus gate) | **applied and live-measured** — corpus shipped (21 docs / 594 chunks), web chunking fixed, CPU ONNX embeddings, corpus precondition on the interview with a visible opt-out (tasks 1.1–7.3 ticked except 1.4). Open by decision: 1.4 (a 364 MB live `state/ba_agent.db` under a running `serve`, 94 sessions; safe form recorded in the task), and the product `rank()` still trails the audit's fusion MRR by 0.017 (0.548 vs 0.565) |
-| 3 | `ground-interview-questions-and-coverage` | WP6, WP2, **+ the retrieval-into-prompts wiring phase 2's live measurement proved missing** | next; authored when its turn comes |
+| 3 | `ground-interview-questions-and-coverage` | WP6, WP2, **+ answer-side retrieval (witness, `gap_analysis`, repair, claims audit) — the seam phase 2's live runs proved missing** | next; authored when its turn comes |
 | 4 | `add-claims-and-coverage-review` | WP5 | named in the design |
 | 5 | `extend-spec-template-tiered` | WP7, WP8 | named in the design |
 

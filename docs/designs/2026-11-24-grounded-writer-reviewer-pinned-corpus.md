@@ -448,12 +448,16 @@ isolation control with the corpus genuinely absent (`docs_dir`, `corpus_manifest
 everything else byte-identical). Register ids came out **30 / 3 / 4 / 9** — the run *without* a corpus beat both
 runs with one — functional rows 15 / 2 / 3 / 2, and no run produced a section above 14. The corpus's live effect that
 *is* measured is the gate, the index and the telemetry (`metrics["corpus"]`, and the escape hatch recording its own
-reason); what is missing is the corpus reaching a prompt. `workflow.py:291-296` renders the stakeholder simulator
-from the brief and known facts only, the engine's only knowledge-service calls are the gate at `workflow.py:389-390`,
-and the prompt-ready seam (`retriever.py` `context_block`, `chat_tools.py`) belongs to the chat agent. Retrieval into
-the three elicitation/writing prompts is therefore the first work package of
-`ground-interview-questions-and-coverage`, and its measurement design must include a citation metric that can fail —
-both counters tried here (token overlap, distinctive vocabulary) saturated on generic BA phrasing.
+reason); what is missing is the corpus reaching the model **where facts get supplied**. The seam map, after reading the
+role modules rather than only `workflow.py`: retrieval already reaches the **asking** side (`roles/interview.py:42` plan
+at 2,200 chars, `roles/interview.py:143` next question at 1,800, `roles/writing.py:54` section writer at 1,600), and
+does **not** reach the **answering** side — the stakeholder simulator at `workflow.py:291-296`, `analysis.gap_analysis`
+at `workflow.py:645`, section repair and the claims audit. 13 of 16 simulated answers in the treatment run begin
+"Unknown; the brief does not state", and that is where the register collapses — Transplant A's elicitation diagnosis
+again, now visible inside a live run. Grounding the witness, the gap analysis and the claims audit is therefore the
+first work package of `ground-interview-questions-and-coverage`, and its measurement design must include a citation
+metric that can fail — both counters tried here (token overlap, distinctive vocabulary) saturated on generic BA
+phrasing, and the token-overlap rule fires at 88.9 % for a run that had no index at all.
 
 ## 5. Prompt-cost position (corrected)
 

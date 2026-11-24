@@ -319,7 +319,11 @@ on the index, not on the vectors, and the spec's scenario wording was amended to
       The two counters built to *count* corpus-citing questions were themselves falsified: the token-overlap rule
       scores the corpusless b0 at **88.9 %** against the treatment index — above the treatment runs' 68.8 % / 82.4 % —
       and the distinctive-vocabulary probe saturates at 100 % on both runs, so neither can support a grounding claim.
-      The cause is in the code, not the corpus: `workflow.py:291-296` renders the simulator from brief + known facts
-      only, the engine's only knowledge-service calls are the gate at `workflow.py:389-390`, and the prompt-ready seam
-      (`retriever.py` `context_block`, `chat_tools.py`) is used by the chat agent alone. The handoff to
+      The cause is in the code, not the corpus. **Correction the same evening, verified by reading the role modules
+      rather than only `workflow.py`** (the first version of this sentence said the interview never queries the index,
+      which was wrong): retrieval already reaches the **asking** side — `roles/interview.py:42` (plan, 2,200-char
+      corpus block), `roles/interview.py:143` (next question, 1,800), `roles/writing.py:54` (section writer, 1,600) —
+      and does **not** reach the **answering** side: the stakeholder simulator at `workflow.py:291-296`,
+      `analysis.gap_analysis` at `workflow.py:645`, section repair and the claims audit. 13 of b1's 16 simulated
+      answers begin "Unknown; the brief does not state", which is where the register collapses. The handoff to
       `ground-interview-questions-and-coverage` is §4-§6 of that document.

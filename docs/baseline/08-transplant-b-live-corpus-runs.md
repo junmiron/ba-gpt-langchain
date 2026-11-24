@@ -80,25 +80,31 @@ driver, same simulator, same shipped `config.yaml` with only the three corpus ke
 measured a 33 % run-to-run spread on identical input, so this is not evidence that the corpus harms anything; it is
 evidence that it does not yet help, which is what the ≥2× expectation needed it to do.
 
-The reason is in the code, and it is not subtle once looked for: **no prompt in the FSD pipeline consumes retrieval.**
+The cause is in the code, and it is **not** "the interview never queries the index" — it is narrower than that, and the
+narrow version is what matters:
 
-* `workflow.py:291-296` — the stakeholder simulator is rendered with `brief=state.seed`, `known_facts`, `subject`,
-  `question`. Nothing retrieved.
-* The only knowledge-service calls anywhere in the engine are `corpus_block_reason()` and `last_corpus_report()` at
-  `workflow.py:389-390` — the gate, which decides *whether* the interview may start, not *what the model sees*.
-* A prompt-ready retrieval seam already exists and is used by the **chat agent only**: `retriever.py`
-  (`KnowledgeRetriever.context_block`, wired at `services.py:35-37` and `runtime.py:474-475`) and the
-  `search_knowledge` tool in `chat_tools.py`. The interview, drafting and review handlers never call it.
+* **Retrieval already reaches the asking side.** `roles/interview.py:42` builds the elicitation plan with a 2,200-char
+  corpus block, `roles/interview.py:143` builds every next question with a 1,800-char block, and
+  `roles/writing.py:54` gives each section writer 1,600 chars. In the treatment runs those blocks were not empty: the
+  same knowledge service in the same process answered a live `POST /api/knowledge/search` with six hybrid hits
+  (`legs: ["both"]`, top fused scores 0.0321/0.0317/0.0279) over the 594 chunks.
+* **Retrieval does not reach the answering side.** `workflow.py:291-296` renders the stakeholder simulator — the model
+  that plays the client and whose answers become ledger rows — from `brief`, `known_facts`, `subject` and `question`
+  only. `analysis.gap_analysis` (`workflow.py:645`), section repair and the claims audit take no corpus context either.
+* **The failure signature sits exactly on the un-served side.** 13 of b1's 16 simulated answers begin **"Unknown; the
+  brief does not state …"**, and the register then collapses to the two verbs the brief itself supplies ("submit
+  claims", "track claims"). A grounded question met with "Unknown" mints nothing; that is Transplant A's finding —
+  the bottleneck is elicitation, not retrieval — now visible inside a live run.
 
-The behavioural signature matches: 13 of b1's 16 simulated answers begin **"Unknown; the brief does not state …"**,
-and the register then collapses to the two verbs the brief itself supplies ("submit claims", "track claims"). A
-reviewer with an always-on corpus and a witness who can only say "the brief does not state" produces a skeleton
-faster, not slower — which is also why the treatment runs got *cheaper* (14.7 and 17.8 model-minutes vs the
-control's 30.4) while producing less.
+So the honest scope correction for phase 3 is: **the corpus reaches the questions and the prose, and does not reach the
+witness, the gap analysis or the audit.** A reviewer with an always-on corpus and a witness who can only say
+"the brief does not state" produces a skeleton faster, not slower — which is also why the treatment runs got *cheaper*
+(14.7 and 17.8 model-minutes vs the control's 30.4) while producing less.
 
 So phase 2's claim is exactly this, and no more: the pinned corpus is shipped, chunked honestly, embedded on CPU,
-gates the interview, opts out visibly, and is retrievable — and it is **not yet in front of the model**, so it cannot
-improve output. Transplant B as designed cannot raise the register until retrieval reaches the prompts.
+gates the interview, opts out visibly, and is retrievable — and it is **not yet in front of the model where facts get
+supplied**, so it cannot improve output. Transplant B as designed cannot raise the register until the answer side is
+grounded and the witness stops defaulting to "Unknown".
 
 ## 5. The citation metric is falsified — do not quote it as evidence
 
