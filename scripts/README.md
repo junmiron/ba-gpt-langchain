@@ -67,7 +67,7 @@ which is ignored, so there are no child contract links.
 
 ## Side Effects
 
-- `baseline_sample.py`: invokes `git rev-parse --short HEAD`; reads SVG/MMD deliverables; may create session output directories; writes `docs/redesign/baseline_metrics.json` and `docs/redesign/00-baseline.md`; runs PDF QA.
+- `baseline_sample.py`: invokes `git rev-parse --short HEAD`; reads SVG/MMD deliverables; may create session output directories; writes `docs/baseline/baseline_metrics.json` and `docs/baseline/00-baseline.md`; runs PDF QA.
 - `config_audit.py`: reads every `*.py` under `src/` and `config.yaml`; prints findings to stdout; performs no writes.
 - `demo_offline.py`: binds an HTTP port; reads `config.yaml`; creates or updates session state under the configured state directory; serves the web UI.
 - `e2e_live.py`: makes HTTP requests to the supplied base URL, including session creation, answering, approval, ledger edits, settings patches, pagination, rename, and delete; downloads the session export ZIP in memory.

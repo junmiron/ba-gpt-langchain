@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Phase-0 baseline for the v2 redesign: run a fixed sample brief through the current engine
-and record the numbers every later "is it better?" claim has to be measured against.
+"""Baseline of the current engine: run a fixed sample brief through it and record the numbers
+every later "is it better?" claim has to be measured against.
 
 The sample is the same project as the AutoGen v1 demo (WashLoop, a laundry-shop service app),
 so the two engines are compared on identical input::
@@ -10,8 +10,8 @@ so the two engines are compared on identical input::
     python scripts/baseline_sample.py --transcript    # transcript-driven elicitation too
 
 Writes:
-    docs/redesign/baseline_metrics.json   machine-readable metrics
-    docs/redesign/00-baseline.md          the table a human reads
+    docs/baseline/baseline_metrics.json   machine-readable metrics
+    docs/baseline/00-baseline.md          the table a human reads
 Exit code 0 when the run completed and the metrics were written.
 """
 
@@ -313,7 +313,7 @@ def main() -> int:
     parser.add_argument(
         "--transcript", action="store_true", help="also run transcript-driven elicitation on the same project"
     )
-    parser.add_argument("--out", default="docs/redesign", help="directory for the baseline files")
+    parser.add_argument("--out", default="docs/baseline", help="directory for the baseline files")
     parser.add_argument(
         "--keep", action="store_true", help="keep session output in e2e_outputs/baseline instead of a temp dir"
     )
