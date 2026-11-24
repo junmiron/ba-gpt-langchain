@@ -97,8 +97,11 @@ knowledge:
   chunk_overlap: 140
   heading_aware: true            # chunk on markdown headings (langchain-text-splitters)
   top_k: 6
-  min_score: 0.05
+  min_score: 0.05                 # lexical-side floor; the vector leg uses min_cosine below
   embed_batch_size: 16
+  embedding_provider: auto        # auto | local_onnx | gateway | off  (auto: the profile's embedding_model if set, else local_onnx)
+  local_embedding_model: nomic-ai/nomic-embed-text-v1.5   # 768-dim, 0.52 GB, measured MRR@10 0.869 on the pinned corpus
+  min_cosine: 0.35                # gate on the vector leg; BM25-only runs ignore it
 
 paths:
   state_dir: state               # SQLite database (sessions, events, knowledge base)

@@ -265,6 +265,18 @@ class FakeGateway:
         return TextResult(text=text, model="fake-model", latency_ms=5)
 
 
+@pytest.fixture(autouse=True)
+def _no_cpu_onnx_in_tests(monkeypatch):
+    """The knowledge base's local ONNX producer would fetch 0.52 GB of weights and run inference on CPU —
+    the one thing this suite promises not to do (module docstring: "run in milliseconds and never touch
+    VRAM"). So `auto` resolves as if `fastembed` were not installed, and tests keep exercising the gateway
+    path against stubs. `tests/test_local_embedding_providers.py` patches this back per test, and its
+    real-producer test is what shows the CPU path itself works."""
+    from ba_agent import embeddings
+
+    monkeypatch.setattr(embeddings, "fastembed_available", lambda: False)
+
+
 @pytest.fixture()
 def config(tmp_path: Path) -> AppConfig:
     cfg = AppConfig(root=tmp_path)

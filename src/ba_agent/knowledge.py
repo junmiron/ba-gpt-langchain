@@ -11,6 +11,7 @@ Differences from v1's ``rag_helpers.py``:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import math
 import re
@@ -24,6 +25,7 @@ import httpx
 from lxml import html as lxml_html
 
 from .config import AppConfig, get_config
+from .embeddings import LocalOnnxEmbedder, resolve_embedder
 from .models import ModelGateway
 from .store import Store, sha256_text
 
@@ -479,6 +481,9 @@ class KnowledgeService:
         # Set when an embedding call was attempted and failed, so the status panel can say why vector
         # search is off instead of guessing.
         self._embed_note: str | None = None
+        # Which producer the vectors come from — local ONNX on CPU, the gateway, or neither — resolved once,
+        # with the reason a None answer was chosen. A missing producer never silently becomes another one.
+        self._embedder, self._embed_choice = resolve_embedder(self.config, gateway)
 
     # -- indexing -----------------------------------------------------------
 
@@ -577,23 +582,59 @@ class KnowledgeService:
         self.invalidate()
         return {"ok": True, "path": str(path), "embedded": outcome}
 
+    def _embedding_tag(self) -> str:
+        """`provider:model` — the identity of a vector space. Two tags in one index makes cosine meaningless."""
+        return f"{getattr(self._embedder, 'provider', 'none')}:{getattr(self._embedder, 'model', '') or ''}"
+
+    def _enforce_single_embedding_model(self) -> None:
+        """Switching the embedding model empties the index instead of mixing vector spaces.
+
+        Run after the producer has actually loaded, because a requested id can be substituted (an
+        unsupported id falls back to the measured next-best model) and the tag has to name the model whose
+        weights are in the BLOBs, not the one the config asked for. Cleared documents come back on the next
+        index pass: their content hashes are gone with them, so `index_directory` re-adds and re-embeds them.
+        """
+        if self._embedder is None:
+            return
+        tag = self._embedding_tag()
+        previous = self.store.get_setting("embedding_model")
+        if previous and previous != tag and self.store.kb_docs():
+            for doc in self.store.kb_docs():
+                self.store.kb_delete_doc(str(doc["id"]))
+            self._embed_note = (
+                f"embedding model changed ({previous} → {tag}): the index was cleared and must be rebuilt"
+            )
+        self.store.set_setting("embedding_model", tag)
+
+    async def _embed(self, chunks: Sequence[str]) -> list[list[float]] | None:
+        """Encode *chunks* through the resolved producer, or explain why nothing was encoded."""
+        if self._embedder is None:
+            self._embed_note = self._embed_choice
+            return None
+        if isinstance(self._embedder, LocalOnnxEmbedder):
+            # ONNX inference is CPU-bound: keep it off the event loop that serves the interview and the UI.
+            vectors = await asyncio.to_thread(self._embedder.embed, list(chunks))
+        else:
+            vectors = await self._embedder.embed(list(chunks))
+        self._enforce_single_embedding_model()
+        return list(vectors) if vectors else None
+
     async def _store_document(self, *, source: str, uri: str, title: str, text: str, key_digest: str) -> bool:
         cfg = self.config.knowledge
         chunks = chunk_text(text, cfg.chunk_size, cfg.chunk_overlap, heading_aware=cfg.heading_aware)
         doc_id = uuid.uuid5(uuid.NAMESPACE_URL, f"{source}::{uri}").hex
         try:
-            vectors = await self.gateway.embed(chunks) if chunks else None
+            vectors = await self._embed(chunks) if chunks else None
         except Exception as exc:  # noqa: BLE001 - embeddings are optional; retrieval degrades to BM25
             vectors = None
-            self._embed_note = f"{self.config.active_profile.embedding_model}: {exc}"
+            self._embed_note = f"{getattr(self._embedder, 'model', '') or self._embed_choice}: {exc}"
         embedded = vectors is not None and len(vectors) == len(chunks)
         if chunks and not embedded:
             # Remember *why* — the status panel needs to distinguish "no embeddings available" from
             # "embeddings configured but the call failed", and silently degrading to BM25 is a bug
             # users can only find by reading the reason.
             self._embed_note = self._embed_note or (
-                getattr(self.gateway, "embed_error", None)
-                or f"{self.config.active_profile.embedding_model} returned no vectors"
+                getattr(self.gateway, "embed_error", None) or f"{self._embed_choice} returned no vectors"
             )
         payload: list[tuple[str, dict[str, Any], list[float] | None]] = []
         for index, chunk in enumerate(chunks):
@@ -670,11 +711,20 @@ class KnowledgeService:
         return self._matrix is not None
 
     async def search(self, query: str, k: int | None = None) -> list[Retrieved]:
-        """Hybrid retrieval: embeddings + BM25 + substring fallback."""
+        """Hybrid retrieval: embeddings + BM25 + substring fallback.
+
+        The query goes through the *resolved producer*, not the gateway: with the CPU path active the gateway
+        has no embedding model, and calling it here used to leave `query_vector` None — 600 stored vectors and
+        a lexical-only search, which is the quiet half of the failure this change exists to fix.
+        """
+        # Load first: `_matrix` and `_bm25` are caches, and after an `invalidate()` they are stale-None until
+        # something reads the index. Deciding on them before that meant the very first search after indexing
+        # skipped the dense leg while `status()` — which does load — kept reporting `active`.
+        self._load_index()
         query_vector = None
         if self._matrix is not None:
-            embedded = await self.gateway.embed([query])
-            query_vector = embedded[0] if embedded else None
+            vectors = await self._embed([query])
+            query_vector = vectors[0] if vectors else None
         return self.rank(query, k, query_vector=query_vector)
 
     def search_sync(self, query: str, k: int | None = None) -> list[Retrieved]:
@@ -701,8 +751,12 @@ class KnowledgeService:
             norm = float(np.linalg.norm(q)) or 1.0
             scores = (self._matrix @ (q / norm)).tolist()
             ranked = sorted(enumerate(scores), key=lambda item: item[1], reverse=True)[: k * 4]
+            # The vector leg is gated on cosine, not on `min_score`: reciprocal-rank fusion puts the top hit
+            # near 1/(60+rank), so a 0.05 floor on the fused scale let every unrelated chunk through. Older
+            # configs that only set `min_score` keep working through it as an alias.
+            floor = cfg.min_cosine if cfg.min_cosine > 0 else cfg.min_score
             for position, (row, score) in enumerate(ranked):
-                if score <= cfg.min_score:
+                if score <= floor:
                     continue
                 index = self._vector_rows[row]
                 vector_scores[index] = float(score)
@@ -767,12 +821,18 @@ class KnowledgeService:
             "vector_search": self._matrix is not None,
             "bm25": self._bm25 is not None,
             "embedding_model": self.config.active_profile.embedding_model,
+            # Which producer was resolved (and why, when it is none): `auto->local_onnx:nomic-ai/...`,
+            # `gateway:text-embedding-...`, or the reason for BM25-only.
+            "embedding_provider": self._embed_choice,
+            "embedding_model_tag": self._embedding_tag() if self._embedder is not None else None,
             # An embedding model can be configured and still produce no vectors: it was never loaded,
             # the provider serves no /embeddings endpoint, or the chunks were indexed before it was
             # chosen. Saying "no embedding model" in that case would be a lie, so the reason is explicit.
             "vector_search_reason": (
                 "active"
                 if self._matrix is not None
+                else self._embed_choice
+                if self._embedder is None
                 else "no embedding model configured for this provider"
                 if not self.config.active_profile.embedding_model
                 else f"{self._embed_note or self.config.active_profile.embedding_model} — only "

@@ -11,7 +11,7 @@ import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -249,6 +249,18 @@ class KnowledgeConfig(BaseModel):
     top_k: int = 6
     min_score: float = 0.05
     embed_batch_size: int = 16
+    #: Where the knowledge base's vectors come from (see `ba_agent.embeddings`). `local_onnx` computes them on
+    #: CPU with fastembed/ONNX and needs no model loaded in an inference slot; `gateway` uses the active
+    #: profile's `embedding_model`; `auto` prefers local when `fastembed` is importable. `off` is BM25-only.
+    #: A missing producer never silently becomes another one: `status()` reports which was chosen and why not.
+    embedding_provider: Literal["auto", "local_onnx", "gateway", "off"] = "auto"
+    #: The fastembed model id for the local path. Measured pick on the pinned corpus: MRR@10 0.869 for
+    #: `nomic-ai/nomic-embed-text-v1.5` (768-dim, 0.52 GB, 21.7 s per 191 chunks on CPU) and 0.851 for
+    #: `sentence-transformers/all-MiniLM-L6-v2` (384-dim, 0.09 GB, 3.8 s).
+    local_embedding_model: str = "nomic-ai/nomic-embed-text-v1.5"
+    #: Cosine floor for the vector leg. `min_score: 0.05` was inert under reciprocal-rank fusion (the fused
+    #: score tops out near 1/60), so the vector side gets a threshold with a meaning.
+    min_cosine: float = 0.35
 
 
 class PathsConfig(BaseModel):

@@ -30,6 +30,8 @@ dependencies = [
 [project.optional-dependencies]
 # PDF engines. Typst is a vendored/system binary (no pip package); ReportLab is the pure-Python fallback.
 pdf = ["reportlab>=4.0", "svglib>=1.3", "weasyprint>=62"]
+# CPU embeddings for the knowledge base: ONNX runtime, no torch, no model loaded into an inference slot.
+local-embed = ["fastembed>=0.9"]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",

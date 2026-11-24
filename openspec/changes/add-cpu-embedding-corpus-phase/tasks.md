@@ -74,22 +74,43 @@ Measured before writing the producer, because two assumptions in the plan were w
   At `chunk_size: 900` the corpus averages 531 characters per chunk, so the corpus fits; the limit matters for
   user-uploaded whole-document chunks, which is the argument for the per-chunk cap in task 2.3.
 
-- [ ] 3.1 `src/ba_agent/embeddings.py`: provider protocol, `LocalOnnxEmbedder` (fastembed; default
+- [x] 3.1 `src/ba_agent/embeddings.py`: provider protocol, `LocalOnnxEmbedder` (fastembed; default
       `nomic-ai/nomic-embed-text-v1.5`, fallback `sentence-transformers/all-MiniLM-L6-v2`), `GatewayEmbedder`
       (existing `/v1/embeddings` path).
-      *Verify:* embedding the pinned corpus (now **586 chunks**, not the 191 measured before the chunking fix)
-      completes on CPU; recorded wall time and dimension. Probe on 191 chunks: 3.8 s / 384-dim for MiniLM,
-      21.7 s / 768-dim for nomic, both on CPU with no LM Studio model loaded.
-- [ ] 3.2 Config: `knowledge.embedding_provider: auto | local_onnx | gateway | off`; `fastembed` in a
+      *Verify (run):* the whole pinned corpus encoded on CPU through the product path — **608 chunks in 21.7 s**
+      (model load 0.47 s), `dim=768`, `substituted_from: null`. Probe on 191 chunks had been 3.8 s / 384-dim for
+      MiniLM and 21.7 s / 768-dim for nomic; the corpus is now 586 chunks, not 191.
+      *Defect found while verifying:* `search()` embedded the query with `self.gateway.embed([query])`, so with the
+      CPU producer active and no gateway embedding model the query vector was `None` and the dense leg never ran —
+      608 stored vectors, lexical-only search, and a `status()` that looked healthy. The query now goes through the
+      resolved producer; `test_the_query_is_embedded_by_the_producer_not_the_gateway` fails on the old code.
+- [x] 3.2 Config: `knowledge.embedding_provider: auto | local_onnx | gateway | off`; `fastembed` in a
       `local-embed` extra in `pyproject.toml`.
-      *Verify:* with the extra uninstalled the provider resolves to BM25-only and `status()` says so; no silent
-      degrade.
-- [ ] 3.3 `_store_document` embeds through the provider and stores vectors in the existing
+      *Verify (unit):* `tests/test_local_embedding_providers.py` — no `fastembed` + no declared model → producer is
+      `None` and the reason names `fastembed`; explicit `local_onnx` without the extra refuses rather than
+      substituting the gateway (the reason names the extra to install: `pip install -e '.[local-embed]'`).
+      *Decision, recorded because `auto` is a policy choice:* `auto` uses the profile's declared `embedding_model`
+      first and the CPU path only when nothing is declared — a machine already serving an embedding model has no
+      reason to download 0.52 GB of ONNX weights for the same model. This also keeps the existing suite (which
+      stubs the gateway) on the gateway path; `tests/conftest.py` now pins `fastembed_available` false for every
+      test so indexing cannot fetch weights inside a suite whose promise is "milliseconds, never VRAM".
+- [x] 3.3 `_store_document` embeds through the provider and stores vectors in the existing
       `kb_chunks.embedding` BLOB with `dim` (no migration).
-      *Verify:* after indexing, `SELECT COUNT(*) FROM kb_chunks WHERE embedding IS NOT NULL` = total chunk count;
-      `vector_search: true` in `status()`.
-- [ ] 3.4 Changing the embedding model forces a full re-index rather than a mixed index.
-      *Verify:* unit test — index with model A, switch to B, assert the stored `dim`/model tag is uniform.
+      *Verify (run):* after indexing `corpus/` on a fresh state db,
+      `SELECT COUNT(*), SUM(embedding IS NOT NULL) FROM kb_chunks` = **608 / 608**, `DISTINCT dim` = `[768]`,
+      `status()["vector_search"] is True`, `vector_search_reason: active`,
+      `embedding_model_tag: local_onnx:nomic-ai/nomic-embed-text-v1.5`. Three smoke queries returned hits from
+      **both** legs (fused ≈0.031–0.033, i.e. both `1/(60+rank)` terms present) — a liveness check, not the
+      labelled-set quality number, which stays task 6.1.
+      *Found on the way (input to task 5.1):* `index_directory("corpus")` indexes whatever is in the folder,
+      so `corpus/manifest.json`, `corpus/links-unavailable.json` and `corpus/links-source.txt` became searchable
+      documents too (24 documents / 608 chunks instead of 21 / 586). The corpus gate must index the manifest's
+      listed sources, not the directory.
+- [x] 3.4 Changing the embedding model forces a full re-index rather than a mixed index.
+      *Verify (unit):* index with producer `model-a` (4-dim), re-point at `model-b` (8-dim), index a second
+      document → `document_count == 1`, `DISTINCT dim == {8}`, and `_embed_note` says
+      `embedding model changed (local_onnx:model-a → local_onnx:model-b): the index was cleared and must be
+      rebuilt`. The tag lives in the existing `settings` table (`embedding_model`), so no migration.
 
 ## 4. Fusion and thresholds
 
@@ -99,6 +120,10 @@ Measured before writing the producer, because two assumptions in the plan were w
       deprecated alias of `min_cosine`.
       *Verify:* unit test — a candidate at cosine 0.20 is excluded while the lexical leg can still return it on
       name match; `min_score: 0.05` in an existing config still loads with a deprecation note.
+      *Half done by the §3 work:* the field exists and is read — the vector leg gates on `min_cosine`, falling back
+      to `min_score` when it is unset, instead of the inert fused floor. The repo's own config-audit test
+      (`test_no_config_field_is_dead`) forced that into the open rather than letting a declared-but-unused knob
+      ship. Still open: the BM25 `score > 0` rule, the deprecation note, and the dedicated 0.20-cosine test.
 - [ ] 4.3 `rank()` returns the leg provenance per hit (bm25 / vector / both) for the audit and the session log.
       *Verify:* the audit prints the mix; `context_block()` output unchanged in shape.
 

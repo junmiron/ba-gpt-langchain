@@ -151,6 +151,17 @@ chunks to 586. Two assumptions died in the process and are recorded in the chang
 from 768), not 2,048. `chunk_size` stays at 900 until the audit in task 6.1 says otherwise — the census at
 500 / 700 / 900 is 908 / 680 / 586 chunks.
 
+Embeddings are now live through the product path (tasks 3.1–3.4): `src/ba_agent/embeddings.py` resolves one producer
+per process (`auto` → the profile's declared gateway model, else the CPU ONNX path) and a producer change clears the
+index rather than mixing vector widths. Measured on this machine with LM Studio down: the whole corpus indexed in
+**21.7 s**, **608/608 chunks carrying vectors**, a single `dim=768`, model load 0.47 s, and every smoke query
+returning hits from **both** legs. That wiring surfaced two defects that only tests could find: `search()` embedded
+the query through the **gateway** — so with the CPU producer active and no gateway embedding model the dense leg
+never ran, despite 608 stored vectors and a `status()` that reported `active`; and `search()` tested `self._matrix`
+before the index was loaded, so the first search after indexing was lexical-only. Fusion is still equal-weight
+(measured MRR@10 0.789, below dense alone at 0.869), and the labelled audit on the new 586-chunk corpus is what
+decides the weights (task 6.1) — until that number exists, this change's headline claim stays half-measured.
+
 ### WP0 — Measure honestly first (0 model calls)
 
 `stream_text` must record `prompt_chars` and emit the same `model_call` event as `chat`
