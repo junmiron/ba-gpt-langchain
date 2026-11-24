@@ -123,6 +123,12 @@ mechanism than the plan first sketched, the box says so and points at the decisi
 
 - Archive with `openspec archive align-fsd-structure-and-layout --yes` only after the live re-run in 6.2 is
   reviewed, then re-validate the promoted specs with `openspec validate --strict`.
+- **State at the end of the session: 6.1–6.3 are closed** and the two live failures it surfaced (findings
+  `KPI-016`, `KPI-017` in `docs/baseline/02-gate7-live-verification.md`) are fixed and re-verified by an
+  offline re-assembly of the same saved state. A second live run with the fixed code is in flight
+  (session dir `…/cache/scratch/live_state8`, log `…/cache/scratch/live_gate8.log`, process
+  `proc_8a618cd59237`); archive once that bundle's §10/§11 shape matches the rebuild, i.e. 3 §10 subsections,
+  5 §11 subsections and one `KPI-` id per metric row.
 - Commit per decision group where the edits separate cleanly. As executed they did not: D1–D7 all land inside
   `spec.py`'s shared helpers (`_capability_groups`, `_unused_metric_ids`, `render_user_stories_by_role`) and were
   written as one pass, so they shipped as one assembler commit (`fa234ab`) and the renderer as a second

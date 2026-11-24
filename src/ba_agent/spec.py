@@ -1688,7 +1688,16 @@ def _drafted_metric_rows(text: str) -> list[dict[str, str]]:
             row = {"Traces to": ", ".join(traced)}
             row.update(dict(zip(_KPI_DRAFTED_COLUMNS, values, strict=False)))
             rows.append(row)
-    return rows
+
+    #: The same table can be drafted twice (the live run restated its metrics in two blocks). One metric is one
+    #: register row: the copy is dropped and the ids it cited are merged into the row that stays.
+    unique: dict[str, dict[str, str]] = {}
+    for row in rows:
+        key = " ".join(row.get(column, "") for column in _KPI_DRAFTED_COLUMNS).lower()
+        kept = unique.setdefault(key, row)
+        if kept is not row:
+            kept["Traces to"] = ", ".join(dict.fromkeys(filter(None, [kept["Traces to"], row["Traces to"]])))
+    return list(unique.values())
 
 
 def _unused_metric_ids(state: SessionState, count: int) -> list[str]:

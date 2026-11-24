@@ -1612,6 +1612,10 @@ def test_metrics_written_twice_in_the_draft_merge_into_one_generated_table():
             "|---|---|---|---|---|---|\n"
             "| Portal adoption | email is the channel today | 80% of claims by portal | submissions count | BA | monthly |\n"
             "| Monthly claim volume | roughly 400 claims | support 400 claims | portal count | BA | monthly |\n"
+            "\n### KPI summary\n| Metric | Baseline | Target | How measured | Owner | Cadence | Traces to |\n"
+            "|---|---|---|---|---|---|---|\n"
+            "| Portal adoption | email is the channel today | 80% of claims by portal | submissions count | BA | monthly |"
+            " FR-005 |\n"
         )
     )
     state.ledger.append(
@@ -1630,6 +1634,10 @@ def test_metrics_written_twice_in_the_draft_merge_into_one_generated_table():
     for metric in ("Reconciliation time", "Portal adoption", "Monthly claim volume"):
         row = next(line for line in body.splitlines() if metric in line and line.startswith("| KPI"))
         assert row, body
+    #: A restated metric is one register row: the copy collapses and the ids it cited merge into its Traces to.
+    adoption = [line for line in body.splitlines() if "Portal adoption" in line]
+    assert len(adoption) == 1, adoption
+    assert adoption[0].endswith("FR-005 |"), adoption[0]
     #: Every merged row is a metric the interview never captured, and the register says which ones by id.
     finding = next(
         item for item in lint_spec(state, min_functional_requirements=0) if item.code == "kpi_rows_uncaptured"
