@@ -22,7 +22,7 @@ def _manager(config: AppConfig, tmp_path: Path) -> SessionManager:
 
 
 def test_only_the_edited_key_is_persisted(tmp_path: Path):
-    config = AppConfig()
+    config = AppConfig(root=tmp_path)  # bare AppConfig() opens the repo's real state DB
     config.interview.max_subjects = 7  # pretend config.yaml says 7
     manager = _manager(config, tmp_path)
     manager.update_run_settings({"interview": {"max_total_questions": 12}})
@@ -37,7 +37,7 @@ def test_only_the_edited_key_is_persisted(tmp_path: Path):
 def test_a_config_change_to_an_untouched_field_survives_a_restart(tmp_path: Path):
     """User edits one budget in the UI, later changes a different budget in config.yaml. The config edit
     must still take effect after a restart."""
-    config = AppConfig()
+    config = AppConfig(root=tmp_path)  # bare AppConfig() opens the repo's real state DB
     manager = _manager(config, tmp_path)
     manager.update_run_settings({"interview": {"max_total_questions": 12}})
 

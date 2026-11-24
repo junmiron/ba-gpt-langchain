@@ -27,8 +27,10 @@ def _free_port() -> int:
 
 
 @pytest.fixture()
-def auth_client(monkeypatch):
-    config = AppConfig()
+def auth_client(config: AppConfig, monkeypatch):
+    # The tmp-root `config` fixture from conftest, not a bare AppConfig(): a bare one roots at PROJECT_ROOT,
+    # so this fixture would create real sessions in state/ba_agent.db and re-validate the real pinned corpus
+    # on every run (WP1 made that corpus a precondition of planning an interview).
     config.server.auth_token = TOKEN
     gateway = FakeGateway()
 

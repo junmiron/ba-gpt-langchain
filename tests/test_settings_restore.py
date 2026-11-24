@@ -17,7 +17,7 @@ from ba_agent.store import Store
 
 
 def _manager(tmp_path: Path) -> SessionManager:
-    config = AppConfig()
+    config = AppConfig(root=tmp_path)  # bare AppConfig() opens the repo's real state DB
     services = Services.create(config)
     services.store = Store(tmp_path / "settings.db")
     return SessionManager(services)

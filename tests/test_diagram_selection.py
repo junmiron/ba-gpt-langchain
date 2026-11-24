@@ -42,7 +42,7 @@ def test_when_nothing_is_valid_the_first_is_still_shipped():
 
 
 def _services(tmp_path) -> Services:
-    config = AppConfig()
+    config = AppConfig(root=tmp_path)  # bare AppConfig() would write sessions into the real state/ba_agent.db
     config.paths.outputs_dir = str(tmp_path / "outputs")
     return Services.create(config)
 
