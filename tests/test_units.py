@@ -2107,6 +2107,69 @@ def test_extract_main_content_prefers_article():
     assert "Real content" in text
 
 
+def test_web_extraction_keeps_block_structure_so_the_page_chunkes():
+    """A page whose HTML has no blank lines used to clean to a single space-filled line.
+
+    Measured on the reference corpus: `requiment.com/the-most-asked-questions-about-requirements-gathering/`
+    cleaned to 21,512 characters with **zero** newlines, so heading-aware chunking returned one 900-character
+    chunk and dropped 96 % of the page before a retriever could see it.
+    """
+    paragraphs = "".join(
+        f"<h2>Question {i}</h2><p>{'What does the process look like today and where does it break? ' * 6}</p>"
+        for i in range(12)
+    )
+    html = (
+        f"<html><head><title>Asked</title></head><body><article><h1>Most asked</h1>{paragraphs}</article></body></html>"
+    )
+
+    _title, text = extract_main_content(html, "https://example.com/asked")
+    assert "\n\n" in text, "blocks must survive cleaning or the chunker sees one flat line"
+    assert "## Question 1" in text, "headings become markdown so section splitting has something to split on"
+
+    chunks = chunk_text(text, 900, 140)
+    assert len(chunks) > 1
+    covered = sum(len(c) for c in chunks)
+    assert covered >= 0.9 * len(text), f"only {covered}/{len(text)} characters made it into the index"
+    assert all(len(c) <= 900 for c in chunks)
+
+
+def test_a_long_single_line_document_is_not_indexed_as_one_truncated_chunk():
+    text = " ".join(f"Requirement number {i} states that the portal must behave predictably." for i in range(120))
+    assert "\n" not in text
+    chunks = chunk_text(text, 900, 140)
+    assert len(chunks) > 1
+    assert sum(len(c) for c in chunks) >= 0.9 * len(text)
+
+
+def test_the_pinned_corpus_manifest_carries_every_listed_source():
+    """The corpus is a shipped artifact: its manifest must exist, hash it, and refuse a truncated source."""
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    manifest = root / "corpus" / "manifest.json"
+    if not manifest.exists():  # pragma: no cover - the manifest is committed
+        pytest.skip("corpus/manifest.json is not present")
+
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("corpus_manifest", root / "scripts" / "corpus_manifest.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    assert module.main(["check"]) == 0, "corpus drift, a missing source or a one-chunk truncation"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    assert data["totals"]["documents"] >= 20
+    assert data["totals"]["chunks"] >= 400
+    for source in data["sources"]:
+        if source.get("status") == "unavailable":
+            assert source["reason"], f"{source['source_url']} is unavailable without a recorded reason"
+            continue
+        assert source["sha256"] and source["chunks"] > 0
+        assert not (source["chunks"] == 1 and source["text_chars"] > 3 * data["chunk_size"])
+
+
 # --------------------------------------------------------------------------- store
 
 

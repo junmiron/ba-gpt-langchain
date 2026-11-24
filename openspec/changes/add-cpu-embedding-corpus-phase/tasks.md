@@ -6,41 +6,80 @@ and its output recorded in this file.**
 
 ## 1. The corpus becomes a shipped artifact
 
-- [ ] 1.1 Create `corpus/` and copy the 12 reference PDFs from `D:/Code/Ba_gpt/TFM_BA_GPT/data` verbatim.
-      *Verify:* `ls corpus/*.pdf | wc -l` = 12; total `du -h corpus` ≤ 2 MB; `git ls-files corpus | wc -l` = 12.
-- [ ] 1.2 `scripts/corpus_fetch.py`: read `corpus/links.txt` (the 10 reference URLs), fetch each through
-      `knowledge.fetch_url`, write `corpus/web/<slug>.md`, and record every failure with its exception type.
-      *Verify:* one run prints `fetched` and `failed` counts; failures are present in the output, not swallowed
-      (`modernanalyst` timed out and `datacamp` returned 403 in the probe run).
-- [ ] 1.3 `scripts/corpus_manifest.py`: write `corpus/manifest.json` with
+- [x] 1.1 Create `corpus/` and copy the 12 reference PDFs from `D:/Code/Ba_gpt/TFM_BA_GPT/data` verbatim.
+      *Verify (run):* `corpus/pdf/*.pdf` = **12 files, 1,353,550 bytes (1.6 MB for the whole `corpus/`)**. They live in
+      `corpus/pdf/` rather than `corpus/` so the web text sits in `corpus/web/` beside them.
+- [x] 1.2 `scripts/corpus_fetch.py`: read the pinned link list, fetch each through `knowledge.fetch_url`, write
+      `corpus/web/<slug>.md`, and record every failure with its exception type.
+      *Verify (run):* **9/10** links clean into `corpus/web/` (180,651 bytes): interviewprep 33,250 chars → 65 chunks,
+      requiment interview-questions 29,974 → 69, businessanalyst 28,196 → 50, morebusiness 23,026 → 97,
+      requiment most-asked 21,682 → 43, interviewplan 13,065 → 34, careertestprep 8,849 → 19, practicalanalyst
+      7,872 → 15, modernanalyst 8,540 → 13. `datacamp.com` returned **HTTP 403** and is recorded in
+      `corpus/links-unavailable.json` rather than left as a log line.
+      *Deviation, recorded:* the link list is `corpus/links-source.txt` (copied from the reference project's
+      `web link for RAG.txt`) and the manifest allows-lists that name. `modernanalyst.com` serves 103 characters
+      without JavaScript, so its text was recovered from the reference project's own Chroma index
+      (`--baseline-index`, 22 chunks ordered by `chunk_index`) and is labelled **`origin: baseline_index`** with
+      `recovered_from` recorded — it is not presented as a fresh fetch.
+- [x] 1.3 `scripts/corpus_manifest.py`: write `corpus/manifest.json` with
       `source_url, sha256, bytes, title, chunks, embedded, fetched_at` per entry.
-      *Verify:* the manifest validates (`python -m json.tool`), lists 12 files + N web pages, and a deliberate
-      byte edit to a corpus file makes `--check` exit non-zero naming that file.
-- [ ] 1.4 Delete the poisoned local index and record it in `CHANGELOG`-style note in `docs/baseline/07-*`.
+      *Verify (run):* `build` → **21 documents, 586 chunks, 289,508 characters, 1 unavailable link**; `check` →
+      `checked 22 source(s), 586 chunk(s): 0 problem(s)`. Appending one space to
+      `corpus/web/morebusiness-…md` made `check` print
+      `PROBLEM drift: … sha256 766642b7643e != manifest 67d945f0a1c6` and report 1 problem. The subcommand is
+      `check`, not `--check`, and it additionally refuses a source that cleans to one chunk while its text exceeds
+      `3 × chunk_size`, and a listed link with neither text nor a recorded reason.
+      *Accident, recorded:* restoring that probe with `git checkout --` deleted the file instead (the corpus was not
+      yet tracked, so there was nothing to check out); it was re-fetched and the manifest rebuilt to the same
+      21/586. Committing the corpus is what makes that path safe.
+- [ ] 1.4 Delete the poisoned local index and record it in a `CHANGELOG`-style note in `docs/baseline/07-*`.
       *Verify:* `state/ba_agent.db` is absent before the first gated run; `kb_status` afterwards reports only
       manifest sources (no `.csv`/`.txt` system files).
 
 ## 2. Chunking stops destroying web text
 
-- [ ] 2.1 `extract_main_content`: join block-level nodes (`p`, `li`, `h1..h6`, `blockquote`, `pre`, `td`) with
-      blank lines and render headings as markdown `#` lines; keep `_STRIP_TAGS`.
-      *Verify:* the requiment.com article yields **>1 section** after cleaning (today: `newlines: 0`, 21,512 chars);
-      unit test on a fixture page with 3 headings and 12 paragraphs.
-- [ ] 2.2 `_heading_chunks`: a section consisting of a heading and no body is dropped rather than emitted as
-      `heading[:chunk_size]`.
-      *Verify:* unit test — a document whose first section is a bare heading produces no 20-character chunk.
+- [x] 2.1 `extract_main_content`: join block-level nodes (`p`, `li`, `h1..h6`, `blockquote`, `pre`, `dt`, `dd`,
+      `caption`, `summary`) with blank lines and render headings as markdown `##` lines; keep `_STRIP_TAGS`.
+      *Verify (run + unit):* the requiment.com most-asked article now cleans to **21,682 characters with 252 newlines
+      and 43 chunks** (was 21,512 characters, **0 newlines**, 1 chunk); `test_web_extraction_keeps_block_structure_so_the_page_chunkes`
+      in `tests/test_units.py` asserts `≥ 90 %` of the cleaned text reaches the index.
+- [x] 2.2 `_heading_chunks`: a section consisting of a heading and no body is packed through the paragraph packer
+      rather than emitted as `heading[:chunk_size]`, and a document with one pseudo-section larger than
+      `3 × chunk_size` defers to the paragraph packer instead of keeping its first 900 characters.
+      *Verify (unit):* `test_a_long_single_line_document_is_not_indexed_as_one_truncated_chunk` — a 120-sentence
+      single-line document yields >1 chunk, none longer than `chunk_size`, and `≥ 90 %` coverage.
+      *Measured cause, for the reviewer:* the baseline's own Chroma index shows the same flattening — two of its URL
+      sources average **0.0 newlines per chunk** (`requiment…interview-questions-answers` 68 chunks,
+      `requiment…most-asked` 51) while its PDF sources average 5–36; the defect was inherited, not invented here.
 - [ ] 2.3 Indexer rule: refuse any document that yields 1 chunk while its cleaned text exceeds
       `4 × chunk_size`, and report it in the index result's `failed` list.
       *Verify:* unit test with a 4,000-character single-section document → `indexed: 0`, `failed: ["…single-chunk…"]`.
+      (The manifest already refuses this shape at authoring time; the runtime rule is still open.)
 - [ ] 2.4 `chunk_size: 900 → 600`, `chunk_overlap: 140 → 100` in `config.yaml`; token census in the audit.
-      *Verify:* audit prints the token distribution; share of chunks over 128 word tokens **≤ 10 %** (today 38 %).
+      *Deliberately not done yet:* the census was measured instead of assumed — at `chunk_size` 500 / 700 / 900 the
+      pinned corpus yields **908 / 680 / 586 chunks** (327,307 / 313,366 / 310,958 characters). The size changes only
+      when task 6.1 shows which one retrieves better; changing it before the audit would be an unmeasured tuning knob.
 
 ## 3. Embeddings on CPU
 
+Measured before writing the producer, because two assumptions in the plan were wrong:
+
+- fastembed does **not** accept the LM Studio model name. The supported ids are `nomic-ai/nomic-embed-text-v1.5`
+  (768-dim, 0.52 GB) and `nomic-ai/nomic-embed-text-v1.5-Q` (0.13 GB); bare `nomic-embed-text-v1.5` raises
+  `ValueError: Model nomic-embed-text-v1.5 is not supported in TextEmbedding`. `config.yaml` currently stores
+  `text-embedding-nomic-embed-text-v1.5` for LM Studio, so a name mapping is part of task 3.1.
+- The ONNX nomic build does **not** honour a 2,048-token window. Probing with two texts that share a prefix and
+  differ one word deeper in: the embeddings still differ when the difference sits at token 512
+  (cos 0.99926) and are **identical (cos 1.00000) from 768 onward**. Treat the usable window as ~512–640 tokens.
+  At `chunk_size: 900` the corpus averages 531 characters per chunk, so the corpus fits; the limit matters for
+  user-uploaded whole-document chunks, which is the argument for the per-chunk cap in task 2.3.
+
 - [ ] 3.1 `src/ba_agent/embeddings.py`: provider protocol, `LocalOnnxEmbedder` (fastembed; default
-      `nomic-embed-text-v1.5`, fallback `all-MiniLM-L6-v2`), `GatewayEmbedder` (existing `/v1/embeddings` path).
-      *Verify:* embedding the 191 pinned chunks completes on CPU; recorded wall time and dimension (3.8 s / 384 for
-      MiniLM, 21.7 s / 768 for nomic in the probe).
+      `nomic-ai/nomic-embed-text-v1.5`, fallback `sentence-transformers/all-MiniLM-L6-v2`), `GatewayEmbedder`
+      (existing `/v1/embeddings` path).
+      *Verify:* embedding the pinned corpus (now **586 chunks**, not the 191 measured before the chunking fix)
+      completes on CPU; recorded wall time and dimension. Probe on 191 chunks: 3.8 s / 384-dim for MiniLM,
+      21.7 s / 768-dim for nomic, both on CPU with no LM Studio model loaded.
 - [ ] 3.2 Config: `knowledge.embedding_provider: auto | local_onnx | gateway | off`; `fastembed` in a
       `local-embed` extra in `pyproject.toml`.
       *Verify:* with the extra uninstalled the provider resolves to BM25-only and `status()` says so; no silent

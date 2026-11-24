@@ -26,7 +26,7 @@ Retrieval quality is now measured on this repository's own corpus, so it can be 
 ## What Changes
 
 - **The pinned corpus ships inside this project.** `corpus/` with the 12 reference PDFs +
-  `corpus/links.txt`, and a committed `corpus/manifest.json` (source, sha256, title, chunk count) produced by a
+  `corpus/links-source.txt`, and a committed `corpus/manifest.json` (source, sha256, title, chunk count) produced by a
   deterministic index step. The poisoned local index — `state/ba_agent.db`, gitignored, holding **244,678 chunks
   of random Windows files** indexed by `index_directory`'s unbounded `rglob("*")` — is deleted and the state
   directory rebuilt from the pinned corpus. (Correction to the design draft: that database was never committed to

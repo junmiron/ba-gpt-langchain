@@ -139,6 +139,18 @@ own (`FR-015` filed in §11 Integrations). Cost telemetry now counts streaming: 
 calls, where run #9 recorded 282,924 across 50 of 73. The change is archived as
 `2026-11-24-fix-deterministic-spine-and-telemetry`; `openspec validate --all --strict` reports 4 passed, 0 failed.
 
+Phase 2 (`add-cpu-embedding-corpus-phase`) is partly applied and not yet archived. The pinned corpus is a shipped
+artifact: 12 PDFs, 9 cleaned web documents, 1 link recorded unavailable with its reason (HTTP 403) — **21 documents,
+586 chunks, 289,508 characters** in `corpus/manifest.json`, hash-checked, with `check` refusing drift, a source that
+collapses to one oversized chunk, or a listed link with neither text nor recorded reason. The web-chunking defect is
+fixed at its root (`extract_main_content` keeps block structure, `_heading_chunks` no longer truncates an oversized
+single-section document to its first 900 characters): the requiment.com article went from 21,512 characters / 0
+newlines / **1 chunk** to 21,682 characters / 252 newlines / **43 chunks**, and the corpus as a whole went from 191
+chunks to 586. Two assumptions died in the process and are recorded in the change's `tasks.md`: fastembed needs the
+`nomic-ai/`-prefixed model id, and its ONNX nomic build is blind past ~640 tokens (cos 0.99926 at 512, exactly 1.0
+from 768), not 2,048. `chunk_size` stays at 900 until the audit in task 6.1 says otherwise — the census at
+500 / 700 / 900 is 908 / 680 / 586 chunks.
+
 ### WP0 — Measure honestly first (0 model calls)
 
 `stream_text` must record `prompt_chars` and emit the same `model_call` event as `chat`

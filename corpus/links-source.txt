@@ -1,0 +1,14 @@
+
+
+Create an administration app for a Laundry service shop that generate and print QR tags, read tags from a mobile app, track laundry order status(example: received, ready for washing, washing, ready for drying, drying, ready for ironing, ironing, ready for folding, ready for pickup)
+
+https://practicalanalyst.com/requirements-elicitation-most-valuable-questions/
+https://www.modernanalyst.com/Resources/Articles/tabid/115/ID/179/8-Questions-Every-Business-Analyst-Should-Ask.aspx
+https://www.requiment.com/the-most-asked-questions-about-requirements-gathering/
+https://www.requiment.com/business-analyst-requirements-gathering-interview-questions-answers/
+https://interviewplan.ai/blog/business-analyst-requirements-gathering-interview-questions-date-2026-11-19
+https://interviewprep.org/requirements-analyst-interview-questions/
+https://businessanalyst.techcanvass.com/requirements-gathering-questions-for-ba/
+https://www.datacamp.com/blog/business-analyst-interview-questions-and-answers
+https://www.careertestprep.com/knowledge/business-analyst-interview-questions
+https://www.morebusiness.com/business-analyst-interview-questions/

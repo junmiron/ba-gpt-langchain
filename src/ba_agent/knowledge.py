@@ -61,16 +61,21 @@ def _heading_chunks(text: str, chunk_size: int, overlap: int) -> list[str] | Non
         return None
 
     chunks: list[str] = []
-    for section in _HEADING_SPLIT_RE.split(text):
-        section = section.strip()
-        if not section:
-            continue
+    sections = [section.strip() for section in _HEADING_SPLIT_RE.split(text) if section.strip()]
+    #: No heading structure and a document several times the chunk size: packing the whole thing under one
+    #: "heading" would ship one truncated chunk and drop the rest, so defer to the paragraph packer.
+    if len(sections) <= 1 and len(text) > 3 * chunk_size:
+        return None
+    for section in sections:
         if len(section) <= chunk_size:
             chunks.append(section)
             continue
         heading, _, body = section.partition("\n")
         if not body.strip():
-            chunks.append(heading[:chunk_size])
+            #: A single long line is not a heading with an empty body — the old code kept `heading[:chunk_size]`
+            #: and silently discarded everything past the cut.
+            pieces = _paragraph_chunks(section, chunk_size, overlap)
+            chunks.extend(pieces or [heading[:chunk_size]])
             continue
         # Budget the body so heading + piece still fits in chunk_size: a retrieved chunk must be
         # self-describing without overflowing the window it was sized for.
@@ -83,6 +88,10 @@ def _heading_chunks(text: str, chunk_size: int, overlap: int) -> list[str] | Non
             piece = piece.strip()
             if piece:
                 chunks.append(f"{heading}\n{piece}")
+    #: Same rule from the other direction: if structure-based packing still collapsed a long document into a
+    #: single chunk, the document was mis-parsed — fall back rather than index a truncated fragment.
+    if len(chunks) == 1 and len(text) > 3 * chunk_size:
+        return None
     return chunks or None
 
 
@@ -244,8 +253,10 @@ def extract_main_content(html: str, url: str = "") -> tuple[str, str]:
         for node in document.iter(tag):
             node.getparent().remove(node) if node.getparent() is not None else None
 
-    # (kind, length, text) — semantic containers win as long as they are not tiny.
-    candidates: list[tuple[str, int, str]] = []
+    # (kind, length, node) — semantic containers win as long as they are not tiny. The node is kept because
+    # chunking needs the block structure; joined text has none, and that is what made a 21 KB page index as
+    # one 900-character chunk.
+    candidates: list[tuple[str, int, object]] = []
     for kind, xpath in (
         ("article", "//article"),
         ("main", "//main"),
@@ -253,17 +264,44 @@ def extract_main_content(html: str, url: str = "") -> tuple[str, str]:
         ("body", "//body"),
     ):
         for node in document.xpath(xpath):
-            text = " ".join(t.strip() for t in node.itertext() if t and t.strip())
-            if len(text) > 200:
-                candidates.append((kind, len(text), text))
+            length = len(" ".join(t.strip() for t in node.itertext() if t and t.strip()))
+            if length > 200:
+                candidates.append((kind, length, node))
     if not candidates:
         text = " ".join(t.strip() for t in document.itertext() if t and t.strip())
         return title, re.sub(r"\s{2,}", " ", text).strip()
 
     biggest = max(length for _, length, _ in candidates)
     semantic = [item for item in candidates if item[0] != "body" and item[1] >= 0.35 * biggest]
-    chosen = max(semantic or candidates, key=lambda item: item[1])[2]
-    return title, re.sub(r"\s{2,}", " ", chosen).strip()
+    chosen = max(semantic or candidates, key=lambda item: item[1])
+    return title, _blocks_of(chosen[2])
+
+
+def _blocks_of(container) -> str:
+    """Re-emit the chosen container as blank-line-separated blocks, headings as ``##`` lines.
+
+    ``itertext`` joined with single spaces (the old behaviour) produced a document with **zero** newlines,
+    and heading-aware chunking then returned one truncated 900-character chunk for a 21,512-character page —
+    96 % of a source silently discarded before a retriever ever saw it. Block order is preserved; a block
+    swallowed by the block before it (nested ``li``/``p``) is dropped so text is not duplicated.
+    """
+    blocks: list[str] = []
+    for element in container.iter(
+        "p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "dt", "dd", "caption", "summary"
+    ):
+        text = " ".join(t.strip() for t in element.itertext() if t and t.strip())
+        if not text:
+            continue
+        if element.tag[:1] == "h" and element.tag[1:2].isdigit():
+            text = f"{'#' * min(6, int(element.tag[1]))} {text}"
+        if blocks and text in blocks[-1]:
+            continue
+        blocks.append(text)
+    if not blocks:
+        text = " ".join(t.strip() for t in container.itertext() if t and t.strip())
+        return re.sub(r"\s{2,}", " ", text).strip()
+    #: Collapse whitespace inside a block, never across blocks.
+    return "\n\n".join(re.sub(r"\s{2,}", " ", b).strip() for b in blocks).strip()
 
 
 class UnsafeURLError(ValueError):

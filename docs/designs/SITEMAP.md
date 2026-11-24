@@ -14,7 +14,7 @@ suffix. Evidence that a design cites stays in `docs/baseline/`, and every path t
 | # | Change | Work packages | State (2026-11-24) |
 |---|---|---|---|
 | 1 | `fix-deterministic-spine-and-telemetry` | WP0, WP3, WP4 | **applied, archived** as `2026-11-24-fix-deterministic-spine-and-telemetry`; evidence `docs/baseline/06-*` incl. live run #10 |
-| 2 | `add-cpu-embedding-corpus-phase` | WP9, WP1 (corpus gate) | authored, validates `--strict`; not yet applied |
+| 2 | `add-cpu-embedding-corpus-phase` | WP9, WP1 (corpus gate) | **partly applied** — corpus shipped (21 docs / 586 chunks) and web chunking fixed (tasks 1.1–1.3, 2.1–2.2 measured); embeddings, fusion, gate and audit open |
 | 3 | `ground-interview-questions-and-coverage` | WP6, WP2 | named in the design; authored when its turn comes |
 | 4 | `add-claims-and-coverage-review` | WP5 | named in the design |
 | 5 | `extend-spec-template-tiered` | WP7, WP8 | named in the design |

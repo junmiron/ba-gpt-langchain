@@ -1,0 +1,3 @@
+{
+  "https://www.datacamp.com/blog/business-analyst-interview-questions-and-answers": "HTTPStatusError: Client error '403 Forbidden' for url 'https://www.datacamp.com/blog/business-analyst-interview-questions-and-answers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/"
+}
