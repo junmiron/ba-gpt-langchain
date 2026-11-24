@@ -1,0 +1,256 @@
+# Grounded writer, layered reviewer, pinned corpus — design draft v2
+
+**Status:** draft v2 — Goldfish findings folded in; awaiting author approval
+**Date:** 2026-11-24
+**Author:** jm
+**Supersedes:** `archive/2026-11-24-grounded-writer-reviewer-pinned-corpus-v1.md`
+**Review inputs:** `docs/baseline/03-writer-reviewer-rag-evidence.md`, `docs/baseline/04-baseline-vs-current-writer-reviewer-rag.md`
+**Lenses applied:** design critic, structural (returned); zoom-out (in flight, folded in when it lands)
+
+**Changes from v1:** the reference document is no longer indexed (it becomes a code-owned skeleton); ids get
+one owner instead of per-section patches; the claims audit is demoted until the deterministic checks are
+exhausted; prompt cost is restated from measured writer prompts rather than the gateway's incomplete
+counter; elicitation depth and test-harness validity become first-class work packages.
+
+---
+
+## 1. The problem, measured
+
+Live run `outputs/ba-20261124-062828-4ecd92` versus the quality goal
+`D:/Code/Ba_gpt/TFM_BA_GPT/examples/sample_session/functional_specification.md`:
+
+| Measure | Goal | Current run |
+|---|---|---|
+| Requirements (all kinds) | 132 (66 FR + 59 NFR + 7 KPI) | 33 |
+| Table rows | 453 | 264 |
+| `TBD` markers | 5 | 164 |
+| Distinct stakeholder answers | 11, mean 551 chars, 6,068 chars total | 26 turns but **8 unique texts**, mean 200 chars, 5,188 chars total (`scripts/e2e_lmstudio.py:43-113`, keyword-routed fixture) |
+| Register ids per stakeholder answer | ≈11 | 1.3 |
+| Register ids inside prose sentences | 1 of 509 (0.2 %) | 107 of 359 (29.8 %) |
+| Interview-turn anchors (`Qn`) or source URLs in the document | 0 | 0 |
+
+Two findings change how that gap must be read.
+
+- **Where the goal's content actually came from.** Its load-bearing numbers — 99.5 % uptime, ≤5-minute
+  notifications, 200 customers/week, $15–18k budget — appear **zero times** in the 115,103 chars of baseline
+  corpus text; they came from the transcript and the model. The corpus supplied taxonomy and skeleton (PCI,
+  RTO/RPO, audit trail, RTM, section names). Retrieval fixes structure and vocabulary; it does not supply
+  facts.
+- **The goal document was not produced by machinery.** Contiguous `FR-001…FR-066` is model behaviour — the
+  baseline only parses ids (`agents_tools_helpers.py:1029`) and never mints them — and sections 15–24 appear
+  nowhere in baseline code or prompts; they were written during checker rounds. Copying the baseline is not a
+  strategy; the current code-owned engine is what made these defects diagnosable and fixable at all.
+
+## 2. Root causes (all verified in code)
+
+| # | Cause | Evidence |
+|---|---|---|
+| C1 | The pipeline never populates or validates the corpus. `index_directory` is called only from `cli.py:98` and `server/app.py:326,476` — **no call in `workflow.py`**. The measured run's index held 1 document (281 bytes); the shipped `state/ba_agent.db` holds **5,376 docs / 244,678 chunks of Windows system files**, 0 embedded, and `index_directory` accepts any path (`knowledge.py:447-477`). | `03-*.md` §1, §4 |
+| C2 | Retrieval reaches 3 of ~9 call sites, enforced structurally: `prompt_context.py` + `prompts.py:44-52` forbid a role from seeing a field it did not declare. The ledger extractor and the critic declare nothing. | `roles/analysis.py:18` |
+| C3 | The critic sees 24 % of the document (12,000 + 6,000 of 75,712 chars), no transcript, no ledger, no corpus. Everything reported sits in the omitted middle. | `roles/review.py:43-55` |
+| C4 | **Three id-minting schemes, four id grammars.** One shared counter for requirements (`schemas.py:903-918`); non-requirement rows mint `FACT-{len(ledger)+1}`, `RISK-…`, `CONSTRAINT-…`, `OPEN-…` — unpadded, one number space shared across kinds (`analysis.py:42,80,96,117,129,176`); drafted-only KPI rows mint a third time (`spec.py:1709-1725`). `artifacts/qa.py:136` asserts a `-\\d{3}` grammar that covers kinds never minted (REP/ASM/DEC/Q) and misses kinds that are (unpadded `RISK-7`, FACT, CONSTRAINT, OPEN). | measured set-difference |
+| C5 | Ids are minted for rows the model invented and labelled placeholders. A set-difference of printed ids against the ledger returns exactly `KPI-001…KPI-009` in 0 model calls. | `spec.py:1709-1725`, `functional_specification.md:872-884` |
+| C6 | The drafted-verbatim / code-generated boundary is a convention, not a contract: code injects rows inside LLM sections (`spec.py:1171,1312-1319,1843-1863`) with no provenance, so no lint can tell who wrote a row; `lint_spec` has no id-prefix↔section rule; the traceability check counts code-injected rows as coverage (`spec.py:2701-2716`). Regeneration pops whole sections by `kind != static` (`workflow.py:848-852`), so an injected-row defect forces a full rewrite and an injected section cannot be fixed at all. | structural lens |
+| C7 | Cost is measured on a counter that omits the largest consumer: `stream_text` records calls and completion chars but never `prompt_chars` and emits no `model_call` event (`models.py:768,796`), so the 282,924-char figure covers 50 of 73 calls. Replaying the real writer prompt from the saved state: **26,792–27,369 chars per section call, 271,153 chars per 10-call drafting pass** (`prompt_cost_probe2.py`). | probe output |
+| C8 | The interview stops by policy, not exhaustion: `max_questions_per_subject: 2` (`config.yaml:68`) closed 5 of 8 subjects, and 3 more closed on the first question through `probe_coverage`'s fail-open (`interview.py:229-239`, `workflow.py:499-511`). | run #9 events |
+| C9 | Test validity: the stakeholder in the measured run produced 26 turns but only **8 unique texts** (min 35 chars, mean 200, 5,188 chars total) because the harness routes by keyword. Any fix evaluated on this harness measures the fixture, not the pipeline. | `scripts/e2e_lmstudio.py:43-113`; `interview.jsonl` of run #9 |
+
+## 3. Goals and non-goals
+
+Goals: no invented requirement survives review; every register row traces to a captured answer; ids are
+contiguous per kind and kind-correct where they print; the reference corpus is present, valid and provable
+for every project; cost is measured completely before it is optimised.
+
+Non-goals: porting the AutoGen runtime, payment integration, multi-user auth, replacing the local model,
+LangGraph (§7).
+
+## 4. Technical plan
+
+### WP0 — Measure honestly first (0 model calls)
+
+`stream_text` must record `prompt_chars` and emit the same `model_call` event as `chat`
+(`models.py:768,796`). Without it, "keep prompts lean" is unfalsifiable, and the writer — the real cost
+centre at 271,153 chars per pass — is invisible in every number this project has reported.
+
+### WP1 — Corpus gate before intake; the exemplar is a skeleton, not an index entry
+
+- **Pinned corpus** `corpus/reference/`: the 12 baseline PDFs and the 10 web links, checked in, plus
+  `corpus/manifest.json` (sha256 per file and per fetched page). Indexed once into `origin=reference`;
+  project uploads stay `origin=user` in a separate namespace; reference documents cannot be deleted by a
+  project. Verified today against the current code: 12 PDFs + 9 reachable URLs → **21 documents / 191
+  chunks**, no zero-chunk document, `datacamp.com` returns 403.
+- **Integrity gate before the interview starts** (~20 lines, not a subsystem): pinned sources present, chunk
+  count ≥ N, no zero-chunk document, and a frozen probe set (`non-functional requirement checklist`, `KPI
+  baseline target owner cadence`, `requirements gathering questions`, `traceability matrix`) must return a
+  reference document in the top 3. On failure: hard stop, or an explicit recorded degrade event if the
+  operator accepts "no reference material". A poisoned index is worse than an empty one — measured top hits
+  on the shipped DB were NVIDIA EULA and Windows credits.
+- **Index path guard:** allow-list of roots (repo `corpus/`, the upload temp dir) and a per-file byte cap —
+  this makes 244,678 chunks of `DriverStore` impossible. The existing poisoned `state/ba_agent.db` is
+  deleted, not repaired.
+- **The sample session is never indexed.** It is 99,852 chars → ~132 chunks against a 191-chunk corpus, and
+  13 of the 15 section titles are byte-identical to the exemplar's own `##` headings, so the writer's query
+  `f"{section.title} {seed[:200]}"` (`writing.py:54`) would retrieve another company's laundry application and
+  a 27 B model copies the claims, not the structure. The exemplar instead ships as a **code-owned per-section
+  skeleton** (heading list + one empty table shape, ≤600 chars per section, ≤9 KB total), injected
+  deterministically. Structure is a contract, not a nearest-neighbour lookup; and WashLoop's facts (Stripe,
+  Twilio, 200 customers/week) must never be groundable evidence in another project's spec.
+- **Embeddings decided explicitly:** the baseline embedded 498 chunks locally with
+  `paraphrase-multilingual-mpnet-base-v2`; 191 chunks is ~12 batched calls, once, offline, and an embedding
+  model coexists with the chat model in one LM Studio slot. Until `embedding_model` is set the status line
+  must say "BM25 only" — and the fused score must not be compared with `min_score: 0.05`, which gates the
+  cosine branch only while BM25 passes at any score > 0 (`knowledge.py:667-678`; measured fused scores
+  0.0154–0.0167).
+- Corpus quality is part of the gate: PDF text extracts partially mangled (`"ENTE- STT"`, `"BNFR- 033"`), and
+  the 9 URL documents contribute 1 chunk each (~8 k of 138,745 chars) of career-advice listicles. Vendor the
+  fetched page text into tracked `.txt` next to the manifest; the 12 PDFs are the load-bearing set.
+
+### WP2 — Retrieval where it cannot invent
+
+Declare `knowledge_context` (and the prompt block) on: interview plan and next question (exist), section
+writer (exists), **gap analysis / question generation** (new — the high-value safe place: the corpus suggests
+the question, the stakeholder supplies the fact, so the ledger stays traceable to an answer), section repair
+(new), claims audit (new).
+
+Deliberately **not** a source of new rows for ledger extraction. Triage is the minting step, already 34 % of
+logged model time (26 calls, 519 s, average 2,734 prompt chars — a 1,600-char block is +59 % prefill on each),
+and grounding the minting step makes the requirement inventory depend on corpus state, which the claims audit
+would then flag. Corpus text may reach triage only as vocabulary (category names, target phrasing), never as
+rows, keeping `Never invent` in `prompts/triage.md.j2:3`.
+
+### WP3 — Provenance map, then the deterministic checks that catch the reported defects
+
+`assemble_spec` records per span `drafted` | `generated` | `generated-appended-into-drafted`, and the ids it
+placed. Lint, section regeneration, PDF QA and any audit read that map instead of substring tests
+(`spec.py:1317`, `2701-2716`, `workflow.py:848-852`). The audit unit becomes a **(span, ledger-id,
+`source_q`)** triple: `LedgerItem.source_q` (`schemas.py:716`) already joins to `store.list_qa` (pattern at
+`analysis.py:438`), so the mapping from document row to the interview turn that produced it is deterministic,
+and the model only adjudicates whether the row actually matches the answer.
+
+Then the deterministic checks that catch the author's findings at zero model cost: `id_not_in_ledger`,
+`id_kind_section_mismatch` (§3 rows FR, §4 rows NFR, §10 rows KPI), `duplicate_id`, and a QA assertion that
+every printed id resolves and that each prefix appears only in its owning section (`artifacts/qa.py:136`
+grammar corrected to what is actually minted).
+
+### WP4 — One id authority
+
+A single module owns kind → sequence, padding and the canonical regex, imported by `analysis.py`, `spec.py`,
+`workflow.py` and `qa.py`. `_unused_metric_ids` (`spec.py:1709-1725`) is deleted: an uncaptured metric becomes
+a named gap in §14 and an id-less row in the metrics register, never a minted id. Placeholder policy is scoped
+to **register rows** and made machine-visible (`[gap:<ledger-id>]`) so lint can count it, while code-owned gap
+notes and `MISSING_ACCEPTANCE` stay — a blanket no-placeholder rule collides with the `required`/`min_chars`
+gates and with the deliverable's honesty design.
+
+Contiguity is only achievable if display ids are assigned once, with cross-references rewritten in the same
+pass, because the ledger grows during review. Where that point sits is an open decision (§8.1). Ids are
+printed in prose, the traceability appendix, use cases, diagram labels and PDF QA assertions, so any change
+must include the remap pass and a QA assertion that every printed id resolves.
+
+### WP5 — Reviewer: same total budget, no blind middle
+
+- Replace the 12 k + 6 k head/tail slice with **per-section critic passes** under the same total character
+  budget: each call sees its section's full text, that section's ledger rows, and the reference checklist for
+  that section type. Same call count, and it removes an existing 76 % blind spot instead of adding a seventh
+  role; it is also the natural host for claim checking.
+- A claims audit is added **only after** WP3's deterministic checks are empty, at **table-row granularity**
+  (264 current rows vs 453 goal rows). Not prose: the goal anchors 0.2 % of its sentences while the current
+  document references ids in 29.8 %, so a prose-citation rule would fault the current document for behaviour
+  the exemplar does not exhibit and would teach the writer to stop citing. It runs as **2–3 batched calls over
+  the register tables**, not one call per claim or per section — a per-section audit at ~25–30 k prompt chars
+  would add 9–11 minutes (15 sections) to 18–25 minutes (24 sections) on a single-slot server — and it is
+  charged inside `max_review_rounds` (`config.yaml:80`) rather than as a permanent extra role.
+- Machine-detected findings become **self-repairing** where the fix is mechanical (delete an orphan row,
+  re-point an id) and are exempt from the round budget; only findings that need a model consume a round. The
+  current loop shows why: 12-issue cap, 600-char fix hints (`workflow.py:1212-1218`), 2 rounds, 8 blockers
+  listed and not fixed.
+- One `ReviewerResult` contract with source-priority merge (lint > structural > claims > cosmetic) and
+  per-source caps, replacing `MAX_REVIEW_ISSUES = 12` fighting a prompt that says 8 (`review.py:59` vs
+  `prompts/critic.md.j2:17`). `Issue.section_id` is validated against `SECTION_BY_ID` at parse time — an
+  invented id currently disables both the fix hint and the regeneration, silently.
+- The critic's three divergent inputs are unified: published `spec_markdown` (`workflow.py:733`), lint
+  computed on a fresh assembly (`workflow.py:751-755`), and `section_ids` from pre-assembly drafts
+  (`review.py:85`).
+
+### WP6 — Elicitation depth: the part retrieval does not fix
+
+- Raise or remove `max_questions_per_subject` for gap rounds; close a subject on evidence, not on the
+  `probe_coverage` fail-open (`interview.py:229-239`).
+- Coverage targets by kind (FR ≥ 25, NFR ≥ 12 spread across the catalogue's categories, KPI ≥ 5 with
+  baseline/target/owner/cadence): advisory in free chat, enforced in guided runs. Each unmet category becomes
+  an OPEN item and a required question.
+- The corpus's question sets (`RequirementsGatheringQuestions.pdf`, the three BA-question PDFs, the NFR
+  catalogue categories) become the interviewer's candidate bank through WP2's gap-round retrieval. This is
+  what "always there to guide the interviewer" means in practice, and it is the only cheap mechanism that
+  raises id density without inventing: every corpus-suggested standard becomes a stakeholder confirmation
+  that enters the ledger legitimately.
+- Extract the NFR catalogue's numbered categories into `corpus/nfr_categories.yaml` (the probe chunk shows at
+  least 11 categories ending in Data Management).
+
+### WP7 — Template: two tiers, conditional gap-closure
+
+14 always-on sections with kind, generator, `target_words` and `required` declared (they already are). The
+reactive sections the goal document happens to have (Reconciliation of Contradictions, Revised Process Flow,
+Additional Use Cases, Remaining Open Items) are emitted **when the corresponding finding exists** — they were
+gap-closure residue of one baseline run, not a design. A session-level budget check (sections × target words
+against the phase ceilings, `workflow.py:59,1041-1058`) must fail offline before any model time is spent.
+
+### WP8 — Measurement validity (prerequisite for trusting any A/B)
+
+- Replace the keyword-routed canned stakeholder with a model-simulated persona holding per-topic answer banks
+  of goal-like density (mean ≈ 500 chars), seeded identically across runs.
+- Raise the transcript-mode cap (24 chunks × 1,200 chars = 28.8 k, `config.yaml:75-76`); a real elicitation
+  transcript is the input the pipeline exists to handle.
+- Instrument the baseline comparison too: 0 of 115 baseline replay events log a retrieval injection, so its
+  memory behaviour is currently unobservable from the outside.
+
+## 5. Prompt-cost position (corrected)
+
+| | Measured | Note |
+|---|---|---|
+| Writer prompt | 26,792–27,369 chars per call, **271,153 per 10-call pass** | not counted at all in `llm_usage.prompt_chars` |
+| Reported prompt total | 282,924 | covers 50 logged events of 73 calls |
+| Pinned-corpus block | +1,593 chars per writer call (+5.9 %) | measured |
+| Triage with retrieval | +1,600 chars × 26 calls (+59 %) | rejected for minting; vocabulary only |
+| Critic | 3 calls, average 20,190 prompt chars, 35.6 s each | review phase 25 calls / 1,085 s |
+| Whole run | 1,545.7 s | 15 section-scoped critic calls ≈ +9–11 min; must fit the existing review budget |
+
+The lean lever is not retrieval. It is the 27 k-char writer payload: every section call ships the whole
+requirements render, all facts and assumptions, the summary, risks and open questions. Scoping that to the
+section's own ledger slice is the next measurement after WP0, and is deliberately out of this plan until it is
+measured, because it can lower quality.
+
+## 6. Verification plan
+
+1. Offline re-assembly of `live_state7/8/9` for WP3/WP4 — contiguous per-kind ids, no `FR-` rows in §4, no
+   `KPI-00x` placeholders, every printed id resolving, lint blockers 0.
+2. The corpus gate promoted from the scratch probe into `tests/` as a frozen query → expected-title
+   evaluation, shaped like `scripts/config_audit.py` (exit 1 on finding).
+3. Two experiments that decide the causal question:
+   - **Transplant A (offline, no interview):** feed the goal run's own transcript
+     (`examples/sample_session/interview.jsonl`, 11 Q/A ≈ 6 k chars) through `ingest_transcript`
+     (`analysis.py:195`) with the current model. ≥80 ids ⇒ input density and the harness dominated; ≈35 ids
+     ⇒ triage policy and orchestration are the bottleneck.
+   - **Transplant B (one live run, frozen harness):** rerun with the pinned corpus and nothing else changed,
+     then classify every claim as transcript-traceable, retrieved-chunk-traceable, or neither. ids up ≥2×
+     with traceable provenance ⇒ RAG hypothesis confirmed; only skeletons change ⇒ refuted.
+4. Full gates per PR: suite, ruff, format, mypy, `openspec validate --all --strict`.
+
+## 7. LangGraph
+
+Not part of this plan. None of the nine root causes is an orchestration defect; the measured orchestration
+pain is a 120 s schema-rung timeout and the two-round cap, neither of which a graph changes. The phases
+already return `PhaseResult`, so a later port stays mechanical re-wiring. Revisit when checkpointing or
+parallel branches are the requirement, and judge it on round-trips and telemetry, not prompt characters.
+
+## 8. Open decisions for the author
+
+1. **Where display ids are minted.** (a) at capture, per kind: stable through the run, gaps still possible
+   when rows are deduped; (b) at assembly, with cross-reference rewrite: guaranteed contiguity, ids can shift
+   between drafts; (c) frozen at summary approval before drafting: contiguous for captured requirements and
+   stable through drafting, but rows discovered during review receive ids after the freeze.
+2. **Embeddings now or BM25-only.** BM25 already returns the right PDFs on the probe; the baseline embedded
+   498 chunks locally. Cost is one offline batch of ~12 calls.
+3. **Transplant A and B before or after WP1–WP8.** First: may re-order the work and could show that most of
+   the gap is input, not machinery. Last: risks building retrieval that does not move the numbers.
+4. **Third-party PDFs in the repository.** Commit them (offline-capable, deterministic) or fetch at setup
+   (smaller repo, fails offline).
