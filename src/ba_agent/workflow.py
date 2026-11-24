@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Awaitable, Callable
-from typing import Literal
+from typing import Any, Literal
 
 from .context import known_facts_lines, render_summary_markdown
 from .events import Emitter, EventType, null_emitter
@@ -51,7 +51,16 @@ from .schemas import (
     utcnow,
 )
 from .services import Services, session_model
-from .spec import SECTION_BY_ID, LintFinding, assemble_spec, deterministic_gaps, lint_spec, section_title, spec_stats
+from .spec import (
+    SECTION_BY_ID,
+    LintFinding,
+    assemble_spec,
+    coverage_gap_lines,
+    deterministic_gaps,
+    lint_spec,
+    section_title,
+    spec_stats,
+)
 
 #: Floor on engine iterations inside one ``advance`` call. The real ceiling is derived from the
 #: configured budgets by :meth:`WorkflowEngine._step_budget` — a fixed number silently truncates a
@@ -483,7 +492,11 @@ class WorkflowEngine:
                 else:
                     still_open.append(subject.name)
 
-            gaps = deterministic_gaps(state, min_functional_requirements=self.config.review.min_functional_requirements)
+            gaps = deterministic_gaps(
+                state,
+                min_functional_requirements=self.config.review.min_functional_requirements,
+                **self._coverage_kwargs(),
+            )
             if still_open:
                 state.phase = Phase.INTERVIEW
             elif gaps:
@@ -653,6 +666,15 @@ class WorkflowEngine:
                 return
             next_subject.status = "pending"  # duplicate/budget guard rejected it; use the regular generator below
 
+    def _coverage_kwargs(self) -> dict[str, Any]:
+        """The coverage floors for the linter and the gap detector, from one place so they cannot drift.
+
+        `nfr_categories` is None until task 4.3 writes `corpus/nfr_categories.yaml`; the category count then uses the
+        `NFR_TOPICS` stand-in, and the finding names which universe it measured rather than pretending it is the
+        catalogue.
+        """
+        return {"coverage": self.config.coverage, "nfr_categories": None}
+
     async def _step_clarify(self, state: SessionState, emit: Emitter) -> None:
         cfg = self.config.interview
 
@@ -664,8 +686,24 @@ class WorkflowEngine:
 
         budget_left = state.gap_round < cfg.max_gap_rounds and len(state.questions) < cfg.max_total_questions
         code_gaps = deterministic_gaps(
-            state, min_functional_requirements=self.config.review.min_functional_requirements
+            state,
+            min_functional_requirements=self.config.review.min_functional_requirements,
+            **self._coverage_kwargs(),
         )
+        #: Task 3.3: a missed coverage floor goes into the open-questions register whether or not there is question
+        #  budget left to ask about it. Before this the shortfall was only ever a review finding, so the deliverable
+        #  listed nothing about it and the next reader had no record that anyone had noticed.
+        for text in coverage_gap_lines(state, **self._coverage_kwargs()):
+            if any(item.kind == "open_question" and item.body == text for item in state.ledger):
+                continue
+            state.ledger.append(
+                LedgerItem(
+                    id=state.mint_id("open_question"),
+                    kind="open_question",
+                    body=text,
+                    subject="coverage",
+                )
+            )
         if not budget_left:
             if code_gaps:
                 # The gaps can no longer be asked, so they have to be written down. Without this the
@@ -673,6 +711,8 @@ class WorkflowEngine:
                 for text in code_gaps:
                     if self._already_asked(state, text) is not None:
                         continue
+                    if any(item.kind == "open_question" and item.body == text for item in state.ledger):
+                        continue  # the coverage lines above already recorded this one
                     state.ledger.append(
                         LedgerItem(
                             id=state.mint_id("open_question"),
@@ -818,6 +858,7 @@ class WorkflowEngine:
             state,
             min_functional_requirements=cfg.min_functional_requirements,
             document=assemble_spec(state),
+            **self._coverage_kwargs(),
         )
         verdict = await review_role.critique(self.services, state, findings, emit=emit)
 

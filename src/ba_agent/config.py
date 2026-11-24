@@ -226,6 +226,26 @@ class ReviewConfig(BaseModel):
     require_acceptance_criteria: bool = True
 
 
+class CoverageConfig(BaseModel):
+    """What a finished register should hold, kept separate from the hard floors that block a run.
+
+    The phase-3 arms landed 5 functional / 2 non-functional / 2 metrics rows and no lint said how far short of the
+    reference deliverable that was (`docs/baseline/09` §2). These floors name the gap. They are configured numbers
+    rather than constants so a genuinely small project is not failed by the tool, and they warn by default because
+    `review.min_functional_requirements: 5` is the value that blocks (`design.md` decision 5): jumping straight to a
+    blocking 25 would make ordinary runs unusable. Set the floors to 0 to switch the reports off entirely.
+    """
+
+    min_functional: int = 25
+    min_non_functional: int = 12
+    #: Reporting (KPI-) rows the metrics section needs to have anything measurable in it.
+    min_metrics: int = 5
+    #: How many of the NFR categories the reference catalogue lists a run should touch.
+    min_nfr_categories: int = 8
+    #: False: a shortfall is a `warning` finding for the stakeholder. True: it is a sign-off `blocker`.
+    enforce_targets: bool = False
+
+
 class DiagramConfig(BaseModel):
     max_revision_rounds: int = 1
     max_diagrams: int = 3
@@ -313,6 +333,7 @@ class AppConfig(BaseModel):
     roles: dict[str, RoleParams] = Field(default_factory=_default_roles)
     interview: InterviewConfig = Field(default_factory=InterviewConfig)
     review: ReviewConfig = Field(default_factory=ReviewConfig)
+    coverage: CoverageConfig = Field(default_factory=CoverageConfig)
     diagram: DiagramConfig = Field(default_factory=DiagramConfig)
     knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)

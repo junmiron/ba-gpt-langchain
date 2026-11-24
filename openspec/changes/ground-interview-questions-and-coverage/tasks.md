@@ -130,18 +130,35 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
 
 ## 3. Coverage floors
 
-- [ ] 3.1 New `coverage:` config section — `min_functional: 25`, `min_non_functional: 12`, `min_metrics: 5`,
+- [x] 3.1 New `coverage:` config section — `min_functional: 25`, `min_non_functional: 12`, `min_metrics: 5`,
   `min_nfr_categories: 8`, `enforce_targets: false` — declared in `src/ba_agent/config.py`, written to `config.yaml`,
   and covered by the config-drift test.
   *Verify: the drift test passes, which means every new field is present in `config.yaml`.*
-- [ ] 3.2 New lint codes in `src/ba_agent/spec.py` alongside `too_few_requirements` (`spec.py:2763`): a shortfall per
+  → `CoverageConfig` (`config.py`) + the `coverage:` block in `config.yaml` with the reason written next to the
+  numbers. `test_config_audit.py` (drift and dead-fields) passes, which also proves every one of the five fields is
+  read somewhere: the linter, the gap detector and the severity switch each take them through
+  `WorkflowEngine._coverage_kwargs()`, so the two cannot drift apart.
+- [x] 3.2 New lint codes in `src/ba_agent/spec.py` alongside `too_few_requirements` (`spec.py:2763`): a shortfall per
   numbered kind, an NFR-category shortfall naming the uncovered categories, and an incomplete metric row naming the
   missing baseline/target/owner/cadence fields.
   *Verify: offline re-assembly of a saved state (`assemble_spec`) with a scratch ledger shows the new findings and the
   old findings unchanged; severity follows `enforce_targets` in both settings.*
-- [ ] 3.3 `deterministic_gaps` (`spec.py:3193`) gains the same floors so an unmet category becomes an OPEN item and a
+  → Five codes: `functional_shortfall`, `non_functional_shortfall`, `metrics_shortfall`, `nfr_category_shortfall`,
+  `metric_row_incomplete` (`spec.coverage_shortfalls`, `spec.nfr_category_census`, `spec.metric_row_gaps`). Counts come
+  from the ledger, never from rendered rows; the metric finding names the row and the columns left as TBD.
+  `tests/test_coverage_floors.py` covers both severities and asserts `too_few_requirements` still fires beside them.
+  **Deviation:** the category axis measures the `NFR_TOPICS` stand-in until 4.3 writes `corpus/nfr_categories.yaml`;
+  when a checklist is supplied it is used instead, and the finding says which universe it measured, so a stand-in
+  count is never mistaken for the catalogue's.
+- [x] 3.3 `deterministic_gaps` (`spec.py:3193`) gains the same floors so an unmet category becomes an OPEN item and a
   candidate question, not only a finding.
   *Verify: a unit test asserts a named uncovered category appears in both the gap list and the queued questions.*
+  → `spec.coverage_gap_lines()` produces the sentences; `deterministic_gaps` puts them **first** because the clarify
+  phase asks only `interview.max_gap_questions_per_round` per round and the shortfall was otherwise the first thing
+  truncated (caught by test, not by reading). `_step_clarify` also writes an `open_question` row per shortfall with
+  `subject="coverage"`, whether or not question budget is left, deduplicated by body so the two clarify rounds cannot
+  double-book it. `nfr_category_census` deliberately ignores `open_question` rows: writing down "availability,
+  performance, scalability are untouched" was making the next census read those categories as touched.
 - [ ] 3.4 Section-repair hint carries the uncovered category name through `extra_instructions` (`workflow.py:719`).
   *Verify: a test captures the hint string for a section whose register is missing a category.*
 

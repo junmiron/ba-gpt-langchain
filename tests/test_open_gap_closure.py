@@ -127,8 +127,9 @@ async def test_a_restatement_that_only_refines_an_existing_row_counts_as_landed(
 
     await engine.submit_answer(state, 1, answer="And they can attach the policy scan.", emit=_emit_none)
 
-    assert len(state.ledger) == 1, "the restatement must not duplicate the row"
-    assert len(state.ledger[0].acceptance) == 2
+    requirements = [item for item in state.ledger if item.kind == "requirement"]
+    assert len(requirements) == 1, "the restatement must not duplicate the requirement row"
+    assert len(requirements[0].acceptance) == 2
     assert state.subjects[0].status == "done", "an answer that refined a row is not an empty answer"
 
 

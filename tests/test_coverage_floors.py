@@ -1,0 +1,258 @@
+"""Task 3.1-3.3: the coverage floors are a number, a finding, and a question.
+
+Phase 3 measured a run that shipped 5 functional / 2 non-functional / 2 metrics rows against a reference
+deliverable holding 66 functional requirements, and no lint said anything about the distance — `too_few_requirements`
+fires at 5, so the run looked fine (`docs/baseline/09` §2). These tests pin the three parts the fix needs:
+
+* the `coverage:` section exists, is in `config.yaml` (the drift test), and its numbers are the ones the plan chose;
+* a shortfall per numbered kind, per NFR category, and per incomplete metric row is *named*, at a severity that
+  follows `enforce_targets`, without disturbing the findings that already existed;
+* the same numbers reach the interview as gaps and the open-questions register, not only the review report.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from ba_agent.config import AppConfig, CoverageConfig
+from ba_agent.models import StructuredResult
+from ba_agent.schemas import (
+    LedgerItem,
+    QuestionState,
+    RequirementCategory,
+    SubjectState,
+    utcnow,
+)
+from ba_agent.spec import (
+    NFR_TOPICS,
+    assemble_spec,
+    coverage_counts,
+    coverage_gap_lines,
+    deterministic_gaps,
+    lint_spec,
+    metric_row_gaps,
+    nfr_category_census,
+)
+from ba_agent.workflow import WorkflowEngine
+from conftest import FakeGateway
+
+BRIEF = "We need a portal for insurance brokers to submit and track claims. Today everything is email."
+
+#: The reference catalogue's numbered categories (task 4.3 will generate this file from the pinned corpus).
+CHECKLIST = [
+    "Security",
+    "Availability",
+    "Performance",
+    "Usability",
+    "Scalability",
+    "Auditability",
+    "Compliance",
+    "Maintainability",
+    "Portability",
+]
+
+
+class _NoGapModelGateway(FakeGateway):
+    """The gap-analysis call is unavailable: the deterministic checker's own gaps become the questions."""
+
+    async def structured(self, schema, *, system_prompt="", user_prompt="", role="", step="", **kwargs):
+        if step == "gap_analysis":
+            return StructuredResult(
+                parsed=None, raw_text="", method="failed", attempts=3, degraded=True, error="no gap analysis"
+            )
+        return await super().structured(
+            schema, system_prompt=system_prompt, user_prompt=user_prompt, role=role, step=step, **kwargs
+        )
+
+
+def _requirement(state, category: RequirementCategory, n: int, *, acceptance: list[str] | None = None) -> None:
+    state.ledger.append(
+        LedgerItem(
+            id=state.new_requirement_id(category),
+            kind="requirement",
+            title=f"{category.value.replace('_', '-')} requirement {n}",
+            body=f"System shall do thing {n}.",
+            category=category,
+            acceptance=acceptance or [],
+            subject="Scope In/Out",
+            source_q=1,
+        )
+    )
+
+
+def _state(services, *, functional: int = 0, non_functional: int = 0, reporting: int = 0, topics: str = ""):
+    state = services.store.create_session(brief=BRIEF)
+    state.title = "Claims portal"
+    for index in range(functional):
+        _requirement(state, RequirementCategory.FUNCTIONAL, index + 1)
+    for index in range(non_functional):
+        _requirement(state, RequirementCategory.NON_FUNCTIONAL, index + 1)
+    for index in range(reporting):
+        _requirement(state, RequirementCategory.REPORTING, index + 1)
+    if topics:
+        state.ledger.append(
+            LedgerItem(
+                id=state.mint_id("fact"), kind="fact", body=topics, subject="Non-Functional Requirements", source_q=1
+            )
+        )
+    state.subjects = [SubjectState(name="Scope In/Out", priority="high", status="done", asked=1)]
+    return state
+
+
+def test_the_coverage_floors_are_the_numbers_the_plan_chose():
+    cov = AppConfig().coverage
+    assert (cov.min_functional, cov.min_non_functional, cov.min_metrics) == (25, 12, 5)
+    assert cov.min_nfr_categories == 8
+    assert cov.enforce_targets is False, "targets warn by default; blocking them is a separate decision"
+
+
+@pytest.mark.parametrize("enforce", [False, True])
+def test_a_thin_register_names_every_shortfall_and_the_severity_follows_the_knob(services, enforce):
+    state = _state(services, functional=5, non_functional=2, reporting=2)
+    cov = CoverageConfig(enforce_targets=enforce)
+    findings = {f.code: f for f in lint_spec(state, coverage=cov)}
+
+    assert {"functional_shortfall", "non_functional_shortfall", "metrics_shortfall"} <= set(findings), findings
+    assert "Only" not in findings["functional_shortfall"].message  # the target finding is not the hard-floor one
+    assert "captured 5, target is 25 — 20 short" in findings["functional_shortfall"].message
+    assert findings["metrics_shortfall"].message == (
+        "Coverage target: reporting (KPI) requirements captured 2, target is 5 — 3 short."
+    )
+    expected = "blocker" if enforce else "warning"
+    assert {f.severity for f in findings.values() if f.code.endswith("_shortfall")} == {expected}
+    assert all(f.kind == "user" for f in findings.values() if f.code.endswith("_shortfall"))
+
+
+def test_the_old_findings_still_fire_alongside_the_new_ones(services):
+    state = _state(services, functional=1)
+    codes = {f.code for f in lint_spec(state, min_functional_requirements=5, coverage=CoverageConfig())}
+    assert "too_few_requirements" in codes, "the hard floor must not be replaced by the target finding"
+    assert "functional_shortfall" in codes
+
+
+def test_a_register_that_meets_a_floor_is_silent_about_it(services):
+    state = _state(services, functional=30, non_functional=12, reporting=5)
+    cov = CoverageConfig(min_nfr_categories=0)  # category axis tested separately
+    codes = {f.code for f in lint_spec(state, coverage=cov)}
+    assert not {c for c in codes if c.endswith("_shortfall")}, codes
+    assert coverage_counts(state) == {"functional": 30, "non_functional": 12, "metrics": 5}
+
+
+def test_zero_floors_switch_the_report_off(services):
+    state = _state(services, functional=0)
+    codes = {f.code for f in lint_spec(state, coverage=CoverageConfig(min_functional=0))}
+    assert "functional_shortfall" not in codes
+
+
+def test_the_category_shortfall_names_the_categories_it_measured(services):
+    state = _state(
+        services, functional=30, non_functional=12, reporting=5, topics="roles must be authenticated and audited"
+    )
+    touched, untouched = nfr_category_census(state, checklist=CHECKLIST)
+    assert len(untouched) > 0 and len(touched) + len(untouched) == len(CHECKLIST)
+    findings = {f.code: f for f in lint_spec(state, coverage=CoverageConfig(), nfr_categories=CHECKLIST)}
+    assert "nfr_category_shortfall" in findings
+    message = findings["nfr_category_shortfall"].message
+    assert "the pinned NFR catalogue's categories" in message
+    for category in untouched[:3]:
+        assert category in message, (category, message)
+
+
+def test_without_a_checklist_the_finding_says_it_used_the_stand_in(services):
+    state = _state(services, functional=30, non_functional=12, reporting=5)
+    findings = {f.code: f for f in lint_spec(state, coverage=CoverageConfig())}
+    assert "nfr_category_shortfall" in findings
+    assert "the quality-attribute topics we track" in findings["nfr_category_shortfall"].message
+    _, untouched = nfr_category_census(state)
+    assert set(untouched) <= set(NFR_TOPICS), untouched
+    assert untouched, "a register with no quality-attribute rows must not read as fully covered"
+
+
+def test_an_incomplete_metric_row_is_named_with_its_missing_fields(services):
+    state = _state(services, functional=30, non_functional=12, reporting=2)
+    doc = assemble_spec(state)
+    gaps = dict(metric_row_gaps(doc))
+    assert gaps, "two register metrics with nothing filled in must not read as complete"
+    label, missing = next(iter(gaps.items()))
+    assert label.startswith("KPI-")
+    assert {"baseline", "owner", "cadence"} <= set(missing), missing
+    findings = {f.code: f for f in lint_spec(state, coverage=CoverageConfig())}
+    assert "metric_row_incomplete" in findings
+    assert "KPI-" in findings["metric_row_incomplete"].message
+
+
+def test_a_filled_metric_row_is_not_flagged(services):
+    state = _state(services, functional=30, non_functional=12, reporting=1)
+    metric = "Claims per day handled automatically"
+    reporting_row = next(i for i in state.ledger if i.category == RequirementCategory.REPORTING)
+    reporting_row.title = metric  # the drafted table merges into the register row by metric name
+    state.sections["kpis"] = (
+        "### Metrics\n\n| Metric | Baseline | Target | How measured | Owner | Cadence |\n"
+        "|---|---|---|---|---|---|\n"
+        f"| {metric} | 12% | 60% | monthly report count | Ops lead | Monthly |\n"
+    )
+    doc = assemble_spec(state)
+    flagged = dict(metric_row_gaps(doc))
+    assert metric not in flagged, flagged
+    assert all(set(missing) != {"baseline", "target", "owner", "cadence"} for missing in flagged.values()), flagged
+
+
+@pytest.mark.asyncio
+async def test_an_unmet_category_becomes_a_gap_a_question_and_an_open_item(services):
+    """Task 3.3's contract: the shortfall is not only a review finding."""
+    from ba_agent.schemas import Phase
+
+    engine = WorkflowEngine(services)
+    state = _state(services, functional=30, non_functional=12, reporting=5, topics="authentication and audit logging")
+    services.config.coverage.min_nfr_categories = 8
+    services.config.interview.max_gap_questions_per_round = 5
+    state.questions = [
+        QuestionState(
+            id=1, subject="Scope In/Out", text="What is in scope?", answer="Intake.", emitted=True, asked_at=utcnow()
+        )
+    ]
+
+    gaps = deterministic_gaps(state, min_functional_requirements=5, **engine._coverage_kwargs())
+    assert coverage_gap_lines(state, **engine._coverage_kwargs()), gaps
+    assert any("categories still untouched" in line for line in gaps), gaps
+
+    # The gap model is unavailable, so the deterministic checker's own wording reaches the stakeholder.
+    services.gateway = _NoGapModelGateway()
+    engine = WorkflowEngine(services)
+    events: list[tuple[str, dict]] = []
+
+    async def emit(event_type, payload=None):
+        events.append((event_type, payload or {}))
+
+    state.phase = Phase.CLARIFY
+    await engine._step_clarify(state, emit=emit)
+
+    asked = [q for q in state.questions if q.purpose == "gap"]
+    assert asked, "no clarification question was queued for the uncovered categories"
+    assert any("categories still untouched" in (q.text or "") for q in asked), [q.text for q in asked]
+    open_rows = [item for item in state.ledger if item.kind == "open_question" and item.subject == "coverage"]
+    assert open_rows, [item.kind for item in state.ledger]
+    assert any("categories still untouched" in row.body for row in open_rows)
+
+
+@pytest.mark.asyncio
+async def test_the_open_item_is_not_written_twice(services):
+    from ba_agent.schemas import Phase
+
+    engine = WorkflowEngine(services)
+    state = _state(services, functional=30, non_functional=12, reporting=5, topics="authentication and audit logging")
+
+    async def emit(*_args, **_kwargs) -> None:
+        return None
+
+    state.phase = Phase.CLARIFY
+    state.gap_round = 0
+    await engine._step_clarify(state, emit=emit)
+    first = [row.body for row in state.ledger if row.kind == "open_question" and row.subject == "coverage"]
+
+    state.phase = Phase.CLARIFY
+    state.gap_round = 1
+    await engine._step_clarify(state, emit=emit)
+    second = [row.body for row in state.ledger if row.kind == "open_question" and row.subject == "coverage"]
+
+    assert first and first == second, (first, second)

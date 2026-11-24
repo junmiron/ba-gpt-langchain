@@ -54,6 +54,13 @@ so a new value would silently re-open loops everywhere `closed` is read. The loo
 `interview.max_total_questions: 40`, not by the per-subject budget. Gap rounds are separately budgeted today by
 `interview.max_gap_rounds: 2` and `interview.max_gap_questions_per_round: 3`; those are the knobs task 2.3 raises.
 
+> Implemented (2026-11-25, task 4.1). "Nothing new landed" is measured as an unchanged **ledger footprint** — row count
+> plus total acceptance criteria — rather than `len(state.ledger)` alone. `merge_triage` folds a restatement into the
+> row it repeats (`LedgerItem.absorb`), which adds a criterion and no row, so a rows-only rule would have called a
+> genuine refinement an empty answer and pressed the stakeholder again for something they had just improved. The
+> budget-exhausted case closes the subject but keeps the marker, which the plan left unspecified; without it the loop
+> re-asks a subject past its per-subject cap.
+
 **5. Coverage floors are configured numbers; enforcement is a separate knob.** New `coverage:` section:
 `min_functional: 25`, `min_non_functional: 12`, `min_metrics: 5`, `min_nfr_categories: 8`,
 `enforce_targets: false`. Chosen over hard-coding the design's numbers so a small real project is not failed by the
@@ -61,6 +68,13 @@ tool, and over "always blocking" because the phase-1 blocker `too_few_requiremen
 a blocking 25 in one step would make ordinary runs unusable. With `enforce_targets: false` a shortfall is a
 `severity="warning", audience="user"` finding; with it on the same finding is a `blocker`, which `workflow.py:792-893`
 either asks of the stakeholder or lists in the deliverable as unresolved. Revert path: raise every floor to 0.
+
+> Implemented (2026-11-25, tasks 3.1-3.3). Two things the plan did not anticipate. **(a)** `deterministic_gaps` has to
+> return the coverage lines *first*: the clarify phase keeps only `interview.max_gap_questions_per_round` gaps per
+> round, and appended-at-the-end shortfalls were the first thing truncated — the floors existed and were still never
+> asked. **(b)** `nfr_category_census` excludes `open_question` rows from the text it measures. Writing the shortfall
+> into the open-questions register ("availability, performance, scalability are untouched") made the next round's
+> census read those very categories as touched: a recorded gap had manufactured coverage.
 
 **6. The category checklist is generated, and the generator refuses a short answer.** `scripts/nfr_categories.py`
 extracts the numbered categories from the pinned NFR catalogue PDF text already in `corpus/pdf/` and writes

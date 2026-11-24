@@ -12,10 +12,10 @@ Two deliberate choices:
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, Protocol, TypedDict
 
 from .sanitize import ensure_table_separators, table_headers_without_separator
 from .schemas import OPEN_GAP_MARKER, LedgerItem, Phase, SessionState, question_is_duplicate
@@ -2704,6 +2704,145 @@ _TBD_RE = re.compile(r"(?<![A-Za-z0-9])TBD(?![A-Za-z0-9])", re.I)
 #: Uncovered-topic count at which both the linter and the gap detector report a missing quality attribute group.
 NFR_UNCOVERED_THRESHOLD = 3
 
+#: What a metrics row must state before it can be chased at sign-off. The reference deliverable carries these as
+#: columns in section 10; a row that leaves one as TBD records an intention, not a measure.
+_METRIC_ROW_FIELDS = ("baseline", "target", "owner", "cadence")
+
+#: The three numbered registers the coverage floors count rows in.
+_COVERAGE_LABELS = {
+    "functional": "functional requirements",
+    "non_functional": "non-functional requirements",
+    "metrics": "reporting (KPI) requirements",
+}
+_COVERAGE_SECTIONS = {
+    "functional": "functional_requirements",
+    "non_functional": "non_functional_requirements",
+    "metrics": "kpis",
+}
+
+
+class CoverageFloors(Protocol):
+    """The `coverage:` section of config.yaml, read structurally — `spec.py` does not import `config.py`."""
+
+    min_functional: int
+    min_non_functional: int
+    min_metrics: int
+    min_nfr_categories: int
+    enforce_targets: bool
+
+
+def coverage_counts(state: SessionState) -> dict[str, int]:
+    """Rows per numbered register. Counted from the ledger, never from rendered table rows."""
+    requirements = state.requirements()
+
+    def _of(category: str) -> int:
+        return sum(1 for r in requirements if r.category and r.category.value == category)
+
+    return {"functional": _of("functional"), "non_functional": _of("non_functional"), "metrics": _of("reporting")}
+
+
+def coverage_shortfalls(state: SessionState, *, coverage: CoverageFloors | None) -> dict[str, tuple[int, int]]:
+    """kind → (captured, floor) for every coverage floor the register misses.
+
+    A floor of 0 switches that kind off, which is the revert path `design.md` decision 5 records; `coverage=None`
+    means the caller has no opinion to report.
+    """
+    if coverage is None:
+        return {}
+    floors = {
+        "functional": int(coverage.min_functional),
+        "non_functional": int(coverage.min_non_functional),
+        "metrics": int(coverage.min_metrics),
+    }
+    counts = coverage_counts(state)
+    return {kind: (counts[kind], floor) for kind, floor in floors.items() if floor > 0 and counts[kind] < floor}
+
+
+def nfr_category_census(state: SessionState, *, checklist: Sequence[str] | None = None) -> tuple[list[str], list[str]]:
+    """(touched, untouched) quality-attribute categories, judged against the ledger text.
+
+    `checklist` is the numbered category list task 4.3 generates from the pinned NFR catalogue. While that file does
+    not exist the universe is `NFR_TOPICS` — the topic groups the linter has used since phase 1 — and a supplied
+    category counts as touched when its own name appears in the ledger, or when it is one of the topic keys and its
+    needles match. The stand-in is stated where the count is reported, so it never reads as the catalogue itself.
+    """
+    text = " ".join(
+        f"{item.title} {item.body} {item.impact}" for item in state.ledger if item.kind != "open_question"
+    ).lower()
+    # Open-question rows are excluded on purpose: recording "availability, performance, scalability are untouched"
+    # in the open-questions register would otherwise make the next census read those categories as touched.
+    if checklist:
+        universe = [str(category) for category in checklist]
+        touched = [
+            category
+            for category in universe
+            if _mentions(text, category.lower())
+            or (category in NFR_TOPICS and any(_mentions(text, needle) for needle in NFR_TOPICS[category]))
+        ]
+    else:
+        universe = sorted(NFR_TOPICS)
+        touched = sorted(nfr_topics_mentioned(text))
+    return touched, [category for category in universe if category not in touched]
+
+
+def metric_row_gaps(document: str) -> list[tuple[str, list[str]]]:
+    """(row label, missing fields) for every section-10 metrics row that leaves a required column empty or TBD.
+
+    This reads the table the reader gets rather than the ledger behind it on purpose: a drafted row that did state a
+    baseline is credited, and a register row the assembler could not fill is reported.
+    """
+    section10 = re.search(r"^## 10\..*?(?=^## |\Z)", document, re.M | re.S)
+    if not section10:
+        return []
+    gaps: list[tuple[str, list[str]]] = []
+    for header, rows in _all_table_cells(section10.group(0)):
+        columns = {
+            field: index
+            for field in _METRIC_ROW_FIELDS
+            for index, cell in enumerate(header)
+            if _mentions(cell.lower(), field)
+        }
+        if len(columns) < 2:
+            continue  # not a metrics table
+        for cells in rows:
+            missing = [
+                field
+                for field, index in sorted(columns.items(), key=lambda item: item[1])
+                if index >= len(cells) or not (cells[index] or "").strip() or cells[index].strip() == TBD
+            ]
+            if not missing:
+                continue
+            row_id = next((token for token in re.findall(r"\b[A-Z]{2,5}-\d+\b", " ".join(cells))), "")
+            label = row_id or next(
+                (cell.strip() for cell in cells if cell.strip() and cell.strip() != TBD), "an unnamed metric"
+            )
+            gaps.append((label, missing))
+    return gaps
+
+
+def coverage_gap_lines(
+    state: SessionState, *, coverage: CoverageFloors | None, nfr_categories: Sequence[str] | None = None
+) -> list[str]:
+    """The coverage floors phrased as things to ask the stakeholder about (task 3.3).
+
+    Same numbers as the linter's findings, deliberately: `deterministic_gaps` and `lint_spec` have disagreed about
+    what counts as enough before, and the interview then stopped asking about a shortfall the review still reported.
+    """
+    lines = [
+        f"We captured {have} {label}; the target is {floor}. Which {label} are still missing?"
+        for kind, (have, floor) in sorted(coverage_shortfalls(state, coverage=coverage).items())
+        for label in (_COVERAGE_LABELS[kind],)
+    ]
+    if coverage is not None and int(coverage.min_nfr_categories) > 0:
+        touched, untouched = nfr_category_census(state, checklist=nfr_categories)
+        if len(touched) < int(coverage.min_nfr_categories):
+            named = ", ".join(untouched) or "(no category left on the checklist to name)"
+            lines.append(
+                f"Quality-attribute categories still untouched: {named} — the target is "
+                f"{coverage.min_nfr_categories} categories and the ledger touches {len(touched)}."
+            )
+    return lines
+
 
 def _narrative_of_document(doc: str) -> str:
     """The assembled document minus the static registers, for traceability.
@@ -2723,8 +2862,20 @@ def _narrative_of_document(doc: str) -> str:
     return "\n".join(kept)
 
 
-def lint_spec(state: SessionState, *, min_functional_requirements: int = 5, document: str = "") -> list[LintFinding]:
+def lint_spec(
+    state: SessionState,
+    *,
+    min_functional_requirements: int = 5,
+    document: str = "",
+    coverage: CoverageFloors | None = None,
+    nfr_categories: Sequence[str] | None = None,
+) -> list[LintFinding]:
     """Judge a session. `document` names the text to measure; empty means the session's shipped document.
+
+    `coverage` is the `coverage:` config section: without it the hard floors are judged and the targets are not, so
+    a caller that has the section must pass it — the shortfall findings and the interview's gap questions then agree.
+    `nfr_categories` is the category checklist (`corpus/nfr_categories.yaml`, task 4.3); empty means the
+    `NFR_TOPICS` stand-in and the finding says so.
 
     Passing a freshly assembled document matters during review: the review round appends ledger rows of its own,
     while `state.spec_markdown` was assembled in the draft phase, so measuring the stored text reports rows the
@@ -2968,6 +3119,73 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5, docu
                 )
                 break
 
+    # Coverage targets (task 3.2). `too_few_requirements` above is the hard floor that blocks a run; these say how
+    # far the register still is from the reference deliverable, and the severity follows `coverage.enforce_targets`
+    # (`design.md` decision 5) so a small real project is told about the gap without being failed by it.
+    target_severity: Literal["blocker", "warning"] = (
+        "blocker" if (coverage is not None and coverage.enforce_targets) else "warning"
+    )
+    for kind, (have, floor) in sorted(coverage_shortfalls(state, coverage=coverage).items()):
+        label = _COVERAGE_LABELS[kind]
+        findings.append(
+            LintFinding(
+                f"{kind}_shortfall",
+                f"Coverage target: {label} captured {have}, target is {floor} — {floor - have} short.",
+                target_severity,
+                "user",
+                _COVERAGE_SECTIONS[kind],
+                question_for_user=(
+                    f"We only have {have} {label}. What else should be on the list? "
+                    "Name the ones we have missed and I will write them up."
+                ),
+            )
+        )
+
+    if coverage is not None and int(coverage.min_nfr_categories) > 0:
+        touched, untouched = nfr_category_census(state, checklist=nfr_categories)
+        if len(touched) < int(coverage.min_nfr_categories):
+            universe = (
+                "the pinned NFR catalogue's categories" if nfr_categories else "the quality-attribute topics we track"
+            )
+            named = (
+                ", ".join(untouched)
+                if untouched
+                else "(every listed category matched — the target counts more categories than the checklist holds)"
+            )
+            findings.append(
+                LintFinding(
+                    "nfr_category_shortfall",
+                    f"Only {len(touched)} of the {int(coverage.min_nfr_categories)} quality-attribute categories the "
+                    f"coverage target expects are addressed in {universe}. Untouched: {named} — judged against the "
+                    "ledger text, not the document.",
+                    target_severity,
+                    "user",
+                    "non_functional_requirements",
+                    question_for_user=(
+                        f"Which of these quality attributes matter for this system: {', '.join(untouched[:6])}? "
+                        "For each one, tell me the requirement and how we would know it is met."
+                    ),
+                )
+            )
+
+    #: A metric row the reader cannot chase: no baseline, no target, no owner, no cadence. Named per row because a
+    #: count would send the stakeholder hunting through section 10 for the row that is thin.
+    for label, missing in metric_row_gaps(doc):
+        findings.append(
+            LintFinding(
+                "metric_row_incomplete",
+                f"Metric '{label}' leaves {' / '.join(missing)} unstated — without those the number cannot be "
+                "verified at sign-off.",
+                target_severity,
+                "user",
+                "kpis",
+                question_for_user=(
+                    f"For the metric '{label}': what is the current baseline, the target, who owns it, and how often "
+                    "is it reported?"
+                ),
+            )
+        )
+
     #: Section 3's subsections name capabilities, never another section's title, and the assembler enforces that
     #: itself — so this warning is about the draft it had to repair. It tells the BA the writer labelled
     #: requirements by interview topic, which is worth knowing even though the document came out right.
@@ -3190,11 +3408,19 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5, docu
     return findings
 
 
-def deterministic_gaps(state: SessionState, *, min_functional_requirements: int = 5) -> list[str]:
+def deterministic_gaps(
+    state: SessionState,
+    *,
+    min_functional_requirements: int = 5,
+    coverage: CoverageFloors | None = None,
+    nfr_categories: Sequence[str] | None = None,
+) -> list[str]:
     """Findings that need stakeholder input — feeds the clarify phase (no model needed to detect them).
 
     ``min_functional_requirements`` must be the same ``config.review.min_functional_requirements`` that
     :func:`lint_spec` uses, otherwise the interview and the linter disagree about how many requirements is enough.
+    ``coverage`` (task 3.3) adds the target floors on top of that hard floor, so an unmet category reaches the
+    stakeholder as a question rather than only as a review finding.
     """
     gaps: list[str] = []
     requirements = state.requirements()
@@ -3217,6 +3443,11 @@ def deterministic_gaps(state: SessionState, *, min_functional_requirements: int 
     missing_topics = sorted(set(NFR_TOPICS) - nfr_topics_mentioned(text))
     if len(missing_topics) >= NFR_UNCOVERED_THRESHOLD:
         gaps.append("These quality attributes are untouched: " + ", ".join(missing_topics) + ".")
+
+    # The coverage floors, in the same words the linter reports them (task 3.3). They go first: the clarify phase
+    # only asks `interview.max_gap_questions_per_round` of these per round, and a quantified target shortfall
+    # ("we have 5 of 25") is the one worth spending a question on.
+    gaps = coverage_gap_lines(state, coverage=coverage, nfr_categories=nfr_categories) + gaps
 
     return gaps
 
