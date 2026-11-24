@@ -219,6 +219,22 @@ TBD = "TBD"
 #: printed it five times in the traceability matrix, where the reviewer is being asked to sign the row off.
 MISSING_ACCEPTANCE = f"{TBD} — no acceptance criteria captured for this row"
 
+#: Sections the assembler can rebuild from the ledger with no drafted prose at all. Flagging every undrafted
+#: section would drown the reviewer; these are the ones where a reader cannot tell generated rows from
+#: authored ones, so they are the ones that must carry the label.
+#: The kinds the deliverable asks a reader to accept as fact. Each one must name its origin, because an
+#: unsourced claim in a specification is a commitment nobody agreed to.
+_CLAIM_KINDS = ("constraint", "assumption", "decision", "risk")
+
+_AUTO_FILLABLE_SECTIONS = (
+    "process_flow",
+    "user_stories",
+    "functional_requirements",
+    "non_functional_requirements",
+    "integrations",
+    "kpis",
+)
+
 
 def cover_fields(state: SessionState, version: str | None = None) -> list[tuple[str, str]]:
     """The title-page metadata as an ordered label/value list — one source for Markdown, HTML and PDF.
@@ -1217,7 +1233,12 @@ def _ledger_bullets(items: list[LedgerItem]) -> str:
 
 
 def _source_label(item: LedgerItem) -> str:
-    return f"Q{item.source_q}" if item.source_q else ("brief" if item.subject == "brief" else TBD)
+    base = f"Q{item.source_q}" if item.source_q else ("brief" if item.subject == "brief" else TBD)
+    if item.provenance == "standard":
+        return f"{base} — standard practice, not stakeholder-stated"
+    if item.provenance == "confirmed":
+        return f"{base} — agent-proposed, stakeholder confirmed"
+    return base
 
 
 def _constraints_block(state: SessionState) -> str:
@@ -1706,25 +1727,6 @@ def _drafted_metric_rows(text: str) -> list[dict[str, str]]:
     return list(unique.values())
 
 
-def _unused_metric_ids(state: SessionState, count: int) -> list[str]:
-    """Metric ids continuing the register's numbering, for rows only the section-10 draft asserts.
-
-    The document needs an id per metric row; the ledger does not have one because no interview answer captured
-    the metric. The row is labelled and the gap is named, so the id is a placeholder the reviewer can chase, not
-    a claim that the metric was agreed.
-    """
-    taken = {item.id for item in state.ledger}
-    used = {int(match.group(1)) for item_id in taken if (match := re.match(r"^(?:KPI|REP)-(\d+)$", item_id or ""))}
-    found: list[str] = []
-    number = 0
-    while len(found) < count:
-        number += 1
-        candidate = f"KPI-{number:03d}"
-        if candidate not in taken and number not in used:
-            found.append(candidate)
-    return found
-
-
 def _kpi_table(rows: list[dict[str, str]]) -> str:
     lines = ["| " + " | ".join(_KPI_COLUMNS) + " |", "|" + "---|" * len(_KPI_COLUMNS)]
     for row in rows:
@@ -1771,9 +1773,13 @@ def _kpi_fills(state: SessionState, drafted_core: str = "") -> dict[str, str]:
     uncaptured: list[str] = []
     rest = [row for row in drafted if id(row) not in consumed]
     if rest:
-        for row, metric_id in zip(rest, _unused_metric_ids(state, len(rest)), strict=True):
-            row["ID"] = metric_id
-            uncaptured.append(metric_id)
+        # A drafted metric row that cites no register row keeps its content but does NOT get an identifier.
+        # Inventing ``KPI-001…KPI-009`` here did two things wrong: it consumed numbers from the reporting
+        # register that no captured row owned, and it presented a model's wish list in the same shape as a
+        # stakeholder commitment. The row stays visible with its gap named, which is what the reviewer chases.
+        for row in rest:
+            row["ID"] = "(drafted only)"
+            uncaptured.append(row.get("Metric", "") or "(unnamed metric)")
             merged.append(row)
 
     if not merged:
@@ -1786,7 +1792,8 @@ def _kpi_fills(state: SessionState, drafted_core: str = "") -> dict[str, str]:
         if uncaptured:
             core += (
                 f"\n\n_{TBD}: {', '.join(uncaptured)} appear only in the section-10 draft — no interview answer "
-                "captured them, so each must become a metrics-register row before sign-off._"
+                "captured them, so each must become a metrics-register row before sign-off. They are listed "
+                "without identifiers on purpose._"
             )
 
     groups: dict[str, list[str]] = {}
@@ -2915,23 +2922,26 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5, docu
             )
         )
 
-    #: A metric the section-10 draft asserted but no interview answer captured still gets an id so the table reads
-    #: and the cadence can group it — the linter has to say that id is a placeholder, not an agreed metric.
+    #: A metric the section-10 draft asserted but no interview answer captured is kept in the table without an
+    #: identifier (inventing one read as a commitment and consumed register numbers). The linter still has to say
+    #: which rows are placeholders, so it reads the marker the generator writes.
     register_ids = {item.id for item in requirements if item.category and item.category.value == "reporting"}
     section10 = re.search(r"^## 10\..*?(?=^## |\Z)", doc, re.M | re.S)
-    placeholder = sorted(
+    section10_text = section10.group(0) if section10 else ""
+    placeholder = sorted({found for found in re.findall(r"\bKPI-\d+\b", section10_text) if found not in register_ids})
+    drafted_only = sorted(
         {
-            found
-            for found in re.findall(r"\bKPI-\d+\b", section10.group(0) if section10 else "")
-            if found not in register_ids
+            (match.group(1) or "").strip()
+            for match in re.finditer(r"\|\s*\(drafted only\)\s*\|\s*([^|\n]{1,120})\|", section10_text)
         }
     )
-    if placeholder:
+    if placeholder or drafted_only:
+        named = ", ".join(filter(None, [", ".join(drafted_only), *placeholder]))
         findings.append(
             LintFinding(
                 "kpi_rows_uncaptured",
-                f"Section 10 lists {', '.join(placeholder)} with no interview-captured reporting requirement "
-                "behind them — the metric came from the draft and must be confirmed before sign-off.",
+                f"Section 10 lists {named} with no interview-captured reporting requirement behind "
+                "them — the metric came from the draft and must be confirmed before sign-off.",
                 "warning",
                 "user",
                 "kpis",
@@ -3031,6 +3041,152 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5, docu
             LintFinding("too_many_tbd", f"{tbd_count} 'TBD' placeholders remain in the document.", "warning", "user")
         )
 
+    # --- identifier integrity (design WP4): one owner, one grammar, nothing invented by drafting ---
+    owned_ids = {item.id for item in state.ledger}
+    _INVENTED_SHAPE = re.compile(r"\b(?:FR|NFR|INT|DAT|KPI|REP|REQ)-\d{1,3}\b")
+    invented: list[str] = []
+    invented_section = ""
+    for section in SPEC_TEMPLATE:
+        drafted = state.sections.get(section.id) or ""
+        for match in _INVENTED_SHAPE.finditer(drafted):
+            if match.group(0) not in owned_ids:
+                invented.append(f"{match.group(0)} ({section.id})")
+                invented_section = invented_section or section.id
+    if invented:
+        findings.append(
+            LintFinding(
+                "drafted_identifiers_invented",
+                f"Drafted prose carries {len(invented)} identifier(s) no ledger row owns: "
+                f"{', '.join(invented[:10])}. Assembly keeps the ledger-owned id.",
+                "blocker",
+                "internal",
+                invented_section,
+            )
+        )
+
+    # A row filed in the wrong register is the other half of the numbering complaint: run #9's section 4
+    # (Non-Functional Requirements) carried 8 of 16 rows with `FR-`/`INT-` ids. Those ids are owned by ledger rows,
+    # so the check above cannot see them — the row is real, the filing is wrong.
+    expected_prefix = {
+        "functional_requirements": "FR",
+        "non_functional_requirements": "NFR",
+        "integrations": "INT",
+        "kpis": "KPI",
+    }
+    misplaced: list[str] = []
+    for section_id, want in expected_prefix.items():
+        body = resolved_section_body(state, section_id)
+        for _header, rows in _all_table_cells(body):
+            for row in rows:
+                if not row:
+                    continue
+                first = row[0].strip()
+                found = re.fullmatch(r"([A-Z]+)-(\d{1,3})", first)
+                if (
+                    found
+                    and found.group(1) != want
+                    and found.group(1)
+                    in {
+                        "FR",
+                        "NFR",
+                        "INT",
+                        "DAT",
+                        "KPI",
+                        "REP",
+                    }
+                ):
+                    misplaced.append(f"{first} ({section_id})")
+    if misplaced:
+        findings.append(
+            LintFinding(
+                "identifier_section_mismatch",
+                f"{len(misplaced)} register row(s) filed in the wrong section: {', '.join(misplaced[:10])}. "
+                "Move the row to its own register or re-capture it under the right kind.",
+                "blocker",
+                "internal",
+                next((sid for sid in expected_prefix if f"({sid})" in ", ".join(misplaced)), "kpis"),
+            )
+        )
+
+    # A hole *between* the numbers of one register is the signature of a second minting site: run #9 shared
+    # one sequence across kinds, so the functional register reached FR-032 while holding 16 rows.
+    numbered: dict[str, set[int]] = {}
+    for item in state.ledger:
+        row_id = re.fullmatch(r"([A-Z]+)-(\d{3})", item.id or "")
+        if row_id and row_id.group(1) in {"FR", "NFR", "INT", "DAT", "KPI"}:
+            numbered.setdefault(row_id.group(1), set()).add(int(row_id.group(2)))
+    for prefix, numbers in sorted(numbered.items()):
+        if len(numbers) < 2:
+            continue
+        holes = sorted(set(range(min(numbers), max(numbers) + 1)) - numbers)
+        if holes:
+            findings.append(
+                LintFinding(
+                    "register_identifiers_gapped",
+                    f"{prefix} register skips {len(holes)} number(s) between {prefix}-{min(numbers):03d} and "
+                    f"{prefix}-{max(numbers):03d} (first: {prefix}-{holes[0]:03d}); identifiers should come from "
+                    "one counter per kind.",
+                    "warning",
+                    "internal",
+                )
+            )
+
+    # A section the writer left empty but the assembler filled from the ledger must say so out loud, or a
+    # generated skeleton reads as authored content. Run #9 drafted nothing for process_flow or user_stories
+    # and the shipped document carried 15 generated user-story rows with no such label.
+    for section_id in _AUTO_FILLABLE_SECTIONS:
+        drafted = (state.sections.get(section_id) or "").strip()
+        generated = resolved_section_body(state, section_id)
+        left_empty = not drafted or re.fullmatch(r"\(?\s*(empty|none|n/?a|[-–])\s*\)?", drafted, re.I)
+        if left_empty and generated.strip() not in {"(empty)", ""}:
+            title = next((s.title for s in SPEC_TEMPLATE if s.id == section_id), section_id)
+            findings.append(
+                LintFinding(
+                    "auto_filled_subsections",
+                    f"Section '{title}' ships without authored prose — drafting left it empty. Any rows in "
+                    "it are generated from the ledger and must be reviewed as such.",
+                    "warning",
+                    "internal",
+                    section_id,
+                )
+            )
+
+    # Every ledger kind the interview is supposed to fill must be visible to the check, not just requirements.
+    # Run #9 reported no identifier problem at all while holding 28 assumptions and 40 decisions that the
+    # deliverable never numbers — a check blind to a kind cannot report that kind being empty.
+    for kind in ("risk", "assumption", "decision", "constraint", "open_question", "fact"):
+        if not any(item.kind == kind for item in state.ledger):
+            findings.append(
+                LintFinding(
+                    "register_empty_kind",
+                    f"No {kind} row was captured — the register is empty, not merely unnumbered.",
+                    "warning",
+                    "internal",
+                )
+            )
+
+    # A claim that names no origin is a commitment nobody agreed to. Run #9's constraints table shipped rows
+    # whose Source cell read `TBD`, and the reader was still asked to sign the section off.
+    ungrounded = [
+        item.id
+        for item in state.ledger
+        if item.kind in _CLAIM_KINDS
+        and item.provenance == "said"
+        and not item.source_q
+        and item.subject not in {"brief", "chat"}
+    ]
+    if ungrounded:
+        findings.append(
+            LintFinding(
+                "ungrounded_claims",
+                f"{len(ungrounded)} claim(s) state no origin: {', '.join(ungrounded[:12])}. Ask who said them, "
+                "or record them as standard practice so the reader knows whose commitment they are.",
+                "warning",
+                "user",
+                "assumptions_constraints",
+            )
+        )
+
     return findings
 
 
@@ -3065,6 +3221,30 @@ def deterministic_gaps(state: SessionState, *, min_functional_requirements: int 
     return gaps
 
 
+def claim_provenance(state: SessionState) -> dict[str, Any]:
+    """The register census and the grounded/ungrounded split of the claims the document renders.
+
+    Run #9's run metadata reported 215 ledger rows and never said what kinds they were, so a reviewer could
+    not see that the metrics register held one row while the decision log held forty.
+    """
+    registers: dict[str, int] = {}
+    for item in state.ledger:
+        prefix = (item.id or "").rsplit("-", 1)[0]
+        if prefix:
+            registers[prefix] = registers.get(prefix, 0) + 1
+    claims = [item for item in state.ledger if item.kind in _CLAIM_KINDS]
+    grounded = [item for item in claims if item.source_q or item.subject == "brief"]
+    by_class = {cls: sum(1 for item in claims if item.provenance == cls) for cls in ("said", "confirmed", "standard")}
+    return {
+        "registers": registers,
+        "claims_total": len(claims),
+        "claims_grounded": len(grounded),
+        "claims_ungrounded": len(claims) - len(grounded),
+        "claims_by_provenance": by_class,
+        "sections_generated": [sid for sid in _AUTO_FILLABLE_SECTIONS if not (state.sections.get(sid) or "").strip()],
+    }
+
+
 def spec_stats(state: SessionState) -> dict[str, Any]:
     doc = state.spec_markdown or assemble_spec(state)
     requirements = state.requirements()
@@ -3076,4 +3256,5 @@ def spec_stats(state: SessionState) -> dict[str, Any]:
         "non_functional": sum(1 for r in requirements if r.category and r.category.value == "non_functional"),
         "with_acceptance": sum(1 for r in requirements if r.acceptance),
         "tbd_placeholders": len(_TBD_RE.findall(doc)),
+        **claim_provenance(state),
     }

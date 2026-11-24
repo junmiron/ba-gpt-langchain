@@ -377,6 +377,16 @@ class Priority(StrEnum):
 
 SubjectStatus = Literal["pending", "asking", "done", "skipped", "covered"]
 LedgerKind = Literal["fact", "requirement", "risk", "assumption", "decision", "constraint", "open_question"]
+#: Identifier prefix per ledger kind. Requirement rows take their prefix from the category instead
+#: (FR / NFR / INT / DAT / KPI) — see :meth:`SessionState.new_requirement_id`.
+ID_PREFIX_BY_KIND: dict[str, str] = {
+    "fact": "FACT",
+    "risk": "RISK",
+    "assumption": "ASSUMPTION",
+    "decision": "DECISION",
+    "constraint": "CONSTRAINT",
+    "open_question": "OPEN",
+}
 #: The risk register states severity as a word, not a numeric score (High | Medium | Low).
 RiskSeverity = Literal["High", "Medium", "Low"]
 QuestionKind = Literal["open", "closed", "confirm"]
@@ -714,6 +724,11 @@ class LedgerItem(BaseModel):
     impact: str = Field(default="", description="Consequence of a risk, or what a constraint forces.")
     constraint_type: str = Field(default="", description="Budget | Timeline | Regulatory | Technical | ...")
     source_q: int | None = None
+    #: Who is accountable for the row. ``said`` = a stakeholder stated it (default, and the truth for every row
+    #: gathered today); ``confirmed`` = the agent proposed it and a stakeholder agreed; ``standard`` = industry
+    #: practice the stakeholder never mentioned. The deliverable labels the last two, because an unlabelled
+    #: standard reads to a sponsor as their own commitment.
+    provenance: Literal["said", "confirmed", "standard"] = "said"
     created_at: str = Field(default_factory=utcnow)
 
     def absorb(self, *, title: str = "", acceptance: Sequence[str] = ()) -> None:
@@ -807,7 +822,14 @@ class SessionState(BaseModel):
     question_seq: int = 0
     gap_round: int = 0
     ledger: list[LedgerItem] = Field(default_factory=list)
+    #: Deprecated. Identifiers now come from :attr:`id_seq` through :meth:`mint_id`; the field stays so
+    #: states written before the change still load.
     requirement_seq: int = 0
+    #: Per-kind identifier counters. ``{"FR": 12, "NFR": 4, "FACT": 60}`` — one sequence per register, so a
+    #: fact captured after sixty rows cannot consume the next functional requirement's number.
+    id_seq: dict[str, int] = Field(default_factory=dict)
+    #: True once the counters have been raised past the identifiers a loaded state already carries.
+    ids_synced: bool = False
 
     # documents
     summary: SummaryDoc | None = None
@@ -900,8 +922,49 @@ class SessionState(BaseModel):
     def requirements(self) -> list[LedgerItem]:
         return [i for i in self.ledger if i.kind == "requirement"]
 
+    def _sync_id_counters(self) -> None:
+        """Raise every per-kind counter past the identifiers already present in the ledger.
+
+        Old states carry ids allocated from ``len(ledger) + 1`` (see :meth:`mint_id`), so their numbers sit
+        outside the per-kind sequence. Without this, a fresh mint can collide with a legacy id.
+        """
+        if self.ids_synced:
+            return
+        for item in self.ledger:
+            match = re.fullmatch(r"([A-Z]+)-(\d+)", item.id or "")
+            if match:
+                prefix, number = match.group(1), int(match.group(2))
+                self.id_seq[prefix] = max(self.id_seq.get(prefix, 0), number)
+        self.ids_synced = True
+
+    def mint_id(self, kind: str) -> str:
+        """Allocate the next identifier of one kind. The single owner of every ledger id.
+
+        Six call sites used to allocate from ``len(state.ledger) + 1``, which couples unrelated kinds to the
+        size of the ledger: after 60 rows a fact became ``FACT-61`` while a requirement minted in the same pass
+        took a low number from a different sequence. Run #9 shipped ``FR-002`` beside ``KPI-032`` on that bug.
+        Per-kind counters keep each register gapless.
+        """
+        key = getattr(kind, "value", kind)
+        if key == "requirement":
+            # Requirements carry a category-specific register (FR/NFR/INT/DAT/KPI); an uncategorised requirement
+            # falls back to REQ rather than inventing a "REQUIREMENT" register nobody reads.
+            return self.new_requirement_id()
+        prefix = ID_PREFIX_BY_KIND.get(key)
+        if prefix is None:
+            raise ValueError(f"no identifier prefix for ledger kind {key!r}")
+        return self._allocate(prefix)
+
+    def _allocate(self, prefix: str) -> str:
+        """Take the next number of one register. Ids are never renumbered afterwards, because they are already
+        quoted in drafted prose, use-case labels, diagram labels and the traceability appendix."""
+        self._sync_id_counters()
+        number = self.id_seq.get(prefix, 0) + 1
+        self.id_seq[prefix] = number
+        return f"{prefix}-{number:03d}"
+
     def new_requirement_id(self, category: RequirementCategory | None = None) -> str:
-        """Stable, traceable ids (FR-001 / NFR-002 / INT-003 …) — the spec and diagrams reference these."""
+        """Stable, traceable ids (FR-001 / NFR-001 / INT-001 …), one counter per register."""
         prefix_by_category = {
             RequirementCategory.FUNCTIONAL: "FR",
             RequirementCategory.NON_FUNCTIONAL: "NFR",
@@ -910,12 +973,7 @@ class SessionState(BaseModel):
             RequirementCategory.REPORTING: "KPI",  # section 10's metrics register: KPI-001, KPI-002 …
         }
         prefix = "REQ" if category is None else prefix_by_category.get(category, "REQ")
-        existing = {item.id for item in self.ledger}
-        number = self.requirement_seq + 1
-        while f"{prefix}-{number:03d}" in existing:
-            number += 1
-        self.requirement_seq = number
-        return f"{prefix}-{number:03d}"
+        return self._allocate(prefix)
 
     def find_similar(
         self, text: str, title: str = "", category: RequirementCategory | None = None

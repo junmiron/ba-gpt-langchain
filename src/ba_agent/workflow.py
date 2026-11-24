@@ -274,7 +274,7 @@ class WorkflowEngine:
         else:  # review follow-up → re-draft with the new information, then re-review
             if usable and not state.has_similar(usable):
                 state.ledger.append(
-                    LedgerItem(id=f"FACT-{len(state.ledger) + 1}", kind="fact", body=usable, subject=question.subject)
+                    LedgerItem(id=state.mint_id("fact"), kind="fact", body=usable, subject=question.subject)
                 )
             state.phase = Phase.DRAFT
 
@@ -345,9 +345,7 @@ class WorkflowEngine:
             for line in [chunk.strip() for chunk in verdict.notes.splitlines() if chunk.strip()]:
                 if not state.has_similar(line):
                     state.ledger.append(
-                        LedgerItem(
-                            id=f"DECISION-{len(state.ledger) + 1}", kind="decision", body=line, subject="summary review"
-                        )
+                        LedgerItem(id=state.mint_id("decision"), kind="decision", body=line, subject="summary review")
                     )
             state.approved_summary = False
             state.awaiting = AwaitKind.NONE
@@ -403,14 +401,12 @@ class WorkflowEngine:
         for fact in plan.known_facts:
             clean = " ".join(fact.split())
             if clean and not state.has_similar(clean):
-                state.ledger.append(
-                    LedgerItem(id=f"FACT-{len(state.ledger) + 1}", kind="fact", body=clean, subject="brief")
-                )
+                state.ledger.append(LedgerItem(id=state.mint_id("fact"), kind="fact", body=clean, subject="brief"))
         for assumption in plan.assumptions:
             clean = " ".join(assumption.split())
             if clean and not state.has_similar(clean):
                 state.ledger.append(
-                    LedgerItem(id=f"ASSUMPTION-{len(state.ledger) + 1}", kind="assumption", body=clean, subject="brief")
+                    LedgerItem(id=state.mint_id("assumption"), kind="assumption", body=clean, subject="brief")
                 )
 
         await emit(
@@ -609,7 +605,7 @@ class WorkflowEngine:
                         continue
                     state.ledger.append(
                         LedgerItem(
-                            id=f"OPEN-{len(state.ledger) + 1}",
+                            id=state.mint_id("open_question"),
                             kind="open_question",
                             body=text,
                             subject="clarify",
@@ -675,7 +671,7 @@ class WorkflowEngine:
                 if self._already_asked(state, text) is not None:
                     continue
                 state.ledger.append(
-                    LedgerItem(id=f"OPEN-{len(state.ledger) + 1}", kind="open_question", body=text, subject="clarify")
+                    LedgerItem(id=state.mint_id("open_question"), kind="open_question", body=text, subject="clarify")
                 )
             if asked_first is None:
                 state.phase = Phase.SUMMARY
@@ -828,7 +824,7 @@ class WorkflowEngine:
                         continue
                     state.ledger.append(
                         LedgerItem(
-                            id=f"OPEN-{len(state.ledger) + 1}",
+                            id=state.mint_id("open_question"),
                             kind="open_question",
                             body=text,
                             subject="review",

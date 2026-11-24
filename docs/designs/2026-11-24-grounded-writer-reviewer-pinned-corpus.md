@@ -111,6 +111,13 @@ all offline-verifiable), then **WP9** (corpus in git, CPU embeddings, retrieval-
 retrieval into five more call sites before the retrieval itself is measured is how the poisoned index got into
 the shipped database.
 
+**Delivery status (2026-11-24).** WP0 + WP3 + WP4 are implemented as OpenSpec change
+`fix-deterministic-spine-and-telemetry`; the measured before/after on run #9's own state is
+`docs/baseline/06-deterministic-spine-measurement.md`. That measurement corrected two working claims recorded in
+the change's `tasks.md`: run #9's §4 was drafted and populated (the empty drafts are §7 process flow and §9 user
+stories, 15 generated rows shipped unlabelled), and the §4 defect is misfiled register rows rather than an empty
+body — now the blocker lint `identifier_section_mismatch`, which reproduces the hand count of 8 exactly.
+
 ### WP0 — Measure honestly first (0 model calls)
 
 `stream_text` must record `prompt_chars` and emit the same `model_call` event as `chat`
@@ -174,7 +181,11 @@ and the model only adjudicates whether the row actually matches the answer.
 
 Then the deterministic checks that catch the author's findings at zero model cost: `id_not_in_ledger`,
 `id_kind_section_mismatch` (§3 rows FR, §4 rows NFR, §10 rows KPI), `duplicate_id`, and a QA assertion that
-every printed id resolves and that each prefix appears only in its owning section. The QA grammar must be
+every printed id resolves and that each prefix appears only in its owning section. **Delivered names** (WP0/WP3/WP4
+in change `fix-deterministic-spine-and-telemetry`): `drafted_identifiers_invented` and
+`identifier_section_mismatch` (blockers), `register_identifiers_gapped`, `register_empty_kind`,
+`auto_filled_subsections`, `ungrounded_claims` (warnings) — `duplicate_id` proved unnecessary because the single
+owner cannot allocate a number twice, and the gap check catches the shared-counter case instead. The QA grammar must be
 corrected to what is actually minted: `artifacts/qa.py:136` recognises `ASM-\d{3}` and `DEC-\d{3}`, while
 `analysis.py:96,117` mints `ASSUMPTION-7` and `DECISION-8` unpadded (also `OPEN-`, `FACT-`, `RISK-`,
 `CONSTRAINT-`, all numbered `len(state.ledger) + 1`), so six of the seven ledger kinds are invisible to every

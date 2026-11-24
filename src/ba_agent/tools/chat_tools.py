@@ -157,7 +157,7 @@ def build_chat_tools(ctx: ChatContext) -> list[Any]:
             item_id = (
                 state.new_requirement_id(row_category)
                 if normalised == "requirement"
-                else f"{normalised.upper()}-{len(state.ledger) + 1}"
+                else state.mint_id(allowed[normalised])
             )
             state.ledger.append(
                 LedgerItem(

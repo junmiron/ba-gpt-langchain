@@ -766,7 +766,32 @@ class ModelGateway:
                 model_ms += int((time.perf_counter() - t0) * 1000)
                 return "".join(chunks), "".join(reasoning), f"{type(exc).__name__}: {exc}"
             self.usage["calls"] += 1
+            # Streaming calls used to be invisible to cost accounting: the structured paths record
+            # prompt_chars (see the model_call log below in _attempt), stream_text recorded only calls and
+            # completion. A run that reported 282,924 prompt characters had actually rendered 271,153 in the
+            # writer pass alone, and the difference was only discoverable by replaying the render offline.
+            prompt_chars = sum(
+                len(m.content) for m in build_messages(system_prompt, user_prompt) if isinstance(m.content, str)
+            )
+            self.usage["prompt_chars"] += prompt_chars
             model_ms += int((time.perf_counter() - t0) * 1000)
+            try:
+                await emit(
+                    EventType.LOG,
+                    {
+                        "category": "model_call",
+                        "role": role,
+                        "step": step,
+                        "model": model_id or "",
+                        "method": "stream_text",
+                        "attempts": 1,
+                        "latency_ms": int((time.perf_counter() - t0) * 1000),
+                        "prompt_chars": prompt_chars,
+                        "completion_chars": len("".join(chunks)),
+                    },
+                )
+            except Exception as exc:  # noqa: BLE001 - telemetry must never break a good reply
+                log.debug("could not emit streaming model-call record for %s/%s: %s", role, step, exc)
             return "".join(chunks), "".join(reasoning), None
 
         text, reasoning_text, error = await _stream_once(max_output_tokens)

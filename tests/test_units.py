@@ -14,6 +14,7 @@ from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
 from ba_agent.spec import (
     MISSING_ACCEPTANCE,
     assemble_spec,
+    claim_provenance,
     deterministic_gaps,
     ensure_integration_subsections,
     ensure_kpi_subsections,
@@ -1537,7 +1538,7 @@ def test_section_9_cannot_group_a_story_under_a_persona_section_5_never_defined(
     assert section5.count("### Role Summary Table") == 1 or section5.count("Role Summary Table") == 1, section5
 
 
-def test_a_draft_metric_row_that_cites_requirements_gets_its_own_kpi_id():
+def test_a_draft_metric_row_that_cites_requirements_keeps_its_content_without_an_id():
     state = _state_with_sections(
         kpis=(
             "Core measures for the pilot.\n"
@@ -1572,19 +1573,21 @@ def test_a_draft_metric_row_that_cites_requirements_gets_its_own_kpi_id():
     assert "| ID(s) |" not in body, body
     assert "| ID | Metric | Baseline | Target | How measured | Owner | Cadence | Traces to |" in body, body
     drafted = next(line for line in body.splitlines() if "Completed orders per day" in line)
-    # The drafted row keeps its own words; the ids it cited land in Traces to instead of stealing the id column.
-    assert drafted.startswith("| KPI-0"), drafted
+    # The drafted row keeps its own words; the ids it cited land in Traces to. It is NOT given an identifier:
+    # an invented KPI id reads as a captured commitment, and it consumed sequence numbers from the register.
+    assert drafted.startswith("| (drafted only) |"), drafted
     assert drafted.endswith("FR-001, FR-026 |"), drafted
     assert (
         "| Completed orders per day | No baseline exists | Reconciliation under 2 hours | Export | daily |" in body
     ), body
     assert "| KPI-001 | Time to validate a claim |" in body, body
     assert not re.search(r"\|\s*FR-\d+\s*\|", body), body
+    assert "KPI-002" not in body, body
 
     # The drafted row is a metric the interview never captured, and the register says so.
     findings = [item for item in lint_spec(state, min_functional_requirements=0) if item.code == "kpi_rows_uncaptured"]
     assert len(findings) == 1, findings
-    assert "KPI-002" in findings[0].message, findings[0].message
+    assert "Completed orders per day" in findings[0].message, findings[0].message
 
 
 def test_a_denied_cadence_does_not_group_a_metric_under_the_denied_word():
@@ -1665,17 +1668,19 @@ def test_metrics_written_twice_in_the_draft_merge_into_one_generated_table():
     heads = re.findall(r"(?m)^###\s+(.+?)\s*$", body)
     assert heads == ["10.1 Core KPIs", "10.2 Reporting Cadence", "10.3 Dashboard Requirements"], heads
     for metric in ("Reconciliation time", "Portal adoption", "Monthly claim volume"):
-        row = next(line for line in body.splitlines() if metric in line and line.startswith("| KPI"))
+        row = next(line for line in body.splitlines() if metric in line and line.startswith("| (drafted only)"))
         assert row, body
     #: A restated metric is one register row: the copy collapses and the ids it cited merge into its Traces to.
-    adoption = [line for line in body.splitlines() if "Portal adoption" in line]
+    #: (The uncaptured note below the table names the same metric on purpose — count rows, not mentions.)
+    adoption = [line for line in body.splitlines() if "Portal adoption" in line and line.startswith("|")]
     assert len(adoption) == 1, adoption
     assert adoption[0].endswith("FR-005 |"), adoption[0]
-    #: Every merged row is a metric the interview never captured, and the register says which ones by id.
+    #: Every merged row is a metric the interview never captured, and the register names them instead of
+    #: inventing identifiers the sponsor would read as agreed.
     finding = next(
         item for item in lint_spec(state, min_functional_requirements=0) if item.code == "kpi_rows_uncaptured"
     )
-    assert finding.message.count("KPI-0") >= 3, finding.message
+    assert all(metric in finding.message for metric in ("Reconciliation time", "Portal adoption")), finding.message
     assert "metrics_table_without_ids" not in [item.code for item in lint_spec(state, min_functional_requirements=0)]
 
 
@@ -2315,3 +2320,186 @@ def test_session_state_rejects_binary_diagram_payloads():
     SessionState(session_id="ok", brief="b", diagrams=[{"title": "t", "png_path": "d.png"}])
     with pytest.raises(ValueError, match="raw bytes"):
         SessionState(session_id="bad", brief="b", diagrams=[{"title": "t", "png": b"\x89PNG\r\n\x1a\n"}])
+
+
+# --- identifier ownership (OpenSpec change fix-deterministic-spine-and-telemetry) -----------------------
+
+
+def test_identifiers_are_minted_from_a_counter_per_kind():
+    """Run #9 shipped FR-017 beside KPI-032 because one sequence served every kind."""
+    state = SessionState(session_id="ids", brief="b")
+    facts = [state.mint_id("fact") for _ in range(3)]
+    functional = [state.new_requirement_id(RequirementCategory.FUNCTIONAL) for _ in range(2)]
+    reporting = state.new_requirement_id(RequirementCategory.REPORTING)
+    decisions = [state.mint_id("decision") for _ in range(2)]
+
+    assert facts == ["FACT-001", "FACT-002", "FACT-003"]
+    assert functional == ["FR-001", "FR-002"]
+    assert reporting == "KPI-001"
+    assert decisions == ["DECISION-001", "DECISION-002"]
+    assert state.id_seq == {"FACT": 3, "FR": 2, "KPI": 1, "DECISION": 2}
+
+
+def test_a_loaded_state_mints_past_the_identifiers_it_already_carries():
+    """States written before per-kind counters carry numbers like FACT-61; the next mint must not collide."""
+    state = SessionState(session_id="legacy", brief="b")
+    state.ledger.append(LedgerItem(id="FACT-61", kind="fact", body="an old fact"))
+    state.ledger.append(LedgerItem(id="FR-017", kind="requirement", body="an old requirement"))
+
+    assert state.mint_id("fact") == "FACT-062"
+    assert state.new_requirement_id(RequirementCategory.FUNCTIONAL) == "FR-018"
+
+
+def test_drafting_an_identifier_the_ledger_does_not_own_is_a_blocker():
+    state = _state_with_sections(functional_requirements="FR-001 Submit claims.\nFR-077 A row the model invented.\n")
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Submit claim",
+            body="The system shall accept a claim.",
+            category=RequirementCategory.FUNCTIONAL,
+        )
+    )
+    codes = {item.code: item for item in lint_spec(state, min_functional_requirements=0)}
+    assert "drafted_identifiers_invented" in codes, codes
+    assert codes["drafted_identifiers_invented"].severity == "blocker"
+    assert "FR-077" in codes["drafted_identifiers_invented"].message
+
+
+def test_a_hole_inside_a_register_is_reported_as_a_second_minting_site():
+    state = _state_with_sections()
+    for number in (1, 2, 5):
+        state.ledger.append(
+            LedgerItem(
+                id=f"FR-{number:03d}",
+                kind="requirement",
+                body=f"requirement {number}",
+                category=RequirementCategory.FUNCTIONAL,
+            )
+        )
+    codes = {item.code for item in lint_spec(state, min_functional_requirements=0)}
+    assert "register_identifiers_gapped" in codes, codes
+
+
+def test_a_section_left_empty_is_labelled_as_generated():
+    """Run #9 drafted nothing for `user_stories` and the shipped document carried 15 generated story rows with
+    no label — the reader could not tell authored content from ledger output."""
+    state = _state_with_sections(user_stories="")
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Submit claim",
+            body="As a Broker, I want to submit a claim, so that it is processed.",
+            category=RequirementCategory.FUNCTIONAL,
+        )
+    )
+    findings = [
+        item for item in lint_spec(state, min_functional_requirements=0) if item.code == "auto_filled_subsections"
+    ]
+    flagged = {item.section_id for item in findings}
+    assert "user_stories" in flagged, flagged
+    assert findings[0].severity == "warning", findings
+    #: A section that ships with nothing at all is a different failure — `missing_section` already covers it.
+    assert "functional_requirements" not in flagged, flagged
+
+
+def test_a_row_filed_in_the_wrong_register_is_a_blocker():
+    """`docs/baseline/03` counted 8 of run #9's 16 section-4 rows carrying `FR-`/`INT-`/`DAT-` ids by hand.
+    Those ids are owned by real ledger rows, so the invented-id check cannot see them: the row is fine, the
+    filing is wrong. This check reproduces that count mechanically."""
+    state = _state_with_sections(
+        non_functional_requirements=(
+            "| ID | Requirement | Target |\n|---|---|---|\n"
+            "| NFR-001 | Portal is available 99.5% of business hours. | 99.5% |\n"
+            "| FR-009 | The portal must display a search result. | TBD |\n"
+            "| DAT-005 | Claim attachment records exist. | TBD |\n"
+        )
+    )
+    state.ledger.append(
+        LedgerItem(id="NFR-001", kind="requirement", body="row NFR-001", category=RequirementCategory.NON_FUNCTIONAL)
+    )
+    state.ledger.append(
+        LedgerItem(id="FR-009", kind="requirement", body="row FR-009", category=RequirementCategory.FUNCTIONAL)
+    )
+    state.ledger.append(
+        LedgerItem(id="DAT-005", kind="requirement", body="row DAT-005", category=RequirementCategory.DATA)
+    )
+    findings = {item.code: item for item in lint_spec(state, min_functional_requirements=0)}
+    finding = findings["identifier_section_mismatch"]
+    assert finding.severity == "blocker", finding
+    assert "FR-009 (non_functional_requirements)" in finding.message, finding.message
+    assert "DAT-005 (non_functional_requirements)" in finding.message, finding.message
+    assert "NFR-001" not in finding.message, finding.message
+
+
+def test_an_unsourced_claim_is_named_and_counted():
+    """A constraint nobody stated is a commitment nobody agreed to — Run #9 shipped Source cells reading TBD."""
+    state = _state_with_sections()
+    state.ledger.append(LedgerItem(id="CONSTRAINT-001", kind="constraint", body="No cloud hosting"))
+    state.ledger.append(
+        LedgerItem(id="CONSTRAINT-002", kind="constraint", body="SAML only", constraint_type="Technical", source_q=4)
+    )
+    state.ledger.append(LedgerItem(id="DECISION-001", kind="decision", body="Ship read-only first"))
+
+    finding = next(item for item in lint_spec(state, min_functional_requirements=0) if item.code == "ungrounded_claims")
+    assert "CONSTRAINT-001" in finding.message and "DECISION-001" in finding.message, finding.message
+    assert "CONSTRAINT-002" not in finding.message, finding.message
+
+    census = claim_provenance(state)
+    assert census["claims_total"] == 3 and census["claims_grounded"] == 1, census
+    assert census["claims_ungrounded"] == 2 and census["claims_by_provenance"]["said"] == 3, census
+    assert census["registers"] == {"CONSTRAINT": 2, "DECISION": 1}, census
+
+    document = assemble_spec(state)
+    assert "| Constraint | Type | Impact | Source |" in document, document
+    assert "| TBD |" in document, document
+
+
+def test_a_standard_practice_claim_is_labelled_as_not_stakeholder_stated():
+    state = _state_with_sections()
+    state.ledger.append(
+        LedgerItem(id="CONSTRAINT-001", kind="constraint", body="Log retention 7 years", provenance="standard")
+    )
+    document = assemble_spec(state)
+    assert "standard practice, not stakeholder-stated" in document, document
+
+
+def test_an_untouched_ledger_kind_is_reported_rather_than_silent():
+    state = _state_with_sections()
+    state.ledger.append(LedgerItem(id="RISK-001", kind="risk", body="vendor lock-in"))
+    codes = [item for item in lint_spec(state, min_functional_requirements=0) if item.code == "register_empty_kind"]
+    named = {item.message for item in codes}
+    assert any("decision" in message for message in named), named
+    assert not any("risk row was captured" in message for message in named), named
+
+
+async def test_streaming_calls_report_their_prompt_size(config, monkeypatch):
+    """stream_text used to add nothing to usage except a call count, so prompt-cost claims were guesses."""
+    from types import SimpleNamespace
+
+    from ba_agent.events import EventType
+    from ba_agent.models import ModelGateway
+
+    config.lmstudio.default_model = "fake-model"
+    gateway = ModelGateway(config)
+
+    class _FakeRun:
+        async def astream(self, messages):
+            yield SimpleNamespace(content="The system shall let brokers submit claims online.", additional_kwargs={})
+
+    monkeypatch.setattr(gateway, "chat", lambda model, **kwargs: _FakeRun())
+
+    logged: list[dict] = []
+
+    async def emit(event_type, payload):
+        if event_type == EventType.LOG and payload.get("category") == "model_call":
+            logged.append(payload)
+
+    system_prompt = "s" * 400
+    await gateway.stream_text(system_prompt=system_prompt, user_prompt="u" * 60, emit=emit)
+
+    assert gateway.usage["prompt_chars"] >= len(system_prompt) + 60, gateway.usage
+    assert logged and logged[-1]["method"] == "stream_text", logged
+    assert logged[-1]["prompt_chars"] >= len(system_prompt) + 60

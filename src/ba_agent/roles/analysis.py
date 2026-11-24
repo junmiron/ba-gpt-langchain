@@ -38,9 +38,7 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
         clean = " ".join((text or "").split())
         if not clean or state.has_similar(clean):
             continue
-        item = LedgerItem(
-            id=f"FACT-{len(state.ledger) + 1}", kind="fact", body=clean, subject=subject_name, source_q=q_index
-        )
+        item = LedgerItem(id=state.mint_id("fact"), kind="fact", body=clean, subject=subject_name, source_q=q_index)
         state.ledger.append(item)
         added.append(item)
 
@@ -77,7 +75,7 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
         if not clean or state.has_similar(clean):
             continue
         item = LedgerItem(
-            id=f"RISK-{len(state.ledger) + 1}",
+            id=state.mint_id("risk"),
             kind="risk",
             body=clean,
             impact=" ".join((risk_draft.impact or "").split()),
@@ -93,7 +91,7 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
         if not clean or state.has_similar(clean):
             continue
         item = LedgerItem(
-            id=f"CONSTRAINT-{len(state.ledger) + 1}",
+            id=state.mint_id("constraint"),
             kind="constraint",
             body=clean,
             impact=" ".join((constraint_draft.impact or "").split()),
@@ -114,7 +112,7 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
             if not clean or state.has_similar(clean):
                 continue
             item = LedgerItem(
-                id=f"{kind.upper()}-{len(state.ledger) + 1}",
+                id=state.mint_id(kind),
                 kind=kind,
                 body=clean,
                 subject=subject_name,
@@ -126,7 +124,7 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
     note = " ".join((result.coverage_note or "").split())
     if note and len(note) > 20:
         item = LedgerItem(
-            id=f"OPEN-{len(state.ledger) + 1}", kind="open_question", body=note, subject=subject_name, source_q=q_index
+            id=state.mint_id("open_question"), kind="open_question", body=note, subject=subject_name, source_q=q_index
         )
         state.ledger.append(item)
         added.append(item)
@@ -173,7 +171,7 @@ async def triage(
         )
         clean = " ".join((answer_text or "").split())[:900]
         if clean and not state.has_similar(clean):
-            item = LedgerItem(id=f"FACT-{len(state.ledger) + 1}", kind="fact", body=clean, subject=subject_name)
+            item = LedgerItem(id=state.mint_id("fact"), kind="fact", body=clean, subject=subject_name)
             state.ledger.append(item)
             return [item]
         return []

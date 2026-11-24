@@ -132,8 +132,17 @@ def audit_html(html_path: Path) -> dict:
 def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict]) -> dict:
     """Return a QA report. ``ok`` is False only for structural failures, not soft warnings."""
     text = _extract_text(pdf_path)
+    # The pattern must cover every identifier the ledger mints, not only the requirement registers. It used to
+    # read `ASM|DEC|RISK|Q`, while the capture path writes FACT-, CONSTRAINT-, ASSUMPTION-, DECISION- and OPEN-
+    # (padded) — so an entire register could be missing from the PDF and the checker would report nothing.
     requirement_ids = sorted(
-        {m.group(0) for m in re.finditer(r"\b(?:FR|NFR|INT|DAT|REP|KPI|ASM|DEC|RISK|Q)-\d{3}\b", spec_markdown or "")}
+        {
+            m.group(0)
+            for m in re.finditer(
+                r"\b(?:FR|NFR|INT|DAT|KPI|REQ|FACT|RISK|CONSTRAINT|ASSUMPTION|DECISION|OPEN|ASM|DEC|REP|Q)-\d{1,3}\b",
+                spec_markdown or "",
+            )
+        }
     )
     missing_ids = [rid for rid in requirement_ids if rid not in text]
     leaks = [marker for marker in MARKDOWN_LEAKS if marker in text]
