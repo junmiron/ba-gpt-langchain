@@ -60,6 +60,11 @@ def _parse_cursor(value: Any) -> int:
         return 0
 
 
+# `Retrieved.leg` is the truth about which leg matched; `mode` is the field the API has always published, so the
+# two are kept: renaming a published field would break a consumer this repo cannot see.
+_MODE_BY_LEG = {"lexical": "bm25", "vector": "vector", "both": "bm25+vector"}
+
+
 # --------------------------------------------------------------------------- request models
 
 
@@ -524,10 +529,13 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 "score": round(r.score, 4),
                 "text": r.text[:600],
                 # Which signal actually matched. Without this a run that silently degraded to keyword-only
-                # looks identical to a hybrid one when you inspect the results.
-                "mode": "bm25+vector"
-                if (r.bm25_score is not None and r.vector_score is not None)
-                else ("vector" if r.vector_score is not None else "bm25"),
+                # looks identical to a hybrid one when you inspect the results — until this phase the field was a
+                # constant `"bm25+vector"` printed for every hit, hybrid or not. `mode` keeps the published
+                # vocabulary; `leg` is the precise value and `fallback` says whether the substring last resort
+                # carried the hit, which no previous field could express.
+                "mode": _MODE_BY_LEG.get(r.leg, r.leg),
+                "leg": r.leg,
+                "fallback": r.fallback,
             }
             for r in results
         ]

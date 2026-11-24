@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from ba_agent import embeddings as emb
-from ba_agent.config import AppConfig
+from ba_agent.config import AppConfig, KnowledgeConfig
 from ba_agent.knowledge import KnowledgeService
 from ba_agent.store import Store
 
@@ -227,6 +227,80 @@ async def test_the_query_is_embedded_by_the_producer_not_the_gateway(tmp_path):
     assert any(hit.vector_score is not None for hit in hits), (
         f"no hit carries a vector score, so the vector leg never ran: {[(h.title, h.vector_score) for h in hits]}"
     )
+
+
+class FadedEmbedder:
+    """Aims a query at a chunk at a *known* cosine: `Query…` against `Alpha…` scores exactly 0.20.
+
+    The floor for the vector leg is only testable if a candidate can be placed on a chosen side of it, and
+    one-hot embedders sit at 0.0 or 1.0. This one puts the alpha chunk at cos 0.20 — above the old inert
+    `min_score: 0.05`, below `min_cosine: 0.35`.
+    """
+
+    provider = "local_onnx"
+    model = "faded"
+
+    async def embed(self, texts):
+        vectors = []
+        for text in texts:
+            head = (text or "").strip().split()[0].lower() if (text or "").strip() else ""
+            if head == "alpha":
+                vectors.append([0.2, 0.9797958971, 0.0])
+            elif head == "beta":
+                vectors.append([0.0, 0.0, 1.0])
+            else:
+                vectors.append([1.0, 0.0, 0.0])
+        return vectors
+
+
+async def _faded_service(tmp_path, **knowledge):
+    config = _config(tmp_path, provider="strata", embedding_model=None, **knowledge)
+    knowledge_service = KnowledgeService(Store(tmp_path / "kb.db"), GatewayWithoutEmbeddings(), config)  # type: ignore[arg-type]
+    knowledge_service._embedder = FadedEmbedder()
+    stored = await knowledge_service.index_upload(
+        "alpha.txt",
+        b"Alpha widget claims are triaged by the junior broker and routed to an adjuster within one day.\n",
+    )
+    assert stored["ok"], stored
+    return knowledge_service
+
+
+async def test_a_candidate_at_cosine_020_is_dropped_by_the_vector_leg_not_by_the_lexical_one(tmp_path):
+    """`min_cosine` has a meaning now, and it does not silence the other leg.
+
+    The same chunk sits at cos 0.20 — under the 0.35 floor, over the 0.05 that used to gate the fused score.
+    The lexical leg shares the word "widget", so the hit must survive on provenance it can name.
+    """
+    service = await _faded_service(tmp_path, min_cosine=0.35)
+    hits = await service.search("Query widget claims triage", k=3)
+    assert hits, "the lexical leg should still answer on a shared word"
+    faded = [hit for hit in hits if hit.title == "alpha.txt"]
+    assert faded, [(hit.title, hit.vector_score, hit.bm25_score) for hit in hits]
+    assert faded[0].vector_score is None, f"a cos {faded[0].vector_score} candidate passed a 0.35 floor"
+    assert faded[0].bm25_score is not None, "the lexical leg should have carried it"
+    # The measured reason the gate is term overlap and not `score > 0`: on a one-document index every idf is
+    # negative, rank_bm25's repair (`epsilon * average_idf`) is therefore negative too, and a chunk that
+    # matches the query on four terms scores about -0.55. A `score > 0` gate answers nothing on a small
+    # corpus — the lexical leg would have been silently dead, and the hit would arrive labelled `fallback`.
+    assert faded[0].bm25_score < 0, faded[0].bm25_score
+    assert faded[0].leg == "lexical", faded[0].leg
+
+
+async def test_the_same_candidate_survives_when_min_cosine_is_lowered(tmp_path):
+    """The 0.20 candidate is excluded by the floor, not by the ranking — lower it and the vector score appears."""
+    service = await _faded_service(tmp_path, min_cosine=0.1)
+    hits = await service.search("Query widget claims triage", k=3)
+    faded = [hit for hit in hits if hit.title == "alpha.txt"]
+    assert faded, [(hit.title, hit.vector_score) for hit in hits]
+    assert faded[0].vector_score is not None and faded[0].vector_score < 0.35, faded[0].vector_score
+    assert faded[0].leg in ("vector", "both"), faded[0].leg
+
+
+def test_min_score_is_documented_as_a_deprecated_alias():
+    field = KnowledgeConfig.model_fields["min_score"]
+    description = (field.description or "").lower()
+    assert "deprecated" in description, field.description
+    assert "min_cosine" in description, field.description
 
 
 def test_a_rejected_model_id_substitutes_the_measured_fallback_and_says_so():

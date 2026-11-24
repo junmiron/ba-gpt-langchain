@@ -13,6 +13,7 @@ import asyncio
 import json
 from pathlib import Path
 
+import ba_agent.knowledge as knowledge_module
 from ba_agent.config import AppConfig
 from ba_agent.knowledge import CORPUS_SOURCE, KnowledgeService
 from ba_agent.store import Store
@@ -83,6 +84,35 @@ def test_the_gate_is_idempotent_and_a_forced_rebuild_does_not_duplicate(tmp_path
     assert sum(docs.values()) == _manifest()["totals"]["chunks"]
 
 
+def test_a_chunking_change_reindexes_instead_of_keeping_the_old_chunks(tmp_path: Path) -> None:
+    """Idempotency must key on how the text was cut, not only on what the text is.
+
+    Keyed on the manifest digest alone, a `chunk_size` change would keep the previous index: the digest
+    matches and the promised chunk count is already satisfied by differently-sized chunks, so the
+    retrieval a session runs would not be the retrieval `config.yaml` describes. This is not hypothetical —
+    the chunk-size sweep in `scripts/corpus_audit.py` reuses one state directory per size and would have
+    measured 900-character chunks three times over.
+
+    Two services over one database, because the gate caches its report per process: the second instance is
+    the "process started with a different chunk_size" case. The promise stays 594 (it was authored at
+    `chunk_size` 900) while `chunks` grows — that difference is the audit's `NOTE` path, not a failure here.
+    """
+    first = asyncio.run(_corpus_knowledge(tmp_path).ensure_pinned_corpus())
+    assert first["ok"], first
+    assert first["indexed"] == 21 and first["chunks"] == 594, first
+
+    second_service = _corpus_knowledge(tmp_path)
+    second_service.config.knowledge.chunk_size = 500
+    second_service.config.knowledge.chunk_overlap = 80
+    second = asyncio.run(second_service.ensure_pinned_corpus())
+    assert second["indexed"] == 21, f"a smaller chunk_size kept the old index: {second}"
+    assert second["chunks"] > 594, second
+    assert second["promised_chunks"] == 594, second
+    assert "chunk_size=500" in second["chunking_signature"], second
+    assert "chunk_size=900" in first["chunking_signature"], first
+    assert sum(_corpus_docs(second_service).values()) == second["chunks"]
+
+
 def test_a_missing_manifest_is_reported_rather_than_passing_as_an_empty_corpus(tmp_path: Path) -> None:
     knowledge = _corpus_knowledge(tmp_path, root=tmp_path)  # a root with no corpus/ directory
     report = asyncio.run(knowledge.ensure_pinned_corpus())
@@ -101,3 +131,32 @@ def test_search_never_ranks_against_a_project_with_no_pinned_corpus(tmp_path: Pa
     assert any(hit.source.replace("\\", "/").startswith("corpus/") for hit in hits), (
         f"no pinned-corpus document in the top hits: {[hit.source[:50] for hit in hits]}"
     )
+
+
+def test_the_indexer_refuses_a_document_that_chunked_to_one_block(tmp_path: Path, monkeypatch) -> None:
+    """2.3 — the single-chunk rule lives in the indexer, not only in ``corpus_manifest.py``.
+
+    With today's chunker the collapse is normally impossible: `_heading_chunks` already defers to the
+    paragraph packer at the same ``3 * chunk_size`` factor. And the historical defect this phase fixed — a
+    2,700-5,700-character page that reached the chunker as 904 characters — was *under* that threshold, so it
+    was caught by the manifest's authoring ratio, not here. What this rule protects is the fallback path: if a
+    chunker change reintroduces the collapse, the document is refused with a named reason instead of being
+    stored as a hit that cannot reach the text. Forcing the collapse through ``chunk_text`` is how a backstop
+    gets tested.
+    """
+    config = AppConfig(root=tmp_path)
+    config.paths.state_dir = str(tmp_path)
+    config.knowledge.embedding_provider = "off"
+    knowledge = KnowledgeService(Store(tmp_path / "kb.db"), NoEmbeddings(), config)  # type: ignore[arg-type]
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    body = "x" * 4000  # four times the window, one section
+    (docs / "flat.md").write_text(body, encoding="utf-8")
+    monkeypatch.setattr(knowledge_module, "chunk_text", lambda *args, **kwargs: [body])
+
+    result = asyncio.run(knowledge.index_directory(docs))
+    assert result["indexed"] == 0, result
+    assert result["failed"] and "single-chunk document" in result["failed"][0], result
+    assert "flat.md" in result["failed"][0], result
+    assert not knowledge.store.kb_docs(), "a refused document must not sit in the index"

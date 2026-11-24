@@ -97,11 +97,13 @@ knowledge:
   chunk_overlap: 140
   heading_aware: true            # chunk on markdown headings (langchain-text-splitters)
   top_k: 6
-  min_score: 0.05                 # lexical-side floor; the vector leg uses min_cosine below
+  min_score: 0.05                 # DEPRECATED alias of min_cosine; it cannot bind on RRF scores (~1/60) — see docs/baseline/07-*
   embed_batch_size: 16
   embedding_provider: auto        # auto | local_onnx | gateway | off  (auto: the profile's embedding_model if set, else local_onnx)
-  local_embedding_model: nomic-ai/nomic-embed-text-v1.5   # 768-dim, 0.52 GB, measured MRR@10 0.869 on the pinned corpus
+  local_embedding_model: nomic-ai/nomic-embed-text-v1.5   # 768-dim, 0.52 GB; CPU ONNX, 594 chunks in ~28 s. Measured MRR@10 0.541 dense / 0.565 fused on the shipped 594-chunk corpus (0.869 was the earlier 191-chunk surface — a chunk was a whole document there)
   min_cosine: 0.35                # gate on the vector leg; BM25-only runs ignore it
+  fusion_weight_dense: 1.0        # reciprocal-rank fusion weight for the vector leg
+  fusion_weight_lexical: 1.0      # equal weights ship: measured on the pinned corpus at 900/700/500, fused 1/1 beat both single legs (0.565/0.627/0.604 MRR@10) and never lost to 1.5/1 — the design's dense-first premise was falsified (docs/baseline/07-corpus-indexed-measurement.md §4)
   corpus_manifest: corpus/manifest.json   # pinned corpus (design WP1): indexed from this list, always on
 
 paths:

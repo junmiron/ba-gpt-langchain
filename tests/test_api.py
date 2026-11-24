@@ -451,6 +451,11 @@ def test_knowledge_upload_and_search_over_http(api):
     # Every hit must name the signal that matched, so a run that silently degraded to keyword-only is
     # distinguishable from a hybrid one.
     assert all(h["mode"] in {"bm25", "vector", "bm25+vector"} for h in hits), [h.get("mode") for h in hits]
+    # The published `mode` is a mapping of the precise leg, and this test's service has no embedding producer,
+    # so the honest answer is keyword-only everywhere — the constant `"bm25+vector"` this endpoint used to print
+    # for every hit would have claimed otherwise.
+    assert all(h["leg"] == "lexical" and h["mode"] == "bm25" for h in hits), [(h["leg"], h["mode"]) for h in hits]
+    assert all(h["fallback"] is False for h in hits), [h["fallback"] for h in hits]
 
     status = api.get("/api/knowledge/status").json()
     assert status["chunks"] > 0

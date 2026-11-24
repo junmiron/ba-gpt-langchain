@@ -247,7 +247,10 @@ class KnowledgeConfig(BaseModel):
     #: optional dependency is missing.
     heading_aware: bool = True
     top_k: int = 6
-    min_score: float = 0.05
+    #: **Deprecated alias of `min_cosine`.** It used to gate the *fused* score, where a reciprocal-rank sum
+    #: tops out near 1/60 and a 0.05 floor let everything through; the vector leg now reads `min_cosine` and
+    #: falls back to this only when `min_cosine` is set to 0. Kept so old `config.yaml` files still load.
+    min_score: float = Field(default=0.05, description="Deprecated alias of min_cosine for the vector leg.")
     #: The pinned corpus (design WP1): a hash manifest of documents every project must be able to retrieve,
     #: shipped in the repo. `ensure_pinned_corpus()` indexes the sources it lists — never the directory, which
     #: would also index the manifest and the unavailable-link record.
@@ -265,6 +268,15 @@ class KnowledgeConfig(BaseModel):
     #: Cosine floor for the vector leg. `min_score: 0.05` was inert under reciprocal-rank fusion (the fused
     #: score tops out near 1/60), so the vector side gets a threshold with a meaning.
     min_cosine: float = 0.35
+    #: Per-leg weights in reciprocal-rank fusion (`w / (60 + rank)`). The design proposed dense-first (1.5/1.0)
+    #: because fusion measured *below* dense on the pre-fix corpus (0.789 vs 0.869 MRR@10 over 191 chunks). That
+    #: premise is gone: with the chunking fixed, fusion beats **both** single legs at every chunk size
+    #: (900: fused 0.565 vs dense 0.541 vs BM25 0.511; 700: 0.627 vs 0.547 vs 0.521; 500: 0.613 vs 0.550 vs
+    #: 0.490 — `scripts/corpus_audit.py`, table in `docs/baseline/07-corpus-indexed-measurement.md`), and at the
+    #: two sizes with the best recall 1/1 is at least as good as 1.5/1. Equal weights ship; the knobs stay
+    #: because the audit sweep exists to change them with evidence.
+    fusion_weight_dense: float = Field(default=1.0, ge=0.0, le=5.0)
+    fusion_weight_lexical: float = Field(default=1.0, ge=0.0, le=5.0)
 
 
 class PathsConfig(BaseModel):

@@ -319,6 +319,19 @@ class UnsafeURLError(ValueError):
     """Raised when a URL would reach a non-public host or uses a non-http scheme (SSRF guard)."""
 
 
+class SingleChunkDocumentError(ValueError):
+    """A document whose cleaned text collapsed into a single chunk.
+
+    One chunk for thousands of characters means the chunker found no structure to cut on — the shape
+    `scripts/corpus_fetch.py` produced for every fetched page before the block-preserving rewrite (a
+    2,700-5,700-character article reduced to one 900-character block). Storing it is worse than refusing
+    it: the document looks searchable in `status()`, its text is unreachable below the first window, and the
+    corpus contract in `corpus/manifest.json` — which refuses the same shape at authoring time, at
+    `3 * chunk_size` — silently stops matching what the index holds. Same factor at both ends on purpose:
+    a rule the runtime enforces more loosely than the builder can never fire.
+    """
+
+
 def _is_public_ip(address: str) -> bool:
     import ipaddress
 
@@ -431,6 +444,26 @@ class Retrieved:
     vector_score: float | None = None
     bm25_score: float | None = None
     chunk_id: int = -1
+    #: Set when the hit came from the no-model substring fallback rather than from either real leg.
+    fallback: bool = False
+
+    @property
+    def leg(self) -> str:
+        """Which retrieval leg produced this hit: `both`, `vector`, `lexical`, or `fallback`.
+
+        Fusion hides this otherwise — `score` is a reciprocal-rank sum where 0.0167 against 0.0326 says
+        nothing about provenance — and the fusion decision in design WP9 depends on telling a dense-only win
+        from a lexical one. `retriever.py` already ships both scores; this names the combination once instead
+        of re-deriving it at every caller."""
+        if self.fallback:
+            return "fallback"
+        if self.vector_score is not None and self.bm25_score is not None:
+            return "both"
+        if self.vector_score is not None:
+            return "vector"
+        if self.bm25_score is not None:
+            return "lexical"
+        return "none"
 
     def citation(self) -> str:
         label = self.title or self.source
@@ -448,6 +481,19 @@ class _IndexEntry:
 
 
 _TOKEN_RE = re.compile(r"[a-z0-9à-öø-ÿ_]+", re.I)
+
+
+def _candidate_depth(k: int) -> int:
+    """How far down each leg reciprocal-rank fusion is allowed to look for candidates to fuse.
+
+    ``k * 4`` was a guess. The audit (`scripts/corpus_audit.py`) fuses the full length of each leg and scored
+    recall@6 0.857 against the product's 0.786 on the same corpus with the same weights, and the candidate
+    window is the only structural difference: a chunk ranked 30th by cosine and 2nd by BM25 is a good hit that a
+    24-deep window never sees. Widening it to `max(60, k * 10)` moved the product's own recall@6 to 0.857 and its
+    MRR from 0.530 to 0.548 (measured by the same audit; `corpus/audit-summary-900.json`). The window costs a sort
+    over the index, not a model call.
+    """
+    return max(60, k * 10)
 
 
 def tokenize(text: str) -> list[str]:
@@ -525,9 +571,13 @@ class KnowledgeService:
             if known.get(key) == digest:
                 result["skipped"] += 1
                 continue
-            outcome = await self._store_document(
-                source="file", uri=str(path), title=path.name, text=raw, key_digest=digest
-            )
+            try:
+                outcome = await self._store_document(
+                    source="file", uri=str(path), title=path.name, text=raw, key_digest=digest
+                )
+            except SingleChunkDocumentError as exc:
+                result["failed"].append(f"{path.name}: single-chunk document: {exc}")
+                continue
             result["indexed"] += 1
             result["embedded"] = result["embedded"] or outcome
         self.invalidate()
@@ -547,9 +597,13 @@ class KnowledgeService:
             if known.get(key) == digest:
                 result["skipped"] += 1
                 continue
-            outcome = await self._store_document(
-                source="url", uri=url, title=title or url, text=text, key_digest=digest
-            )
+            try:
+                outcome = await self._store_document(
+                    source="url", uri=url, title=title or url, text=text, key_digest=digest
+                )
+            except SingleChunkDocumentError as exc:
+                result["failed"].append(f"{url}: single-chunk document: {exc}")
+                continue
             result["indexed"] += 1
             result["embedded"] = result["embedded"] or outcome
         self.invalidate()
@@ -591,7 +645,12 @@ class KnowledgeService:
             raw = load_file(path)
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "path": str(path)}
-        outcome = await self._store_document(source="file", uri=str(path), title=safe_name, text=raw, key_digest=digest)
+        try:
+            outcome = await self._store_document(
+                source="file", uri=str(path), title=safe_name, text=raw, key_digest=digest
+            )
+        except SingleChunkDocumentError as exc:
+            return {"ok": False, "error": f"single-chunk document: {exc}", "path": str(path)}
         self.invalidate()
         return {"ok": True, "path": str(path), "embedded": outcome}
 
@@ -627,6 +686,15 @@ class KnowledgeService:
 
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         digest = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        # The digest identifies the *text*; the chunking settings identify how that text was cut. Idempotency
+        # keyed on the digest alone would keep a stale index after `chunk_size` changed — the manifest digest
+        # would match, the promised chunk count would still be satisfied by the old, differently-sized chunks,
+        # and the retrieval the audit measures would not be the retrieval the config describes.
+        knowledge = self.config.knowledge
+        signature = (
+            f"{digest}|chunk_size={knowledge.chunk_size}|overlap={knowledge.chunk_overlap}"
+            f"|heading_aware={knowledge.heading_aware}"
+        )
         entries = [
             entry
             for entry in manifest.get("sources", [])
@@ -637,7 +705,7 @@ class KnowledgeService:
         stored = [doc for doc in self.store.kb_docs() if doc.get("source") == CORPUS_SOURCE]
         if (
             not force
-            and self.store.get_setting(CORPUS_MANIFEST_SETTING) == digest
+            and self.store.get_setting(CORPUS_MANIFEST_SETTING) == signature
             and sum(int(doc.get("chunks") or 0) for doc in stored) >= promised
         ):
             self._corpus_ensured = True
@@ -646,6 +714,9 @@ class KnowledgeService:
                 "indexed": 0,
                 "skipped": len(entries),
                 "chunks": promised,
+                "promised_chunks": promised,
+                "manifest_chunk_size": manifest.get("chunk_size"),
+                "chunking_signature": signature,
                 "recorded_unavailable": len(recorded),
                 "reason": "manifest digest unchanged and already indexed",
             }
@@ -663,22 +734,34 @@ class KnowledgeService:
             except Exception as exc:  # noqa: BLE001 - one unreadable source must not lose the whole corpus
                 outcomes.append({"path": relative, "ok": False, "error": f"{type(exc).__name__}: {exc}"})
                 continue
-            embedded = await self._store_document(
-                source=CORPUS_SOURCE,
-                uri=relative,
-                title=str(entry.get("title") or path.name),
-                text=raw,
-                key_digest=hashlib.sha256(path.read_bytes()).hexdigest(),
-            )
+            try:
+                embedded = await self._store_document(
+                    source=CORPUS_SOURCE,
+                    uri=relative,
+                    title=str(entry.get("title") or path.name),
+                    text=raw,
+                    key_digest=hashlib.sha256(path.read_bytes()).hexdigest(),
+                )
+            except SingleChunkDocumentError as exc:
+                outcomes.append({"path": relative, "ok": False, "error": f"single-chunk document: {exc}"})
+                continue
             outcomes.append({"path": relative, "ok": True, "embedded": embedded, "chars": len(raw)})
 
-        self.store.set_setting(CORPUS_MANIFEST_SETTING, digest)
+        self.store.set_setting(CORPUS_MANIFEST_SETTING, signature)
         self.invalidate()
         self._corpus_ensured = True
+        # Counted from the rows the gate just wrote, not from `_store_document`'s return (a bool): the
+        # difference between this number and `promised_chunks` is the finding the manifest exists to make
+        # visible — an index that quietly holds fewer chunks than the contract promised has lost text.
+        written = sum(int(doc.get("chunks") or 0) for doc in self.store.kb_docs() if doc.get("source") == CORPUS_SOURCE)
         self._corpus_report = {
             "ok": all(outcome["ok"] for outcome in outcomes) if outcomes else False,
             "indexed": sum(1 for outcome in outcomes if outcome["ok"]),
             "skipped": 0,
+            "chunks": written,
+            "promised_chunks": promised,
+            "manifest_chunk_size": manifest.get("chunk_size"),
+            "chunking_signature": signature,
             "recorded_unavailable": len(recorded),
             "failed": [outcome for outcome in outcomes if not outcome["ok"]],
             "manifest": str(manifest_path),
@@ -725,6 +808,12 @@ class KnowledgeService:
     async def _store_document(self, *, source: str, uri: str, title: str, text: str, key_digest: str) -> bool:
         cfg = self.config.knowledge
         chunks = chunk_text(text, cfg.chunk_size, cfg.chunk_overlap, heading_aware=cfg.heading_aware)
+        if len(chunks) == 1 and len(text) > 3 * cfg.chunk_size:
+            raise SingleChunkDocumentError(
+                f"{len(text)} characters chunked into 1 section "
+                f"(threshold 3 * chunk_size = {3 * cfg.chunk_size}): "
+                "the text would be searchable as its own first window and unreachable below it"
+            )
         doc_id = uuid.uuid5(uuid.NAMESPACE_URL, f"{source}::{uri}").hex
         try:
             vectors = await self._embed(chunks) if chunks else None
@@ -854,7 +943,7 @@ class KnowledgeService:
             q = np.asarray(query_vector, dtype="float32")
             norm = float(np.linalg.norm(q)) or 1.0
             scores = (self._matrix @ (q / norm)).tolist()
-            ranked = sorted(enumerate(scores), key=lambda item: item[1], reverse=True)[: k * 4]
+            ranked = sorted(enumerate(scores), key=lambda item: item[1], reverse=True)[: _candidate_depth(k)]
             # The vector leg is gated on cosine, not on `min_score`: reciprocal-rank fusion puts the top hit
             # near 1/(60+rank), so a 0.05 floor on the fused scale let every unrelated chunk through. Older
             # configs that only set `min_score` keep working through it as an alias.
@@ -864,19 +953,28 @@ class KnowledgeService:
                     continue
                 index = self._vector_rows[row]
                 vector_scores[index] = float(score)
-                fused[index] = fused.get(index, 0.0) + 1.0 / (60 + position)
+                if cfg.fusion_weight_dense > 0:
+                    fused[index] = fused.get(index, 0.0) + cfg.fusion_weight_dense / (60 + position)
 
         # 2) BM25 keyword search
         if self._bm25 is not None:
+            query_tokens = set(tokenize(query))
             scores = self._bm25.get_scores(tokenize(query))
-            ranked = sorted(enumerate(scores), key=lambda item: item[1], reverse=True)[: k * 4]
+            ranked = sorted(enumerate(scores), key=lambda item: item[1], reverse=True)[: _candidate_depth(k)]
             for rank, (index, score) in enumerate(ranked):
-                if score <= 0:
+                # Admissibility is term overlap, not `score > 0`. rank_bm25 repairs a negative idf with
+                # `epsilon * average_idf`, and on a small index the average is itself negative, so a chunk
+                # that genuinely matches the query can score below zero and the lexical leg would answer
+                # nothing (measured on a one-document index: four shared terms score -0.549). The ordering
+                # still comes from the score; only the gate is overlap.
+                if not query_tokens or not (query_tokens & set(entries[index].tokens[:400])):
                     continue
                 bm25_scores[index] = float(score)
-                fused[index] = fused.get(index, 0.0) + 1.0 / (60 + rank)
+                if cfg.fusion_weight_lexical > 0:
+                    fused[index] = fused.get(index, 0.0) + cfg.fusion_weight_lexical / (60 + rank)
 
         # 3) last resort: naive substring scoring so retrieval still works with no model at all
+        fallback_indices: set[int] = set()
         if not fused:
             tokens = set(tokenize(query))
             for index, entry in enumerate(entries):
@@ -885,6 +983,7 @@ class KnowledgeService:
                     score = overlap / max(1.0, math.sqrt(len(entry.tokens)))
                     bm25_scores[index] = score
                     fused[index] = score
+                    fallback_indices.add(index)
 
         ordered = sorted(fused.items(), key=lambda item: item[1], reverse=True)[:k]
         results = []
@@ -899,6 +998,7 @@ class KnowledgeService:
                     vector_score=vector_scores.get(index),
                     bm25_score=bm25_scores.get(index),
                     chunk_id=entry.chunk_id,
+                    fallback=index in fallback_indices,
                 )
             )
         return results
