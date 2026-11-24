@@ -461,7 +461,8 @@ def test_assembled_document_carries_the_parity_sections():
         "### 10.1 Core KPIs",
         "### 10.2 Reporting Cadence",
         "### 10.3 Dashboard Requirements",
-        "### 11.1 Integration Summary",
+        "### 11.2 Integration Summary",
+        "### 11.3 Integration Dependencies",
     ):
         assert heading in document, document
     assert "### UC-01 · Submit claim" in document, "use-case headings stay unnumbered"
@@ -1075,13 +1076,14 @@ def test_section_10_gets_the_reference_kpi_subsections_from_the_reporting_rows()
     body = number_subsections(ensure_kpi_subsections(state.sections["kpis"], state), 10)
     for heading in ("### 10.1 Core KPIs", "### 10.2 Reporting Cadence", "### 10.3 Dashboard Requirements"):
         assert heading in body, body
-    assert "| KPI | Definition | v1 Target |" in body, body
+    assert "| ID | Metric | Baseline | Target | How measured | Owner | Cadence | Traces to |" in body, body
+    # Section 10's register is keyed by the metric id, never by the requirement ids it measures.
     assert (
-        "| Completed orders | The system shall report orders reaching Collected or Closed status daily. | "
-        "Baseline captured from day 1 of go-live |" in body
+        "| REP-001 | Completed orders | TBD | Baseline captured from day 1 of go-live | TBD | TBD | daily | TBD |"
+        in body
     ), body
     # A metric with no agreed number keeps its row and shows the gap; a wish-list target would be invented.
-    assert "| Payment failures | The system shall count failed payment attempts. | TBD |" in body, body
+    assert "| REP-003 | Payment failures | TBD | TBD | TBD | TBD | TBD | TBD |" in body, body
     assert "**daily**\n\n- REP-001 — Completed orders" in body, body
     assert "REP-002, REP-003 have no stated review rhythm" in body, body
     assert "| ID | Requirement | Priority |" in body, body
@@ -1096,7 +1098,7 @@ def test_a_section_10_with_no_metric_says_the_project_cannot_be_measured_yet():
     body = ensure_kpi_subsections(state.sections["kpis"], state)
     for heading in ("### Core KPIs", "### Reporting Cadence", "### Dashboard Requirements"):
         assert heading in body, body
-    assert "no success metric (REP-) was captured" in body, body
+    assert "no success metric (KPI-) was captured" in body, body
     assert kpi_subsections_filled(state) == ["Core KPIs", "Reporting Cadence", "Dashboard Requirements"]
 
 
@@ -1137,7 +1139,12 @@ def test_section_11_writes_one_subsection_per_named_system_plus_the_summary():
     )
 
     body = number_subsections(ensure_integration_subsections(state.sections["integrations"], state), 11)
-    for heading in ("### 11.1 Stripe", "### 11.2 POS API", "### 11.3 Integration Summary"):
+    for heading in (
+        "### 11.1 Stripe",
+        "### 11.2 POS API",
+        "### 11.3 Integration Summary",
+        "### 11.4 Integration Dependencies",
+    ):
         assert heading in body, body
     # Each field is filled from the sentence that actually covers it — nothing is invented.
     assert "- Failure handling: If Stripe is unavailable the customer sees a retry prompt" in body, body
@@ -1153,7 +1160,9 @@ def test_section_11_writes_one_subsection_per_named_system_plus_the_summary():
     ), body
     # The writer's prose about a system lands under that system, not in a stray subsection.
     assert "Syncs in near real time." in body.split("### 11.2")[0], body
-    assert "### 11.4" not in body, body
+    # The register and the dependency list close the section: nothing may be added after them.
+    headings = [line for line in body.splitlines() if line.startswith("### ")]
+    assert headings[-2:] == ["### 11.3 Integration Summary", "### 11.4 Integration Dependencies"], body
     assert integration_subsections_filled(state) == ["POS API"], integration_subsections_filled(state)
 
     codes = {finding.code for finding in lint_spec(state, min_functional_requirements=0)}
@@ -1207,7 +1216,11 @@ def test_section_11_names_the_system_the_row_describes_not_the_interview_subject
 
     body = number_subsections(ensure_integration_subsections(state.sections["integrations"], state), 11)
     headings = [line for line in body.splitlines() if line.startswith("### ")]
-    assert headings == ["### 11.1 Policy system REST API", "### 11.2 Integration Summary"], body
+    assert headings == [
+        "### 11.1 Policy system REST API",
+        "### 11.2 Integration Summary",
+        "### 11.3 Integration Dependencies",
+    ], body
     assert body.count("| Policy system REST API |") == 1, body
     for title, ref in (
         ("Policy number validation on claim open", "INT-014"),
@@ -1240,6 +1253,7 @@ def test_one_system_named_loosely_and_precisely_is_one_subsection_but_two_produc
         "### 11.1 Policy system REST API",
         "### 11.2 Order database",
         "### 11.3 Integration Summary",
+        "### 11.4 Integration Dependencies",
     ], body
 
 
@@ -1247,9 +1261,335 @@ def test_a_section_11_with_no_system_named_points_at_the_hole_it_leaves():
     state = _state_with_sections(integrations="Framing paragraph about external systems. " + "i" * 250)
     body = number_subsections(ensure_integration_subsections(state.sections["integrations"], state), 11)
     assert "### 11.1 Integration Summary" in body, body
+    assert "### 11.2 Integration Dependencies" in body, body
     assert "no external system was named during the interview" in body, body
     assert "section 2.3 has nothing to list" in body, body
+    assert "no interface, credential or failure behaviour has been confirmed" in body, body
+    # `integration_subsections_filled` counts the systems and the register; the dependency list is spine, not a system.
     assert integration_subsections_filled(state) == ["Integration Summary"]
+
+
+def test_section_3_keeps_the_capabilities_the_writer_named_and_parks_a_rejected_subject():
+    """A capability heading survives; an elicitation stage never becomes one (live run 3.1-3.4, 3.8)."""
+    from ba_agent.spec import ensure_functional_tables
+
+    state = _state_with_sections(
+        functional_requirements=(
+            "The capabilities the claim portal has to cover.\n"
+            + "f" * 200
+            + "\n\n### Claim Submission and Attachments\nThe broker uploads files at the desk (FR-001, FR-002).\n"
+        )
+    )
+    for index in (1, 2, 3):
+        state.ledger.append(
+            LedgerItem(
+                id=f"FR-00{index}",
+                kind="requirement",
+                title=f"Requirement {index}",
+                body="The system shall do the thing.",
+                category=RequirementCategory.FUNCTIONAL,
+                subject="Specification Review",
+            )
+        )
+
+    body = number_subsections(ensure_functional_tables(state.sections["functional_requirements"], state), 3)
+    assert "### 3.1 Claim Submission and Attachments" in body, body
+    # The uncited row's subject names a review stage, not a capability, so it joins the one catch-all group.
+    assert body.count("### 3.2") == 1 and "### 3.2 Requirements" in body, body
+    assert "Specification Review" not in body, body
+    codes = [item.code for item in lint_spec(state, min_functional_requirements=0)]
+    assert "capability_headings" not in codes, codes
+
+
+def _persona_and_story_groups(document: str) -> tuple[set[str], set[str]]:
+    """The personas section 5 defines and the role headings section 9 groups stories by, folded alike."""
+    from ba_agent.spec import _role_key
+
+    def heads(title: str) -> list[str]:
+        found = re.search(rf"(?ms)^## {title}\..*?(?=^## |\Z)", document)
+        if not found:
+            return []
+        return re.findall(r"(?m)^###\s+(?:(?:\d+\.\d+)\s+)?(.+?)\s*$", found.group(0))
+
+    personas = {
+        _role_key(re.sub(r"(?i)\s+personas?$", "", heading))
+        for heading in heads("5")
+        if "role summary" not in heading.lower()
+    }
+    return personas, {_role_key(heading) for heading in heads("9")}
+
+
+def test_a_section_3_heading_copied_from_another_section_never_becomes_a_capability():
+    state = _state_with_sections(functional_requirements="### Assumptions and Constraints\n" + "a" * 300)
+
+    document = assemble_spec(state)
+    section3 = re.search(r"(?ms)^## 3\..*?(?=^## |\Z)", document).group(0)
+    # The heading is the reviewer's complaint; the prose is still the writer's, so it stays under its own lead-in.
+    assert "### Assumptions and Constraints" not in section3, section3
+    assert "**Assumptions and Constraints**" in section3, section3
+    assert "a" * 300 in section3, section3
+    codes = [item.code for item in lint_spec(state, min_functional_requirements=0)]
+    assert "capability_headings" in codes, codes
+
+
+def test_a_rejected_section_3_heading_keeps_its_prose_and_loses_its_heading():
+    #: Item 1 in both directions: an elicitation topic never becomes a capability subsection, and the prose the
+    #: writer put under it is relocated rather than dropped.
+    state = _state_with_sections(
+        functional_requirements=(
+            "The portal handles claim intake.\n\n"
+            "### Specification Review\n"
+            "Attachment uploads are retried when the connection drops.\n\n"
+            "### Claim Submission and Attachments\n"
+            "FR-001 covers the upload and FR-002 covers the file list.\n"
+        )
+    )
+    for item_id, title, body in (
+        ("FR-001", "Upload attachments", "The system shall accept claim attachments."),
+        ("FR-002", "Show uploaded files", "The system shall list the files uploaded with a claim."),
+    ):
+        state.ledger.append(
+            LedgerItem(
+                id=item_id,
+                kind="requirement",
+                title=title,
+                body=body,
+                category=RequirementCategory.FUNCTIONAL,
+                subject="Claim Submission and Attachments",
+            )
+        )
+
+    section3 = assemble_spec(state).split("## 3. Functional Requirements")[1].split("## 4.")[0]
+    assert "### Specification Review" not in section3, section3
+    assert "Attachment uploads are retried when the connection drops." in section3, section3
+    assert "Specification Review** — relocated" in section3, section3
+    assert "### 3.1 Claim Submission and Attachments" in section3, section3
+    assert "| FR-001 | The system shall accept claim attachments. |" in section3, section3
+
+
+def test_a_story_written_only_in_the_section_9_draft_stays_in_the_register():
+    #: Section 9 is the only story register, so rebuilding it cannot drop a story the writer put nowhere else.
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        use_cases=(
+            "### UC-01 · Submit claim\n**Actors:** Broker\n**Main flow:**\n1. The broker uploads the files\n\n"
+            "- **US-01** As a broker, I want to upload attachments.\n"
+        ),
+        user_stories=(
+            "### Claims handler\n- **US-03** As a claims handler, I want a routing runbook.\n"
+            "    Acceptance: Given a queued claim, when the desk opens, then the runbook lists it\n"
+        ),
+        roles_personas=(
+            "### Broker Persona\n**Persona:** Submits claims.\n**Capabilities:** Uploads files.\n"
+            "**Permissions:** May create a claim.\n" + "p" * 300
+        ),
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker"])
+
+    section9 = assemble_spec(state).split("## 9. User Stories by Role")[1].split("## 10.")[0]
+    assert "### Unassigned" in section9, section9
+    assert "| US-03 | Claims handler | As a claims handler, I want a routing runbook. |" in section9, section9
+    assert "Given a queued claim" in section9, section9
+    assert "| US-01 | As a broker, I want to upload attachments. |" in section9, section9
+
+
+def test_a_draft_heading_that_repeats_another_section_title_is_reported_as_repaired():
+    state = _state_with_sections(functional_requirements="### Assumptions and Constraints\n" + "a" * 300)
+
+    findings = [item for item in lint_spec(state, min_functional_requirements=0) if item.code == "capability_headings"]
+    assert len(findings) == 1, findings
+    assert "Assumptions and Constraints" in findings[0].message, findings[0].message
+
+
+def test_the_duplicated_user_story_register_leaves_section_8_and_stays_in_section_9():
+    state = _state_with_sections(
+        use_cases=(
+            "### UC-01 · Submit claim\n**Actors:** Broker\n**Main flow:**\n1. The broker uploads the files\n\n"
+            "### User Stories\n- **US-01** As a broker, I want to upload attachments.\n"
+            "    Acceptance: Given valid files, when submitting, then the claim is registered\n"
+        )
+    )
+
+    document = assemble_spec(state)
+    section8 = re.search(r"(?ms)^## 8\..*?(?=^## |\Z)", document).group(0)
+    section9 = re.search(r"(?ms)^## 9\..*?(?=^## |\Z)", document).group(0)
+    assert "### User Stories" not in section8, section8
+    assert "US-01" not in section8, section8
+    assert "US-01" in section9, section9
+    personas, groups = _persona_and_story_groups(document)
+    assert groups <= personas | {"unassigned"}, (groups, personas)
+
+
+def test_a_story_role_outside_the_approved_personas_gets_one_unassigned_table():
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        use_cases=(
+            "### UC-01 · Submit claim\n**Main flow:**\n1. The broker uploads the files\n\n"
+            "- **US-01** As a broker, I want to upload attachments.\n"
+            "- **US-02** As an admin, I want a correction audit trail.\n"
+            "- **US-03** As a system owner, I want a runbook.\n"
+        )
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker", "Admin"])
+
+    body = render_user_stories_by_role(state)
+    assert "### Broker" in body and "### Admin" in body, body
+    # The live run promoted its own story roles to personas; a claim about a role is not an approved persona.
+    assert "### Unassigned" in body and "System owner" in body, body
+    assert "### System owner" not in body and "### User" not in body, body
+
+    personas, groups = _persona_and_story_groups(assemble_spec(state))
+    assert groups == personas | {"unassigned"}, (groups, personas)
+    assert personas == {"broker", "admin"}, personas
+
+
+def test_section_9_cannot_group_a_story_under_a_persona_section_5_never_defined():
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        use_cases=(
+            "### UC-01 · Submit claim\n**Main flow:**\n1. The broker uploads the files\n\n"
+            "- **US-01** As a broker, I want to upload attachments.\n"
+            "- **US-02** As a system owner, I want a runbook.\n"
+            "- **US-03** As a site visitor, I want to check a claim without logging in.\n"
+        ),
+        roles_personas=(
+            "### Claims handler Persona\n**Persona:** Triage and routing.\n**Capabilities:** Routes claims.\n"
+            "**Permissions:** May reassign a claim.\n" + "p" * 300
+        ),
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker", "System owner"])
+
+    document = assemble_spec(state)
+    personas, groups = _persona_and_story_groups(document)
+    # The live run promoted its own story roles to personas; here section 9 can only use the approved list, and a
+    # story about anyone else collects in one Unassigned table instead of inventing a persona.
+    assert groups <= personas | {"unassigned"}, (groups, personas)
+    assert {"broker", "system owner", "unassigned"} == groups, groups
+    section5 = re.search(r"(?ms)^## 5\..*?(?=^## |\Z)", document).group(0)
+    assert section5.count("### Role Summary Table") == 1 or section5.count("Role Summary Table") == 1, section5
+
+
+def test_a_draft_metric_row_that_cites_requirements_gets_its_own_kpi_id():
+    state = _state_with_sections(
+        kpis=(
+            "Core measures for the pilot.\n"
+            + "k" * 200
+            + "\n\n### Core KPIs\n| ID(s) | Metric | Current baseline | Target | How measured | Cadence |\n"
+            "|---|---|---|---|---|---|\n"
+            "| FR-001, FR-026 | Completed orders per day | No baseline exists | Reconciliation under 2 hours "
+            "| Export | daily |\n"
+        )
+    )
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Submit claim",
+            body="The system shall accept a claim with attachments.",
+            category=RequirementCategory.FUNCTIONAL,
+        )
+    )
+    state.ledger.append(
+        LedgerItem(
+            id=state.new_requirement_id(RequirementCategory.REPORTING),
+            kind="requirement",
+            title="Time to validate a claim",
+            body="The system shall report the validation time of each claim.",
+            category=RequirementCategory.REPORTING,
+        )
+    )
+
+    body = number_subsections(ensure_kpi_subsections(state.sections.get("kpis", ""), state), 10)
+    # A register keyed by the requirements a row measures is not a metrics register: the id column is metric-owned.
+    assert "| ID(s) |" not in body, body
+    assert "| ID | Metric | Baseline | Target | How measured | Owner | Cadence | Traces to |" in body, body
+    drafted = next(line for line in body.splitlines() if "Completed orders per day" in line)
+    # The drafted row keeps its own words; the ids it cited land in Traces to instead of stealing the id column.
+    assert drafted.startswith("| KPI-0"), drafted
+    assert drafted.endswith("FR-001, FR-026 |"), drafted
+    assert (
+        "| Completed orders per day | No baseline exists | Reconciliation under 2 hours | Export | daily |" in body
+    ), body
+    assert "| KPI-001 | Time to validate a claim |" in body, body
+    assert not re.search(r"\|\s*FR-\d+\s*\|", body), body
+
+    # The drafted row is a metric the interview never captured, and the register says so.
+    findings = [item for item in lint_spec(state, min_functional_requirements=0) if item.code == "kpi_rows_uncaptured"]
+    assert len(findings) == 1, findings
+    assert "KPI-002" in findings[0].message, findings[0].message
+
+
+def test_a_denied_cadence_does_not_group_a_metric_under_the_denied_word():
+    state = _state_with_sections(kpis="Measures the pilot will be judged on.\n" + "k" * 200)
+    state.ledger.append(
+        LedgerItem(
+            id="REP-050",
+            kind="requirement",
+            title="Real-time analytics",
+            body="No real-time analytics in v1; the daily operations report covers it.",
+            category=RequirementCategory.REPORTING,
+        )
+    )
+
+    body = number_subsections(ensure_kpi_subsections(state.sections.get("kpis", ""), state), 10)
+    assert "**daily**" in body, body
+    assert "**real-time**" not in body, body
+
+
+def test_a_metric_id_with_no_interview_requirement_behind_it_is_linted():
+    state = _state_with_sections(
+        kpis=(
+            "Core measures.\n"
+            + "k" * 200
+            + "\n\n### Core KPIs\n| Metric | Target |\n|---|---|\n| Reconciliation time | Under 2 hours |\n"
+            "\n### Reporting Cadence\n**monthly**\n- KPI-077 — Reconciliation time\n"
+        )
+    )
+    state.ledger.append(
+        LedgerItem(
+            id="REP-050",
+            kind="requirement",
+            title="Time to validate a claim",
+            body="The system shall report the validation time of each claim.",
+            category=RequirementCategory.REPORTING,
+        )
+    )
+
+    codes = [item.code for item in lint_spec(state, min_functional_requirements=0)]
+    assert "kpi_rows_uncaptured" in codes, codes
+
+
+def test_a_draft_summary_and_dependency_block_are_folded_into_the_closing_subsections():
+    state = _state_with_sections(
+        integrations=(
+            "Systems the portal touches.\n"
+            + "i" * 200
+            + "\n\n### Integration Summary\n| Integration | Purpose | Key Behaviour | Priority | Ledger rows |\n"
+            "|---|---|---|---|---|\n"
+            "| Email Notification Service | Sends claim updates | Sends on status change | Should Have | INT-009 |\n"
+            "\n### Integration Dependencies\n"
+            "- **Policy system** (INT-001): the REST payload fields are unconfirmed.\n"
+        )
+    )
+    state.ledger.append(
+        LedgerItem(
+            id="INT-001",
+            kind="requirement",
+            title="Policy system REST API",
+            body="The system shall validate claims through the policy system REST API.",
+            category=RequirementCategory.INTEGRATION,
+        )
+    )
+
+    body = number_subsections(ensure_integration_subsections(state.sections["integrations"], state), 11)
+    heads = re.findall(r"(?m)^###\s+(.+?)\s*$", body)
+    assert heads[-2:] == ["11.3 Integration Summary", "11.4 Integration Dependencies"], heads
+    # The writer's own summary row survives as a system subsection before the closers, and only once.
+    assert [h for h in heads if "Email Notification Service" in h] == ["11.2 Email Notification Service"], heads
+    assert "the REST payload fields are unconfirmed" in body, body
 
 
 def test_section_2_renders_the_four_reference_subsections_from_the_summary():

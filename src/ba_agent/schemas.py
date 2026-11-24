@@ -907,7 +907,7 @@ class SessionState(BaseModel):
             RequirementCategory.NON_FUNCTIONAL: "NFR",
             RequirementCategory.INTEGRATION: "INT",
             RequirementCategory.DATA: "DAT",
-            RequirementCategory.REPORTING: "REP",
+            RequirementCategory.REPORTING: "KPI",  # section 10's metrics register: KPI-001, KPI-002 …
         }
         prefix = "REQ" if category is None else prefix_by_category.get(category, "REQ")
         existing = {item.id for item in self.ledger}

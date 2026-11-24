@@ -60,8 +60,11 @@ SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
         id="functional_requirements",
         title="3. Functional Requirements",
         guidance="Frame the section in a short paragraph per capability group and name the groups with ### "
-        "sub-headings. The requirement tables themselves (| ID | Requirement | Priority |) are generated from "
-        "the ledger — do not restate requirements as your own table or list.",
+        "sub-headings — a capability the product provides (`Claim Submission and Attachments`), never the "
+        "interview topic that gathered the requirement (`Scope In/Out`, `Specification Review`) and never another "
+        "section's title. Cite each requirement by its ledger id inside the paragraph that discusses it "
+        "(`Brokers shall submit claims (FR-001)`): the | ID | Requirement | Priority | tables are generated per "
+        "capability from those citations, so a row your draft never names falls outside every subsection.",
         target_words=420,
         min_chars=400,
     ),
@@ -107,7 +110,11 @@ SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
     SectionSpec(
         id="use_cases",
         title="8. Use Cases and User Stories",
-        guidance="Use cases UC-01… plus user stories with acceptance criteria.",
+        guidance=(
+            "Use cases UC-01…UC-NN, each with its acceptance criteria. Then list the user stories as "
+            "`US-01 — As a <role>, I want <goal>, so that <benefit>. Acceptance criteria: …` — section 9 publishes "
+            "them grouped by role, so do not write a `### User Stories` heading here; the assembler drops it."
+        ),
         kind="use_cases",
         numbered=False,
         target_words=700,
@@ -125,8 +132,9 @@ SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
     SectionSpec(
         id="kpis",
         title="10. KPIs, Success Metrics, and Reporting Cadence",
-        guidance="One table of measurable success metrics reusing the ledger ids (REP-001 …): metric, current "
-        "baseline, target, how it is measured, who reports it and the reporting cadence. Mark unknowns TBD.",
+        guidance="One table of measurable success metrics: Metric | Baseline | Target | How measured | Reported by "
+        "| Cadence. Do not write an ID column and do not put FR-/NFR-/INT- ids where a metric belongs — the "
+        "assembler gives each metric its own KPI- id and lists the requirement ids it traces to. Mark unknowns TBD.",
         target_words=260,
         min_chars=200,
     ),
@@ -134,7 +142,9 @@ SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
         id="integrations",
         title="11. Integrations and External Systems",
         guidance="Every external system the product touches, keyed to the ledger ids (INT-001 …): system, direction "
-        "of data flow, mechanism/protocol, owner, and what happens when it is unavailable.",
+        "of data flow, mechanism/protocol, owner, and what happens when it is unavailable. Do not write an "
+        "Integration Summary or Integration Dependencies subsection — the assembler closes the section with both, "
+        "after every system.",
         target_words=260,
         min_chars=200,
     ),
@@ -602,8 +612,11 @@ def ensure_role_personas(body: str, state: SessionState) -> str:
         ]
         out += ["\n".join(persona), ""]
     for index, (heading, text) in enumerate(blocks):  # drafted content is relocated, never dropped
-        if index not in used:
-            out += [f"### {heading}", "", text, ""]
+        # except the role summary table: the assembler writes that one from the approved role list below, and a
+        # drafted copy beside it printed two "Role Summary Table" subsections in the live run's section 5.
+        if index in used or _normalize_title(heading) == _normalize_title(_ROLE_SUMMARY_HEADING):
+            continue
+        out += [f"### {heading}", "", text, ""]
     out += [f"### {_ROLE_SUMMARY_HEADING}", "", _role_summary_table(state, roles), ""]
     return "\n".join(out).strip()
 
@@ -824,12 +837,26 @@ def _stakeholder_roles(state: SessionState) -> list[str]:
     return labels
 
 
+#: Stories whose `As a …` role matches no §5 persona. The live run invented `### System owner` and `### User`
+#: headings beside its four approved personas; a story cannot promote itself to a persona.
+_OTHER_ROLES = "Unassigned"
+
+
 def render_user_stories_by_role(state: SessionState) -> str:
-    """Regroup the user stories the use-case writer produced into one table per role."""
-    body = state.sections.get("use_cases") or ""
-    seeded = {_role_key(label): label for label in _stakeholder_roles(state)}
+    """Regroup the user stories the use-case writer produced into one table per role.
+
+    The role headings are the personas section 5 approved, so the two sections cannot disagree. A story naming a
+    different role stays visible under one `Unassigned` table with the role it claims recorded in its own column,
+    which is also how a reviewer sees that section 5 is missing that role.
+    """
+    #: Both drafts can carry a story line: the use-case writer lists them with the cases and the section-9 draft
+    #: groups them by role. Reading only the use-case draft dropped a story written nowhere else.
+    body = "\n".join([state.sections.get("use_cases") or "", state.sections.get("user_stories") or ""])
+    seeded = {_role_key(label): label for label in (_stakeholder_roles(state) or _story_roles(state))}
     roles: dict[str, list[dict[str, str]]] = {label: [] for label in seeded.values()}
     order: list[str] = list(seeded.values())
+    extras: list[dict[str, str]] = []
+    by_id: dict[str, dict[str, str]] = {}
     current: dict[str, str] | None = None
 
     for raw in body.splitlines():
@@ -851,15 +878,34 @@ def render_user_stories_by_role(state: SessionState) -> str:
                 "story": text,
                 "acceptance": acceptance.group(1).strip() if acceptance else "",
             }
-            if role not in roles:
-                roles[role] = []
-                order.append(role)
-            roles[role].append(current)
+            previous = by_id.get(current["id"])
+            if previous is not None:
+                #: The same story written in both drafts stays one row; the acceptance from whichever says it wins.
+                if not previous["acceptance"]:
+                    previous["acceptance"] = current["acceptance"]
+                current = previous
+                continue
+            if not seeded:
+                # No approved personas to group against: fall back to one heading per stated role.
+                if role not in roles:
+                    roles[role] = []
+                    order.append(role)
+                roles[role].append(current)
+                by_id[current["id"]] = current
+            elif role in roles:
+                roles[role].append(current)
+                by_id[current["id"]] = current
+            else:
+                #: The Unassigned table names the role, so the placed row is a copy carrying it.
+                entry = {**current, "role": role}
+                extras.append(entry)
+                by_id[current["id"]] = entry
+                current = entry
             continue
         if current is not None and acceptance and not current["acceptance"]:
             current["acceptance"] = acceptance.group(1).strip()
 
-    if not order:
+    if not order and not extras:
         return "_No standalone user stories were captured; they are listed with the use cases above._"
 
     blocks: list[str] = []
@@ -871,6 +917,25 @@ def render_user_stories_by_role(state: SessionState) -> str:
         blocks += ["| ID | User story | Acceptance criteria |", "|---|---|---|"]
         for entry in roles[role]:
             blocks.append(f"| {entry['id']} | {_cell(entry['story'])} | {_cell(entry['acceptance']) or '_missing_'} |")
+        blocks.append("")
+
+    if extras:
+        blocks += [
+            f"### {_OTHER_ROLES}",
+            "",
+            "| ID | Role as stated | User story | Acceptance criteria |",
+            "|---|---|---|---|",
+        ]
+        for entry in extras:
+            blocks.append(
+                f"| {entry['id']} | {_cell(entry['role'])} | {_cell(entry['story'])} "
+                f"| {_cell(entry['acceptance']) or '_missing_'} |"
+            )
+        claims = ", ".join(dict.fromkeys(entry["role"] for entry in extras))
+        blocks.append(
+            f"\n_{TBD}: {claims} appear in these stories but not in the role personas — confirm whether they are "
+            "roles this project serves._"
+        )
         blocks.append("")
     return "\n".join(blocks).strip()
 
@@ -910,6 +975,18 @@ STATIC_RENDERERS = {
 
 def _normalize_title(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+
+
+def _title_key(title: str) -> str:
+    """Two headings mean the same subject when these match, however the template spells them.
+
+    Section titles carry a number and an ampersand (``6. Assumptions & Constraints``); a writer spells the same
+    subject ``Assumptions and Constraints``. A literal compare never fires, which is how section 3 came to print
+    ``### 3.1 Business Processes`` and ``### 3.8 Specification Review`` — another section's title and an
+    elicitation stage — as capabilities.
+    """
+    spelled = _NUMBER_PREFIX_RE.sub("", str(title or "").strip()).replace("&", " and ")
+    return " ".join(_normalize_title(spelled).split())
 
 
 def _split_h3_blocks(body: str) -> tuple[str, list[tuple[str, str]]]:
@@ -973,38 +1050,141 @@ def _requirement_table(items: list[LedgerItem]) -> str:
     return "\n".join(lines)
 
 
-#: Subjects that name where the fact came from rather than what it is about; they make poor capability headings.
-_SOURCE_LABEL_SUBJECTS = frozenset({"", "transcript", "brief", "interview", "document", "unknown", "general"})
+#: A section-3 subsection must name a capability the product provides. A heading copied from an elicitation
+#: topic or from another section's title is not one: the live run produced `3.1 Business Processes`,
+#: `3.2 Non-Functional Requirements`, `3.3 Scope In/Out`, `3.4 Project Scope Boundary` and
+#: `3.8 Specification Review`, and the reader could not tell what any of them covered.
+_CAPABILITY_REJECTS = frozenset(
+    {
+        "",
+        "assumptions",
+        "background",
+        "business objectives",
+        "business processes",
+        "brief",
+        "constraints",
+        "dependencies",
+        "document",
+        "end to end process flow and process diagram",
+        "functional requirements",
+        "general",
+        "glossary",
+        "in scope",
+        "interview",
+        "introduction",
+        "kpis",
+        "non functional requirements",
+        "objectives",
+        "open questions",
+        "out of scope",
+        "platforms and systems",
+        "process diagram",
+        "process flow",
+        "project scope boundary",
+        "reporting",
+        "reporting and analytics",
+        "requirements",
+        "risks",
+        "roles",
+        "personas",
+        "scope",
+        "scope boundary",
+        "scope in out",
+        "specification review",
+        "success measures",
+        "traceability",
+        "transcript",
+        "unknown",
+        "user stories",
+        "user stories by role",
+        "use cases",
+    }
+)
+
+#: Functional rows no drafted capability claimed. One honest bucket beats an invented heading.
+_UNGROUPED_CAPABILITY = "Requirements"
+
+
+def _capability_name(heading: str) -> str:
+    """A drafted section-3 heading as a capability name, or "" when it is not a capability."""
+    name = _NUMBER_PREFIX_RE.sub("", " ".join(str(heading or "").split())).strip().strip(" .:;")
+    if not name or len(name.split()) > 6:
+        return ""
+    key = _normalize_title(name)
+    if key in _CAPABILITY_REJECTS or _title_key(name) in {_title_key(section.title) for section in SPEC_TEMPLATE}:
+        return ""  # an elicitation topic, or another section's title, is not a capability
+    return name
 
 
 def _capability_groups(state: SessionState) -> dict[str, list[LedgerItem]]:
-    """Functional requirements grouped by the subject they were elicited under. Section 2 names these
-    capabilities and section 3 renders one table per one, so the two sections cannot disagree."""
+    """Functional requirements grouped by the capability the section-3 draft files them under.
+
+    The draft names its groups as `###` headings and cites the ids it discusses — the live run's
+    `### Claim Submission and Attachments` paragraph cites FR-001, FR-026, FR-027 and FR-028 — so a citation is
+    the capability boundary a business analyst drew. The interview *subject* that happened to gather the row is
+    an elicitation topic, never a capability: grouping by subject gave FR-010 (attachment count limit) a
+    subsection headed `Non-Functional Requirements`, FR-011/012/013 (email notifications) one headed
+    `Scope In/Out`, and FR-032 one headed `Specification Review`. A row no drafted group cites lands in a single
+    `Requirements` subsection, where the linter can name it.
+    """
+    rows = [item for item in state.requirements() if item.category and item.category.value == "functional"]
+    _intro, blocks = _split_h3_blocks(state.sections.get("functional_requirements") or "")
     groups: dict[str, list[LedgerItem]] = {}
-    for item in state.requirements():
-        if not (item.category and item.category.value == "functional"):
+    claimed: set[str] = set()
+    for heading, text in blocks:
+        name = _capability_name(heading)
+        if not name:
             continue
-        name = " ".join((item.subject or "").split()).title()
-        if name.lower() in _SOURCE_LABEL_SUBJECTS:
-            name = "Requirements"  # a subject naming the source artifact is not a capability
-        groups.setdefault(name, []).append(item)
+        for item in rows:
+            if item.id in claimed or not re.search(rf"\b{re.escape(item.id)}\b", text):
+                continue
+            groups.setdefault(name, []).append(item)
+            claimed.add(item.id)
+
+    # A row no drafted group cites still needs a capability, and the interview subject is the only label left.
+    # It is used only when it reads as a capability: the live run's subjects "Business Processes", "Scope In/Out"
+    # and "Specification Review" produced subsections 3.1-3.4 and 3.8, which the reviewer could not place.
+    by_name = {_normalize_title(name): name for name in groups}
+    loose: list[LedgerItem] = []
+    for item in rows:
+        if item.id in claimed:
+            continue
+        name = _capability_name(item.subject or "")
+        if not name:
+            loose.append(item)
+            continue
+        key = _normalize_title(name)
+        groups.setdefault(by_name.setdefault(key, name), []).append(item)
+        claimed.add(item.id)
+    if loose:
+        groups.setdefault(_UNGROUPED_CAPABILITY, []).extend(loose)
     return groups
 
 
 def ensure_functional_tables(body: str, state: SessionState) -> str:
     """Section 3 is the ledger rendered as one capability table per subsection.
 
-    The writer frames the section; the tables come from the ledger, so every row carries a real FR id, a real
-    MoSCoW priority and traceability the linter can check. A model-written register would only duplicate it.
+    The writer frames the section and names the capability groups; the tables come from the ledger, so every row
+    carries a real FR id, a real MoSCoW priority and traceability the linter can check. A model-written register
+    would only duplicate it — but the grouping is the writer's, read back from the ids each group cites.
     """
     groups = _capability_groups(state)
-    if not groups:
+    intro, drafted = _split_h3_blocks(body)
+    #: Drafted blocks whose heading is not a capability: kept as prose, with the false heading demoted.
+    orphans = [(heading, text.strip()) for heading, text in drafted if not _capability_name(heading) and text.strip()]
+    if not groups and not orphans:
         return body
+    if orphans:
+        groups.setdefault(_UNGROUPED_CAPABILITY, [])
 
-    intro, _drafted = _split_h3_blocks(body)
     parts: list[str] = [intro.strip(), ""] if intro.strip() else []
     for name, items in groups.items():
-        parts += [f"### {name}", "", _requirement_table(items), ""]
+        parts += [f"### {name}", ""]
+        if items:
+            parts += [_requirement_table(items), ""]
+        if name == _UNGROUPED_CAPABILITY:
+            for heading, text in orphans:
+                parts += [f"**{heading}** — relocated from the section-3 draft (not a capability)", "", text, ""]
     return "\n".join(parts).strip()
 
 
@@ -1141,12 +1321,44 @@ _UC_HEADING_RE = re.compile(r"(?m)^###\s+UC-[A-Za-z0-9-]+.*$")
 _UC_ACCEPTANCE_RE = re.compile(r"(?im)^\s*(?:\*\*)?acceptance\s+criteria")
 
 
+#: A drafted subsection that restates the story register inside section 8. The live run's `### User Stories` list
+#: and section 9's role tables held the same twelve US- ids, so the reader could not tell which was authoritative.
+_STORY_REGISTER_HEADING_RE = re.compile(r"(?mi)^###\s+[^\n]*user stories?[^\n]*$")
+
+
+def _drop_duplicate_story_register(body: str) -> str:
+    """Remove section 8's own user-story list; section 9 renders the same ids grouped by role.
+
+    The bullets are read out of this section's body to build section 9, so nothing is lost — only the second copy
+    goes away. Any other prose the writer put under that heading survives in place.
+    """
+    matches = list(_STORY_REGISTER_HEADING_RE.finditer(body))
+    if not matches:
+        return body
+    parts: list[str] = []
+    cursor = 0
+    for match in matches:
+        following = re.search(r"(?m)^###\s+", body[match.end() :])
+        end = match.end() + following.start() if following else len(body)
+        kept = "\n".join(
+            line for line in body[match.end() : end].splitlines() if not _USER_STORY_RE.match(line.strip())
+        ).strip()
+        parts.append(body[cursor : match.start()])
+        parts.append(kept)
+        parts.append("\n\n")
+        cursor = end
+    parts.append(body[cursor:])
+    return re.sub(r"\n{3,}", "\n\n", "".join(parts)).strip() + "\n"
+
+
 def ensure_use_case_acceptance(body: str, state: SessionState) -> str:
     """Every use case must say how it is judged done, with the criteria sourced from the ledger.
 
     A writer that omits the field is not silently shipped: the block gets the ledger's acceptance criteria for the
-    requirement ids it references, or a TBD line naming what is missing.
+    requirement ids it references, or a TBD line naming what is missing. The section's own story list is dropped
+    first, because section 9 is the one register of user stories.
     """
+    body = _drop_duplicate_story_register(body)
     headings = list(_UC_HEADING_RE.finditer(body))
     if not headings:
         return body
@@ -1386,37 +1598,159 @@ def _reporting_items(state: SessionState) -> list[LedgerItem]:
     return [item for item in state.requirements() if item.category and item.category.value == "reporting"]
 
 
+#: A cadence word inside a denial is not a cadence: the live run filed `REP-025 — No real-time analytics in v1`
+#: under a `**real-time**` heading, which reads as a promise the project explicitly refuses.
+_CADENCE_DENIAL_RE = re.compile(r"\b(no|not|never|without|neither|exclude\w*|out of scope|deferred)\b", re.I)
+
+
 def _cadences_mentioned(text: str) -> list[str]:
-    lowered = text.lower()
     found: list[str] = []
-    for needle, label in _CADENCE_WORDS:
-        if needle in lowered and label not in found:
-            found.append(label)
+    for sentence in re.split(r"(?<=[.;!?])\s+", text):
+        if not sentence.strip() or _CADENCE_DENIAL_RE.search(sentence):
+            continue
+        lowered = sentence.lower()
+        for needle, label in _CADENCE_WORDS:
+            if needle in lowered and label not in found:
+                found.append(label)
     return found
 
 
-def _kpi_fills(state: SessionState) -> dict[str, str]:
+#: Section 10.1's column shape. The ID cell holds a metrics-register id (KPI-###); the requirement ids a metric
+#: is built from belong in Traces to, never in the ID cell.
+_KPI_COLUMNS = ("ID", "Metric", "Baseline", "Target", "How measured", "Owner", "Cadence", "Traces to")
+#: The columns the section-10 writer is asked for, in order; the assembler adds ID and Traces to.
+_KPI_DRAFTED_COLUMNS = ("Metric", "Baseline", "Target", "How measured", "Owner", "Cadence")
+_METRIC_ID_RE = re.compile(r"\b(?:FR|NFR|INT|DAT|KPI|REP|REQ)-\d+\b")
+
+
+def _table_cells(text: str) -> tuple[list[str], list[list[str]]]:
+    """Header cells and body rows of the first markdown table in a block."""
+    lines = [line for line in text.splitlines() if line.strip().startswith("|")]
+    if len(lines) < 3:
+        return [], []
+
+    def cells(line: str) -> list[str]:
+        return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+    return cells(lines[0]), [cells(line) for line in lines[2:] if any(cell.strip() for cell in line)]
+
+
+def _metric_traces(item: LedgerItem) -> str:
+    """The ledger ids a metric row itself cites — its traceability, kept out of the metric's own id."""
+    text = f"{item.title} {item.body} {' '.join(item.acceptance)}"
+    return ", ".join(dict.fromkeys(i for i in _METRIC_ID_RE.findall(text) if i != item.id))
+
+
+def _drafted_metric_rows(text: str) -> list[dict[str, str]]:
+    """The reviewer's section-10 table as column-keyed rows, its id column read as traces.
+
+    The live run's table led with `FR-001, FR-026, FR-027, FR-028, NFR-029, NFR-030` in an `ID(s)` column, so the
+    metrics had no identity of their own and the reader could not tell a KPI from a requirement. Those ids are
+    kept — as traceability — and each row is given a metric id by the caller.
+    """
+    header, body = _table_cells(text)
+    #: The column that lists requirement ids, found by header first: the live run's ``ID(s)`` cell held
+    #: ``FR-001, FR-026, FR-027``, which a single-id pattern does not match, and the row shifted one column.
+    id_columns = {index for index, cell in enumerate(header) if re.search(r"(?i)\bids?\b|trace", cell)}
+    rows: list[dict[str, str]] = []
+    for cells in body:
+        if not cells:
+            continue
+        traced = list(dict.fromkeys(_METRIC_ID_RE.findall(" ".join(cells))))
+        if id_columns:
+            values = [cell for index, cell in enumerate(cells) if index not in id_columns]
+        else:
+            # No header to go by: a first cell made only of ids is the id column.
+            tokens = [token for token in re.split(r"[,;/&\s]+", cells[0].replace("**", "").strip()) if token]
+            values = cells[1:] if tokens and all(_METRIC_ID_RE.fullmatch(token) for token in tokens) else cells
+        row = {"Traces to": ", ".join(traced)}
+        row.update(dict(zip(_KPI_DRAFTED_COLUMNS, values, strict=False)))
+        rows.append(row)
+    return rows
+
+
+def _unused_metric_ids(state: SessionState, count: int) -> list[str]:
+    """Metric ids continuing the register's numbering, for rows only the section-10 draft asserts.
+
+    The document needs an id per metric row; the ledger does not have one because no interview answer captured
+    the metric. The row is labelled and the gap is named, so the id is a placeholder the reviewer can chase, not
+    a claim that the metric was agreed.
+    """
+    taken = {item.id for item in state.ledger}
+    used = {int(match.group(1)) for item_id in taken if (match := re.match(r"^(?:KPI|REP)-(\d+)$", item_id or ""))}
+    found: list[str] = []
+    number = 0
+    while len(found) < count:
+        number += 1
+        candidate = f"KPI-{number:03d}"
+        if candidate not in taken and number not in used:
+            found.append(candidate)
+    return found
+
+
+def _kpi_table(rows: list[dict[str, str]]) -> str:
+    lines = ["| " + " | ".join(_KPI_COLUMNS) + " |", "|" + "---|" * len(_KPI_COLUMNS)]
+    for row in rows:
+        lines.append("| " + " | ".join(_cell(row.get(column, "") or TBD, 120) for column in _KPI_COLUMNS) + " |")
+    return "\n".join(lines)
+
+
+def _kpi_fills(state: SessionState, drafted_core: str = "") -> dict[str, str]:
     """Section 10's content, built from the reporting rows the interview actually captured.
 
     A KPI table a model invents is a wish list; this one lists only what was asked for, and says out loud where a
-    target or a cadence was never agreed.
+    target or a cadence was never agreed. A drafted metric table is merged into it rather than dropped: a drafted
+    row that cites a register row enriches that row under the register's own id, and a drafted row citing nothing
+    keeps its content under a fresh metric id with the gap labelled.
     """
     items = _reporting_items(state)
-    if not items:
-        return {
-            "core_kpis": f"_{TBD}: no success metric (REP-) was captured — the sponsor must name how this product "
-            "is judged to be working and what the v1 target is._",
-            "cadence": f"_{TBD}: no reporting cadence was confirmed — say who reviews which number, and how often._",
-            "dashboards": f"_{TBD}: no reporting or dashboard requirement was captured, so there is nothing for a "
-            "reporting interface to show._",
-        }
+    drafted = _drafted_metric_rows(drafted_core)
 
-    lines = ["| KPI | Definition | v1 Target |", "|---|---|---|"]
+    merged: list[dict[str, str]] = []
+    consumed: set[int] = set()
     for item in items:
-        definition = item.body if item.body and not item.body.startswith(TBD) else item.title
-        target = item.acceptance[0] if item.acceptance else TBD
-        lines.append(f"| {_cell(item.title or item.id)} | {_cell(definition)} | {_cell(target)} |")
-    core = "\n".join(lines)
+        cadences = _cadences_mentioned(f"{item.title} {item.body}")
+        row = {
+            "ID": item.id,
+            "Metric": item.title or item.body,
+            "Baseline": TBD,
+            "Target": item.acceptance[0] if item.acceptance else TBD,
+            "How measured": "; ".join(item.acceptance[1:]) if len(item.acceptance) > 1 else TBD,
+            "Owner": TBD,
+            "Cadence": ", ".join(cadences) if cadences else TBD,
+            "Traces to": _metric_traces(item),
+        }
+        for candidate in drafted:
+            cited = set(_METRIC_ID_RE.findall(candidate.get("Traces to", "")))
+            if item.id in cited or (candidate.get("Metric", "").lower() == (item.title or "").lower()):
+                for column in _KPI_DRAFTED_COLUMNS:
+                    if candidate.get(column):
+                        row[column] = candidate[column]
+                extra = ", ".join(sorted(cited - {item.id}))
+                row["Traces to"] = ", ".join(dict.fromkeys(filter(None, [row["Traces to"], extra])))
+                consumed.add(id(candidate))
+        merged.append(row)
+
+    uncaptured: list[str] = []
+    rest = [row for row in drafted if id(row) not in consumed]
+    if rest:
+        for row, metric_id in zip(rest, _unused_metric_ids(state, len(rest)), strict=True):
+            row["ID"] = metric_id
+            uncaptured.append(metric_id)
+            merged.append(row)
+
+    if not merged:
+        core = (
+            f"_{TBD}: no success metric (KPI-) was captured — the sponsor must name how this product is judged to "
+            "be working and what the v1 target is._"
+        )
+    else:
+        core = _kpi_table(merged)
+        if uncaptured:
+            core += (
+                f"\n\n_{TBD}: {', '.join(uncaptured)} appear only in the section-10 draft — no interview answer "
+                "captured them, so each must become a metrics-register row before sign-off._"
+            )
 
     groups: dict[str, list[str]] = {}
     silent: list[str] = []
@@ -1468,9 +1802,12 @@ def ensure_kpi_subsections(body: str, state: SessionState) -> str:
     A drafted block survives under the canonical heading its words identify; the rest are filled from the reporting
     rows. A run that captured no metric still shows all three headings with the gap named — section 10 is where a
     sponsor sees whether the project can be measured at all.
+
+    Core KPIs is the exception: its drafted table is merged into the generated one rather than kept as written,
+    because a model-written id column borrows requirement ids and leaves the metrics themselves unlabelled. The
+    merge keeps every drafted row's content and gives each one a metric id of its own.
     """
     intro, blocks = _split_h3_blocks(body)
-    fill = _kpi_fills(state)
     by_key: dict[str, str] = {}
     leftovers: list[tuple[str, str]] = []
     for heading, text in blocks:
@@ -1479,10 +1816,12 @@ def ensure_kpi_subsections(body: str, state: SessionState) -> str:
             by_key[key] = text
         else:
             leftovers.append((heading, text))
+    fill = _kpi_fills(state, by_key.get("core_kpis", ""))
 
     out: list[str] = [intro, ""] if intro else []
     for title, key in _SECTION10_SUBSECTIONS:
-        out += [f"### {title}", "", by_key.get(key) or fill[key], ""]
+        body_text = fill[key] if key == "core_kpis" else by_key.get(key) or fill[key]
+        out += [f"### {title}", "", body_text, ""]
     for heading, text in leftovers:  # written content is relocated, never dropped
         out += [f"### {heading}", "", text, ""]
     return "\n".join(out).strip()
@@ -1976,46 +2315,170 @@ def integration_subsections_filled(state: SessionState) -> list[str]:
     return [group["name"] for group in groups if not any(_system_for_heading(h, [group]) for h in drafted)]
 
 
+def _integration_dependencies(groups: list[_SystemGroup]) -> str:
+    """What the delivery plan is still waiting on, per system: the fields section 11 could not confirm.
+
+    The live run wrote these facts inside each system's subsection and nowhere else, so a reader comparing two
+    systems had to read every block to find the open dependencies. Here they are one list, next to the summary.
+    """
+    lines: list[str] = []
+    for group in groups:
+        read = _group_read(group)
+        if not read["gaps"]:
+            continue
+        refs = ", ".join(str(item.id) for item in group["items"] if item.id)
+        lines.append(f"- **{group['name']}** ({refs or TBD}): {_and_join(read['gaps'])}.")
+    if not lines:
+        return (
+            "Every system listed above has its purpose, behaviour, failure handling and credential lifecycle "
+            "confirmed — no integration dependency is outstanding."
+        )
+    return "\n".join(lines)
+
+
+#: The two closing subsections of section 11. They are generated, so the writer's own copies of them are folded
+#: into these rather than left as a second summary in the middle of the system list.
+_INTEGRATION_SUMMARY_HEADING = "### Integration Summary"
+_INTEGRATION_DEPENDENCIES_HEADING = "### Integration Dependencies"
+_INTEGRATION_SUMMARY_HEADING_RE = re.compile(r"^\s*(?:\d+(?:\.\d+)*[.\)]?\s+)?integration summary\s*$", re.I)
+_INTEGRATION_DEPENDENCIES_HEADING_RE = re.compile(r"^\s*(?:\d+(?:\.\d+)*[.\)]?\s+)?integration dependencies\s*$", re.I)
+
+
 def ensure_integration_subsections(body: str, state: SessionState) -> str:
-    """Give section 11 one subsection per named system, closed by the Integration Summary table.
+    """Give section 11 one subsection per named system, closed by the summary and the dependency list.
 
     The systems come from the same integration rows section 2.3 lists, so the two sections cannot disagree about
     what the product touches. Every row that names a system lands in that system's subsection, which carries the
     reference's fields; a field the interview never covered is written as a gap in those words rather than left
     out, and drafted prose is relocated under the right system rather than dropped.
+
+    The summary and the dependency list come last. The live run appended the summary before relocating the
+    writer's own blocks, so `### Integration Summary` sat at 11.3 with two integrations still after it and the
+    reader could not tell whether the table was complete.
     """
     groups = _integration_systems(state)
     intro, blocks = _split_h3_blocks(body)
     out: list[str] = [intro, ""] if intro else []
-    if not groups:
-        out += [
-            "### Integration Summary",
-            "",
-            f"_{TBD}: no external system was named during the interview — section 2.3 has nothing to list and this "
-            "table has no rows. Name every system this product touches (APIs, payment rails, messengers, batch "
-            "files, identity providers); each one changes the delivery plan._",
-        ]
-        return "\n".join(out).strip()
 
     by_name: dict[str, str] = {}
-    leftovers: list[tuple[str, str]] = []
+    relocated: list[tuple[str, str]] = []
+    drafted_dependencies: list[str] = []
+    drafted_summary: list[str] = []
     for heading, text in blocks:
         group = _system_for_heading(heading, groups)
         if group and text.strip():
             name = group["name"]
             # The generated fields carry the structure; the writer's prose is kept below them.
             by_name[name] = f"{by_name[name]}\n\n{text}" if name in by_name else text
+        elif _INTEGRATION_SUMMARY_HEADING_RE.search(heading):
+            # A second summary table would be a second truth, but its rows are kept: a system the writer
+            # named here and the ledger never recorded has to stay visible.
+            drafted_summary.append(text.strip())
+        elif _INTEGRATION_DEPENDENCIES_HEADING_RE.search(heading):
+            drafted_dependencies.append(text.strip())
         else:
-            leftovers.append((heading, text))
+            relocated.append((heading, text))  # written content is relocated, never dropped
+
+    if not groups:
+        for heading, text in relocated:
+            out += ["", f"### {heading}", "", text]
+        out += [
+            "",
+            _INTEGRATION_SUMMARY_HEADING,
+            "",
+            f"_{TBD}: no external system was named during the interview — section 2.3 has nothing to list and this "
+            "table has no rows. Name every system this product touches (APIs, payment rails, messengers, batch "
+            "files, identity providers); each one changes the delivery plan._",
+            "",
+            _INTEGRATION_DEPENDENCIES_HEADING,
+            "",
+            f"_{TBD}: with no system named, no interface, credential or failure behaviour has been confirmed._",
+        ]
+        return "\n".join(out).strip()
 
     for group in groups:
         generated = _integration_block(group)
         drafted = by_name.get(group["name"], "")
         out += [f"### {group['name']}", "", f"{generated}\n\n{drafted}" if drafted else generated, ""]
-    out += ["### Integration Summary", "", _integration_summary(groups)]
-    for heading, text in leftovers:  # written content is relocated, never dropped
-        out += ["", f"### {heading}", "", text]
+
+    for heading, text in relocated:
+        out += [f"### {heading}", "", text, ""]
+
+    extra_blocks, extra_rows = _drafted_integration_notes(drafted_summary, groups, relocated)
+    for heading, text in extra_blocks:
+        out += [f"### {heading}", "", text, ""]
+
+    summary = _integration_summary(groups)
+    if extra_rows:
+        summary += "\n" + "\n".join(extra_rows)
+    out += [_INTEGRATION_SUMMARY_HEADING, "", summary, ""]
+    out += [
+        _INTEGRATION_DEPENDENCIES_HEADING,
+        "",
+        _merge_dependency_lines(_integration_dependencies(groups), drafted_dependencies),
+    ]
     return "\n".join(out).strip()
+
+
+def _drafted_integration_notes(
+    drafted_summary: list[str],
+    groups: list[_SystemGroup],
+    relocated: list[tuple[str, str]],
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """What a writer-drafted summary says about systems the ledger never recorded.
+
+    Dropping the drafted table was the old behaviour and it silently deleted the live run's row about the
+    email service. Here its systems are named in their own subsection with the fields the interview never
+    covered written as gaps, and they get a row in the generated summary marked as untraced.
+    """
+    covered = {_name_key(group["name"]) for group in groups}
+    covered |= {_name_key(heading) for heading, _text in relocated}
+    blocks: list[tuple[str, str]] = []
+    rows: list[str] = []
+    for text in drafted_summary:
+        _header, cells = _table_cells(text)
+        for columns in cells:
+            if not columns:
+                continue
+            name = columns[0].strip()
+            if not name or _name_key(name) in covered:
+                continue
+            covered.add(_name_key(name))
+            purpose = columns[1].strip() if len(columns) > 1 else ""
+            behaviour = columns[2].strip() if len(columns) > 2 else ""
+            priority = columns[3].strip() if len(columns) > 3 else TBD
+            lines = [f"- Purpose: {_cell(purpose or name)}"]
+            if behaviour:
+                lines.append(f"- Behaviour: {_cell(behaviour)}")
+            lines.append("")
+            lines.append(
+                f"_{TBD}: named only in this section's draft — no interview row records it, so what happens "
+                "when it is unavailable and how its credentials are issued are unconfirmed._"
+            )
+            blocks.append((name, "\n".join(lines)))
+            rows.append(
+                f"| {_cell(name)} | {_cell(purpose or name, 70)} | {_cell(behaviour or TBD)} | "
+                f"{_cell(priority)} | _{TBD}: no ledger row_ |"
+            )
+    return blocks, rows
+
+
+def _merge_dependency_lines(generated: str, drafted: list[str]) -> str:
+    """The generated dependency lines first, then the writer's that are not already there.
+
+    The live run's own `### Integration Dependencies` bullets said some of the same things the generated list
+    says; keeping both copies would read as two open questions about one interface.
+    """
+    lines = [line for line in generated.splitlines() if line.strip()]
+    seen = {" ".join(line.lower().split()) for line in lines}
+    for block in drafted:
+        for line in block.splitlines():
+            stripped = line.strip()
+            if not stripped or " ".join(stripped.lower().split()) in seen:
+                continue
+            seen.add(" ".join(stripped.lower().split()))
+            lines.append(stripped)
+    return "\n".join(lines)
 
 
 # --------------------------------------------------------------------------- linter
@@ -2313,13 +2776,60 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5, docu
         findings.append(
             LintFinding(
                 "no_success_metrics",
-                "No reporting/success-metric requirement (REP-) was captured, so section 10 has no measurable "
+                "No reporting/success-metric requirement (KPI-) was captured, so section 10 has no measurable "
                 "target to list.",
                 "warning",
                 "user",
                 "kpis",
             )
         )
+
+    #: A metric the section-10 draft asserted but no interview answer captured still gets an id so the table reads
+    #: and the cadence can group it — the linter has to say that id is a placeholder, not an agreed metric.
+    register_ids = {item.id for item in requirements if item.category and item.category.value == "reporting"}
+    section10 = re.search(r"^## 10\..*?(?=^## |\Z)", doc, re.M | re.S)
+    placeholder = sorted(
+        {
+            found
+            for found in re.findall(r"\bKPI-\d+\b", section10.group(0) if section10 else "")
+            if found not in register_ids
+        }
+    )
+    if placeholder:
+        findings.append(
+            LintFinding(
+                "kpi_rows_uncaptured",
+                f"Section 10 lists {', '.join(placeholder)} with no interview-captured reporting requirement "
+                "behind them — the metric came from the draft and must be confirmed before sign-off.",
+                "warning",
+                "user",
+                "kpis",
+            )
+        )
+
+    #: Section 3's subsections name capabilities, never another section's title, and the assembler enforces that
+    #: itself — so this warning is about the draft it had to repair. It tells the BA the writer labelled
+    #: requirements by interview topic, which is worth knowing even though the document came out right.
+    titles = {_title_key(section.title) for section in SPEC_TEMPLATE if section.id != "functional_requirements"}
+    repeated = [
+        heading
+        for heading in re.findall(
+            r"(?m)^###\s+(?:(?:\d+\.\d+)\s+)?(.+?)\s*$", state.sections.get("functional_requirements", "")
+        )
+        if _title_key(heading) in titles
+    ]
+    if repeated:
+        findings.append(
+            LintFinding(
+                "capability_headings",
+                f"Section 3's draft headed a block with another section's title: {', '.join(repeated)}. Its "
+                "requirements were regrouped under capability headings.",
+                "warning",
+                "internal",
+                "functional_requirements",
+            )
+        )
+
     if "integration" not in captured_categories:
         findings.append(
             LintFinding(
