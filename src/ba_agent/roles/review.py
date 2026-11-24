@@ -38,20 +38,107 @@ def verdict_from_lint(findings: list[LintFinding]) -> CriticVerdict:
     )
 
 
-#: The critic reviews the whole document where it fits. Beyond the cap the head keeps the early sections and
-#: the tail keeps the glossary, traceability and open questions, which sit at the end of the spec.
-CRITIC_SPEC_HEAD_CHARS = 12_000
-CRITIC_SPEC_TAIL_CHARS = 6_000
+#: The critic sees whole sections, never a slice cut across one. The total is the same 18 000 characters the
+#: 12k head + 6k tail used to spend, and the critic is still one call per round; what changes is that the cut
+#: now falls on a section edge, and the sections that did not fit are named inside the block and counted in
+#: `metrics["critic_sections_omitted"]`. The old marker reported only "N characters omitted from the middle of
+#: the document", which is how a 76 % blind spot stayed unmeasured (design WP5).
+CRITIC_SPEC_BUDGET_CHARS = 18_000
+CRITIC_SPEC_HEAD_BUDGET_CHARS = 12_000
+CRITIC_SPEC_TAIL_BUDGET_CHARS = 6_000
 
 
-def _spec_for_critic(document: str) -> str:
-    limit = CRITIC_SPEC_HEAD_CHARS + CRITIC_SPEC_TAIL_CHARS
-    if len(document) <= limit:
-        return document
-    omitted = len(document) - limit
+def _split_sections(document: str) -> list[tuple[str, str]]:
+    """The spec as level-2 blocks, matching how `spec.py:1543` writes them: `(title, block)`."""
+    blocks: list[tuple[str, str]] = []
+    title, buffer = "", ""
+    for line in document.splitlines(keepends=True):
+        if line.startswith("## ") and buffer:
+            blocks.append((title, buffer.rstrip()))
+            title, buffer = line[3:].strip(), line
+        elif line.startswith("## "):
+            title = line[3:].strip()
+            buffer = line
+        else:
+            buffer += line
+    if buffer:
+        blocks.append((title, buffer.rstrip()))
+    return blocks
+
+
+def _spec_for_critic(document: str, *, covered: int = 0) -> tuple[str, list[str], list[str], int]:
+    """What the critic is shown, the section titles in and out of that view, and the new covered mask.
+
+    `covered` is a bitmask of section indices already reviewed in earlier rounds. Uncovered sections get first
+    claim on the head budget, so with `review.max_review_rounds` at 2 the critic's second call spends its
+    budget on sections it has not seen instead of re-reading the same opening. Per-round budget and call count
+    are unchanged; the run's coverage grows. Above 53 sections a float-valued metric cannot hold the mask
+    exactly, so the rotation is dropped and packing falls back to document order.
+    """
+    if len(document) <= CRITIC_SPEC_BUDGET_CHARS:
+        return document, [title for title, _ in _split_sections(document)], [], covered
+
+    blocks = _split_sections(document)
+    n = len(blocks)
+    if n == 0:
+        return document, [], [], covered
+    rotate = n <= 53
+
+    chosen: set[int] = set()
+    used = 0
+    # End matter claims its share first: the glossary, traceability and open questions sit at the end of the
+    # spec and the reviewer has to see them every round (the original R6 fix), so they are not rotation
+    # candidates.
+    for index in range(n - 1, -1, -1):
+        if used + len(blocks[index][1]) > CRITIC_SPEC_TAIL_BUDGET_CHARS:
+            break
+        chosen.add(index)
+        used += len(blocks[index][1])
+
+    order = list(range(n))
+    if rotate:
+        order = [i for i in order if not (covered >> i) & 1] + [i for i in order if (covered >> i) & 1]
+
+    used = 0
+    for index in order:
+        if index in chosen:
+            continue
+        if used + len(blocks[index][1]) > CRITIC_SPEC_HEAD_BUDGET_CHARS:
+            continue
+        chosen.add(index)
+        used += len(blocks[index][1])
+
+    if not chosen:
+        # Every section is longer than the budget: show the start of one and say it is truncated.
+        title, block = blocks[0]
+        shown = [
+            (
+                title,
+                f"{block[:CRITIC_SPEC_HEAD_BUDGET_CHARS]}\n\n[… this section is longer than the critic budget; it is truncated …]",
+            )
+        ]
+        skipped = list(blocks[1:])
+        chosen = {0}
+
+    if rotate:
+        for index in chosen:
+            covered |= 1 << index
+
+    shown = [blocks[i] for i in sorted(chosen)]
+    skipped = [blocks[i] for i in range(n) if i not in chosen]
+    parts = [block for _, block in shown]
+    if skipped:
+        names = ", ".join(f'"{title or "(preamble)"}"' for title, _ in skipped)
+        parts.append(
+            f"[… {len(skipped)} section(s) fall outside the critic's {CRITIC_SPEC_BUDGET_CHARS}-character budget "
+            f"and were NOT shown to you: {names}. Do not report on their contents; report that they were out of "
+            f"view only if their absence from the review is itself a problem.]"
+        )
     return (
-        f"{document[:CRITIC_SPEC_HEAD_CHARS]}\n\n[… {omitted} characters omitted from the middle of the document …]"
-        f"\n\n{document[-CRITIC_SPEC_TAIL_CHARS:]}"
+        "\n\n".join(parts),
+        [title for title, _ in shown],
+        [title or "(preamble)" for title, _ in skipped],
+        covered,
     )
 
 
@@ -76,7 +163,20 @@ async def critique(
     services: Services, state: SessionState, findings: list[LintFinding], *, emit: Emitter = null_emitter
 ) -> CriticVerdict:
     lint_lines = [finding.line() for finding in findings]
-    document = _spec_for_critic(state.spec_markdown or "")
+    # WP5: the blind spot became a number. `critic_sections_omitted` is what the old marker refused to say —
+    # a round that reviewed 4 of 15 sections now records that, in the same bundle that claims it reviewed one.
+    # `critic_covered_mask` is the bitmask of section indices already shown, which is what lets the next round
+    # spend its budget on the sections this one could not reach.
+    document, seen_sections, omitted_sections, covered = _spec_for_critic(
+        state.spec_markdown or "", covered=int(state.metrics.get("critic_covered_mask", 0.0))
+    )
+    state.metrics["critic_covered_mask"] = float(covered)
+    state.metrics["critic_sections_total"] = float(len(seen_sections) + len(omitted_sections))
+    for key, value in (
+        ("critic_sections_seen", len(seen_sections)),
+        ("critic_sections_omitted", len(omitted_sections)),
+    ):
+        state.metrics[key] = float(state.metrics.get(key, 0.0)) + float(value)
     # WP4 (phase 3): the critic's reference point is the requirement classes the reference corpus treats as
     # normal for a platform like this, not only whether this document agrees with itself - a draft with 3
     # requirements closed with zero findings (docs/baseline/08 §3) was self-consistent too.

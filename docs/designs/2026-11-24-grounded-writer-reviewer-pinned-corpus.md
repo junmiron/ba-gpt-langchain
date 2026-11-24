@@ -139,6 +139,27 @@ own (`FR-015` filed in §11 Integrations). Cost telemetry now counts streaming: 
 calls, where run #9 recorded 282,924 across 50 of 73. The change is archived as
 `2026-11-24-fix-deterministic-spine-and-telemetry`; `openspec validate --all --strict` reports 4 passed, 0 failed.
 
+**WP2, and the first half of WP5 (later the same day).** WP2 is implemented, and it measured as a negative result:
+the witness, gap and critic turns now retrieve from the pinned corpus and count it
+(`metrics["knowledge_<kind>_{queries,chars,empty,refused}]`), and the live arm `ba-20261124-183223-8e0e59` shows the
+counters firing — witness 9 queries / 6,916 characters, gaps 2 / 2,631, critic 3 / 2,470, 0 empty — while the
+register still sits below the §3 floors (functional 29 ≥ 25 but non-functional 2 against 12, metrics 1 against 5)
+and the gate fails on 8 unresolved blockers. Grounding the questions did not by itself buy coverage; recorded that
+way in the change's `tasks.md` 6.1-6.2.
+
+The first half of WP5 landed ahead of change 4 being authored, which is a process deviation and is flagged here
+rather than hidden: `roles/review.py` no longer hands the critic a 12k-head + 6k-tail slice. It packs **whole
+sections** into the same 18,000-character budget, still one call per round, and keeps a `covered` bitmask in the
+bundle so the next round spends its budget on sections the previous round could not reach; the sections left out are
+named inside the prompt, and `critic_sections_{seen,omitted,total}` are counted. Measured on a real generated spec
+(arm `b1`, 32,109 characters, 17 sections): the old slice carried 10 sections whole, cut one (§13 Glossary, 68 % of
+its 200-character windows) and omitted six entirely — §7 process flow, §8 use cases, §9 user stories by role, §10
+KPIs, §11 integrations, §12 acceptance criteria, which are exactly the sections whose thinness the lints keep
+flagging. The new packing shows 0 partially-cut sections, and cumulative whole-section coverage is 10/17 after one
+round, 15/17 after the two shipped rounds (`config.yaml:85`), 17/17 at three. The claims audit and the
+self-repairing-findings half of WP5 are not implemented; change 4 `add-claims-and-coverage-review` is still
+unauthored.
+
 Phase 2 (`add-cpu-embedding-corpus-phase`) is partly applied and not yet archived. The pinned corpus is a shipped
 artifact: 12 PDFs, 9 cleaned web documents, 1 link recorded unavailable with its reason (HTTP 403) — **21 documents,
 594 chunks, 291,688 characters** in `corpus/manifest.json`, hash-checked, with `check` refusing drift, a source that

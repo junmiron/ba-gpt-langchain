@@ -6,6 +6,7 @@ Each test pins one defect so it cannot silently return. All run offline; the gat
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 
 import pytest
@@ -187,14 +188,21 @@ def test_r5_diagram_type_maps_natural_language_to_mermaid_keyword():
     assert DiagramDraft(code="x", diagram_type="nonsense").diagram_type == "flowchart"
 
 
-# --------------------------------------------------------------------------- R6 critic sees the spec tail
+# ------------------------------------------------------------------ R6 critic view: whole sections, counted
 
 
-def test_r6_critic_prompt_includes_the_tail_of_a_long_spec(monkeypatch):
-    head = "H" * 12_000
-    middle = "M" * 9_000
-    tail = "GLOSSARY-OPEN-QUESTIONS-TAIL-MARKER"
-    document = head + middle + tail
+def test_r6_critic_sees_whole_sections_and_names_the_ones_it_did_not(monkeypatch):
+    """WP5: the critic's view ends at a section boundary, and the sections it never saw are named in the block
+    and counted in the metrics.
+
+    The old contract — 12 000 characters of head plus 6 000 of tail, with an "N characters omitted from the
+    middle" note — let a defect sitting in the middle of a long spec be invisible *by construction*, with no
+    number attached to say how much went unseen. Twelve 2 000-character sections against the same 18 000
+    budget is that case: some sections must drop out, and the test pins that they drop out whole and recorded.
+    """
+    sections = [f"## Section {index}\n\nS{index}-" + ("x" * 1_980) + "\n" for index in range(12)]
+    document = "".join(sections)
+    assert len(document) > review.CRITIC_SPEC_BUDGET_CHARS
     captured: dict[str, str] = {}
 
     class _Gateway:
@@ -216,14 +224,67 @@ def test_r6_critic_prompt_includes_the_tail_of_a_long_spec(monkeypatch):
 
     state = SessionState(session_id="s-r6", brief="b", spec_markdown=document)
     asyncio.run(review.critique(_Services(), state, []))
-    assert tail in captured["user"], "R6: the critic must see the end of the document (glossary/open questions)"
-    assert "H" * 12_000 in captured["user"]
-    assert "omitted from the middle" in captured["user"]
+    shown = captured["user"]
+
+    assert "## Section 0" in shown, "the critic still reads from the top"
+    assert "## Section 11" in shown, "R6: the critic must still see the end matter (glossary/open questions)"
+    for index in range(12):
+        assert (f"S{index}-" in shown) == (f"## Section {index}" in shown), f"section {index} was cut in half"
+    assert "were NOT shown to you" in shown, "the block must say which sections the critic is missing"
+    omitted_titles = re.findall(r'"(Section \d+)"', shown)
+    assert omitted_titles, "the omission must name sections, not just count characters"
+    assert state.metrics["critic_sections_omitted"] == float(len(omitted_titles))
+    assert state.metrics["critic_sections_seen"] + state.metrics["critic_sections_omitted"] == 12.0, (
+        "seen + omitted must account for every section, or the blind spot is uncounted again"
+    )
+    assert len(shown) < len(document) + 1_000, "the budget is the budget: no round pays more for the honesty"
 
 
 def test_r6_short_spec_is_passed_whole():
     document = "short spec body"
-    assert review._spec_for_critic(document) == document
+    block, _, omitted, _ = review._spec_for_critic(document)
+    assert block == document
+    assert omitted == []
+
+
+def test_r6_a_second_round_reaches_the_sections_the_first_round_missed():
+    """The budget stays 18 000 characters a round and the critic stays one call a round — what rotates is
+    *which* sections fit. Across two review rounds (the shipped `max_review_rounds`) every section of a 12
+    -section spec has to be seen at least once, which the old fixed head/tail slice never achieved.
+    """
+    sections = [f"## Section {index}\n\nS{index}-" + ("y" * 1_980) + "\n" for index in range(12)]
+    document = "".join(sections)
+    prompts: list[str] = []
+
+    class _Gateway:
+        async def structured(self, schema, *, system_prompt="", user_prompt="", **kwargs):
+            prompts.append(user_prompt)
+            from ba_agent.models import StructuredResult
+
+            return StructuredResult(
+                parsed=CriticVerdict(status="complete", summary="ok", issues=[]),
+                raw_text="{}",
+                method="json_schema",
+                attempts=1,
+            )
+
+    class _Services:
+        gateway = _Gateway()
+        config = AppConfig()
+        knowledge = _NoReferenceBlock()
+
+    state = SessionState(session_id="s-r6-rotation", brief="b", spec_markdown=document)
+    asyncio.run(review.critique(_Services(), state, []))  # type: ignore[arg-type]
+    asyncio.run(review.critique(_Services(), state, []))  # type: ignore[arg-type]
+
+    assert len(prompts) == 2, "one critic call per round, unchanged by WP5"
+    first, second = prompts
+    unseen = [index for index in range(12) if f"## Section {index}" not in first + second]
+    assert not unseen, f"sections never reviewed in two rounds: {unseen}"
+    assert state.metrics["critic_sections_total"] == 12.0
+    assert state.metrics["critic_sections_seen"] >= 12.0
+    for prompt in prompts:
+        assert len(prompt) < review.CRITIC_SPEC_BUDGET_CHARS + 6_000, "no round may exceed the budget it replaced"
 
 
 # --------------------------------------------------------------------------- R8 None summary guard
