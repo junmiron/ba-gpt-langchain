@@ -104,6 +104,13 @@ LangGraph (§7).
 
 ## 4. Technical plan
 
+Build order, given the author's answers: **WP0 → WP3 → WP4** (telemetry, provenance map, id authority, lints —
+all offline-verifiable), then **WP9** (corpus in git, CPU embeddings, retrieval-quality gate), then **WP1**
+(the fail-closed gate that validates that corpus before intake, plus the exemplar skeleton), then
+**Transplant B**, then **WP6 / WP5 / WP2**, with **WP7 / WP8** last. WP9 comes before WP2 deliberately: wiring
+retrieval into five more call sites before the retrieval itself is measured is how the poisoned index got into
+the shipped database.
+
 ### WP0 — Measure honestly first (0 model calls)
 
 `stream_text` must record `prompt_chars` and emit the same `model_call` event as `chat`
@@ -244,6 +251,68 @@ against the phase ceilings, `workflow.py:59,1041-1058`) must fail offline before
 - Instrument the baseline comparison too: 0 of 115 baseline replay events log a retrieval injection, so its
   memory behaviour is currently unobservable from the outside.
 
+## 4b. WP9 — The retrieval stack as its own phase (answers decision 2)
+
+A separate phase because it is the only work package that touches dependencies, corpus data and an offline
+evaluation loop; nothing in WP1-WP8 depends on it, and Transplant B depends on it landing.
+
+**What is already true (measured).** Hybrid retrieval is already implemented — `KnowledgeService.search` runs
+BM25 + cosine + a substring fallback and fuses with RRF (`knowledge.py:646-710`); `kb_chunks.embedding` and
+`dim` already exist in the schema (`store.py:172`, `566-579`). It is only *disabled*: the active provider
+reports no embedding model (`config.yaml:42`, `strata.embedding_model: null`; `GET /v1/models` on this box
+returns one model, `iq3_s`), so 191 chunks carry 0 vectors and every hit is a BM25 hit. `lmstudio.embedding_model`
+already names `text-embedding-nomic-embed-text-v1.5` (`config.yaml:28`) but LM Studio is not running here and
+that model is not in the Hugging Face cache.
+
+**2b — embeddings on CPU, no LM Studio: yes, and it is the recommended default.** Measured on this machine with
+ONNX Runtime (`fastembed 0.9.1`, `onnxruntime 1.32.0`, no torch): `all-MiniLM-L6-v2` loaded in 22 s including
+first download and embedded all **191 corpus chunks in 3.0 s on CPU** at 384 dimensions. Cost is a one-off
+dependency (~40 MB onnxruntime, model 88 MB-1.1 GB cached under a pinned dir) and a seconds-long build; the
+chat model stays where it is. This removes the failure mode the rewrite was built to avoid
+(`knowledge.py:6`: "no torch/sentence-transformers download — embeddings come from LM Studio") without
+re-introducing torch. Recommendation: ONNX embedder as the default, LM Studio embeddings kept as an option for
+machines that already serve them, and the corpus gate reports which backend produced the vectors.
+
+**2a — which model.** Two measured constraints decide it, not brand preference:
+
+| Model | Dims | Max sequence | Chunks of ours it truncates | Size |
+|---|---|---|---|---|
+| `sentence-transformers/all-MiniLM-L6-v2` | 384 | 256 tokens | 0 / 191 | 88 MB, already in the HF cache |
+| `nomic-ai/nomic-embed-text-v1.5` | 768 | 2048 tokens | 0 / 191 | ~500 MB |
+| `intfloat/multilingual-e5-base` | 768 | 512 tokens | 0 / 191 | ~300 MB |
+| `paraphrase-multilingual-mpnet-base-v2` (baseline's) | 768 | **128 tokens** | **73 / 191** | 1.1 GB, in the cache |
+
+The baseline's own corpus was 498 chunks at **median 484 chars, max 500, none over 128 word tokens**
+(`chromadb_storage/chroma.sqlite3`) — its chunker was sized to that model's 128-token window. Our chunker runs at
+900 chars with **73 of 191 chunks above 128 word tokens**, so copying the baseline's model onto our chunking
+silently truncates 38 % of the corpus at encode time. Either keep 900-char chunks with a ≥256-token model
+(recommended: `all-MiniLM-L6-v2` first for speed, `multilingual-e5-base` if cross-lingual or higher recall wins
+the eval), or copy the baseline's 500-char chunks with mpnet. The eval decides; the default is MiniLM.
+
+**Retrieval quality test (2c) — what it is, not a wish.** `scripts/corpus_audit.py` plus
+`tests/test_corpus_quality.py`:
+1. `corpus/` committed: the 12 PDFs (1.4 MB), the 10 web sources as **cleaned text** (boilerplate-stripped via
+   `extract_main_content`, `knowledge.py:236-266`), and `corpus/manifest.json` with sha256 per file. The web
+   fetch is a setup-time step, not a run-time one: a 403 must not break a session (measured: datacamp returned
+   403; 8 of 10 URLs skipped on the second pass; the URL leg contributes ~8 k of 138,745 chars).
+2. Build: `index_directory` + `index_urls` with the ONNX embedder, then assert every document has ≥1 chunk,
+   `kb_chunks.dim > 0` for every chunk, and no chunk exceeds the model's token window.
+3. Score: a frozen query set (the 14 requirement-domain queries already written in
+   `scratch/retrieval_quality.py`) against expected source documents, reporting **recall@6 and MRR@10 for BM25,
+   dense, and hybrid RRF** on the same chunks. The phase passes only if hybrid ≥ dense and hybrid ≥ BM25, and
+   every query has an expected-source hit in top 6 for at least one system.
+4. Fix the fusion honesty in the same pass: `min_score: 0.05` (`config.py:250`) gates only the cosine leg while
+   BM25 passes at any score > 0 (`knowledge.py:667-678`), and RRF scores top out at ~0.0167 by construction
+   (`1/(60+rank)`), so the config value can never fire. Thresholds must be per-leg (cosine ≥ 0.35, BM25 > 0)
+   with RRF used only for ordering.
+5. Guard the exemplar: the eval set includes adversarial queries ("what payment provider does the system use")
+   that must **not** return the reference project's claims — the anti-copy assertion WP1 promises.
+
+**4 — the indexed corpus ships with the project.** Sources and manifest in git; the index itself is a build
+artifact (rebuilt by the corpus gate in seconds with the ONNX backend) rather than a committed binary, because a
+committed SQLite index drifts against every schema migration and silently becomes the poisoned-index failure
+mode again. The gate's job is to prove it was built and is current before any interview question is asked.
+
 ## 5. Prompt-cost position (corrected)
 
 | | Measured | Note |
@@ -287,15 +356,25 @@ pain is a 120 s schema-rung timeout and the two-round cap, neither of which a gr
 already return `PhaseResult`, so a later port stays mechanical re-wiring. Revisit when checkpointing or
 parallel branches are the requirement, and judge it on round-trips and telemetry, not prompt characters.
 
-## 8. Open decisions for the author
+## 8. Decisions taken by the author (2026-11-24)
 
-1. **Where display ids are minted.** (a) at capture, per kind: stable through the run, gaps still possible
-   when rows are deduped; (b) at assembly, with cross-reference rewrite: guaranteed contiguity, ids can shift
-   between drafts; (c) frozen at summary approval before drafting: contiguous for captured requirements and
-   stable through drafting, but rows discovered during review receive ids after the freeze.
-2. **Embeddings now or BM25-only.** BM25 already returns the right PDFs on the probe; the baseline embedded
-   498 chunks locally. Cost is one offline batch of ~12 calls.
-3. **Transplant A and B before or after WP1–WP8.** First: may re-order the work and could show that most of
-   the gap is input, not machinery. Last: risks building retrieval that does not move the numbers.
-4. **Third-party PDFs in the repository.** Commit them (offline-capable, deterministic) or fetch at setup
-   (smaller repo, fails offline).
+1. **Where display ids are minted — capture, per kind (best practice applied).** `new_requirement_id`
+   (`schemas.py:905-917`) gets one counter per kind, mints at ledger commit, and assembly never renumbers.
+   Rationale against the assembly-time option: ids already appear in model-written prose, use cases, diagram
+   labels and the traceability appendix (`spec.py:1317`, `1760-1767`, `2772-2773`), so a late remap would have
+   to rewrite model text. Rationale against "freeze at summary approval": the transplant probes show the ledger
+   is complete before drafting starts, so capture-time and freeze-time minting give the same numbers, and
+   capture-time keeps rows discovered during review in sequence.
+2. **Embeddings — yes, local CPU, and the retrieval stack gets its own phase (WP9).** Details in WP9.
+3. **Experiments — Transplant A ran first and re-ranked the plan; Transplant B runs immediately after the
+   corpus gate (WP1), before the rest of the retrieval wiring (WP2) is built.** That is the cheapest point at
+   which B can be run honestly, and it stops us building five new call sites before knowing whether retrieval
+   moves requirement counts.
+4. **The corpus ships with the project.** `corpus/` holds the 12 reference PDFs plus cleaned web text as
+   vendored files with a `corpus/manifest.json` of sha256 digests; the index itself is a build artifact that the
+   corpus gate validates (digests, chunk counts, embedding state, frozen query evaluation) and rebuilds when it
+   is missing or wrong. The poisoned `state/ba_agent.db` (5,376 docs / 244,678 chunks of Windows files) is
+   deleted, not migrated in place.
+   Open: `IEEE 830 Std Software Requirements Specification.pdf` and the other third-party PDFs are redistributable
+   only under their own terms — if this repository is ever published, the manifest stays and the blobs move to a
+   setup download step. Flagged, not decided.
