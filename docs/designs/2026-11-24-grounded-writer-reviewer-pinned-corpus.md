@@ -275,32 +275,79 @@ machines that already serve them, and the corpus gate reports which backend prod
 
 **2a — which model.** Two measured constraints decide it, not brand preference:
 
-| Model | Dims | Max sequence | Chunks of ours it truncates | Size |
+| Model | Dims | Sequence window | Chunks of ours it truncates | Size |
 |---|---|---|---|---|
-| `sentence-transformers/all-MiniLM-L6-v2` | 384 | 256 tokens | 0 / 191 | 88 MB, already in the HF cache |
-| `nomic-ai/nomic-embed-text-v1.5` | 768 | 2048 tokens | 0 / 191 | ~500 MB |
-| `intfloat/multilingual-e5-base` | 768 | 512 tokens | 0 / 191 | ~300 MB |
-| `paraphrase-multilingual-mpnet-base-v2` (baseline's) | 768 | **128 tokens** | **73 / 191** | 1.1 GB, in the cache |
+| `sentence-transformers/all-MiniLM-L6-v2` | 384 | 256 tokens (its own config) | 0 / 191 | 88 MB, already in the HF cache |
+| `nomic-ai/nomic-embed-text-v1.5` | 768 | not published by fastembed's ONNX metadata; 768-token model upstream — **unverified here** | not measured | ~500 MB |
+| `intfloat/multilingual-e5-base` | 768 | 512 tokens (fastembed's model card) | 0 / 191 | ~300 MB |
+| `paraphrase-multilingual-mpnet-base-v2` (baseline's) | 768 | **128 tokens (its own config)** | **73 / 191 by word-token count** | 1.1 GB, in the cache |
+
+Word-token counts are a proxy, not the model's own tokenizer count; the only hard truncation claim this plan
+makes is the 128-token window of mpnet versus our 900-character chunks. `intfloat/e5-base-v2`, named in the
+question, is **not available** in the CPU stack: fastembed's 41-model catalogue rejects it
+(`ValueError: Model intfloat/e5-base-v2 is not supported`).
 
 The baseline's own corpus was 498 chunks at **median 484 chars, max 500, none over 128 word tokens**
 (`chromadb_storage/chroma.sqlite3`) — its chunker was sized to that model's 128-token window. Our chunker runs at
 900 chars with **73 of 191 chunks above 128 word tokens**, so copying the baseline's model onto our chunking
 silently truncates 38 % of the corpus at encode time. Either keep 900-char chunks with a ≥256-token model
 (recommended: `all-MiniLM-L6-v2` first for speed, `multilingual-e5-base` if cross-lingual or higher recall wins
-the eval), or copy the baseline's 500-char chunks with mpnet. The eval decides; the default is MiniLM.
+the eval), or copy the baseline's 500-char chunks with mpnet. The eval ran before the choice was made, and it decides: **default `nomic-embed-text-v1.5`** — best ranker
+(MRR@10 0.869), already the name in `config.yaml:28`, 768 tokens of headroom so no chunk is truncated, and the
+whole 191-chunk corpus encodes in 21.7 s on CPU. **`all-MiniLM-L6-v2` as the low-RAM/low-latency fallback**
+(0.851, 88 MB, 3.8 s). **Not the baseline's mpnet**: it ranks worst of the three here (0.788) and its 128-token
+window truncates 73 of our 191 chunks unless we also re-chunk at ~500 chars.
 
-**Retrieval quality test (2c) — what it is, not a wish.** `scripts/corpus_audit.py` plus
-`tests/test_corpus_quality.py`:
-1. `corpus/` committed: the 12 PDFs (1.4 MB), the 10 web sources as **cleaned text** (boilerplate-stripped via
-   `extract_main_content`, `knowledge.py:236-266`), and `corpus/manifest.json` with sha256 per file. The web
-   fetch is a setup-time step, not a run-time one: a 403 must not break a session (measured: datacamp returned
-   403; 8 of 10 URLs skipped on the second pass; the URL leg contributes ~8 k of 138,745 chars).
+**Measured outcome (2026-11-24, this corpus, this CPU — `docs/baseline/05-retrieval-corpus-measurement.md`).**
+Same 191 chunks, 14 labelled queries, ONNX Runtime (`fastembed 0.9.1`):
+
+| System | recall@6 | recall@10 | MRR@10 | encode 191 chunks |
+|---|---|---|---|---|
+| BM25 only (today) | 0.929 | 1.000 | 0.748 | 0 s |
+| Hybrid, equal-weight RRF (today's fusion) | 0.952 | 1.000 | 0.789 | — |
+| Dense `all-MiniLM-L6-v2` | 1.000 | 1.000 | 0.851 | 3.8 s |
+| Dense `nomic-embed-text-v1.5` | 1.000 | 1.000 | **0.869** | 21.7 s |
+| Dense `paraphrase-multilingual-mpnet-base-v2` (baseline's) | 1.000 | 1.000 | 0.788 | 19.2 s |
+
+Four consequences for this plan:
+
+1. **Embeddings buy ranking, not coverage.** BM25 already reaches the right document for 13 of 14 queries in
+   the top 6; dense lifts MRR from 0.748 to 0.85-0.87. That matters because the writer quotes one
+   1,593-char block per section, so *which chunk is first* is the whole effect.
+2. **Today's equal-weight RRF is worse than pure dense** (0.789 vs 0.851/0.869) — fusion must be weighted
+   toward the dense leg, with BM25 kept as the exact-phrase recall net. This is the same code path whose
+   `min_score` gate is inert (`knowledge.py:667-678`).
+3. **`top_k: 6` (`config.py:249`) is already enough** on a 191-chunk corpus — dense recall@6 = 1.000. Any
+   "retrieve more" instinct should be treated as a prompt-budget leak, not a fix.
+4. **Two content gaps, not retrieval gaps.** Across all 191 chunks: `precondition` 0 occurrences,
+   `competenc` 0, `use case` 3, `actor` 5, `persona` 3. §9 Use Cases and §5 Roles/personas cannot be evidenced
+   from this corpus at any recall. WP1's manifest must add a use-case template and a roles/responsibilities
+   reference — or the plan must stop claiming those sections are evidence-backed and let `ensure_*` render them
+   as explicit gaps.
+
+**Retrieval quality test (2c) — the acceptance harness that ships with the phase.**
+`scripts/corpus_audit.py` plus `tests/test_corpus_quality.py`:
+
+1. `corpus/` committed: the 12 PDFs (1.4 MB), the web sources as **cleaned text**, and `corpus/manifest.json`
+   with sha256 per file. Cleaning is a real fix, not a nicety: measured today, **every** URL document
+   contributes exactly one 900-character chunk (`docs/baseline/05-retrieval-corpus-measurement.md` §2).
+   `extract_main_content` collapses all whitespace (`knowledge.py:264`), so the text has 0 newlines,
+   `_HEADING_SPLIT_RE` (`knowledge.py:46`) finds one section, and `_heading_chunks` hits its
+   `if not body: chunks.append(heading[:chunk_size])` branch — for
+   `requiment.com/the-most-asked-questions-…` that is **21,512 extracted characters → 1 chunk of 900**
+   (96 % discarded); the same text through `_paragraph_chunks` gives 27 chunks of 790-893 characters.
+   One source stored 103 characters (JS-only page) and still counts as indexed; one returns 403
+   (datacamp). So the manifest pins the cleaned text as data — the fetch happens at corpus-build time, a 403
+   must never break a session, and the indexer must reject a document whose chunk count is 1 while its raw
+   text exceeds `chunk_size` by a wide margin.
 2. Build: `index_directory` + `index_urls` with the ONNX embedder, then assert every document has ≥1 chunk,
    `kb_chunks.dim > 0` for every chunk, and no chunk exceeds the model's token window.
 3. Score: a frozen query set (the 14 requirement-domain queries already written in
-   `scratch/retrieval_quality.py`) against expected source documents, reporting **recall@6 and MRR@10 for BM25,
-   dense, and hybrid RRF** on the same chunks. The phase passes only if hybrid ≥ dense and hybrid ≥ BM25, and
-   every query has an expected-source hit in top 6 for at least one system.
+   `scratch/retrieval_quality.py`, expectations generated from the manifest titles, not typed) reporting
+   **recall@6, recall@10 and MRR@10** per system. Acceptance gate: dense ≥ BM25 on MRR by at least 0.05
+   (measured 0.851-0.869 vs 0.748), and any fusion must score **at least as well as the best single leg** —
+   the shipped equal-weight RRF currently fails this (0.789 vs 0.869), so it is a gate the current code would
+   fail today.
 4. Fix the fusion honesty in the same pass: `min_score: 0.05` (`config.py:250`) gates only the cosine leg while
    BM25 passes at any score > 0 (`knowledge.py:667-678`), and RRF scores top out at ~0.0167 by construction
    (`1/(60+rank)`), so the config value can never fire. Thresholds must be per-leg (cosine ≥ 0.35, BM25 > 0)
