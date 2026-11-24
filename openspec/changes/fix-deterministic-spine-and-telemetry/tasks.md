@@ -86,9 +86,17 @@
       *Result:* **682 passed, 1 deselected** in 184.53 s; ruff "All checks passed"; `ruff format --check` "105
       files already formatted"; mypy "no issues found in 39 source files"; `openspec validate --all --strict`
       "Totals: 3 passed, 0 failed (3 items)".
-- [ ] 4.3 One live run on the new code, then archive: `openspec archive fix-deterministic-spine-and-telemetry
+- [x] 4.3 One live run on the new code, then archive: `openspec archive fix-deterministic-spine-and-telemetry
       --yes` and `openspec validate --all --strict`. The register-shape claim needs a live bundle, because
       re-assembly cannot renumber a saved ledger.
+      *Verified:* bundle `outputs/ba-20261124-130147-cb396b` (27 questions, 268 ledger rows, `pdf_qa.json`
+      `ok: true` 0 warnings). Live registers: `FR-001…FR-015`, `NFR-001…NFR-006`, `INT-001…INT-004`,
+      `KPI-001…KPI-005` — **0 holes in every register**, against run #9's 15/18/9/27 holes.
+      `register_identifiers_gapped` 4 → 0, `drafted_identifiers_invented` 1 → 0, and the new
+      `identifier_section_mismatch` blocker fired on its own live defect (`FR-015` filed in §11 Integrations).
+      `metadata.json` carries the register and claims census (`claims_total 128`, all `said`) and the usage figure
+      now covers streaming: **1,111,039 prompt chars across 81 calls**. Table in
+      `docs/baseline/06-deterministic-spine-measurement.md` §"Live run on the fixed code".
 
 ## Follow-ups found while applying this change (not blockers for it)
 

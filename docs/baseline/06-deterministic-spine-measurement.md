@@ -80,6 +80,37 @@ Run #9's claim rows all carry a `source_q`, so `ungrounded_claims` correctly rep
 proved by unit test, and its target defect (a `Source` cell reading `TBD`) appears in §4's drafted register table
 instead — see the correction below.
 
+
+## Live run on the fixed code — run #10 (task 4.3)
+
+Bundle `outputs/ba-20261124-130147-cb396b` (scratch state `cache/scratch/live_state10`): 27 questions, 268 ledger
+rows, 2 review rounds, 2 gap rounds, `pdf_qa.json` `ok: true` with 0 warnings. Re-assembling run #9's saved state
+cannot renumber a ledger, so this run is what proves the register shape.
+
+| Measure | Run #9 (shared `requirement_seq`) | Run #10 (one counter per kind) |
+|---|---|---|
+| Functional register | 16 ids, highest `FR-032`, **15 holes**, first gap `FR-004` | `FR-001 … FR-015`, **0 holes** |
+| Non-functional register | 8 ids, highest `NFR-029`, **18 holes** | `NFR-001 … NFR-006`, **0 holes** |
+| Integration register | 6 ids, highest `INT-025`, **9 holes** | `INT-001 … INT-004`, **0 holes** |
+| Reporting register | 1 id (`KPI-032`) while §10 printed ten | `KPI-001 … KPI-005` — 5 real rows, **0 holes** |
+| `register_identifiers_gapped` findings | 4 | **0** |
+| `drafted_identifiers_invented` findings | 1 (11 drafted ids) | **0**; §10 reads `(drafted only)` on 10 rows instead |
+| Identifier authority | not checked | `identifier_section_mismatch` **blocker**: `FR-015` filed in §11 Integrations — a defect the hand review never reported |
+| Generated content labelled | no | `auto_filled_subsections` ×2: §7 process flow, §9 user stories (the same two sections that drafted nothing in run #9) |
+| Claims census in `metadata.json` | absent | `claims_total 128`, grounded 128, ungrounded 0 — `claims_by_provenance {said: 128}` = RISK 34 + CONSTRAINT 14 + ASSUMPTION 32 + DECISION 48 |
+| Register census in `metadata.json` | absent | `FACT 82, DECISION 48, RISK 34, ASSUMPTION 32, OPEN 28, FR 15, CONSTRAINT 14, KPI 5, NFR 6, INT 4` |
+| Cost telemetry | 282,924 prompt chars recorded across 50 of 73 calls; streaming invisible | **1,111,039 prompt chars / 95,896 completion chars across 81 calls**, streaming included |
+| `_missing_` sentinel | 0 | 0 |
+
+What is deliberately **not** claimed here: run #10's 30 requirement rows versus run #9's 33 is not a quality delta.
+Transplant A measured a 33 % run-to-run swing on identical input and the elicitation work package (WP6) has not
+been applied. Every row above is a deterministic code path — identifiers, lints, census, telemetry — so one run is
+sufficient for it; nothing in this table is a model-behaviour claim.
+
+Still open after run #10, and owned by later phases: §7 and §9 still ship without authored prose (labelled now,
+authored by WP6), `too_many_tbd` still fires (110 placeholders), and every claim is still class `said` because
+nothing writes `standard` yet — that is WP5's claims audit.
+
 ## Corrections carried out of this measurement
 
 - The design note "run #9's §4 body was the literal `(empty)`" is **wrong**. Run #9's saved `sections` are all
