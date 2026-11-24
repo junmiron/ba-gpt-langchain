@@ -416,6 +416,26 @@ Four consequences for this plan:
 5. Guard the exemplar: the eval set includes adversarial queries ("what payment provider does the system use")
    that must **not** return the reference project's claims — the anti-copy assertion WP1 promises.
 
+**Correction measured on the corpus that ships (2026-11-24)** — `docs/baseline/07-corpus-indexed-measurement.md` §4.
+The three numbers above came from a 191-chunk corpus in which every fetched web document had collapsed to one
+900-character chunk (`docs/baseline/07-*` §1). With the chunking fixed and 594 real chunks indexed, the picture
+changes and three of these statements must be restated:
+
+- **Item 3's premise fails, its clause survives.** Dense no longer beats BM25 by a margin (0.541 vs 0.511 MRR@10 at
+  the shipped 900-character chunks; 0.030 — below the 0.05 gate), and equal-weight fusion is no longer the loser: it
+  beats **both** single legs at every size measured (0.565 fused vs 0.541 dense vs 0.511 BM25 at 900; 0.627 at 700;
+  0.604 at 500). The shipped fusion is therefore equal weight (`fusion_weight_dense: 1.0`,
+  `fusion_weight_lexical: 1.0`), and the surviving acceptance clause — *fused ≥ best single leg* — is enforced by
+  `tests/test_corpus_quality.py` against the recorded `corpus/audit-summary-*.json`.
+- **Item 4's BM25 rule is wrong, and was wrong in the direction of silence.** `score > 0` is not an admissible
+  lexical threshold on a small index: rank_bm25 repairs a negative idf with `epsilon * average_idf`, so on a
+  one-document index a chunk matching four query terms scores **−0.549**. The leg answered nothing and the hit came
+  back through the substring last resort, mislabelled. Admission is term overlap; cosine ≥ 0.35 stays as the
+  vector-leg floor, `min_score` is now a documented deprecated alias.
+- **`top_k: 6` "is already enough" was an artifact.** Recall@6 of 1.000 came from a corpus where a chunk *was* the
+  whole document. On the fixed corpus, recall@6 is 0.786–0.857 depending on chunk size, and 900/140 is kept because
+  it has the best recall@6 of the three sizes measured (0.857), not because coverage is complete.
+
 **4 — the indexed corpus ships with the project.** Sources and manifest in git; the index itself is a build
 artifact (rebuilt by the corpus gate in seconds with the ONNX backend) rather than a committed binary, because a
 committed SQLite index drifts against every schema migration and silently becomes the poisoned-index failure

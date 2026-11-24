@@ -85,8 +85,10 @@ threshold.
 #### Scenario: A threshold that cannot bind is not used
 
 - **WHEN** fusion produces scores whose maximum is far below the configured global minimum
-- **THEN** ranking still applies a per-leg cut (a cosine floor for the vector leg, a positive score for the
-  lexical leg) instead of admitting every candidate
+- **THEN** ranking still applies a per-leg cut (a cosine floor for the vector leg, term overlap for the lexical leg)
+  instead of admitting every candidate
+- **AND** the lexical cut is not "score above zero": on a small index BM25 scores a genuine four-term match as a
+  negative number, so a positive-score gate drops the leg it is meant to protect
 
 #### Scenario: Fusion is not worse than its best input
 
@@ -102,5 +104,5 @@ distribution). The test gate SHALL assert the measured ordering, not a remembere
 #### Scenario: The audit reproduces the measurement
 
 - **WHEN** the audit script runs against the pinned corpus
-- **THEN** it prints per-configuration recall and mean reciprocal rank, and the quality test fails if dense
-  retrieval does not beat lexical retrieval by the recorded margin
+- **THEN** it prints per-configuration recall and mean reciprocal rank, and the quality test fails if the fused
+  ranking does not at least match the best single leg on the recorded measurement

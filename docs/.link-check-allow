@@ -2,5 +2,3 @@
 # create it, so a stale citation cannot hide behind this list — when that change ships and the file exists, the line
 # is dead weight and can be removed.
 corpus/nfr_categories.yaml            # extend-spec-template-tiered (design §6, NFR taxonomy)
-scripts/corpus_audit.py               # add-cpu-embedding-corpus-phase task 6.1
-tests/test_corpus_quality.py          # add-cpu-embedding-corpus-phase task 6.2

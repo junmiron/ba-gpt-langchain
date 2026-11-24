@@ -1,0 +1,62 @@
+{
+ "corpus": {
+  "documents": 21,
+  "chunks": 914,
+  "scored_chunks": 914,
+  "dimensions": [
+   768
+  ],
+  "avg_chunk_chars": 359,
+  "chunks_over_128_tokens": 0,
+  "chunks_over_640_tokens": 0,
+  "chunk_size": 500,
+  "chunk_overlap": 80
+ },
+ "producer": {
+  "provider": "local_onnx",
+  "model": "nomic-ai/nomic-embed-text-v1.5",
+  "dim": 768,
+  "load_seconds": 0.479,
+  "substituted_from": null
+ },
+ "index_build_s": 19.7,
+ "query_encode_s": 0.0,
+ "summary": {
+  "bm25": {
+   "recall@6": 0.786,
+   "recall@10": 0.857,
+   "MRR@10": 0.49
+  },
+  "dense": {
+   "recall@6": 0.786,
+   "recall@10": 0.786,
+   "MRR@10": 0.55
+  },
+  "fusion 1/1": {
+   "recall@6": 0.786,
+   "recall@10": 0.786,
+   "MRR@10": 0.604
+  },
+  "fusion 1.5/1": {
+   "recall@6": 0.786,
+   "recall@10": 0.786,
+   "MRR@10": 0.613
+  },
+  "product rank() top-10": {
+   "recall@6": 0.786,
+   "recall@10": 0.786,
+   "MRR@10": 0.667
+  }
+ },
+ "product_rank_leg_mix": {
+  "both": 84
+ },
+ "product_fusion_weights": {
+  "dense": 1.0,
+  "lexical": 1.0,
+  "k": 60
+ },
+ "top_k": 6,
+ "min_cosine": 0.35,
+ "k_rrf": 60
+}

@@ -38,3 +38,4 @@ node_modules/
 vendor/
 scratch_pdf/
 scratch_e2e/
+corpus/audit-detail-*.json

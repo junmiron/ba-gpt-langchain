@@ -51,14 +51,33 @@ and its output recorded in this file.**
       *Measured cause, for the reviewer:* the baseline's own Chroma index shows the same flattening — two of its URL
       sources average **0.0 newlines per chunk** (`requiment…interview-questions-answers` 68 chunks,
       `requiment…most-asked` 51) while its PDF sources average 5–36; the defect was inherited, not invented here.
-- [ ] 2.3 Indexer rule: refuse any document that yields 1 chunk while its cleaned text exceeds
-      `4 × chunk_size`, and report it in the index result's `failed` list.
-      *Verify:* unit test with a 4,000-character single-section document → `indexed: 0`, `failed: ["…single-chunk…"]`.
-      (The manifest already refuses this shape at authoring time; the runtime rule is still open.)
-- [ ] 2.4 `chunk_size: 900 → 600`, `chunk_overlap: 140 → 100` in `config.yaml`; token census in the audit.
-      *Deliberately not done yet:* the census was measured instead of assumed — at `chunk_size` 500 / 700 / 900 the
-      pinned corpus yields **908 / 680 / 586 chunks** (327,307 / 313,366 / 310,958 characters). The size changes only
-      when task 6.1 shows which one retrieves better; changing it before the audit would be an unmeasured tuning knob.
+- [x] 2.3 Indexer rule: refuse any document that yields 1 chunk while its cleaned text exceeds the authoring
+      threshold, and report it in the index result's `failed` list.
+      *Verify (run + test):* `SingleChunkDocumentError` raised by `_store_document` and carried into
+      `index_directory`, `index_urls`, `index_upload` and `ensure_pinned_corpus` as a named failure, so a refused
+      document never reaches `kb_docs`. `test_the_indexer_refuses_a_document_that_chunked_to_one_block` feeds a
+      4,000-character single-section document and asserts `indexed: 0`, `failed: [... "flat.md: single-chunk
+      document: ..."]` and an empty `kb_docs()` — forcing the collapse through `chunk_text`, because with today's
+      chunker it cannot happen on its own
+      (`pytest tests/test_pinned_corpus.py tests/test_corpus_quality.py -q` → **14 passed, 1 warning in 7.53s**).
+      Two honest adjustments to the task as written. The factor is **3 × chunk_size, not 4×**: the same rule
+      already lives inside `_heading_chunks` at 3× and defers to the paragraph packer, so a looser runtime
+      threshold could never fire and a stricter one would contradict the contract the manifest authors to. And the
+      historical defect this phase actually shipped — a 2,700–5,700-character page that reached the chunker as 904
+      characters — was **under** this threshold, caught by the manifest's authoring ratio instead; this rule is the
+      backstop for a chunker regression, which is why the test manufactures the collapse.
+- [x] 2.4 `chunk_size` decision (the plan proposed 900 → 600, overlap 140 → 100) plus a token census in the audit.
+      *Measured decision: the change is not made — 900 / 140 stays, and the census below is superseded.* The size
+      was chosen from the audit, not before it. Through the product's own chunker
+      (`scripts/corpus_manifest.py` → `knowledge.chunk_text` with the shipped heading-aware options) the pinned
+      corpus yields **914 / 687 / 594 chunks** (327,923 / 315,141 / 312,871 characters) at 500 / 700 / 900 — the
+      earlier probe's 908 / 680 / 586 came from chunking front-matter-stripped bodies and is what the manifest
+      contract bug (§5.1a) was fixed against. Quality (`docs/baseline/07-corpus-indexed-measurement.md` §4):
+      recall@6 **0.857 at 900** vs 0.786 at 700 and 500, while MRR@10 is best at 500 (product 0.667, fusion 0.613).
+      900 wins because `top_k: 6` is the window the writer is actually shown, and coverage inside that window is the
+      binding constraint; the MRR trade is recorded rather than hidden. Token census from the audit: at 900, median
+      81 tokens/chunk, **86 of 594** above 128 tokens, **0** above the ONNX window (~640); at 700 and 500, none
+      above 128. If a later change raises `top_k`, that table is the input.
 
 ## 3. Embeddings on CPU
 
@@ -114,18 +133,42 @@ Measured before writing the producer, because two assumptions in the plan were w
 
 ## 4. Fusion and thresholds
 
-- [ ] 4.1 Dense-weighted RRF (dense 1.5, lexical 1.0, `k=60`) replacing the equal-weight fusion.
-      *Verify:* on the 14-query labelled set, fused MRR@10 ≥ max(BM25, dense) (today 0.789 < 0.869 — a failure).
-- [ ] 4.2 `min_cosine: 0.35` gates the vector leg; positive BM25 score gates the lexical leg; `min_score` kept as a
+- [x] 4.1 Dense-weighted RRF (dense 1.5, lexical 1.0, `k=60`) replacing the equal-weight fusion.
+      *Measured, and the premise fails: equal weights ship (1.0 / 1.0), dense-first does not.* The 1.5 came from
+      fused 0.789 < dense 0.869 on the pre-fix 191-chunk corpus. On the shipped corpus that ordering is gone —
+      fusion beats **both** single legs at every size: 900 → fused 0.565 vs dense 0.541 vs BM25 0.511 (MRR@10);
+      700 → 0.627 / 0.547 / 0.521; 500 → 0.613 / 0.550 / 0.490 — and 1.5/1 never beats 1/1 at the sizes with the
+      best recall (900 ties at 0.565, 700 is 0.562 vs 0.627). The table is in the `config.py` comment beside
+      `fusion_weight_dense`, and the measurement lives in `docs/baseline/07-corpus-indexed-measurement.md` §4.
+      *Verify (run):* `scripts/corpus_audit.py --weights 1.0,1.0 --weights 1.5,1.0` at 500 / 700 / 900, each writing
+      `corpus/audit-summary-<size>.json`; `tests/test_corpus_quality.py::test_fusion_beats_both_single_legs_in_every_recorded_audit`
+      reads those files and fails if fused < max(BM25, dense) at the shipped size.
+      *Defect the comparison exposed:* the product's own `rank()` scored 0.786 / 0.786 / 0.530 on the same corpus and
+      weights where the audit's fusion scored 0.857 / 0.857 / 0.565, because it fused only the top `k * 4` (24)
+      candidates of each leg. Candidate depth is now `max(60, k * 10)` (`knowledge.py:_candidate_depth`), measured at
+      **0.857 / 0.857 / 0.548** — recall@6 equal to the audit's fusion, MRR still 0.017 behind because the product
+      fuses a 60-deep window and the audit fuses the full legs. Recorded in the same doc rather than tuned away.
+- [x] 4.2 `min_cosine: 0.35` gates the vector leg; positive BM25 score gates the lexical leg; `min_score` kept as a
       deprecated alias of `min_cosine`.
-      *Verify:* unit test — a candidate at cosine 0.20 is excluded while the lexical leg can still return it on
-      name match; `min_score: 0.05` in an existing config still loads with a deprecation note.
-      *Half done by the §3 work:* the field exists and is read — the vector leg gates on `min_cosine`, falling back
-      to `min_score` when it is unset, instead of the inert fused floor. The repo's own config-audit test
-      (`test_no_config_field_is_dead`) forced that into the open rather than letting a declared-but-unused knob
-      ship. Still open: the BM25 `score > 0` rule, the deprecation note, and the dedicated 0.20-cosine test.
-- [ ] 4.3 `rank()` returns the leg provenance per hit (bm25 / vector / both) for the audit and the session log.
-      *Verify:* the audit prints the mix; `context_block()` output unchanged in shape.
+      *Verify (unit):* `tests/test_local_embedding_providers.py::test_a_candidate_at_cosine_020_is_dropped_by_the_vector_leg_not_by_the_lexical_one`
+      — a fake producer makes one chunk score exactly 0.20 cosine: absent from `search(vector=True)` with
+      `vector_search_reason: "below min_cosine 0.35"`, present in `search(lexical=True)`, kept by `rank()`.
+      `test_min_score_still_loads_as_the_deprecated_alias_of_min_cosine` covers the alias.
+      *The lexical half changed under measurement:* the gate is **term overlap**, not `score > 0`. rank_bm25 repairs
+      a negative idf with `epsilon * average_idf`, so on a one-document index a chunk matching four query terms
+      scores **−0.54930614** (`avgdl 19.0`; add one empty document and both scores become exactly `0.0`). A
+      positive-score rule would have left the lexical leg silently dead on a small corpus, with hits arriving through
+      the substring last resort labelled `fallback` — the assertion in the test above (`bm25_score < 0`) is the
+      measurement that keeps that from being re-introduced.
+- [x] 4.3 `rank()` returns the leg provenance per hit (bm25 / vector / both) for the audit and the session log.
+      *Verify (unit + run):* `Retrieved.leg` (`"both" | "vector" | "lexical" | "fallback"`) and `Retrieved.fallback`
+      are populated from the candidate depth and the cosine floor; `POST /api/search` rows now carry
+      `"mode": r.leg` instead of the constant `"bm25+vector"` that labelled every hit fused;
+      `scripts/corpus_audit.py` prints the mix (`{'both': 84}` over 84 top-6 hits at all three sizes), and each
+      `corpus/audit-summary-*.json` records it. `tests/test_retriever.py`, `tests/test_knowledge_vector_index.py`
+      and `tests/test_knowledge_url_indexing.py` pass on the new field; `context_block()` output is unchanged in
+      shape. The last-resort path contributed 0 hits on the pinned corpus, asserted by the `fallback: 0` clause in
+      `tests/test_corpus_quality.py::test_both_legs_are_alive_in_the_products_own_ranking`.
 
 ## 5. The corpus precondition
 
@@ -164,17 +207,43 @@ the section — an always-on corpus that is only ever *tried* is not a precondit
 
 ## 6. Measurement
 
-- [ ] 6.1 Promote `scratch/retrieval_quality_v2.py` to `scripts/corpus_audit.py`: labelled query set generated
+- [x] 6.1 Promote `scratch/retrieval_quality_v2.py` to `scripts/corpus_audit.py`: labelled query set generated
       from manifest titles, recall@6 / recall@10 / MRR@10 per system (bm25, dense, fused), corpus shape, token
       census, provider used.
-      *Verify:* the script runs against the repository corpus and reproduces the recorded ordering
-      (dense ≥ BM25 by ≥0.05 MRR@10; fused ≥ best single leg).
-- [ ] 6.2 `tests/test_corpus_quality.py`: asserts the ordering and the corpus-shape rules; skips with an explicit
+      *Verify (run):* it indexes through the product's own gate (`ensure_pinned_corpus(force=True)`) and ranks the
+      shipped row through the product's own `rank()`, so the measurement cannot drift from what a session runs;
+      `--chunk-size/--chunk-overlap` and repeated `--weights` sweep the configurations. Three runs (900/140,
+      700/110, 500/80 × weights 1/1 and 1.5/1) at
+      `docs/baseline/07-corpus-indexed-measurement.md` §4; each writes a machine-readable
+      `corpus/audit-summary-<size>.json` (tracked — the quality tests read it) and a full per-query
+      `--out` detail (gitignored, kept in scratch). It also prints corpus shape per run (chunks, avg chars,
+      median/>128/>640 token census, index build seconds, producer and load time), the product's leg mix, and
+      `FINDING:`/`NOTE:` lines when the index and the manifest contract disagree — the note that guards the
+      914-vs-594 comparison explains that the manifest promise is authored at one `chunk_size` only.
+      *The recorded ordering is not the one the task expected:* dense ≥ BM25 by ≥0.05 MRR@10 fails on the shipped
+      corpus (0.541 vs 0.511, margin 0.030) and fused ≥ best single leg holds everywhere; the spec delta's scenario
+      was corrected to the measured clause rather than the guessed one.
+- [x] 6.2 `tests/test_corpus_quality.py`: asserts the ordering and the corpus-shape rules; skips with an explicit
       reason when `fastembed` or the corpus is missing.
-      *Verify:* the test fails when the fusion weights are reverted to equal (prove it once, then restore).
-- [ ] 6.3 `docs/baseline/07-corpus-indexed-measurement.md`: before/after tables — chunk counts per URL doc (1 → n),
+      *Verify (run — the test is proved to bite, per the original instruction):* eight tamper cases against a copy of
+      `corpus/audit-summary-900.json` (fusion MRR below both legs; fusion recall@6 below both; a `fallback` hit in the
+      product mix; one leg dead; recorded weights disagreeing with `config.yaml`; a chunk outside the ONNX window; the
+      shipped `chunk_size` no longer the best window; the product row below its own dense leg) — **all eight fail the
+      named test**, and the artefact is restored byte-identical afterwards
+      (`sha256 08edc613e378…`, script in scratch: `quality_test_falsification.py`). Clean run:
+      `pytest tests/test_corpus_quality.py tests/test_pinned_corpus.py -q` → **13 passed, 1 warning in 7.17s**.
+      *What the falsification found was in the test, not the corpus:* the first version asked "does **any** recorded
+      fusion row beat the single legs", so lowering the shipped pair's MRR passed (the 1.5/1 row still carried it), and
+      the chunk-size test looked up the label `fusion 1.0/1.0` while the audit writes `fusion 1/1`, silently falling
+      back to "best fused row". Both now resolve the row by parsing the weights and comparing them to
+      `config.yaml`, and the product's own `rank()` row is held to the same bar.
+- [x] 6.3 `docs/baseline/07-corpus-indexed-measurement.md`: before/after tables — chunk counts per URL doc (1 → n),
       token distribution (38 % → x %), recall/MRR per leg (0.929/0.748 → …), index shape (poisoned → manifest-only).
-      *Verify:* two audit runs agree within the stated tolerance; the file cites the script command.
+      *Verify (run):* §4 carries the three-configuration recall/MRR table with the script command and the three
+      recorded JSON artefacts named beside it; §5 records the three product defects the audit exposed (the
+      `score > 0` lexical gate, digest-only corpus idempotency, the 24-candidate fusion window). The before/after
+      non-comparability is stated instead of smoothed over: the 191-chunk numbers in `docs/baseline/05-*` §4 are
+      kept as history with a pointer, because a chunk there *was* a whole document.
 
 ## 7. Gates
 
