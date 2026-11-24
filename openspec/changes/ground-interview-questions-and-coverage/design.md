@@ -1,0 +1,100 @@
+# Design — ground the interview's questions, its witness, and its coverage targets
+
+## Context
+
+Phase 2 (`openspec/changes/archive/2026-11-24-add-cpu-embedding-corpus-phase`) installed the pinned corpus, the CPU
+embedding path and the start-up corpus precondition, and then measured four live `serve` runs (`docs/baseline/08-transplant-b-live-corpus-runs.md`):
+the corpus did not lift coverage. Reading the code after that result — not before it — found why. Retrieval already
+reaches three prompts: `roles/interview.py:42` (plan), `roles/interview.py:143` (next question), `roles/writing.py:54`
+(section writer, and therefore also the revision path at `workflow.py:719`). It does not reach the three that decide
+what is missing or supply facts: `HumanContext` / `prompts/human.md.j2` (witness, `workflow.py:291`), `GapContext` /
+`prompts/gaps.md.j2` (`roles/analysis.py:354`), and the critic (`prompts/critic.md.j2`). `TriageContext` /
+`prompts/triage.md.j2` deliberately has no block and keeps none.
+
+Coverage is separately capped by two mechanisms that retrieval cannot fix: closure on budget
+(`roles/interview.py:201`, `roles/interview.py:239`, `workflow.py:578`) and a single floor on one kind
+(`spec.py:2763` `too_few_requirements`, fed by `review.min_functional_requirements: 5`).
+
+## Decisions
+
+**1. Retrieval joins the witness, the gap analysis and the critic — and only those three.** `HumanContext`,
+`GapContext` and `CriticContext` (`prompt_context.py:149`) each gain `knowledge_context: str = ""`, the same optional
+field
+`QuestionContext` and `SectionContext` already carry (`prompt_context.py:51-130`), rendered by the same
+`KnowledgeService.context_block` the interview uses. Sizes: witness 1,200 chars, gap 1,600, critic 1,200. Rejected:
+one shared size for all prompts — the witness's whole transcript is short (answers averaged 139–299 chars in the four
+Transplant B arms) and a 2,200-char block would dominate it. Revert path: set the three configured sizes to 0 and the
+templates' blocks render empty.
+
+**2. The witness receives conventions, not facts, and its answer shape changes.** `prompts/human.md.j2` currently
+binds the witness to "facts stated in the project brief and captured facts" and tells it to say unknown otherwise —
+the exact source of the 13-of-16 "Unknown; the brief does not state" answers. The block is labelled
+`Reference conventions (standard practice, NOT statements by this stakeholder)`, and the witness is instructed to
+answer in one of three shapes: accept the convention, reject it with a reason, or **not decided** plus the trade-off.
+Rejection and not-decided answers are still answers: they enter the ledger as decisions/open items through the existing
+triage path, never as facts. Rejected: letting the witness adopt conventions as facts, which would raise the register
+count by manufacturing rows the stakeholder never gave — the failure `docs/baseline/04-baseline-vs-current-writer-reviewer-rag.md`
+already names in the current product's drafted prose.
+
+**3. Triage keeps no retrieved text, and gains an `origin` field instead.** `TriageContext` stays free of retrieved
+text (WP2: triage is 34 % of logged model time; a retrieved block on 26 calls costs more than it buys, and retrieved
+text in the extractor is how rows get invented). A convention-derived row is instead recognised where it is created:
+the triage item schema gains `origin: Literal["said","confirmed","standard"] = "said"` and
+`LedgerItem.provenance` — declared at `schemas.py:731`, read at `spec.py:1237`, `spec.py:1239`, `spec.py:3174` and
+censused at `spec.py:3237`, **never assigned anywhere in `src/`** — is finally written from it. Rejected: a
+post-hoc string-similarity pass matching ledger rows against corpus chunks, which would be unfalsifiable padding.
+
+**4. Evidence for closure is the ledger delta attributable to the subject.** `workflow.py:547-590` closes a subject
+whenever no follow-up is queued. The check becomes: compare `len(state.ledger)` before and after the answer's triage,
+and require the new rows to name the question (`LedgerItem.source_q`, `schemas.py:726`, already required by the
+`ungrounded_claims` lint at `spec.py:3170-3185`). No new rows → the subject stays `pending` with
+`notes = "open gap: N answers, no ledger row"` and the next gap round re-queues it. Rejected: a new
+`SubjectStatus` value — `SubjectState.closed` (`schemas.py:706-708`) treats only `done`/`skipped`/`covered` as closed,
+so a new value would silently re-open loops everywhere `closed` is read. The loop is bounded by
+`interview.max_total_questions: 40`, not by the per-subject budget. Gap rounds are separately budgeted today by
+`interview.max_gap_rounds: 2` and `interview.max_gap_questions_per_round: 3`; those are the knobs task 2.3 raises.
+
+**5. Coverage floors are configured numbers; enforcement is a separate knob.** New `coverage:` section:
+`min_functional: 25`, `min_non_functional: 12`, `min_metrics: 5`, `min_nfr_categories: 8`,
+`enforce_targets: false`. Chosen over hard-coding the design's numbers so a small real project is not failed by the
+tool, and over "always blocking" because the phase-1 blocker `too_few_requirements` already fires at 5 and a jump to
+a blocking 25 in one step would make ordinary runs unusable. With `enforce_targets: false` a shortfall is a
+`severity="warning", audience="user"` finding; with it on the same finding is a `blocker`, which `workflow.py:792-893`
+either asks of the stakeholder or lists in the deliverable as unresolved. Revert path: raise every floor to 0.
+
+**6. The category checklist is generated, and the generator refuses a short answer.** `scripts/nfr_categories.py`
+extracts the numbered categories from the pinned NFR catalogue PDF text already in `corpus/pdf/` and writes
+`corpus/nfr_categories.yaml`. It refuses to write when it finds fewer than the sources' own count. `corpus/manifest.json`
+gains a `checklists` key that `KnowledgeService.corpus_block_reason()` (phase 2) reports when absent — deliberately
+**not** an indexed document, so the 21 sources / 594 chunks measured in `docs/baseline/07-corpus-indexed-measurement.md`
+stay the retrieval baseline (21 indexed documents from 22 manifest sources).
+
+**7. The citation metric is corpus-exclusive vocabulary, and it is validated against runs that must score zero.**
+Phase 2's token-overlap rule scored 88.9 % for a run that never queried an index
+(`docs/baseline/08-transplant-b-live-corpus-runs.md` §5), so it is replaced. `scripts/elicitation_measure.py` builds
+the term set from corpus chunks minus every term appearing in the corpus-free arms' transcripts and in the brief, then
+reports the share of an arm's answers containing at least one exclusive term. Required falsification: the same metric
+on the corpus-free control and on the `--no-corpus` arm must be 0; if it is not, the term set is not exclusive and the
+metric is rejected rather than reported.
+
+**8. Outcome is measured on the four-arm table, at two runs per arm.** The primary read stays what phase 2 used —
+register ids by kind, categories covered, floors met, rows with acceptance, provenance split — each arm scored against
+**its own** state database (`scratch/transplant_b_table.py`), because run-to-run variance was measured at 33 % and one
+run cannot support a behavioural claim.
+
+## Measurement plan
+
+Arms, live `serve` runs through the driver in `scratch/live_b.py`, ≥2 per arm:
+`c0` = phase-2 code with the corpus on (already measured as b1/b2), `c1` = this change with the corpus on and
+`enforce_targets: false`, `c2` = this change with the corpus on and `enforce_targets: true`, `c3` = this change with
+the corpus off (`--no-corpus`, the isolation control). Recorded to
+`docs/baseline/09-elicitation-and-coverage-measurement.md` plus `docs/baseline/09-elicitation-and-coverage.json`.
+The change is not claimed effective unless `c1` beats `c0` on register ids by more than the run-to-run spread, and the
+`c3` arm's exclusive-term score is 0.
+
+## Out of scope for this change
+
+The tiered section template and per-section word budgets (WP7, change 5); the claims/coverage reviewer's own
+findings and repair loop (WP5, change 4); replacing the keyword witness with a persona holding per-topic answer banks
+(WP8, change 5); the unexplained 0.017 MRR gap between `rank()` and the audit's fusion; and the deferred index wipe
+in task 1.4 of the archived phase-2 change.
