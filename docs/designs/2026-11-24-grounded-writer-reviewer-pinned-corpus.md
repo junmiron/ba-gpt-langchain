@@ -61,6 +61,34 @@ Goals: no invented requirement survives review; every register row traces to a c
 contiguous per kind and kind-correct where they print; the reference corpus is present, valid and provable
 for every project; cost is measured completely before it is optimised.
 
+**The trade-off the author has to choose, because the plan cannot have both for free.** The goal document is
+rich partly because the baseline was allowed to turn corpus vocabulary and model defaults (99.5 % uptime, PCI,
+RTO/RPO) into registered requirements — content its own transcript never stated. A strict claim-to-answer audit
+predicts a deliverable that is better grounded, correctly numbered, and **shorter and id-poorer than run #9**.
+The compromise the plan takes is a three-class provenance tag on every register row:
+
+| Tag | Meaning | Rendering |
+|---|---|---|
+| `said` | the stakeholder stated it | normal row |
+| `confirmed` | the stakeholder answered a corpus-suggested question | normal row, basis = that question |
+| `standard` | taken from the reference catalogue, not from the stakeholder | rendered as "proposed default — confirm at sign-off", counted by lint, listed in §14 |
+
+Nothing untested enters as `said`. Richness comes back through `confirmed` (WP2/WP6 make the corpus drive
+questions) instead of through invention, and a lint reports the `standard` count so an author can see how much
+of the specification the stakeholder actually owns.
+
+**Causal ranking, measured after this section was written (Transplant A, `03-writer-reviewer-rag-evidence.md`
+§8).** Feeding the goal run's own transcript (22 turns, 8,326 chars) through `ingest_transcript`
+(`analysis.py:195`) on current code, same model, **empty corpus**, produced **70 requirement rows and 9
+constraints (79 requirement-class items, 269 ledger entries)** — 2.4× run #9's 33 requirements. The reference
+document registers 125, so today's extraction policy still leaves roughly 37 % of a rich transcript
+unregistered, but the dominant lever on requirement inventory is what the stakeholder says, not what the
+corpus holds: the 12 pinned PDFs contain no instance of the reference document's own uptime, latency,
+throughput or budget figures. Consequence for the plan: **WP6 and WP8 (elicitation and measurement validity)
+carry the coverage gap; WP1 and WP2 (corpus and retrieval) carry structure and vocabulary; WP3, WP4 and WP5
+(ids, provenance, reviewer) carry the hallucination and numbering defects.** That is also the honest answer to
+the question the review was commissioned to settle.
+
 Non-goals: porting the AutoGen runtime, payment integration, multi-user auth, replacing the local model,
 LangGraph (§7).
 
