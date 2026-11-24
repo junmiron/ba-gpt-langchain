@@ -108,8 +108,22 @@ Build order, given the author's answers: **WP0 → WP3 → WP4** (telemetry, pro
 all offline-verifiable), then **WP9** (corpus in git, CPU embeddings, retrieval-quality gate), then **WP1**
 (the fail-closed gate that validates that corpus before intake, plus the exemplar skeleton), then
 **Transplant B**, then **WP6 / WP5 / WP2**, with **WP7 / WP8** last. WP9 comes before WP2 deliberately: wiring
-retrieval into five more call sites before the retrieval itself is measured is how the poisoned index got into
-the shipped database.
+retrieval into five more call sites before the retrieval itself is measured is how the poisoned index got into the
+local state database.
+
+That order becomes five OpenSpec changes, one phase each — each with its own proposal, spec deltas, design, tasks
+and test gate, archived only after its own evidence:
+
+| # | Change | Work packages | State (2026-11-24) |
+|---|---|---|---|
+| 1 | `fix-deterministic-spine-and-telemetry` | WP0, WP3, WP4 | code applied, suite green; live-run evidence owed before archive |
+| 2 | `add-cpu-embedding-corpus-phase` | WP9, WP1 (corpus gate) | authored (`openspec validate --strict` clean), not yet applied |
+| 3 | `ground-interview-questions-and-coverage` | WP6, WP2 (question-side retrieval, coverage plan) | named, not authored |
+| 4 | `add-claims-and-coverage-review` | WP5 | named, not authored |
+| 5 | `extend-spec-template-tiered` | WP7, WP8 (tiered template, measurement validity) | named, not authored |
+
+Transplant B (the RAG falsification test, §8) is executed inside change 2's task 7.3 rather than as its own change,
+because it is a measurement of that change's mechanism.
 
 **Delivery status (2026-11-24).** WP0 + WP3 + WP4 are implemented as OpenSpec change
 `fix-deterministic-spine-and-telemetry`; the measured before/after on run #9's own state is
