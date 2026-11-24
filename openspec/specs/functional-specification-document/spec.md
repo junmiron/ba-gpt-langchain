@@ -143,6 +143,10 @@ SHALL be generated from the ledger rather than accepted as drafted prose.
 - **WHEN** no metric was captured during elicitation
 - **THEN** the subsection states the gap instead of showing rows, and no identifier is invented
 
+#### Scenario: Placeholder rows do not consume the sequence
+- **WHEN** a drafted table lists placeholder metrics that no ledger row backs
+- **THEN** those placeholders are dropped, and the reporting counter still numbers only the captured rows
+
 ### Requirement: Reporting cadence reflects what the row states
 A metric SHALL be grouped under a cadence only when that cadence is what the row commits to. A row
 that rules a cadence out, or states none, SHALL NOT be filed under that cadence.
@@ -166,3 +170,24 @@ being appended after the summary.
 - **WHEN** integration dependencies are present
 - **THEN** `Integration Dependencies` is the last subsection of the section and the summary is
   immediately before it
+
+### Requirement: Registers number contiguously within a kind
+Each generated register (functional, non-functional, integration, data, reporting) SHALL present its rows under
+identifiers that are contiguous within that kind for the run, and SHALL NOT interleave identifiers allocated to
+another kind.
+
+#### Scenario: A functional register shows only functional identifiers
+- **WHEN** the functional requirements register is assembled from a ledger that also holds risks, decisions and
+  metrics
+- **THEN** every row shows a `FR-` identifier, the numbers are gapless, and no identifier of another kind
+  appears in that table
+
+### Requirement: Auto-filled subsections say so
+When assembly fills a subsection from ledger data because drafting produced nothing for it, the deliverable
+SHALL present that subsection as a gap-filled entry and the linter SHALL report which subsections were filled
+this way.
+
+#### Scenario: An empty drafted section is rebuilt visibly
+- **WHEN** a drafted section body is empty and the ledger holds rows for it
+- **THEN** the section renders the generated rows, and the lint names the section as auto-filled rather than
+  passing silently
