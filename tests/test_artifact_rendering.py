@@ -27,7 +27,7 @@ def test_diagram_source_is_folded_and_the_figure_stays_primary():
     html = build_html(
         "Claims",
         "### 7.2 Process Diagram\n\n```mermaid\nflowchart TD\n  A-->B\n```\n",
-        [{"title": "Claim flow", "code": "flowchart TD\n  A-->B", "svg": "<svg viewBox=\"0 0 10 10\"></svg>"}],
+        [{"title": "Claim flow", "code": "flowchart TD\n  A-->B", "svg": '<svg viewBox="0 0 10 10"></svg>'}],
     )
     body = html.split("<main>", 1)[1]
     assert "<figure>" in body, html

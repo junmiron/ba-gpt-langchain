@@ -171,8 +171,16 @@ def test_clean_mermaid_strips_fences_and_comments():
 def test_the_markdown_carries_the_diagram_source_under_the_diagram_heading():
     state = _state_with_sections()
     state.diagrams = [
-        {"title": "Claim submission", "code": "flowchart TD\n  A[\"Broker submits claim\"] --> B{\"Valid?\"}", "notes": "Claim submission."},
-        {"title": "Claim review", "code": "flowchart TD\n  C[\"Broker submits claim\"] --> D[\"Rejection notice\"]", "notes": "Claim review."},
+        {
+            "title": "Claim submission",
+            "code": 'flowchart TD\n  A["Broker submits claim"] --> B{"Valid?"}',
+            "notes": "Claim submission.",
+        },
+        {
+            "title": "Claim review",
+            "code": 'flowchart TD\n  C["Broker submits claim"] --> D["Rejection notice"]',
+            "notes": "Claim review.",
+        },
     ]
     body = render_process_flow(state)
     assert body.count("```mermaid") == 2, body
@@ -293,8 +301,18 @@ def test_a_drafted_quality_subsection_still_registers_the_rows_it_omitted():
     )
     for row_id, category, title, body in (
         ("NFR-034", "non_functional", "Session inactivity timeout", "The system shall end an inactive session."),
-        ("NFR-036", "non_functional", "Broker user population capacity", "The system shall serve the broker population."),
-        ("DAT-035", "data", "Claim state change audit log", "The system shall write an audit entry per claim state change."),
+        (
+            "NFR-036",
+            "non_functional",
+            "Broker user population capacity",
+            "The system shall serve the broker population.",
+        ),
+        (
+            "DAT-035",
+            "data",
+            "Claim state change audit log",
+            "The system shall write an audit entry per claim state change.",
+        ),
     ):
         state.ledger.append(
             LedgerItem(
@@ -337,7 +355,9 @@ def test_a_row_the_assembler_prints_with_its_id_is_not_reported_untraceable():
 
     doc = assemble_spec(state)
     assert "REP-050" in doc, doc
-    finding = next((f for f in lint_spec(state, min_functional_requirements=1) if f.code == "untraceable_requirements"), None)
+    finding = next(
+        (f for f in lint_spec(state, min_functional_requirements=1) if f.code == "untraceable_requirements"), None
+    )
     assert finding is None or "REP-050" not in finding.message, finding.message
 
 
@@ -485,7 +505,10 @@ def test_user_stories_are_regrouped_into_one_table_per_role():
     )
     body = resolved_section_body(state, "user_stories")
     assert "### Broker" in body and "### Admin" in body, body
-    assert "| US-01 | As a broker, I want to upload attachments. | Given valid files, when submitting, then the claim is registered |" in body, body
+    assert (
+        "| US-01 | As a broker, I want to upload attachments. | Given valid files, when submitting, then the claim is registered |"
+        in body
+    ), body
     assert "| US-02 | As an admin, I want a correction audit trail. | _missing_ |" in body, body
 
     document = assemble_spec(state)
@@ -590,7 +613,11 @@ def test_merge_triage_stores_risk_severity_and_constraint_rows():
     from ba_agent.schemas import ConstraintDraft, RiskDraft, TriageResult
 
     result = TriageResult(
-        risks=[RiskDraft.model_validate({"risk": "POS outage affects pricing", "impact": "Stale prices displayed", "severity": "high"})],
+        risks=[
+            RiskDraft.model_validate(
+                {"risk": "POS outage affects pricing", "impact": "Stale prices displayed", "severity": "high"}
+            )
+        ],
         constraints=[ConstraintDraft(constraint="Budget is fixed at $18,000", type="budget", impact="v1 stays light")],
     )
     state = SessionState(session_id="s-r1", brief="brief")
@@ -927,6 +954,7 @@ def test_a_drafted_heading_that_differs_only_by_plural_is_adopted_not_duplicated
     assert "- May view only." in body, body
     assert role_personas_filled(state) == [], role_personas_filled(state)
 
+
 def test_a_story_role_takes_the_summary_spelling_instead_of_a_second_table():
     """Section 9 must not undo what section 5 merged: "as a manager" belongs in the Managers table."""
     from ba_agent.schemas import SummaryDoc
@@ -945,6 +973,7 @@ def test_a_story_role_takes_the_summary_spelling_instead_of_a_second_table():
     assert "### Manager\n" not in body, body
     table = body.split("### Managers", 1)[1]
     assert "US-01" in table and "US-02" in table, body
+
 
 def test_section_7_reads_the_swimlane_lanes_off_its_own_diagram():
     """The swimlane summary is generated from the figure above it, not written by a model (9.1, 7.3)."""
@@ -1012,9 +1041,7 @@ def test_an_unattributed_step_reaches_the_lint_report():
 def test_section_10_gets_the_reference_kpi_subsections_from_the_reporting_rows():
     from ba_agent.schemas import Priority
 
-    state = _state_with_sections(
-        kpis="These are the numbers the sponsor agreed to be judged on.\n" + "k" * 250
-    )
+    state = _state_with_sections(kpis="These are the numbers the sponsor agreed to be judged on.\n" + "k" * 250)
     state.ledger.extend(
         [
             LedgerItem(
@@ -1191,7 +1218,7 @@ def test_section_11_names_the_system_the_row_describes_not_the_interview_subject
 
 
 def test_one_system_named_loosely_and_precisely_is_one_subsection_but_two_products_are_two():
-    """"policy system" and "policy system REST API" are one integration; "order database" is another."""
+    """ "policy system" and "policy system REST API" are one integration; "order database" is another."""
     state = _state_with_sections(integrations="Every external system this product touches.\n" + "i" * 250)
     state.ledger.extend(
         [
@@ -1214,6 +1241,7 @@ def test_one_system_named_loosely_and_precisely_is_one_subsection_but_two_produc
         "### 11.2 Order database",
         "### 11.3 Integration Summary",
     ], body
+
 
 def test_a_section_11_with_no_system_named_points_at_the_hole_it_leaves():
     state = _state_with_sections(integrations="Framing paragraph about external systems. " + "i" * 250)
@@ -1301,7 +1329,9 @@ def test_user_story_tables_are_seeded_from_the_summary_stakeholders():
     body = resolved_section_body(state, "user_stories")
     assert "### Customer" in body and "### Shop staff" in body, body
     assert body.count("| ID | User story | Acceptance criteria |") == 1, body
-    assert "| US-01 | As a customer, I want to track my order. | Status history visible for the last 90 days |" in body, body
+    assert (
+        "| US-01 | As a customer, I want to track my order. | Status history visible for the last 90 days |" in body
+    ), body
     # A known role with no story yet is an honest gap, not an empty table.
     assert "_TBD: no user story has been captured for the Shop staff role yet._" in body, body
 
@@ -1337,14 +1367,30 @@ def test_section_4_is_rebuilt_on_the_five_reference_subsections():
         non_functional_requirements="### Security\nAll traffic is encrypted in transit.\n" + "s" * 300
     )
     for ledger_id, title, body, acceptance in (
-        ("NFR-001", "Portal uptime", "The system shall hold 99.5% monthly uptime.",
-         ["99.5% availability, measured monthly"]),
-        ("NFR-002", "Claim list speed", "The system shall render the claim list with a response time under 2 seconds.",
-         ["under 2 seconds with 50 claims"]),
-        ("NFR-003", "Accessible staff screens", "The system shall meet WCAG 2.2 AA on staff screens.",
-         ["keyboard navigable, audited each release"]),
-        ("NFR-004", "Rollback plan", "The system shall keep a documented deployment and rollback plan.",
-         ["staging deploy and rollback rehearsed per release"]),
+        (
+            "NFR-001",
+            "Portal uptime",
+            "The system shall hold 99.5% monthly uptime.",
+            ["99.5% availability, measured monthly"],
+        ),
+        (
+            "NFR-002",
+            "Claim list speed",
+            "The system shall render the claim list with a response time under 2 seconds.",
+            ["under 2 seconds with 50 claims"],
+        ),
+        (
+            "NFR-003",
+            "Accessible staff screens",
+            "The system shall meet WCAG 2.2 AA on staff screens.",
+            ["keyboard navigable, audited each release"],
+        ),
+        (
+            "NFR-004",
+            "Rollback plan",
+            "The system shall keep a documented deployment and rollback plan.",
+            ["staging deploy and rollback rehearsed per release"],
+        ),
     ):
         state.ledger.append(
             LedgerItem(
@@ -1369,7 +1415,9 @@ def test_section_4_is_rebuilt_on_the_five_reference_subsections():
     assert positions == sorted(positions), document
 
     # Ledger rows land in their subsection as `| ID | Requirement | Target |`, threshold in the Target column.
-    assert "| NFR-001 | The system shall hold 99.5% monthly uptime. | 99.5% availability, measured monthly |" in document, document
+    assert (
+        "| NFR-001 | The system shall hold 99.5% monthly uptime. | 99.5% availability, measured monthly |" in document
+    ), document
     # Written prose survives under the canonical heading; the model's ad-hoc heading is replaced, not duplicated.
     assert "### 4.2 Security and Compliance\n\nAll traffic is encrypted in transit." in document, document
     assert "### Security\n" not in document, document
@@ -1413,7 +1461,10 @@ def test_lint_flags_metric_and_integration_gaps_and_clears_when_ledger_has_them(
     codes = {finding.code for finding in lint_spec(state, min_functional_requirements=1)}
     assert {"no_success_metrics", "no_integrations"} <= codes, codes
 
-    for ledger_id, category in (("REP-001", RequirementCategory.REPORTING), ("INT-001", RequirementCategory.INTEGRATION)):
+    for ledger_id, category in (
+        ("REP-001", RequirementCategory.REPORTING),
+        ("INT-001", RequirementCategory.INTEGRATION),
+    ):
         state.ledger.append(
             LedgerItem(
                 id=ledger_id,

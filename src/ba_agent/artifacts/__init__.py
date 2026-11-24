@@ -50,9 +50,7 @@ def render_spec_pdf(
         return _render_spec_pdf(spec_markdown, pdf_path, title, version, date, status, diagrams, working_dir, cover)
 
     with tempfile.TemporaryDirectory(prefix="ba-render-") as scratch:
-        return _render_spec_pdf(
-            spec_markdown, pdf_path, title, version, date, status, diagrams, Path(scratch), cover
-        )
+        return _render_spec_pdf(spec_markdown, pdf_path, title, version, date, status, diagrams, Path(scratch), cover)
 
 
 def _render_spec_pdf(

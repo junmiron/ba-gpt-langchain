@@ -266,6 +266,7 @@ def test_chat_lane_honours_the_model_pinned_for_the_session(services, monkeypatc
     assert asyncio.run(chat_with({"chat": "chat-lane", "default": "gemma3-e4b-it"})) == "chat-lane"
     assert asyncio.run(chat_with({})) is None
 
+
 def test_s3_scheduled_chat_does_not_raise_attribute_error(services):
     from ba_agent.runtime import SessionManager
 

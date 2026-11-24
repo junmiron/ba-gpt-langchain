@@ -451,7 +451,7 @@ def _persona_needs(state: SessionState) -> dict[str, str]:
     Keyed by the fold so a role spelled two ways in the summary still contributes one need.
     """
     needs: dict[str, str] = {}
-    for entry in (state.summary.stakeholders if state.summary else []):
+    for entry in state.summary.stakeholders if state.summary else []:
         text = " ".join(str(entry).split())
         match = _STAKEHOLDER_ROLE_RE.match(text)
         label = ((match.group(1) if match else text) or "").strip(" .,;")[:40].strip()
@@ -510,7 +510,9 @@ def _role_summary_table(state: SessionState, roles: list[str]) -> str:
         capabilities = _role_capabilities(state, role)
         actions = "; ".join(c.rstrip(".") for c in capabilities[:3]) if capabilities else TBD
         access = "; ".join(_role_permissions(state, role)[:2]) if _role_permissions(state, role) else TBD
-        lines.append(f"| {_cell(role)} | {_cell(needs.get(_role_key(role)) or TBD)} | {_cell(access)} | {_cell(actions)} |")
+        lines.append(
+            f"| {_cell(role)} | {_cell(needs.get(_role_key(role)) or TBD)} | {_cell(access)} | {_cell(actions)} |"
+        )
     return "\n".join(lines)
 
 
@@ -569,7 +571,11 @@ def ensure_role_personas(body: str, state: SessionState) -> str:
     out: list[str] = [intro, ""] if intro else []
     for role in roles:
         match_index = next(
-            (i for i, (heading, text) in enumerate(blocks) if i not in used and text.strip() and _role_matches_heading(role, heading)),
+            (
+                i
+                for i, (heading, text) in enumerate(blocks)
+                if i not in used and text.strip() and _role_matches_heading(role, heading)
+            ),
             None,
         )
         out += [f"### {role} Persona", ""]
@@ -580,9 +586,16 @@ def ensure_role_personas(body: str, state: SessionState) -> str:
         capabilities = _role_capabilities(state, role)
         permissions = _role_permissions(state, role)
         need = _persona_needs(state).get(_role_key(role), "")
-        persona = [f"**Persona:** {need}" if need else f"**Persona:** _{TBD}: the summary records no need for the {role} role._", ""]
+        persona = [
+            f"**Persona:** {need}"
+            if need
+            else f"**Persona:** _{TBD}: the summary records no need for the {role} role._",
+            "",
+        ]
         persona += ["**Capabilities:**"]
-        persona += [f"- {line}" for line in capabilities] or [f"_{TBD}: no capability was captured for the {role} role — confirm what this role does in the system._"]
+        persona += [f"- {line}" for line in capabilities] or [
+            f"_{TBD}: no capability was captured for the {role} role — confirm what this role does in the system._"
+        ]
         persona += ["", "**Permissions:**"]
         persona += [f"- {line}" for line in permissions] or [
             f"_{TBD}: no permission boundary was confirmed for the {role} role — what it may and may not change needs sign-off._"
@@ -595,16 +608,14 @@ def ensure_role_personas(body: str, state: SessionState) -> str:
     return "\n".join(out).strip()
 
 
-_MMD_NODE_RE = re.compile(
-    r'\b([A-Za-z_][\w-]*)\s*(?:\["([^"]+)"\]|\{"([^"]+)"\}|\[([^\]]+)\]|\{([^}]+)\}|\(([^)]+)\))'
-)
+_MMD_NODE_RE = re.compile(r'\b([A-Za-z_][\w-]*)\s*(?:\["([^"]+)"\]|\{"([^"]+)"\}|\[([^\]]+)\]|\{([^}]+)\}|\(([^)]+)\))')
 _MMD_EDGE_RE = re.compile(
-    r'\b([A-Za-z_][\w-]*)\s*(?:\[[^\]]*\]|\{[^}]*\}|\([^)]*\))?\s*'
+    r"\b([A-Za-z_][\w-]*)\s*(?:\[[^\]]*\]|\{[^}]*\}|\([^)]*\))?\s*"
     r'(?:--\s*"?([^"|>\-][^"\-]*?)"?\s*-->|-->\s*\|([^|]+)\||-{2,}>|==>)\s*'
-    r'([A-Za-z_][\w-]*)'
+    r"([A-Za-z_][\w-]*)"
 )
 #: A labelled node is a decision when it is drawn with braces or asked as a question.
-_MMD_DECISION_RE = re.compile(r'^\s*(?:[A-Za-z_][\w-]*)?\s*\{')
+_MMD_DECISION_RE = re.compile(r"^\s*(?:[A-Za-z_][\w-]*)?\s*\{")
 #: The trigger written after a state transition: ``Booked --> CheckedIn: staff checks items in``.
 _MMD_TRIGGER_RE = re.compile(
     r"^\s*([A-Za-z_][\w-]*)\s*(?:\[[^\]]*\]|\{[^}]*\}|\([^)]*\))?\s*-->\s*"
@@ -620,7 +631,9 @@ _MMD_ACTOR_RE = re.compile(
 )
 
 
-def _mermaid_graph(code: str) -> tuple[dict[str, str], set[str], list[tuple[str, str, str]], dict[tuple[str, str], str]]:
+def _mermaid_graph(
+    code: str,
+) -> tuple[dict[str, str], set[str], list[tuple[str, str, str]], dict[tuple[str, str], str]]:
     """Parse a Mermaid flow into ``(labels, decision_node_ids, edges, transition_labels)``.
 
     Deliberately shallow: it reads node labels, edges and the trigger written after a state transition
@@ -794,7 +807,7 @@ def _stakeholder_roles(state: SessionState) -> list[str]:
     """Role labels from the approved summary, so section 9 has a table per known role."""
     labels: list[str] = []
     seen: set[str] = set()
-    for entry in (state.summary.stakeholders if state.summary else []):
+    for entry in state.summary.stakeholders if state.summary else []:
         text = " ".join(str(entry).split())
         if not text:
             continue
@@ -1056,9 +1069,7 @@ def ensure_boundary_blocks(body: str, state: SessionState) -> str:
 
     assumptions = [item for item in state.ledger if item.kind == "assumption"]
     integrations = [
-        item
-        for item in state.requirements()
-        if item.category and item.category.value in {"integration", "data"}
+        item for item in state.requirements() if item.category and item.category.value in {"integration", "data"}
     ]
     fill = {
         "assumptions": _ledger_bullets(assumptions)
@@ -1102,8 +1113,7 @@ def ensure_nfr_subsections(body: str, state: SessionState) -> str:
             (
                 block
                 for block in unused
-                if topic in nfr_topics_mentioned(block[0])
-                or _normalize_title(block[0]) == _normalize_title(title)
+                if topic in nfr_topics_mentioned(block[0]) or _normalize_title(block[0]) == _normalize_title(title)
             ),
             None,
         )
@@ -1151,12 +1161,15 @@ def ensure_use_case_acceptance(body: str, state: SessionState) -> str:
         parts.append(block)
         if _UC_ACCEPTANCE_RE.search(block):
             continue
-        criteria = "; ".join(
-            f"{item.id}: {criterion}"
-            for item in requirements
-            if item.id in block and item.acceptance
-            for criterion in item.acceptance[:2]
-        ) or f"{TBD}: state the Given/When/Then conditions that prove this use case works"
+        criteria = (
+            "; ".join(
+                f"{item.id}: {criterion}"
+                for item in requirements
+                if item.id in block and item.acceptance
+                for criterion in item.acceptance[:2]
+            )
+            or f"{TBD}: state the Given/When/Then conditions that prove this use case works"
+        )
         parts.append(f"\n**Acceptance criteria:** {criteria}\n")
     return "".join(parts).rstrip() + "\n"
 
@@ -1393,8 +1406,7 @@ def _kpi_fills(state: SessionState) -> dict[str, str]:
         return {
             "core_kpis": f"_{TBD}: no success metric (REP-) was captured — the sponsor must name how this product "
             "is judged to be working and what the v1 target is._",
-            "cadence": f"_{TBD}: no reporting cadence was confirmed — say who reviews which number, and how "
-            "often._",
+            "cadence": f"_{TBD}: no reporting cadence was confirmed — say who reviews which number, and how often._",
             "dashboards": f"_{TBD}: no reporting or dashboard requirement was captured, so there is nothing for a "
             "reporting interface to show._",
         }
@@ -1414,9 +1426,7 @@ def _kpi_fills(state: SessionState) -> dict[str, str]:
             silent.append(item.id)
         label = ", ".join(named) if named else _UNSTATED_CADENCE
         groups.setdefault(label, []).append(f"{item.id} — {_cell(item.title or item.body, 90)}")
-    blocks = [
-        f"**{label}**\n\n" + "\n".join(f"- {entry}" for entry in entries) for label, entries in groups.items()
-    ]
+    blocks = [f"**{label}**\n\n" + "\n".join(f"- {entry}" for entry in entries) for label, entries in groups.items()]
     cadence = "\n\n".join(blocks)
     if list(groups) == [_UNSTATED_CADENCE]:
         cadence += (
@@ -1428,11 +1438,7 @@ def _kpi_fills(state: SessionState) -> dict[str, str]:
             f"\n\n_{TBD}: {', '.join(silent)} have no stated review rhythm — name who looks at them and how often._"
         )
 
-    dash = [
-        item
-        for item in items
-        if any(word in f"{item.title} {item.body}".lower() for word in _DASHBOARD_WORDS)
-    ]
+    dash = [item for item in items if any(word in f"{item.title} {item.body}".lower() for word in _DASHBOARD_WORDS)]
     dashboards = (
         _requirement_table(dash)
         if dash
@@ -1786,8 +1792,11 @@ _INTEGRATION_FIELDS: tuple[tuple[str, str, str], ...] = (
         r"unavail|outage|fail|retry|down|fallback|timeout|degrad|error|stale|offline|retries",
         "what happens when it is unavailable",
     ),
-    ("Credential lifecycle", r"sandbox|credential|api key|token|secret|environment|auth", "how access is granted "
-    "in test and in production"),
+    (
+        "Credential lifecycle",
+        r"sandbox|credential|api key|token|secret|environment|auth",
+        "how access is granted in test and in production",
+    ),
 )
 
 
@@ -1902,9 +1911,7 @@ def _used_for(read: _GroupRead) -> str:
     A register line a reader cannot trace back to an interview answer is a claim, not evidence. The ids also make
     finding 14.6 legible: two rows describing the same use appear as two rows, not as a rendering glitch.
     """
-    return "; ".join(
-        f"{use} ({ref})" if ref else use for use, ref in zip(read["uses"], read["use_refs"], strict=True)
-    )
+    return "; ".join(f"{use} ({ref})" if ref else use for use, ref in zip(read["uses"], read["use_refs"], strict=True))
 
 
 def _integration_block(group: _SystemGroup) -> str:
@@ -2033,7 +2040,17 @@ NFR_TOPICS = {
     # "Performance and Capacity" is the heading, so capacity and scalability wording belongs to that
     # subsection; the live run's `Broker user population capacity` row matched no topic at all and reached
     # neither §4 nor any other section.
-    "performance": ("performance", "latency", "throughput", "response time", "speed", "scal", "capacity", "concurrent", "volume"),
+    "performance": (
+        "performance",
+        "latency",
+        "throughput",
+        "response time",
+        "speed",
+        "scal",
+        "capacity",
+        "concurrent",
+        "volume",
+    ),
     # Audit trails, session lifetime and retention are security-and-compliance controls, and the interview
     # recorded them in those words ("session inactivity timeout", "claim state change audit log").
     "security": (
@@ -2246,9 +2263,7 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5, docu
             )
         )
 
-    drafted_titles = re.findall(
-        r"(?m)^###\s+(.+?)\s*$", state.sections.get("non_functional_requirements", "")
-    )
+    drafted_titles = re.findall(r"(?m)^###\s+(.+?)\s*$", state.sections.get("non_functional_requirements", ""))
     unfilled = [
         title
         for title, topic in NFR_SUBSECTIONS

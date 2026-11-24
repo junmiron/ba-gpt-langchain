@@ -917,7 +917,9 @@ class SessionState(BaseModel):
         self.requirement_seq = number
         return f"{prefix}-{number:03d}"
 
-    def find_similar(self, text: str, title: str = "", category: RequirementCategory | None = None) -> LedgerItem | None:
+    def find_similar(
+        self, text: str, title: str = "", category: RequirementCategory | None = None
+    ) -> LedgerItem | None:
         """Cheap near-duplicate guard so repeated answers do not bloat the ledger.
 
         `title` and `category` sharpen the guard for requirement rows. A later interview subject re-states a row it
