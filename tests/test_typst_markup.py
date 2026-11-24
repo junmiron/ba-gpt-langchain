@@ -35,6 +35,28 @@ def test_header_cells_are_not_double_bold():
     assert header == 'text("Priority", fill: white, weight: "bold")', header
 
 
+def test_a_table_header_that_forgot_its_separator_row_is_still_typeset_as_a_table():
+    """Regression for the live run ba-20261124-034407-e66bfd, whose PDF printed `| ID | Requirement |`.
+
+    A model-drafted table with no `|---|` row is a paragraph to Typst, so its pipes reach the reader. The
+    renderer repairs the header before `_table_to_typst` sees it, so the generated source has a real header
+    row and no pipes left in it.
+    """
+    body = markdown_to_typst("| ID | Requirement | Target |\n| KPI-001 | First response | under 30 min |\n")
+
+    assert "#table(" in body
+    assert "table.header(" in body
+    assert "| ID | Requirement |" not in body
+    assert "|" not in body
+
+
+def test_pipes_inside_prose_are_not_promoted_to_a_table():
+    body = markdown_to_typst("The gate is A | B and the log line reads `x | y`.\n")
+
+    assert "#table(" not in body
+    assert "A | B" in body
+
+
 def test_a_markdown_table_produces_a_typst_table_with_column_widths():
     lines = [
         "| ID | Requirement | Acceptance |",

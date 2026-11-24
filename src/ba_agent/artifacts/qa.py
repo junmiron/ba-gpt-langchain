@@ -6,7 +6,7 @@ spec it came from, and fails loudly enough to show up in the timeline and the de
 
 Checks (all evidence-based, read from the actual file):
   1. file opens and has > 0 pages
-  2. no raw Markdown syntax leaked into the text (``|---|``, ``` ``` `, ``**``)
+  2. no raw Markdown syntax leaked into the text (``|---|``, ``` ``` `, ``**``, pipe-delimited table rows)
   3. every requirement ID in the spec appears in the PDF text
   4. the linked contents outline exists and covers the top-level headings
   5. diagrams are present, and any banded figure's cut rows contain no dark ink
@@ -22,7 +22,13 @@ from typing import Any
 
 from .typst import cut_ink, prepare_diagrams
 
-MARKDOWN_LEAKS = ("|---|", "```", "**", "| ID | Requirement |")
+MARKDOWN_LEAKS = ("|---|", "```", "**")
+
+#: A pipe-delimited row that the PDF printed as text instead of typesetting as a table. The live run
+#: ba-20261124-034407-e66bfd leaked exactly `| ID | Requirement |` for a drafted table whose `|---|` row was
+#: missing, so the marker list is not enough: the check looks for the shape, not for that one string. Two or
+#: more cells are required, so a pair of pipes inside a sentence stays legal.
+_PIPE_ROW_RE = re.compile(r"^\s*\|[^|\n]+\|(?:[^|\n]+\|)+\s*$", re.M)
 
 
 def _extract_text(pdf_path: Path) -> str:
@@ -127,10 +133,11 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict]) -> dict:
     """Return a QA report. ``ok`` is False only for structural failures, not soft warnings."""
     text = _extract_text(pdf_path)
     requirement_ids = sorted(
-        {m.group(0) for m in re.finditer(r"\b(?:FR|NFR|INT|ASM|DEC|RISK|Q)-\d{3}\b", spec_markdown or "")}
+        {m.group(0) for m in re.finditer(r"\b(?:FR|NFR|INT|DAT|REP|KPI|ASM|DEC|RISK|Q)-\d{3}\b", spec_markdown or "")}
     )
     missing_ids = [rid for rid in requirement_ids if rid not in text]
     leaks = [marker for marker in MARKDOWN_LEAKS if marker in text]
+    leaks += [match.group(0).strip() for match in _PIPE_ROW_RE.finditer(text)][:10]
     headings = [line.lstrip("#").strip() for line in (spec_markdown or "").split("\n") if re.match(r"^#{1,3}\s", line)]
     outline = _outline_titles(pdf_path)
 

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from ba_agent.artifacts import pdf_engine, render_spec_pdf
+from ba_agent.artifacts import pdf_engine, qa, render_spec_pdf
 from ba_agent.artifacts.html import build_html
 from ba_agent.artifacts.qa import audit_html, audit_pdf
 from ba_agent.artifacts.typst import (
@@ -110,6 +110,23 @@ def test_table_cells_keep_emphasis_without_leaking_markdown():
     assert "**" not in source
     assert "|---|" not in source
     assert "| Field" not in source
+
+
+def test_pdf_qa_flags_a_table_row_that_the_page_printed_as_text():
+    """The live run ba-20261124-034407-e66bfd leaked `| ID | Requirement |` into the PDF text layer.
+
+    The marker list catches `|---|` but not a header row on its own, and no fixed string can: any header looks
+    like this. The gate matches the shape — two or more pipe-delimited cells — while a pair of pipes inside a
+    sentence stays legal text.
+    """
+    leaked = "| ID | Requirement | Target |\n| KPI-001 | First response | 30 min |\n"
+    prose = "The gate is A | B and the log line reads x | y per the runbook.\n"
+
+    assert [m.group(0).strip() for m in qa._PIPE_ROW_RE.finditer(leaked)] == [
+        "| ID | Requirement | Target |",
+        "| KPI-001 | First response | 30 min |",
+    ]
+    assert list(qa._PIPE_ROW_RE.finditer(prose)) == []
 
 
 def test_band_cuts_tile_the_diagram_and_each_band_fits_one_page(tmp_path: Path):

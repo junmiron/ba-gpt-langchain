@@ -89,6 +89,86 @@ def _sanitize_attrs(element: ET.Element) -> None:
             del element.attrib[name]
 
 
+#: A fenced block opener/closer: pipe rows inside a fence (a Mermaid label, a code sample) are not tables.
+_MD_FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
+_MD_SEP_CELL_RE = re.compile(r":?-{1,}:?")
+
+
+def split_pipe_row(line: str) -> list[str]:
+    """Cells of a ``| a | b |`` row, excluding the empty strings the leading and trailing pipes create."""
+    stripped = line.strip().strip("|")
+    return [cell.strip() for cell in stripped.split("|")]
+
+
+def is_table_separator_row(line: str) -> bool:
+    """True for the ``|---|:--:|`` line a markdown table needs under its header row."""
+    stripped = line.strip()
+    if not stripped.startswith("|"):
+        return False
+    cells = split_pipe_row(stripped)
+    return bool(cells) and all(_MD_SEP_CELL_RE.fullmatch(cell) for cell in cells)
+
+
+def _header_rows_missing_separator(markdown: str) -> list[tuple[int, list[str]]]:
+    """``(line index, cells)`` for every table header that is followed by data rows but has no separator row.
+
+    A model asked for a markdown table writes the header and the data rows and stops. Every renderer in
+    this project — Typst (:mod:`ba_agent.artifacts.typst`) above all — decides "this is a table" by looking
+    for a ``|---|---|`` line under the header, and falls back to printing the row as literal text when it is
+    missing. That is how the live session ``ba-20261124-034407-e66bfd`` shipped a PDF whose QA report listed
+    ``| ID | Requirement |`` under ``markdown_leaks``: section 4's requirement table had no separator, so its
+    header reached the page as a paragraph.
+
+    A row only counts as a header when it has at least two cells, the next row is pipe-delimited with the
+    same number of cells, and the row before it was not a pipe row — so pipe characters in prose, a single
+    pipe line and a row in the middle of a table stay untouched. Fenced blocks are skipped.
+    """
+    lines = (markdown or "").replace("\r\n", "\n").split("\n")
+    found: list[tuple[int, list[str]]] = []
+    fence: str | None = None
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        fence_match = _MD_FENCE_RE.match(stripped)
+        if fence_match:
+            marker = fence_match.group(1)
+            if fence is None:
+                fence = marker
+            elif marker == fence:
+                fence = None
+            continue
+        if fence is not None or not stripped.startswith("|"):
+            continue
+        if is_table_separator_row(stripped) or (index and lines[index - 1].strip().startswith("|")):
+            continue  # a separator row, or a row inside a table that already has one
+        cells = split_pipe_row(stripped)
+        if len(cells) < 2:
+            continue
+        following = lines[index + 1].strip() if index + 1 < len(lines) else ""
+        if not following.startswith("|") or is_table_separator_row(following):
+            continue
+        if len(split_pipe_row(following)) != len(cells):
+            continue
+        found.append((index, cells))
+    return found
+
+
+def ensure_table_separators(markdown: str) -> str:
+    """Return *markdown* with a ``|---|---|`` row inserted under every header row that is missing one."""
+    normalized = (markdown or "").replace("\r\n", "\n")
+    headers = _header_rows_missing_separator(normalized)
+    if not headers:
+        return normalized
+    lines = normalized.split("\n")
+    for index, cells in reversed(headers):
+        lines.insert(index + 1, "| " + " | ".join(["---"] * len(cells)) + " |")
+    return "\n".join(lines)
+
+
+def table_headers_without_separator(markdown: str) -> list[str]:
+    """The header rows in *markdown* that a markdown parser will read as text, for a lint to report."""
+    return ["| " + " | ".join(cells) + " |" for _, cells in _header_rows_missing_separator(markdown)]
+
+
 def sanitize_svg(svg: str | None) -> str:
     """Return a script-free copy of *svg*, or ``""`` when the input is not a well-formed SVG document.
 

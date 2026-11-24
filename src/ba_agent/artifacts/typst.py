@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..sanitize import ensure_table_separators
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 # A4 content box with the template margins below (2.2cm sides, 2.4cm top/bottom).
@@ -265,7 +267,10 @@ def _table_to_typst(lines: list[str]) -> list[str]:
 
 def markdown_to_typst(markdown: str) -> str:
     """Hand-generated Typst body — no pandoc, no post-processing patch-ups."""
-    lines = (markdown or "").replace("\r\n", "\n").split("\n")
+    # A table header with no `|---|` row is a paragraph to Typst, whose fallback prints the pipes as text —
+    # exactly the `markdown_leaks` entry the live run ba-20261124-034407-e66bfd shipped. The assembler already
+    # repairs this; the renderer repairs it too, so a document stored before the fix still renders as a table.
+    lines = ensure_table_separators(markdown or "").split("\n")
     out: list[str] = []
     index = 0
     while index < len(lines):
