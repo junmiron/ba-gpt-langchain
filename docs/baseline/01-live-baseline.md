@@ -58,6 +58,15 @@ to beat.
    question keywords averages **0.20** (median 0.17), and the same answer text was reused for four
    different questions twice over. Fix the fixture before blaming model terseness.
 
+## Still open on today's engine (observations, not a plan)
+
+- Vector retrieval is BM25-only when the provider exposes no embedding endpoint (Strata on this box). It
+  works, but the UI implies semantic search.
+- The per-provider structured-output rung ladder has only ever been confirmed on one backend at a time;
+  a second-backend pass has never been run to completion.
+- Latency on a local quantised model is minutes per phase (see the table above), so single-turn probes
+  are not benchmarks. Compare only whole runs, and name the counter (`metrics` vs gateway).
+
 Reproduce with:
 
 ```bash

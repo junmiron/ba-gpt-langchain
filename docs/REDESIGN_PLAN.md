@@ -263,4 +263,4 @@ SSE event replay. Nothing here is to be implemented.
   `structured_output_rungs` still wins.
 
 All five decisions are now closed. Remaining work is the release pass (Phase 5) and the optional
-real-model validations listed in `handoff.md`.
+real-model validations, whose current results live in `docs/baseline/01-live-baseline.md`.

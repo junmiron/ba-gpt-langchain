@@ -171,13 +171,15 @@ python -m ba_agent export   <session-id>                       # re-assemble del
 Every `/api/*` route is open by default. Set `server.auth_token` (or `BA_AGENT_TOKEN`, minimum 16 characters) and
 the API requires `Authorization: Bearer ***` — `x-api-key` and, for SSE only, `?token=*** are also accepted,
 because `EventSource` cannot send headers. The static UI stays reachable so it can prompt for the token.
+Hardening is scoped to **localhost**; exposing the app on a LAN beyond this token gate needs an explicit
+deployment decision first.
 
 ---
 
 ## Tests
 
 ```bash
-python -m pytest -q          # 590 tests, ~86 s — no model, no VRAM, no network
+python -m pytest -q          # 648 passed, 1 deselected, ~4 min — no model, no VRAM, no network
 python -m pytest -m live       # the one smoke test that talks to a real provider, only when one is up
 uv run ruff check src tests scripts && uv run ruff format --check src tests scripts
 uv run mypy src              # 39 source files, strict
@@ -194,6 +196,11 @@ loading anything. `docs/DESIGN.md` explains what each layer guarantees.
 
 **"No chat model available."** — The configured provider has nothing loaded. For LM Studio, load a model (or pick one in the
 dropdown) and press **Resume**; the run continues from the phase it stopped in, nothing is lost.
+
+**The server ignores the provider in `config.yaml`.** — Provider, base URL and model lanes are pinned in the
+`settings` table of the state database (`state/ba_agent.db`) once the UI or an API call has written them, and those
+rows win over `config.yaml`. Use `POST /api/settings/reset` to discard them, or point `BA_CONFIG` at a scratch config
+whose `state_dir` is scratch when a scripted run must use a specific backend.
 
 **Repeated "structured output failed … retrying"** — normal for small quantised models: the gateway is walking
 down its ladder. If every rung fails the step degrades visibly (a warning card) and the run continues with a
@@ -231,10 +238,30 @@ locally from the vendored JS; the PDF simply omits that figure and the QA report
 - `scripts/` ([scripts/README.md](scripts/README.md)) — operational/demo/e2e scripts
 - `prompts/` ([prompts/README.md](prompts/README.md)) — Jinja2 prompt templates
 
+### Repository boundary
+
+- This repo is `Ba_langchain`, at `D:\Code\Ba_gpt\Ba_langchain`. The sibling `D:\Code\Ba_gpt\TFM_BA_GPT` is
+  the **AutoGen project** and stays exclusively AutoGen: no LangChain work, handoff material or
+  cross-project cleanups go there.
+- `Ba_langchain` may read the sibling's implementation as a reference when a port is explicitly planned
+  (e.g. Typst PDF rendering). Every implementation change lands here.
+- Make small, reviewable diffs. Do not commit unless asked.
+
+### Credentials
+
+Keep credentials out of YAML, source, docs and commits. Provider, model and limit settings belong in
+`config.yaml`; keys and tokens stay in environment variables or an untracked `.env`. `data/.gitkeep` is
+the only tracked file under `data/`; `state/`, `outputs/`, `e2e_outputs/`, `logs/` and `uploads/` are
+gitignored run by-products.
+
 ## Global Invariants
 
 - No LangGraph; control flow deterministic in `WorkflowEngine`.
+- No MCP dependency and no LangGraph-based tooling; the tool loop is hand-rolled on `langchain-core`
+  runnables. Adding either needs separate approval.
 - Config validated with Pydantic; provider `lmstudio` or `strata`.
+- The `settings` table wins over `config.yaml`: `apply_stored_model_choices()` (`src/ba_agent/runtime.py`)
+  restores the saved provider and model lanes for the server, the CLI and the scripts alike.
 - Structured output ladder: json_schema → function_calling → prompt+repair.
 - Events persisted (except token/reasoning) and replayed on reconnect.
 - Model calls serialized by global semaphore; bounded timeouts/retries.
@@ -251,6 +278,10 @@ locally from the vendored JS; the PDF simply omits that figure and the QA report
 ## System Verification
 
 - Run: `python -m pytest -q`
+- Measured shape and cost of the current engine live in `docs/baseline/`: `00-baseline.md` +
+  `baseline_metrics.json` (offline `FakeGateway`, regenerated with `uv run python scripts/baseline_sample.py --transcript`)
+  and `01-live-baseline.md` (a real local-model end-to-end run). Any claim that something got better or
+  worse is measured against those two, not against an earlier prose note.
 
 ---
 
