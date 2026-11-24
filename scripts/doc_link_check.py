@@ -134,14 +134,32 @@ def check(doc: Path, baseline_root: Path | None, allow: set[str]) -> list[str]:
     return problems
 
 
+def _default_baseline_root() -> Path | None:
+    """The AutoGen reference checkout, if it is sitting next to this repo.
+
+    Evidence documents quote it deliberately (`lib/pipeline.py:128-148` and friends), so the checker resolves
+    citations against it too. Override with `--baseline-root DIR` or `BA_BASELINE_ROOT=DIR`; pass an empty
+    value to switch the second root off. Absent checkout => those citations must be repo-rooted to resolve.
+    """
+    import os
+
+    env = os.environ.get("BA_BASELINE_ROOT")
+    if env is not None:
+        candidate = Path(env)
+    else:
+        candidate = ROOT.parent / "TFM_BA_GPT"
+    return candidate.resolve() if candidate and candidate.is_dir() else None
+
+
 def main(argv: list[str]) -> int:
-    baseline_root: Path | None = None
+    baseline_root: Path | None = _default_baseline_root()
     allow_file = ROOT / "docs" / ".link-check-allow"
     paths: list[str] = []
     i = 0
     while i < len(argv):
         if argv[i] == "--baseline-root":
-            baseline_root = Path(argv[i + 1]).resolve()
+            value = argv[i + 1].strip()
+            baseline_root = Path(value).resolve() if value else None
             i += 2
         elif argv[i] == "--allow-file":
             allow_file = Path(argv[i + 1]).resolve()

@@ -131,6 +131,13 @@ because it is a measurement of that change's mechanism.
 the change's `tasks.md`: run #9's §4 was drafted and populated (the empty drafts are §7 process flow and §9 user
 stories, 15 generated rows shipped unlabelled), and the §4 defect is misfiled register rows rather than an empty
 body — now the blocker lint `identifier_section_mismatch`, which reproduces the hand count of 8 exactly.
+A live run closed the register-shape question: run #10 (`outputs/ba-20261124-130147-cb396b`, 27 questions,
+268 ledger rows) numbers every register contiguously — `FR-001…FR-015`, `NFR-001…NFR-006`, `INT-001…INT-004`,
+`KPI-001…KPI-005`, **0 holes** where run #9 had 15/18/9/27 — `register_identifiers_gapped` fell from 4 findings
+to 0, `drafted_identifiers_invented` from 1 to 0, and `identifier_section_mismatch` caught a fresh defect on its
+own (`FR-015` filed in §11 Integrations). Cost telemetry now counts streaming: 1,111,039 prompt chars across 81
+calls, where run #9 recorded 282,924 across 50 of 73. The change is archived as
+`2026-11-24-fix-deterministic-spine-and-telemetry`; `openspec validate --all --strict` reports 4 passed, 0 failed.
 
 ### WP0 — Measure honestly first (0 model calls)
 

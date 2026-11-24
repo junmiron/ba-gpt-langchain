@@ -13,7 +13,7 @@ suffix. Evidence that a design cites stays in `docs/baseline/`, and every path t
 
 | # | Change | Work packages | State (2026-11-24) |
 |---|---|---|---|
-| 1 | `fix-deterministic-spine-and-telemetry` | WP0, WP3, WP4 | applied; evidence `docs/baseline/06-*`; live-run record pending, then archive |
+| 1 | `fix-deterministic-spine-and-telemetry` | WP0, WP3, WP4 | **applied, archived** as `2026-11-24-fix-deterministic-spine-and-telemetry`; evidence `docs/baseline/06-*` incl. live run #10 |
 | 2 | `add-cpu-embedding-corpus-phase` | WP9, WP1 (corpus gate) | authored, validates `--strict`; not yet applied |
 | 3 | `ground-interview-questions-and-coverage` | WP6, WP2 | named in the design; authored when its turn comes |
 | 4 | `add-claims-and-coverage-review` | WP5 | named in the design |
