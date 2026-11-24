@@ -176,6 +176,9 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
 - [ ] 5.2 `claim_provenance`'s census is asserted to be non-trivial on a live run (not all `"said"`).
   *Verify: reported in `docs/baseline/09-elicitation-and-coverage.json`; a run where every row is `"said"` is reported
   as a failure of this task, not as a pass.*
+  *Measured 2026-11-24 on both phase-3 arms: `ba-20261124-221602-a0a6be` 61/61 and `ba-20261124-223458-449791` 90/90
+  rows `"said"`, 0 `confirmed`, 0 `standard` — so **this task fails as specified**. Nothing in the shipped path sets
+  `origin`, and 5.1 is untouched.*
 
 ## 6. Gate, live proof, record
 
@@ -210,11 +213,30 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   register is *below* the section-3 floors (functional 29 ≥ 25 but non-functional 2 ≪ 12, metrics 1 ≪ 5) — so this
   arm does not yet show the coverage lift the change promises; the section-3 floors and the section-4 checklist are
   the parts that would produce it, and only 2.x has landed.
-- [ ] 6.3 Write `docs/baseline/09-elicitation-and-coverage.md` + `.json`: the four-arm table, the exclusive-term
+  *Updated 2026-11-24 — the durable pair, on strata (`iq3_s`; LM Studio was not running) and on the current tree, so
+  with WP1, WP2, WP5 and **three** review rounds. `on3` corpus on = session `ba-20261124-221602-a0a6be`; `off3`
+  corpus off = `ba-20261124-223458-449791`. Both reached `status=done` per their own event log, both have
+  `outputs/ba-…` verified on disk directly, and — unlike the `c1` above — their bundles and state databases were kept
+  and are re-verifiable. A `--tiny` leg ran first (`ba-20261124-220346-5b51f2`) and is excluded from the table.
+  Retrieval telemetry fired on both sides of the toggle: A 22 queries / 27,046 characters of corpus evidence, B
+  24 queries / 0 characters recorded as `knowledge_*_empty`, `_refused` 0 in both. WP5's `critic_covered_mask`
+  reached 2¹⁷−1 in both arms — all 17 sections shown whole at least once.
+  Owned register rows: A **9** (FR 5, NFR 2, INT 2), B **8** (FR 4, INT 2, KPI 2) plus `DAT-001`, which the
+  instrument's `KINDS` list does not count. The only gate-relevant delta is the +1 FR (B trips
+  `too_few_requirements`, A does not), and that is inside the same-config noise band the phase-2 `b1`/`b2` pair
+  measured (2 vs 3 FR). Verdict and full table: `docs/baseline/09-elicitation-and-coverage.md` §2-§4.
+  **The box stays open**: one run per arm (6.2 asks ≥2), and `c2` (corpus on, `enforce_targets: true`) has never run.*
+- [x] 6.3 Write `docs/baseline/09-elicitation-and-coverage.md` + `.json`: the four-arm table, the exclusive-term
   citation rate, the falsification result, and an explicit verdict on whether the claim held. A negative result is
   written as a negative result.
   *Verify: every path the document cites resolves (the doc-link gate test), and the verdict states the measured delta,
   not an intention.*
+  *Done 2026-11-24. Both artefacts are committed: the markdown, and the JSON written by `scripts/elicitation_measure.py`
+  over **six** arms in one pass — the four phase-2 arms (the requested four) plus the phase-3 pair `on3`/`off3`. The
+  verdict (§3) is a negative result: 9 owned requirement-family rows on each side once B's `DAT-001` is counted,
+  +1 FR in the corpus arm, and that delta sits inside the same-config noise band. §4 records what the pair does prove,
+  §5 a defect it exposed in the exported `metadata.json` (`status: running` on a finished run, in all seven bundles
+  examined).*
 - [ ] 6.4 Decide from the measurement: promote the deltas into `openspec/specs/`, commit, and archive the change only
   if 6.2/6.3 were run; if a task is left open deliberately, annotate it with a dated Status note as phase 2's task 1.4
   does.

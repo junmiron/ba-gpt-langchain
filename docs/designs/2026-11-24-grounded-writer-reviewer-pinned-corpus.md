@@ -49,7 +49,7 @@ Two findings change how that gap must be read.
 | C2 | Retrieval reaches 3 of ~9 call sites, enforced structurally: `prompt_context.py` + `prompts.py:44-52` forbid a role from seeing a field it did not declare. The ledger extractor and the critic declare nothing. | `roles/analysis.py:18` |
 | C3 | The critic sees 24 % of the document (12,000 + 6,000 of 75,712 chars), no transcript, no ledger, no corpus. Everything reported sits in the omitted middle. | `roles/review.py:43-55` |
 | C4 | **Three id-minting schemes, four id grammars.** One shared counter for requirements (`schemas.py:903-918`); non-requirement rows mint `FACT-{len(ledger)+1}`, `RISK-…`, `CONSTRAINT-…`, `OPEN-…` — unpadded, one number space shared across kinds (`analysis.py:42,80,96,117,129,176`); drafted-only KPI rows mint a third time (`spec.py:1709-1725`). `artifacts/qa.py:136` asserts a `-\\d{3}` grammar that covers kinds never minted (REP/ASM/DEC/Q) and misses kinds that are (unpadded `RISK-7`, FACT, CONSTRAINT, OPEN). | measured set-difference |
-| C5 | Ids are minted for rows the model invented and labelled placeholders. A set-difference of printed ids against the ledger returns exactly `KPI-001…KPI-009` in 0 model calls. | `spec.py:1709-1725`, `functional_specification.md:872-884` |
+| C5 | Ids are minted for rows the model invented and labelled placeholders. A set-difference of printed ids against the ledger returns exactly `KPI-001…KPI-009` in 0 model calls. | `spec.py:1709-1725`, `outputs/ba-20261124-062828-4ecd92/functional_specification.md:611-621` — nine `KPI-…` rows reading "TBD — not captured", followed by the document's own note that no interview answer captured them. (Re-pointed 2026-11-25: the range originally cited, `:872-884`, resolves on no surviving artifact.) |
 | C6 | The drafted-verbatim / code-generated boundary is a convention, not a contract: code injects rows inside LLM sections (`spec.py:1171,1312-1319,1843-1863`) with no provenance, so no lint can tell who wrote a row; `lint_spec` has no id-prefix↔section rule; the traceability check counts code-injected rows as coverage (`spec.py:2701-2716`). Regeneration pops whole sections by `kind != static` (`workflow.py:848-852`), so an injected-row defect forces a full rewrite and an injected section cannot be fixed at all. | structural lens |
 | C7 | Cost is measured on a counter that omits the largest consumer: `stream_text` records calls and completion chars but never `prompt_chars` and emits no `model_call` event (`models.py:768,796`), so the 282,924-char figure covers 50 of 73 calls. Replaying the real writer prompt from the saved state: **26,792–27,369 chars per section call, 271,153 chars per 10-call drafting pass** (`prompt_cost_probe2.py`). | probe output |
 | C8 | The interview stops by policy, not exhaustion: `max_questions_per_subject: 2` (`config.yaml:68`) closed 5 of 8 subjects, and 3 more closed on the first question through `probe_coverage`'s fail-open (`interview.py:229-239`, `workflow.py:499-511`). | run #9 events |
@@ -145,7 +145,10 @@ the witness, gap and critic turns now retrieve from the pinned corpus and count 
 counters firing — witness 9 queries / 6,916 characters, gaps 2 / 2,631, critic 3 / 2,470, 0 empty — while the
 register still sits below the §3 floors (functional 29 ≥ 25 but non-functional 2 against 12, metrics 1 against 5)
 and the gate fails on 8 unresolved blockers. Grounding the questions did not by itself buy coverage; recorded that
-way in the change's `tasks.md` 6.1-6.2.
+way in the change's `tasks.md` 6.1-6.2. A durable corpus-on / corpus-off pair then ran on the current tree
+(`docs/baseline/09-elicitation-and-coverage.md`): 9 owned requirement-family rows on each side, +1 FR in the corpus
+arm — the only gate-relevant difference — inside the same-config noise band, and the WP5 mask reporting all 17
+sections shown whole in both arms.
 
 The first half of WP5 landed ahead of change 4 being authored, which is a process deviation and is flagged here
 rather than hidden: `roles/review.py` no longer hands the critic a 12k-head + 6k-tail slice. It packs **whole
