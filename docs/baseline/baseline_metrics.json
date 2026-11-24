@@ -1,0 +1,236 @@
+{
+  "generated_at": "2026-11-24T00:53:57.485146+00:00",
+  "mode": "offline",
+  "pdf_engine": "typst",
+  "typst_available": true,
+  "sample_goal": "I want to launch \"WashLoop\", a laundry service shop app. The shop collects laundry from customers (same-day or next-day pickup), washes, folds, dry-cleans and irons it, and customers collect at the shop - home return delivery is out of scope for v1. We need a full functional specification: the end-to-end process flow, use cases, functional and non-functional requirements, roles, glossary, integrations (Stripe, Apple/Google Pay, Twilio SMS/email, our POS API for inventory and pricing), KPIs and a process diagram. Native iOS and Android apps plus a lightweight web admin portal. Budget is $15k-$18k over 12 weeks, around 200 active customers per week.",
+  "runs": [
+    {
+      "label": "brief mode",
+      "session_id": "ba-20261124-005353-dda56e",
+      "wall_seconds": 1.75,
+      "model_calls": 39,
+      "model_failures": 0,
+      "model_seconds": 0.0,
+      "prompt_chars": 0,
+      "completion_chars": 0,
+      "total_chars": 0,
+      "estimated_tokens": 0,
+      "events": {
+        "step_start": 17,
+        "session": 2,
+        "step_end": 17,
+        "question": 5,
+        "answer": 5,
+        "ledger": 5,
+        "spec": 22,
+        "approval": 2,
+        "artifact": 13,
+        "review": 4,
+        "warning": 1,
+        "diagram": 1
+      },
+      "questions": 5,
+      "answers": 5,
+      "approvals": 2,
+      "ledger": {
+        "fact": 3,
+        "assumption": 1,
+        "requirement": 1,
+        "risk": 1,
+        "decision": 1,
+        "open_question": 5
+      },
+      "total_ledger_items": 12,
+      "spec_chars": 8241,
+      "pdf_pages": 8,
+      "diagrams": 1,
+      "deliverables": [
+        "deliverable.html",
+        "functional_specification.md",
+        "functional_specification.pdf",
+        "functional_specification.typ",
+        "interview.jsonl",
+        "metadata.json",
+        "pdf_qa.json",
+        "process_diagram.mmd",
+        "process_diagram_1.mmd",
+        "process_diagram_1.svg",
+        "requirements_summary.md"
+      ],
+      "deliverable_bytes": 644260,
+      "missing_deliverables": [],
+      "phase_metrics": {
+        "interview": {
+          "calls": 5.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.009000000000000001,
+          "steps": 5
+        },
+        "clarify": {
+          "calls": 0.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.0,
+          "steps": 1
+        },
+        "summary": {
+          "calls": 1.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.001,
+          "steps": 1
+        },
+        "approval": {
+          "calls": 1.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.002,
+          "steps": 2
+        },
+        "review": {
+          "calls": 19.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.03900000000000001,
+          "steps": 4
+        },
+        "draft": {
+          "calls": 1.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.002,
+          "steps": 1
+        },
+        "diagram": {
+          "calls": 1.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.003,
+          "steps": 1
+        },
+        "deliver": {
+          "calls": 2.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.868,
+          "steps": 1
+        }
+      },
+      "qa_ok": true,
+      "phase": "done",
+      "status": "done"
+    },
+    {
+      "label": "transcript mode",
+      "session_id": "ba-20261124-005355-2eadad",
+      "wall_seconds": 1.53,
+      "model_calls": 78,
+      "model_failures": 0,
+      "model_seconds": 0.0,
+      "prompt_chars": 0,
+      "completion_chars": 0,
+      "total_chars": 0,
+      "estimated_tokens": 0,
+      "events": {
+        "step_start": 15,
+        "ledger": 10,
+        "session": 3,
+        "step_end": 15,
+        "question": 3,
+        "answer": 3,
+        "spec": 22,
+        "approval": 2,
+        "artifact": 14,
+        "review": 4,
+        "warning": 1,
+        "diagram": 1
+      },
+      "questions": 3,
+      "answers": 3,
+      "approvals": 2,
+      "ledger": {
+        "fact": 3,
+        "requirement": 1,
+        "risk": 1,
+        "decision": 1,
+        "open_question": 9,
+        "assumption": 1
+      },
+      "total_ledger_items": 16,
+      "spec_chars": 8236,
+      "pdf_pages": 8,
+      "diagrams": 1,
+      "deliverables": [
+        "deliverable.html",
+        "functional_specification.md",
+        "functional_specification.pdf",
+        "functional_specification.typ",
+        "interview.jsonl",
+        "metadata.json",
+        "pdf_qa.json",
+        "process_diagram.mmd",
+        "process_diagram_1.mmd",
+        "process_diagram_1.svg",
+        "requirements_summary.md",
+        "transcript.txt"
+      ],
+      "deliverable_bytes": 644984,
+      "missing_deliverables": [],
+      "phase_metrics": {
+        "interview": {
+          "calls": 9.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.013,
+          "steps": 3
+        },
+        "clarify": {
+          "calls": 0.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.0,
+          "steps": 1
+        },
+        "summary": {
+          "calls": 1.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.0,
+          "steps": 1
+        },
+        "approval": {
+          "calls": 1.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.0,
+          "steps": 2
+        },
+        "review": {
+          "calls": 19.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.025,
+          "steps": 4
+        },
+        "draft": {
+          "calls": 1.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.002,
+          "steps": 1
+        },
+        "diagram": {
+          "calls": 1.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.004,
+          "steps": 1
+        },
+        "deliver": {
+          "calls": 2.0,
+          "model_seconds": 0.0,
+          "wall_seconds": 0.837,
+          "steps": 1
+        }
+      },
+      "qa_ok": true,
+      "phase": "done",
+      "status": "done"
+    }
+  ],
+  "reference_v1": {
+    "session_id": "sess-demo-washloop",
+    "wall_duration_s": 2696,
+    "event_count": 115,
+    "agent_messages": 93,
+    "stakeholder_answers": 18,
+    "source": "TFM_BA_GPT/examples/sample_session/replay/meta.json"
+  }
+}
