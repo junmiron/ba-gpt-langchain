@@ -89,6 +89,16 @@ carry the coverage gap; WP1 and WP2 (corpus and retrieval) carry structure and v
 (ids, provenance, reviewer) carry the hallucination and numbering defects.** That is also the honest answer to
 the question the review was commissioned to settle.
 
+The split is sharper than "input versus retrieval", and it lands on the user's own defect list. Repeating the
+probe on a fresh ledger gave 229 items and 47 requirement rows, and its category census was
+`functional 36, integration 4, reporting 3, non_functional 3, data 1`. Against the reference document's
+**66 FR and 59 NFR**, from the *same transcript the baseline interviewed with*: functional capture is about
+55 % complete, **non-functional capture is 3 of 59**. So the FR gap is elicitation, and the NFR/KPI gap
+survives rich input — it is a taxonomy problem, which is precisely what the pinned NFR catalogue and
+category-driven gap questions (WP1, WP2, WP6) are for. The 70 → 47 swing on identical input also sets the
+measurement rule for everything below: **every before/after number needs at least two runs, or a 33 % effect
+is indistinguishable from noise.**
+
 Non-goals: porting the AutoGen runtime, payment integration, multi-user auth, replacing the local model,
 LangGraph (§7).
 
@@ -157,8 +167,11 @@ and the model only adjudicates whether the row actually matches the answer.
 
 Then the deterministic checks that catch the author's findings at zero model cost: `id_not_in_ledger`,
 `id_kind_section_mismatch` (§3 rows FR, §4 rows NFR, §10 rows KPI), `duplicate_id`, and a QA assertion that
-every printed id resolves and that each prefix appears only in its owning section (`artifacts/qa.py:136`
-grammar corrected to what is actually minted).
+every printed id resolves and that each prefix appears only in its owning section. The QA grammar must be
+corrected to what is actually minted: `artifacts/qa.py:136` recognises `ASM-\d{3}` and `DEC-\d{3}`, while
+`analysis.py:96,117` mints `ASSUMPTION-7` and `DECISION-8` unpadded (also `OPEN-`, `FACT-`, `RISK-`,
+`CONSTRAINT-`, all numbered `len(state.ledger) + 1`), so six of the seven ledger kinds are invisible to every
+id check in the deliverable gate — which is why run #9's QA reported no id problem at all.
 
 ### WP4 — One id authority
 
@@ -254,13 +267,17 @@ measured, because it can lower quality.
 2. The corpus gate promoted from the scratch probe into `tests/` as a frozen query → expected-title
    evaluation, shaped like `scripts/config_audit.py` (exit 1 on finding).
 3. Two experiments that decide the causal question:
-   - **Transplant A (offline, no interview):** feed the goal run's own transcript
+   - **Transplant A (offline, no interview) — DONE, both halves decided.** Feed the goal run's own transcript
      (`examples/sample_session/interview.jsonl`, 11 Q/A ≈ 6 k chars) through `ingest_transcript`
      (`analysis.py:195`) with the current model. ≥80 ids ⇒ input density and the harness dominated; ≈35 ids
-     ⇒ triage policy and orchestration are the bottleneck.
-   - **Transplant B (one live run, frozen harness):** rerun with the pinned corpus and nothing else changed,
-     then classify every claim as transcript-traceable, retrieved-chunk-traceable, or neither. ids up ≥2×
-     with traceable provenance ⇒ RAG hypothesis confirmed; only skeletons change ⇒ refuted.
+     ⇒ triage policy and orchestration are the bottleneck. Result: **269 then 229 ledger items, 70 then 47
+     requirement rows** (run #9: 33), with an empty corpus. Elicitation dominance confirmed for functional
+     coverage; the 3-of-59 NFR capture from the same rich transcript keeps the taxonomy hypothesis alive for
+     the non-functional half (`03-writer-reviewer-rag-evidence.md` §8, §8.1).
+   - **Transplant B (one live run, frozen harness) — still owed.** Rerun with the pinned corpus and nothing
+     else changed, then classify every claim as transcript-traceable, retrieved-chunk-traceable, or neither.
+     ids up ≥2× with traceable provenance ⇒ RAG hypothesis confirmed; only skeletons change ⇒ refuted.
+     Because identical input varied 70 → 47 requirement rows, **every configuration runs at least twice**.
 4. Full gates per PR: suite, ruff, format, mypy, `openspec validate --all --strict`.
 
 ## 7. LangGraph
