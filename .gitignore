@@ -6,10 +6,14 @@
 # local state & artefacts
 state/
 outputs/
+e2e_outputs/
 logs/
 data/*
 !data/.gitkeep
 uploads/
+
+# owner's private idea notes — kept out of the repo
+IDEA.md
 
 # python
 .venv/
