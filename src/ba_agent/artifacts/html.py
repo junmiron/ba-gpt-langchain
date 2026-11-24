@@ -22,18 +22,29 @@ _CSS = """
 * { box-sizing: border-box }
 body { margin:0; background:#f6f7f9; color:var(--fg); font:16px/1.6 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
 .layout { display:grid; grid-template-columns:var(--sidebar-w) minmax(0,1fr); align-items:start; min-height:100vh }
-main { min-height:100vh }
-article { max-width:820px; margin:0 auto; padding:48px 40px 96px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.08); min-height:100vh }
+/* The reading column is whatever is left of the sidebar, not a fixed 820px card. A specification is mostly
+   tables; a capped column forced long cell text to wrap while the page margin sat empty. min-width:0 on main
+   lets the grid actually shrink instead of pushing a horizontal scrollbar. */
+main { min-height:100vh; min-width:0 }
+article { padding:2.5rem 3rem 5rem; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.08); min-height:100vh; min-width:0; overflow-wrap:break-word }
 h1,h2,h3,h4 { line-height:1.25; margin:1.5em 0 .5em }
 h1 { font-size:2rem; border-bottom:3px solid var(--accent); padding-bottom:.3em }
 h2 { font-size:1.4rem; border-bottom:1px solid var(--line); padding-bottom:.25em }
 h3 { font-size:1.08rem; color:#2c3640 }
+p, ul, ol, table, blockquote, figure { max-width:none }
+/* Lists and numbered items start at the same left edge as the text and run to the same right edge. */
+ul, ol { margin:1em 0; padding-left:1.4rem }
+li { margin:.25em 0 }
+li > ul, li > ol { margin:.25em 0 }
+.table-scroll { overflow-x:auto; -webkit-overflow-scrolling:touch }
 table { border-collapse:collapse; width:100%; margin:1em 0; font-size:.94em }
 th,td { border:1px solid var(--line); padding:7px 10px; text-align:left; vertical-align:top }
 th { background:#111827; color:#fff }
+/* A register table can run past the fold; its header stays put so a row is never read without its columns. */
+thead th { position:sticky; top:0; z-index:1 }
 tbody tr:nth-child(even) { background:var(--band) }
 code { background:#f2f4f7; padding:.1em .35em; border-radius:4px; font-size:.9em }
-pre { background:#0f1115; color:#dfe4ea; padding:14px; border-radius:8px; overflow:auto; font-size:.85em }
+pre { background:#0f1115; color:#dfe4ea; padding:14px; border-radius:8px; overflow:auto; font-size:.8em }
 blockquote { margin:1em 0; padding:.6em 1em; border-left:4px solid var(--accent); background:#f4faf8; color:#2c3a37 }
 .meta { color:var(--muted); font-size:.85rem; margin-bottom:1.5rem }
 aside.toc { position:sticky; top:0; height:100vh; overflow-y:auto; border-right:1px solid var(--line); background:var(--band); padding:24px 18px }
@@ -56,8 +67,9 @@ figure { margin:1.5em 0; }
 figure svg, figure img { width:100%; height:auto; max-height:70vh; border:1px solid var(--line); border-radius:6px }
 figcaption { color:var(--muted); font-size:.85rem; margin-top:.4em }
 footer { margin-top:3rem; padding-top:1rem; border-top:1px solid var(--line); color:var(--muted); font-size:.8rem }
-@media print { body { background:#fff } .layout { display:block } aside.toc { display:none } article { box-shadow:none; max-width:none; padding:0 } footer { display:none } }
-@media (max-width:900px) { .layout { grid-template-columns:1fr } aside.toc { position:static; height:auto; border-right:none; border-bottom:1px solid var(--line) } }
+@media print { body { background:#fff } .layout { display:block } aside.toc { display:none } article { box-shadow:none; max-width:none; padding:0 } .table-scroll { overflow:visible } thead th { position:static } footer { display:none } }
+@media (max-width:1280px) { :root { --sidebar-w:19rem } article { padding:2rem 2.25rem 4rem } }
+@media (max-width:900px) { .layout { grid-template-columns:1fr } aside.toc { position:static; height:auto; border-right:none; border-bottom:1px solid var(--line) } article { padding:1.5rem 1.1rem 3rem } }
 """
 
 # Progressive enhancement only: the sidebar and its links work without this, and print/mobile rules
@@ -194,7 +206,9 @@ def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str
                 body = "".join(
                     "<tr>" + "".join(f"<td>{_inline(cell)}</td>" for cell in _cells(row)) + "</tr>" for row in table[2:]
                 )
-                out.append(f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
+                wrapped = f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+                # A wide register table scrolls inside its own wrapper instead of widening the page.
+                out.append(f'<div class="table-scroll">{wrapped}</div>')
             else:
                 out.extend(f"<p>{_inline(row)}</p>" for row in table)
             continue

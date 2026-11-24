@@ -117,6 +117,28 @@ def test_deliverable_uses_a_two_column_sticky_sidebar_layout():
     assert "IntersectionObserver" in html, "scroll-spy marks the active section"
 
 
+def test_the_reading_column_fills_the_page_and_lists_indent_inside_the_measure():
+    #: The live run's reader asked for the AutoGen look: content and tables use the whole column.
+    html = build_html("Portal", "## Scope\n\nbody\n", [])
+    assert "max-width:820px" not in html, "the reading column must not be capped inside a wide page"
+    assert "main { min-height:100vh; min-width:0 }" in html, "the grid column must be able to fill and shrink"
+    assert "p, ul, ol, table, blockquote, figure { max-width:none }" in html
+    assert "ul, ol { margin:1em 0; padding-left:1.4rem }" in html, "bullets and numbering sit inside the measure"
+    assert "table { border-collapse:collapse; width:100%" in html, "a table spans the reading column"
+    assert "thead th { position:sticky; top:0; z-index:1 }" in html, "a scrolled register table keeps its header"
+    assert ".table-scroll { overflow-x:auto" in html, "a wide table scrolls inside its own wrapper"
+
+
+def test_a_wide_register_table_gets_its_own_scroll_wrapper():
+    header = "| " + " | ".join(f"Column {index}" for index in range(9)) + " |"
+    separator = "|" + "---|" * 9
+    row = "| " + " | ".join(str(index) for index in range(9)) + " |"
+    html = markdown_to_html("\n".join([header, separator, row, row]), [])
+    assert html.count('<div class="table-scroll">') == html.count("<table") == 1, html
+    assert html.index('<div class="table-scroll">') < html.index("<table"), "the wrapper holds the table"
+    assert html.index("</div>") > html.index("</table>"), "the wrapper closes after the table"
+
+
 def test_toc_skips_a_literal_contents_heading():
     html = build_html("Portal", "## Contents\n\nintro\n\n## Scope\n\nbody\n", [])
     assert '<a href="#contents"' not in html, "the sidebar links to sections, not to itself"
