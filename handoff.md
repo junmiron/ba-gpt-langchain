@@ -46,8 +46,9 @@ newest record of this workstream. It is also untracked and unimplemented:
 - `01-assessment.md` (76 KB) plus parts B and C, findings keyed **F-01…F-60**.
 - `01-recommendations.md` — 47 candidates in tiers T0-T3. **T0 is truth-telling**: four of the six
   highest-impact items exist because the code reports something it does not do (it advertises hybrid
-  retrieval that a small corpus silently disables, it dedupes the ledger on two different keys, it
-  says "re-index once embeddings work" when the real cause is a dimension mismatch, and it prints a
+  retrieval that a small corpus silently disables, it dedupes ingested knowledge documents on two
+  different keys — a directory scan digests extracted text while an upload digests raw bytes — it says
+  "re-index once embeddings work" when the real cause is a dimension mismatch, and it prints a
   relevance score whose scale depends on which scorer produced the hit).
 - `02-decision-records.md` — **Phase 2**: the synthesis of spikes A/B/C over 11 external standards,
   with the full evidence tables in `02-decision-records-a/-b/-c.md`. Drafted **for Gate 2 sign-off**;
@@ -63,11 +64,20 @@ newest record of this workstream. It is also untracked and unimplemented:
 
 **Gate 2 is the open question.** Nothing in any decision record is implemented — per the Phase 1 rule,
 the build work is Phase 3, and DR-001 (LangGraph), DR-002 (extension model) and DR-003 (open-spec)
-stay OPEN until Gate 2 is signed. Phase 3 drafts already exist out of sequence in
+stay OPEN until Gate 2 is signed. One premise in the verdict table needs correcting before sign-off:
+item 7 rejects the OpenSpec Node CLI as "a second runtime the user's environment cannot install" —
+`openspec` 1.15.0 is on PATH on this box and drove the whole `align-fsd-output-with-autogen` change on
+2026-11-23 (create, `validate --strict`, `archive`, spec promotion) without incident. The decision to
+make is therefore not whether the CLI can run here but whether the engine should implement the
+convention anyway. Phase 3 drafts already exist out of sequence in
 `docs/redesign/v2/_out_of_order/` (`03-future-architecture.md` — target architecture for the
 *approved* items — and `03-diagrams.md`); they are parked there precisely because Gate 2 has not
-approved the items they assume. One of v2's T0 items, the two-key ledger dedupe, was closed on the
-output-parity workstream on 2026-11-23 (`fix(ledger): a restated requirement refines its row`).
+approved the items they assume. Note that v2's item 1 (**F-20**, ingest dedupe: `knowledge.py:468`
+digests extracted text while `knowledge.py:513` digests raw bytes, so the same file can index twice)
+is **still open** in current code. The dedupe closed on the output-parity workstream on 2026-11-23
+(`fix(ledger): a restated requirement refines its row`) is a different defect — near-duplicate
+*requirement rows* in the spec ledger, not uploaded documents — and `01-assessment.md` has no finding
+for it.
 
 ### Output parity with the AutoGen reference — closed and archived (2026-11-23)
 
