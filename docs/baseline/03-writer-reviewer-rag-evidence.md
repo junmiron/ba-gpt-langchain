@@ -89,3 +89,25 @@ completion chars. Interview phase: 7 model calls, 57 s of model time for 26 ques
 | D5 | KPI ids 1-9 then 32 | **Confirmed** — ids for drafted placeholders minted first; the one captured metric got 32 |
 | D6 | nine empty KPIs with no captured metric | **Confirmed** — model-authored placeholders were promoted to register ids instead of being dropped |
 | D7 | reviewer weak, writer under-grounded vs baseline | **Confirmed in part** — E2/E3/E4: empty corpus, no retrieval for ledger/critic, critic sees 24 % of the document and no transcript. Not yet quantified for hallucination rate (needs a claim-vs-answer audit) |
+
+## 8. Transplant A — the goal run's own transcript through the current pipeline (measured)
+
+Input: `TFM_BA_GPT/examples/sample_session/interview.jsonl` (22 turns, 8,326 chars, 11 Q/A), fed through
+`roles/analysis.py:195 ingest_transcript` on this repo's current code, model `iq3_s`, provider `strata`,
+with an **empty corpus** (`docs_dir` pointed at an empty scratch directory) and no interview.
+Driver: `transplant_a.py` in the Hermes scratch dir; 11 triage calls, 1 call failed.
+
+| Measure | Run #9 (canned e2e harness) | Transplant A (goal transcript, no corpus) | Goal document |
+|---|---|---|---|
+| Ledger items | 215 | 269 | — |
+| Requirement rows (`kind=requirement`) | 33 | 70 | 125 (66 FR + 59 NFR) |
+| Requirement-class rows (+ constraints) | 33 + 8 | 79 | — |
+| Facts / decisions / assumptions / risks | 60 / 40 / 28 / 19 | 98 / 43 / 21 / 17 | — |
+| Open questions | 27 | 11 | — |
+
+**Reading.** Replacing only the *input* — same model, same code, same (zero) retrieval — multiplied captured
+requirements by 2.4x and closed most of the open-question backlog. Requirement inventory is dominated by
+what the stakeholder says, not by what the corpus holds. This is consistent with the corpus probe: the pinned
+PDFs contain no instance of the reference document's own numbers (uptime, latency, throughput, budget), so
+they can supply taxonomy and vocabulary but not content. It does not measure whether the corpus improves
+structure or wording; that needs Transplant B (§6 of the design).
