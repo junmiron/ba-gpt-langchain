@@ -97,24 +97,27 @@ mechanism than the plan first sketched, the box says so and points at the decisi
 
 - [x] 6.1 `uv run ruff check src tests scripts`, `uv run ruff format --check src tests scripts`,
       `uv run mypy src`, `node --check src/ba_agent/web/app.js` and `uv run pytest -q` all pass;
-      **660 passed, 1 deselected in 267.23 s** (648 → 660: 12 tests added by this change).
-      Re-run after the last edit: ruff "All checks passed", format "113 files already formatted",
-      mypy "Success: no issues found in 39 source files", `node --check` clean,
-      `scripts/e2e_offline.py` exits 0 (task 1.3's deterministic artifact check).
-- [ ] 6.2 Re-run the scripted broker-claims scenario live against Strata (`BA_CONFIG` scratch config, model
+      **670 passed, 1 deselected in 176.04 s** (648 → 670 across the change; 15 tests added, 3 of them by the
+      KPI-016/KPI-017 fixes). Re-run after the last edit: ruff "All checks passed", format "113 files already
+      formatted", mypy "Success: no issues found in 39 source files".
+- [x] 6.2 Re-run the scripted broker-claims scenario live against Strata (`BA_CONFIG` scratch config, model
       `iq3_s`) into a new `outputs/ba-*` bundle; verify the spine shows capability-named §3 subsections, one
       user-story register, an id-bearing §10.1, §11 ending with summary then dependencies, and the same or
-      lower `too_many_tbd` count. *In flight: session `ba-20261124-034407-e66bfd`, log
-      `…/cache/scratch/live_gate4.log` (process `proc_595754f67122`), driving `scripts/e2e_lmstudio.py
-      --provider strata --model iq3_s --rag --deadline-minutes 45` with `BA_CONFIG=…/live_config4.yaml`
-      (fresh `live_state4`/`live_logs4`). The first attempt `live_gate3.log` died before phase 1: its scratch
-      yaml had been written with `read_file` line-number prefixes, so `yaml.safe_load` raised
-      `ScannerError: mapping values are not allowed here`.* Then render the bundle at 1440 px and 400 px for
-      the 5.1/5.4 measurements.
-- [ ] 6.3 Compare the new bundle against `outputs/ba-20261124-000624-b79116` (words, table count, id census —
+      lower `too_many_tbd` count. *Done: session `ba-20261124-051342-4b9832`, log
+      `…/cache/scratch/live_gate7.log`, bundle `outputs/ba-20261124-051342-4b9832` (11 artifacts, 23 Q/A pairs).
+      §3, the story register, §10.1's ids and §11's closing order all pass on live artifacts; two requirements
+      failed and are fixed — see findings `KPI-016` (stray id-less metrics table) and `KPI-017` (one system, two
+      subsections) in `docs/baseline/02-gate7-live-verification.md`. The `too_many_tbd` criterion did **not**
+      hold: 115 → 132 → 141 (finding `KPI-020`), because the fix surfaces gap labels for metrics the earlier
+      document hid in an untracked table.*
+- [x] 6.3 Compare the new bundle against `outputs/ba-20261124-000624-b79116` (words, table count, id census —
       including the first `KPI-` ids where the baseline had 0 — PDF pages, `pdf_qa.json` checks, HTML QA
       checks) and record the deltas in `docs/baseline/`; verify the PDF page count and QA warnings did not
-      regress.
+      regress. *Recorded in `docs/baseline/02-gate7-live-verification.md`: unique `KPI-` ids 0 → 3 → **11**
+      (all 11 present in the PDF text layer), pages 35 → 32 → 29, words ≈flat (11,725 → 11,697), pipe-row leaks
+      0 in both, PDF QA `ok: true` with 0 warnings on the fixed rebuild. Before/after is attributed to the
+      assembler by re-assembling the same saved state offline (`assemble_spec`, no model calls) and
+      re-typesetting it.*
 
 ## Workflow follow-up
 

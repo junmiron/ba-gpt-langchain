@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal, TypedDict
 
+from .sanitize import ensure_table_separators, table_headers_without_separator
 from .schemas import LedgerItem, Phase, SessionState, question_is_duplicate
 
 SectionKind = Literal["llm", "use_cases", "glossary", "static"]
@@ -1513,7 +1514,7 @@ def assemble_spec(state: SessionState, version: str | None = None) -> str:
         if number_match and section.numbered:
             body = number_subsections(body, int(number_match.group(1)))
         parts.append(f"## {section.title}\n\n{body}\n")
-    document = "\n".join(parts).strip() + "\n"
+    document = ensure_table_separators("\n".join(parts).strip() + "\n")
     return re.sub(r"\n{4,}", "\n\n\n", document)
 
 
@@ -1641,31 +1642,52 @@ def _metric_traces(item: LedgerItem) -> str:
     return ", ".join(dict.fromkeys(i for i in _METRIC_ID_RE.findall(text) if i != item.id))
 
 
-def _drafted_metric_rows(text: str) -> list[dict[str, str]]:
-    """The reviewer's section-10 table as column-keyed rows, its id column read as traces.
+def _all_table_cells(text: str) -> list[tuple[list[str], list[list[str]]]]:
+    """Header cells and body rows of **every** markdown table in a block.
 
-    The live run's table led with `FR-001, FR-026, FR-027, FR-028, NFR-029, NFR-030` in an `ID(s)` column, so the
+    The live run drafted two metrics tables in one section-10 block (`KPIs` and `Success metrics`); reading only
+    the first one left the second table's eight rows invisible to the assembler, so they reached the reader as an
+    id-less stray subsection instead of being merged into the generated table.
+    """
+    tables: list[tuple[list[str], list[list[str]]]] = []
+    current: list[str] = []
+    for line in [*text.splitlines(), ""]:
+        if line.strip().startswith("|"):
+            current.append(line)
+            continue
+        if current:
+            header, body = _table_cells("\n".join(current))
+            if header:
+                tables.append((header, body))
+            current = []
+    return tables
+
+
+def _drafted_metric_rows(text: str) -> list[dict[str, str]]:
+    """The reviewer's section-10 tables as column-keyed rows, their id columns read as traces.
+
+    The live run's table led with `FR-001, FR-026, FR-027, FR-028, NFR-029, FR-030` in an `ID(s)` column, so the
     metrics had no identity of their own and the reader could not tell a KPI from a requirement. Those ids are
     kept — as traceability — and each row is given a metric id by the caller.
     """
-    header, body = _table_cells(text)
-    #: The column that lists requirement ids, found by header first: the live run's ``ID(s)`` cell held
-    #: ``FR-001, FR-026, FR-027``, which a single-id pattern does not match, and the row shifted one column.
-    id_columns = {index for index, cell in enumerate(header) if re.search(r"(?i)\bids?\b|trace", cell)}
     rows: list[dict[str, str]] = []
-    for cells in body:
-        if not cells:
-            continue
-        traced = list(dict.fromkeys(_METRIC_ID_RE.findall(" ".join(cells))))
-        if id_columns:
-            values = [cell for index, cell in enumerate(cells) if index not in id_columns]
-        else:
-            # No header to go by: a first cell made only of ids is the id column.
-            tokens = [token for token in re.split(r"[,;/&\s]+", cells[0].replace("**", "").strip()) if token]
-            values = cells[1:] if tokens and all(_METRIC_ID_RE.fullmatch(token) for token in tokens) else cells
-        row = {"Traces to": ", ".join(traced)}
-        row.update(dict(zip(_KPI_DRAFTED_COLUMNS, values, strict=False)))
-        rows.append(row)
+    for header, body in _all_table_cells(text):
+        #: The column that lists requirement ids, found by header first: the live run's ``ID(s)`` cell held
+        #: ``FR-001, FR-026, FR-027``, which a single-id pattern does not match, and the row shifted one column.
+        id_columns = {index for index, cell in enumerate(header) if re.search(r"(?i)\bids?\b|trace", cell)}
+        for cells in body:
+            if not cells:
+                continue
+            traced = list(dict.fromkeys(_METRIC_ID_RE.findall(" ".join(cells))))
+            if id_columns:
+                values = [cell for index, cell in enumerate(cells) if index not in id_columns]
+            else:
+                # No header to go by: a first cell made only of ids is the id column.
+                tokens = [token for token in re.split(r"[,;/&\s]+", cells[0].replace("**", "").strip()) if token]
+                values = cells[1:] if tokens and all(_METRIC_ID_RE.fullmatch(token) for token in tokens) else cells
+            row = {"Traces to": ", ".join(traced)}
+            row.update(dict(zip(_KPI_DRAFTED_COLUMNS, values, strict=False)))
+            rows.append(row)
     return rows
 
 
@@ -1812,10 +1834,13 @@ def ensure_kpi_subsections(body: str, state: SessionState) -> str:
     leftovers: list[tuple[str, str]] = []
     for heading, text in blocks:
         key = _section10_key(heading)
-        if key and key not in by_key and text.strip():
-            by_key[key] = text
-        else:
+        if not key or not text.strip():
             leftovers.append((heading, text))
+            continue
+        # Every drafted block that names the same canonical subsection is folded into it. The live run wrote its
+        # metrics twice — a `KPIs` block and a `Success metrics` block — and only the first was kept, so the
+        # second reached the reader as a stray `10.4` holding an id-less table the register never saw.
+        by_key[key] = f"{by_key[key]}\n\n{text}" if key in by_key else text
     fill = _kpi_fills(state, by_key.get("core_kpis", ""))
 
     out: list[str] = [intro, ""] if intro else []
@@ -2103,6 +2128,10 @@ def _integration_systems(state: SessionState) -> list[_SystemGroup]:
 
     # Merge the loosest names last: seeding a cluster with its most precise spelling is what keeps
     # "policy system" and "policy REST API" in the same subsection as "policy system REST API".
+    # Two names that share a two-word phrase name one system even when neither contains the other: the live
+    # run captured "Broker policy system" and "Existing Policy System (REST)" as separate integrations, so the
+    # same external system got two subsections with contradicting field tables. Sharing one loose word
+    # ("order api" / "order database") still keeps them apart.
     position = {id(group): index for index, group in enumerate(groups)}
     merged: list[_SystemGroup] = []
     for group in sorted(groups, key=lambda entry: -len(set(_name_key(entry["name"]).split()))):
@@ -2110,7 +2139,7 @@ def _integration_systems(state: SessionState) -> list[_SystemGroup]:
         home = None
         for other in merged:
             here = set(_name_key(other["name"]).split())
-            if words <= here or here <= words:
+            if _same_system(words, here):
                 home = other
                 if len(words) > len(here):
                     other["name"] = group["name"]
@@ -2296,14 +2325,30 @@ def _integration_summary(groups: list[_SystemGroup]) -> str:
     return "\n".join(lines)
 
 
+def _name_words(phrase: str) -> set[str]:
+    """The words of a system name, normalised for comparison."""
+    return set(_name_key(phrase).split())
+
+
+def _same_system(left: set[str], right: set[str]) -> bool:
+    """Whether two word sets name one system: one contains the other, or they share a two-word phrase.
+
+    Sharing one loose word is not enough — "order api" and "order database" are two products — but the live run
+    wrote "Broker policy system" and "Existing Policy System (REST)" for the same integration, and neither
+    spelling contains the other.
+    """
+    return left <= right or right <= left or len(left & right) >= 2
+
+
 def _system_for_heading(heading: str, groups: list[_SystemGroup]) -> _SystemGroup | None:
     """Which named system a drafted subsection belongs to ("Stripe notes" -> Stripe)."""
     words = " ".join(heading.lower().split())
+    heading_words = _name_words(heading)
     for group in groups:
         name = _name_key(group["name"])
         if name == words or name in words or (len(words) > 3 and words in name):
             return group
-    return None
+    return next((group for group in groups if _same_system(_name_words(group["name"]), heading_words)), None)
 
 
 def integration_subsections_filled(state: SessionState) -> list[str]:
@@ -2365,19 +2410,20 @@ def ensure_integration_subsections(body: str, state: SessionState) -> str:
     drafted_dependencies: list[str] = []
     drafted_summary: list[str] = []
     for heading, text in blocks:
-        group = _system_for_heading(heading, groups)
-        if group and text.strip():
-            name = group["name"]
-            # The generated fields carry the structure; the writer's prose is kept below them.
-            by_name[name] = f"{by_name[name]}\n\n{text}" if name in by_name else text
-        elif _INTEGRATION_SUMMARY_HEADING_RE.search(heading):
+        if _INTEGRATION_SUMMARY_HEADING_RE.search(heading):
             # A second summary table would be a second truth, but its rows are kept: a system the writer
             # named here and the ledger never recorded has to stay visible.
             drafted_summary.append(text.strip())
         elif _INTEGRATION_DEPENDENCIES_HEADING_RE.search(heading):
             drafted_dependencies.append(text.strip())
         else:
-            relocated.append((heading, text))  # written content is relocated, never dropped
+            group = _system_for_heading(heading, groups)
+            if group and text.strip():
+                # The generated fields carry the structure; the writer's prose is kept below them.
+                name = group["name"]
+                by_name[name] = f"{by_name[name]}\n\n{text}" if name in by_name else text
+            else:
+                relocated.append((heading, text))  # written content is relocated, never dropped
 
     if not groups:
         for heading, text in relocated:
@@ -2726,6 +2772,21 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5, docu
             )
         )
 
+    # A register the reader cannot parse is a register that was never written: the live run's section 4 drafted
+    # tables without their `|---|` row, so the pipes reached the PDF as text (pdf_qa `markdown_leaks`).
+    malformed_tables = table_headers_without_separator(doc)
+    if malformed_tables:
+        findings.append(
+            LintFinding(
+                "malformed_markdown_table",
+                "Table header written without a separator row, which renders as text instead of a table: "
+                + "; ".join(malformed_tables[:4])
+                + ("" if len(malformed_tables) <= 4 else f" (+{len(malformed_tables) - 4} more)."),
+                "warning",
+                "internal",
+            )
+        )
+
     drafted_titles = re.findall(r"(?m)^###\s+(.+?)\s*$", state.sections.get("non_functional_requirements", ""))
     unfilled = [
         title
@@ -2806,6 +2867,26 @@ def lint_spec(state: SessionState, *, min_functional_requirements: int = 5, docu
                 "kpis",
             )
         )
+
+    #: A metrics table with no ID column is a second, untraceable register: the assembler folds drafted tables
+    #: into 10.1 and gives every row a metric id, so one that survives elsewhere in the section was filed under
+    #: a heading that did not read as metrics and nobody can chase a row that has no name.
+    if section10:
+        for table_header, table_rows in _all_table_cells(section10.group(0)):
+            shaped = any(re.search(r"(?i)\bmetric", cell) for cell in table_header)
+            identified = any(re.search(r"(?i)^\s*id\b", cell) for cell in table_header)
+            if shaped and not identified and table_rows:
+                findings.append(
+                    LintFinding(
+                        "metrics_table_without_ids",
+                        f"Section 10 carries a {len(table_rows)}-row metrics table with no ID column — those metrics "
+                        "have no register entry, so nothing can be traced to them or chased at sign-off.",
+                        "warning",
+                        "user",
+                        "kpis",
+                    )
+                )
+                break
 
     #: Section 3's subsections name capabilities, never another section's title, and the assembler enforces that
     #: itself — so this warning is about the draft it had to repair. It tells the BA the writer labelled

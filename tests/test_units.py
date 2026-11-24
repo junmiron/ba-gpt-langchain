@@ -9,6 +9,7 @@ import pytest
 from ba_agent.jsonx import extract_json
 from ba_agent.knowledge import KnowledgeService, chunk_text, extract_main_content
 from ba_agent.mermaid_utils import clean_mermaid, close_open_blocks, quote_risky_labels, validate_mermaid
+from ba_agent.sanitize import ensure_table_separators, table_headers_without_separator
 from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
 from ba_agent.spec import (
     assemble_spec,
@@ -285,6 +286,37 @@ def test_lint_can_measure_the_document_the_current_ledger_would_produce():
 
     assert "untraceable_requirements" in stale, stale
     assert "untraceable_requirements" not in fresh, fresh
+
+
+def test_a_drafted_table_gets_the_separator_row_it_forgot_to_write():
+    """The live run ba-20261124-034407-e66bfd printed `| ID | Requirement |` at the reader as plain text.
+
+    A header row with no `|---|` row under it is a paragraph, not a table, so nothing downstream parses it.
+    The assembler owns structure and inserts the row; pipes inside a sentence or a code fence are content and
+    are left alone, because a Mermaid label legitimately contains pipes.
+    """
+    broken = "| ID | Requirement | Target |\n| KPI-001 | First response | under 30 min |\n"
+
+    assert table_headers_without_separator(broken) == ["| ID | Requirement | Target |"]
+    repaired = ensure_table_separators(broken)
+    assert "| --- | --- | --- |" in repaired
+    assert table_headers_without_separator(repaired) == []
+
+    assert ensure_table_separators("Coverage is A | B | C today.\n") == "Coverage is A | B | C today.\n"
+    fenced = "```mermaid\nflowchart TD\nA --> B\n```\n"
+    assert ensure_table_separators(fenced) == fenced
+
+
+def test_lint_names_a_table_header_that_arrives_without_its_separator_row():
+    """The same shape the assembler repairs is reportable, so a review round can see what was repaired."""
+    state = _state_with_sections()
+    broken_doc = assemble_spec(state) + "\n| ID | Requirement | Target |\n| KPI-009 | example | example |\n"
+
+    broken_codes = {finding.code for finding in lint_spec(state, document=broken_doc)}
+    shipped_codes = {finding.code for finding in lint_spec(state, document=assemble_spec(state))}
+
+    assert "malformed_markdown_table" in broken_codes, broken_codes
+    assert "malformed_markdown_table" not in shipped_codes, shipped_codes
 
 
 def test_a_drafted_quality_subsection_still_registers_the_rows_it_omitted():
@@ -1562,6 +1594,73 @@ def test_a_metric_id_with_no_interview_requirement_behind_it_is_linted():
     assert "kpi_rows_uncaptured" in codes, codes
 
 
+def test_metrics_written_twice_in_the_draft_merge_into_one_generated_table():
+    """A live run drafted its metrics twice; the second copy must not reach the reader as an id-less table.
+
+    `ensure_kpi_subsections` kept only the first block that read as metrics, so the run's `Success metrics` block
+    landed as `10.4` with eight real metrics (volume, peak, concurrency, rate limit) that had no id, no trace and
+    no place in the register — a second, untraceable metrics register inside the measured section.
+    """
+    state = _state_with_sections(
+        kpis=(
+            "Measures the sponsor will judge this product on.\n"
+            + "k" * 200
+            + "\n\n### Core KPIs\n| Metric | Baseline | Target | How measured | Owner | Cadence |\n"
+            "|---|---|---|---|---|---|\n"
+            "| Reconciliation time | manual review | Under 2 hours | Export | ops | monthly |\n"
+            "\n### Success metrics\n| Metric | Baseline | Target | How measured | Reported by | Cadence |\n"
+            "|---|---|---|---|---|---|\n"
+            "| Portal adoption | email is the channel today | 80% of claims by portal | submissions count | BA | monthly |\n"
+            "| Monthly claim volume | roughly 400 claims | support 400 claims | portal count | BA | monthly |\n"
+        )
+    )
+    state.ledger.append(
+        LedgerItem(
+            id="REP-050",
+            kind="requirement",
+            title="Time to validate a claim",
+            body="The system shall report the validation time of each claim monthly.",
+            category=RequirementCategory.REPORTING,
+        )
+    )
+
+    body = number_subsections(ensure_kpi_subsections(state.sections.get("kpis", ""), state), 10)
+    heads = re.findall(r"(?m)^###\s+(.+?)\s*$", body)
+    assert heads == ["10.1 Core KPIs", "10.2 Reporting Cadence", "10.3 Dashboard Requirements"], heads
+    for metric in ("Reconciliation time", "Portal adoption", "Monthly claim volume"):
+        row = next(line for line in body.splitlines() if metric in line and line.startswith("| KPI"))
+        assert row, body
+    #: Every merged row is a metric the interview never captured, and the register says which ones by id.
+    finding = next(
+        item for item in lint_spec(state, min_functional_requirements=0) if item.code == "kpi_rows_uncaptured"
+    )
+    assert finding.message.count("KPI-0") >= 3, finding.message
+    assert "metrics_table_without_ids" not in [item.code for item in lint_spec(state, min_functional_requirements=0)]
+
+
+def test_a_metrics_table_left_without_ids_is_linted():
+    """Safety net: a drafted metrics table filed under a heading that does not read as metrics."""
+    state = _state_with_sections(
+        kpis=(
+            "Core measures.\n"
+            + "k" * 200
+            + "\n\n### Reporting Cadence\n| Metric | Cadence |\n|---|---|\n| Reconciliation time | monthly |\n"
+        )
+    )
+    state.ledger.append(
+        LedgerItem(
+            id="REP-050",
+            kind="requirement",
+            title="Time to validate a claim",
+            body="The system shall report the validation time of each claim.",
+            category=RequirementCategory.REPORTING,
+        )
+    )
+
+    codes = [item.code for item in lint_spec(state, min_functional_requirements=0)]
+    assert "metrics_table_without_ids" in codes, codes
+
+
 def test_a_draft_summary_and_dependency_block_are_folded_into_the_closing_subsections():
     state = _state_with_sections(
         integrations=(
@@ -1590,6 +1689,50 @@ def test_a_draft_summary_and_dependency_block_are_folded_into_the_closing_subsec
     # The writer's own summary row survives as a system subsection before the closers, and only once.
     assert [h for h in heads if "Email Notification Service" in h] == ["11.2 Email Notification Service"], heads
     assert "the REST payload fields are unconfirmed" in body, body
+
+
+def test_two_spellings_of_one_system_share_one_subsection():
+    """A live run named one external system two ways and gave it two competing field tables.
+
+    `Broker policy system` (from the ledger) and `Existing Policy System (REST)` (drafted) are one system: neither
+    name contains the other, so the drafted block was relocated as its own subsection. Two names sharing a
+    two-word phrase are one system; one shared loose word ("Order API" / "Order Database") is not.
+    """
+    state = _state_with_sections(
+        integrations=(
+            "Systems the portal touches.\n"
+            + "i" * 200
+            + "\n\n### Existing Policy System (REST)\n| Item | Detail |\n|---|---|\n"
+            "| System | Existing policy system |\n| Mechanism/protocol | REST, 10 requests per second per client |\n"
+            "\n### Order Database\nA read replica for reporting.\n"
+        )
+    )
+    for item_id, title, body in (
+        (
+            "INT-001",
+            "Broker policy system sign-in",
+            "The system shall sign brokers in against the broker policy system.",
+        ),
+        ("INT-002", "Order API", "The system shall pull orders from the Order API."),
+    ):
+        state.ledger.append(
+            LedgerItem(
+                id=item_id,
+                kind="requirement",
+                title=title,
+                body=body,
+                category=RequirementCategory.INTEGRATION,
+            )
+        )
+
+    body = number_subsections(ensure_integration_subsections(state.sections["integrations"], state), 11)
+    heads = re.findall(r"(?m)^###\s+(.+?)\s*$", body)
+    policy = [head for head in heads if "policy system" in head.lower()]
+    assert len(policy) == 1, heads
+    #: The drafted table was folded into the register's subsection, not left beside it as a second truth.
+    assert "10 requests per second per client" in body, body
+    assert any("Order Database" in head for head in heads), heads
+    assert "Integration Summary" in heads[-2] and "Integration Dependencies" in heads[-1], heads
 
 
 def test_section_2_renders_the_four_reference_subsections_from_the_summary():

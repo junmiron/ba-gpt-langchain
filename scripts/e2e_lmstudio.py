@@ -339,12 +339,16 @@ def main() -> int:
                 return 1
 
         # -- post-delivery chat: does the tool channel still work on a finished run? --
+        # The chat turn runs the agent synchronously (model call plus tool calls), which is far slower than the
+        # 30 s the client uses for polling; a live run lost its chat evidence to ReadTimeout here after every
+        # artifact had been downloaded.
         response = client.post(
             f"/api/sessions/{sid}/chat",
             json={
                 "message": "Which requirement covers the attachment size limit, and what did the policy "
                 "document say about senior adjusters?"
             },
+            timeout=300.0,
         )
         if response.status_code != 200:
             log(f"FAIL: post-delivery chat -> {response.status_code} {response.text}")
