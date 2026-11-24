@@ -111,3 +111,29 @@ what the stakeholder says, not by what the corpus holds. This is consistent with
 PDFs contain no instance of the reference document's own numbers (uptime, latency, throughput, budget), so
 they can supply taxonomy and vocabulary but not content. It does not measure whether the corpus improves
 structure or wording; that needs Transplant B (§6 of the design).
+
+### 8.1 Run-to-run variance and the category split (second transplant, same input)
+
+The same probe repeated on a fresh ledger (`transplant_a2.log`):
+
+| Measure | Transplant A run 1 | Transplant A run 2 |
+|---|---|---|
+| Ledger items | 269 | 229 |
+| `kind=requirement` rows | 70 | 47 |
+| constraints | 9 | 7 |
+| facts / decisions / assumptions / risks / open | 98 / 43 / 21 / 17 / 11 | 83 / 37 / 26 / 18 / 11 |
+| Model calls (1 failure each) | 11 | 11 |
+
+Requirement-category census of run 2: `functional 36`, `integration 4`, `reporting 3`, `non_functional 3`,
+`data 1`. Against the reference document's **66 FR + 59 NFR**, from the *same transcript the baseline
+interviewed with*: functional capture is ~55 % complete, non-functional capture is **3 of 59**, reporting
+metrics **3**.
+
+Two conclusions the design depends on:
+
+1. **Elicitation explains the functional gap, taxonomy explains the non-functional gap.** Identical rich
+   input still produced 3 NFRs, because nothing in the current intake asks NFR-category questions. The
+   pinned catalogue's load-bearing value is the NFR/KPI half, not the FR half — which is exactly the defect
+   list the user reported (empty §10, FR rows inside §4, no KPI captured).
+2. **Run-to-run variance on identical input is 70 → 47 requirement rows (−33 %).** Any before/after claim in
+   the verification plan needs at least two runs per configuration, or the measured "improvement" is noise.
