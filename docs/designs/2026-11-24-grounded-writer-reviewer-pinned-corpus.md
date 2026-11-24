@@ -164,9 +164,18 @@ before the index was loaded, so the first search after indexing was lexical-only
 precondition in its positive form: `ensure_pinned_corpus()` indexes the manifest's 21 sources (never the folder —
 `index_directory("corpus")` had swallowed `manifest.json` and the unavailable-link record as 22 chunks of
 bookkeeping), from the server lifespan, the CLI index command, `POST /api/knowledge/corpus`, and once per process
-inside `search()`. Fusion is still equal-weight
-(measured MRR@10 0.789, below dense alone at 0.869), and the labelled audit on the new 594-chunk corpus is what
-decides the weights (task 6.1) — until that number exists, this change's headline claim stays half-measured.
+inside `search()`. Fusion shipped **equal-weight (1.0 / 1.0)**: the labelled audit on the 594-chunk corpus
+(`corpus/audit-summary-900.json`, `docs/baseline/07-corpus-indexed-measurement.md` §4) found the dense-first premise
+false — at the shipped size, recall@6 / recall@10 / MRR@10 is 0.714 / 0.857 / 0.511 for BM25 alone, 0.786 / 0.857 /
+0.541 for dense alone, and **0.857 / 0.857 / 0.565 fused**, so fusion beats both single legs and the design's
+"dense ≥ BM25 by ≥0.05 MRR@10" acceptance clause does not hold and was not kept as a gate. That audit found three
+more defects in the product and they are fixed: `min_score` was inert under RRF (now a deprecated alias), the BM25
+leg's `score > 0` admissibility test was meaningless (rank_bm25 repairs negative idf; a four-term match on a
+one-document index scores **−0.54930614**), and the RRF candidate window `[: k*4]` truncated the far leg (now
+`max(60, k*10)`; recall@6 0.786 → 0.857). `chunk_size` 900 / overlap 140 is the measured pick on the window the
+session actually shows (`top_k: 6`). The change is **archived as `2026-11-24-add-cpu-embedding-corpus-phase`**
+(23 of 24 tasks; task 1.4 deliberately open), and its live measurement falsified its quality expectation — see the
+phase-2 correction below and `docs/baseline/08-transplant-b-live-corpus-runs.md`.
 
 ### WP0 — Measure honestly first (0 model calls)
 
@@ -364,11 +373,16 @@ Same 191 chunks, 14 labelled queries, ONNX Runtime (`fastembed 0.9.1`):
 
 | System | recall@6 | recall@10 | MRR@10 | encode 191 chunks |
 |---|---|---|---|---|
-| BM25 only (today) | 0.929 | 1.000 | 0.748 | 0 s |
-| Hybrid, equal-weight RRF (today's fusion) | 0.952 | 1.000 | 0.789 | — |
+| BM25 only (as it stood before WP9) | 0.929 | 1.000 | 0.748 | 0 s |
+| Hybrid, equal-weight RRF (the fusion WP9 shipped) | 0.952 | 1.000 | 0.789 | — |
 | Dense `all-MiniLM-L6-v2` | 1.000 | 1.000 | 0.851 | 3.8 s |
 | Dense `nomic-embed-text-v1.5` | 1.000 | 1.000 | **0.869** | 21.7 s |
 | Dense `paraphrase-multilingual-mpnet-base-v2` (baseline's) | 1.000 | 1.000 | 0.788 | 19.2 s |
+
+These are the retired 191-chunk probe corpus. The figures for the corpus and configuration that actually ship —
+`corpus/manifest.json` at 594 chunks, `top_k: 6`, weights 1.0/1.0 — are
+`docs/baseline/07-corpus-indexed-measurement.md` §4: recall@6 / recall@10 / MRR@10 = 0.714 / 0.857 / 0.511 for BM25
+alone, 0.786 / 0.857 / 0.541 for dense alone, **0.857 / 0.857 / 0.565 fused**.
 
 Four consequences for this plan:
 
@@ -451,8 +465,10 @@ runs with one — functional rows 15 / 2 / 3 / 2, and no run produced a section 
 reason); what is missing is the corpus reaching the model **where facts get supplied**. The seam map, after reading the
 role modules rather than only `workflow.py`: retrieval already reaches the **asking** side (`roles/interview.py:42` plan
 at 2,200 chars, `roles/interview.py:143` next question at 1,800, `roles/writing.py:54` section writer at 1,600), and
-does **not** reach the **answering** side — the stakeholder simulator at `workflow.py:291-296`, `analysis.gap_analysis`
-at `workflow.py:645`, section repair and the claims audit. 13 of 16 simulated answers in the treatment run begin
+does **not** reach the **answering and gap-finding** side — the stakeholder simulator at `workflow.py:291-296`
+(`prompts/human.md.j2` binds it to the brief alone), `analysis.gap_analysis` at `roles/analysis.py:354-368`
+(`prompts/gaps.md.j2`) and the critic (`prompts/critic.md.j2`). Section repair is **not** a gap: the revision path at
+`workflow.py:719` re-enters `writing.write_section`, which already carries the block. 13 of 16 simulated answers in the treatment run begin
 "Unknown; the brief does not state", and that is where the register collapses — Transplant A's elicitation diagnosis
 again, now visible inside a live run. Grounding the witness, the gap analysis and the claims audit is therefore the
 first work package of `ground-interview-questions-and-coverage`, and its measurement design must include a citation

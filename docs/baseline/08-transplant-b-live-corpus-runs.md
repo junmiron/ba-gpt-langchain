@@ -88,9 +88,14 @@ narrow version is what matters:
   `roles/writing.py:54` gives each section writer 1,600 chars. In the treatment runs those blocks were not empty: the
   same knowledge service in the same process answered a live `POST /api/knowledge/search` with six hybrid hits
   (`legs: ["both"]`, top fused scores 0.0321/0.0317/0.0279) over the 594 chunks.
-* **Retrieval does not reach the answering side.** `workflow.py:291-296` renders the stakeholder simulator — the model
-  that plays the client and whose answers become ledger rows — from `brief`, `known_facts`, `subject` and `question`
-  only. `analysis.gap_analysis` (`workflow.py:645`), section repair and the claims audit take no corpus context either.
+* **Retrieval does not reach the side that supplies facts or finds holes.** `workflow.py:291-296` renders the
+  stakeholder simulator — the model that plays the client and whose answers become ledger rows — from `brief`,
+  `known_facts`, `subject` and `question` only, and `prompts/human.md.j2` binds it to "facts stated in the project
+  brief and captured facts", instructing it to say the stakeholder does not know otherwise. `analysis.gap_analysis`
+  (`roles/analysis.py:354-368`, `prompts/gaps.md.j2`) gets no corpus block and no candidate bank. Neither does the
+  critic (`prompts/critic.md.j2`), which is told "Never invent missing information yourself".
+* **Section repair is *not* a gap** — a second working claim corrected while writing this one. The revision path at
+  `workflow.py:719` re-enters the same `writing.write_section`, whose knowledge block is already at `roles/writing.py:54`.
 * **The failure signature sits exactly on the un-served side.** 13 of b1's 16 simulated answers begin **"Unknown; the
   brief does not state …"**, and the register then collapses to the two verbs the brief itself supplies ("submit
   claims", "track claims"). A grounded question met with "Unknown" mints nothing; that is Transplant A's finding —

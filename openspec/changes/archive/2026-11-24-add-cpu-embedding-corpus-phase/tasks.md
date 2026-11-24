@@ -323,7 +323,9 @@ on the index, not on the vectors, and the spec's scenario wording was amended to
       rather than only `workflow.py`** (the first version of this sentence said the interview never queries the index,
       which was wrong): retrieval already reaches the **asking** side — `roles/interview.py:42` (plan, 2,200-char
       corpus block), `roles/interview.py:143` (next question, 1,800), `roles/writing.py:54` (section writer, 1,600) —
-      and does **not** reach the **answering** side: the stakeholder simulator at `workflow.py:291-296`,
-      `analysis.gap_analysis` at `workflow.py:645`, section repair and the claims audit. 13 of b1's 16 simulated
+      and does **not** reach the **answering and gap-finding** side: the stakeholder simulator at
+      `workflow.py:291-296` (`prompts/human.md.j2` binds it to the brief alone), `analysis.gap_analysis` at
+      `roles/analysis.py:354-368` (`prompts/gaps.md.j2`) and the critic (`prompts/critic.md.j2`). Section repair is not
+      a gap — `workflow.py:719` re-enters `writing.write_section`, which already carries the block. 13 of b1's 16 simulated
       answers begin "Unknown; the brief does not state", which is where the register collapses. The handoff to
       `ground-interview-questions-and-coverage` is §4-§6 of that document.
