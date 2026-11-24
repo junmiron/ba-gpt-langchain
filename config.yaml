@@ -82,7 +82,9 @@ interview:
   subject_coverage_threshold: 2  # transcript evidence units before a subject counts as already answered
 
 review:
-  max_review_rounds: 2           # writer↔critic iterations; leftovers ship as open questions
+  max_review_rounds: 3           # writer↔critic iterations; leftovers ship as open questions
+                                 # 3, not 2: the critic's 18k-char view covers 10 of 17 sections a round, so
+                                 # 2 rounds left 2 sections unread on the measured b1 spec (15/17); 3 reaches 17/17
   min_functional_requirements: 5
   require_acceptance_criteria: true
 

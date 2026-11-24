@@ -156,7 +156,9 @@ named inside the prompt, and `critic_sections_{seen,omitted,total}` are counted.
 its 200-character windows) and omitted six entirely — §7 process flow, §8 use cases, §9 user stories by role, §10
 KPIs, §11 integrations, §12 acceptance criteria, which are exactly the sections whose thinness the lints keep
 flagging. The new packing shows 0 partially-cut sections, and cumulative whole-section coverage is 10/17 after one
-round, 15/17 after the two shipped rounds (`config.yaml:85`), 17/17 at three. The claims audit and the
+round, 15/17 after two, 17/17 at three — which is why `review.max_review_rounds` was raised from 2 to 3 in the same
+sitting (`config.yaml:85`, `ReviewConfig` in `config.py`): two more model calls buys the last two sections, and the
+step budget already scales as `2 * max_review_rounds` (`workflow.py:1083`). The claims audit and the
 self-repairing-findings half of WP5 are not implemented; change 4 `add-claims-and-coverage-review` is still
 unauthored.
 

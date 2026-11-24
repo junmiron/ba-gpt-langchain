@@ -249,8 +249,9 @@ def test_r6_short_spec_is_passed_whole():
 
 def test_r6_a_second_round_reaches_the_sections_the_first_round_missed():
     """The budget stays 18 000 characters a round and the critic stays one call a round — what rotates is
-    *which* sections fit. Across two review rounds (the shipped `max_review_rounds`) every section of a 12
-    -section spec has to be seen at least once, which the old fixed head/tail slice never achieved.
+    *which* sections fit. Across two rounds — one short of the shipped three (`review.max_review_rounds`) —
+    every section of a 12-section spec has to be seen at least once, which the old fixed head/tail slice
+    never achieved.
     """
     sections = [f"## Section {index}\n\nS{index}-" + ("y" * 1_980) + "\n" for index in range(12)]
     document = "".join(sections)

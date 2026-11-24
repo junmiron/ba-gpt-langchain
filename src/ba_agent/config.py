@@ -218,7 +218,10 @@ class InterviewConfig(BaseModel):
 
 
 class ReviewConfig(BaseModel):
-    max_review_rounds: int = 2
+    #: 3, not 2: the critic sees whole sections under an 18,000-character budget, which on a measured
+    #: 32,109-character / 17-section spec is 10 sections a round and 15/17 across two rounds. A third round
+    #: closes the last two (measured 17/17) for two more model calls.
+    max_review_rounds: int = 3
     min_functional_requirements: int = 5
     require_acceptance_criteria: bool = True
 
