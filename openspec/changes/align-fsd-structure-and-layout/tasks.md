@@ -98,8 +98,9 @@ mechanism than the plan first sketched, the box says so and points at the decisi
 - [x] 6.1 `uv run ruff check src tests scripts`, `uv run ruff format --check src tests scripts`,
       `uv run mypy src`, `node --check src/ba_agent/web/app.js` and `uv run pytest -q` all pass;
       **670 passed, 1 deselected in 176.04 s** (648 → 670 across the change; 15 tests added, 3 of them by the
-      KPI-016/KPI-017 fixes). Re-run after the last edit: ruff "All checks passed", format "113 files already
-      formatted", mypy "Success: no issues found in 39 source files".
+      KPI-016/KPI-017 fixes; re-run after the restated-row fix: 670 passed in 214.38 s). Re-run after the
+      last edit: ruff "All checks passed", format "113 files already formatted",
+      mypy "Success: no issues found in 39 source files".
 - [x] 6.2 Re-run the scripted broker-claims scenario live against Strata (`BA_CONFIG` scratch config, model
       `iq3_s`) into a new `outputs/ba-*` bundle; verify the spine shows capability-named §3 subsections, one
       user-story register, an id-bearing §10.1, §11 ending with summary then dependencies, and the same or

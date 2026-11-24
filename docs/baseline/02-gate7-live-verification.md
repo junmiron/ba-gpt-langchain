@@ -75,9 +75,9 @@ Harnesses stay in the scratch dir (not `scripts/`) so verification tooling does 
 
 ## Suite after the fixes
 
-`670 passed, 1 deselected in 177.05 s` (3 tests added by these fixes: metrics merged, id-less table linted,
-one-system-one-subsection). `ruff check` clean, `ruff format --check` 113 files clean,
-`mypy src` "no issues found in 39 source files".
+`670 passed, 1 deselected in 177.05 s`, re-confirmed after the restated-row fix at **214.38 s** — same count
+(3 tests added by these fixes: metrics merged, id-less table linted, one-system-one-subsection).
+`ruff check` clean, `ruff format --check` 113 files clean, `mypy src` "no issues found in 39 source files".
 
 ## Still open
 
