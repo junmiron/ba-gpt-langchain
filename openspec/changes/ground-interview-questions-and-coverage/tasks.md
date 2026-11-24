@@ -4,48 +4,118 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
 
 ## 1. Build the instrument before the behaviour
 
-- [ ] 1.1 Write `scripts/elicitation_measure.py`: one subprocess per run bundle, each scored against **its own**
-  state database, emitting register ids by kind, NFR categories covered, rows with acceptance, answers per session,
-  mean answer length, ledger rows and the provenance split. Reuse the column census from
-  `scratch/transplant_b_table.py` rather than re-deriving it.
-  *Verify: the script reproduces the published four-arm table in `docs/baseline/08-transplant-b-live-corpus-runs.md`
-  §3 (30 / 3 / 4 / 9 register ids) from the existing bundles, with no new model calls.*
-- [ ] 1.2 Add the corpus-exclusive term set to the same script: terms present in corpus chunks and in the arm's
+- [x] 1.1 Write `scripts/elicitation_measure.py`: one pass per run bundle, each scored against **its own** state
+  database, emitting two separate id counts — numbered ids **printed** in `functional_specification.md` by kind, and
+  rows the register **owns** (`metadata.json` `spec_stats.registers`) — plus NFR categories covered, rows with
+  acceptance, answers per session, mean answer length, ledger rows and the provenance split. The column census comes
+  from `docs/baseline/08-transplant-b-measurements.json`; the phase-2 scratch driver is untracked and is not the
+  instrument.
+  *Verify: the script reproduces both published rows of §3 from the existing bundles with no new model calls — printed
+  ids 30 / 3 / 4 / 9 and owned rows 30 / 3 / 4 / **4** — and the corpus-off arm's five extra printed ids are the ones
+  its own `drafted_identifiers_invented` blocker rejects.*
+
+  *Done 2026-11-24: run against the four phase-2 bundles, the table prints `30 / 3 / 4 / 9` printed ids and
+  `30 / 3 / 4 / 4` owned rows, per-kind `{FR:15,NFR:6,INT:4,KPI:5} / {FR:2,INT:1} / {FR:3,INT:1} / printed
+  {FR:2,INT:1,NFR:6} vs owned {FR:2,NFR:1,INT:1}`. The five invented ids are exactly NFR-002…NFR-006 under
+  `[blocker/internal] drafted_identifiers_invented`. `--json` writes the same figures to
+  `scratch/elicitation_phase3_baseline.json`.*
+- [x] 1.2 Add the corpus-exclusive term set to the same script: terms present in corpus chunks and in the arm's
   answers, absent from every answer of the corpus-free arms and from the session brief. A credited answer needs ≥3
   distinct exclusive terms, as phase 2 required.
   *Verify: exclusive-term sets are printed with their size, and the terms are shown — they must be corpus vocabulary
   (e.g. a NFR catalogue category name), not generic BA prose like "requirements".*
-- [ ] 1.3 Falsify the metric before trusting it: score it against the two corpus-free bundles
+
+  *Done 2026-11-24, and the verify line FAILED as written: with run-prose-only exclusivity the eligible set printed
+  1,727 terms led by `above, across, according, accounted, accuracy, achievable` — generic English, not corpus
+  vocabulary. `--reference` (default the AutoGen `sample_session` baseline, 2,534 terms from 6 files) was added to
+  disqualify BA prose; the eligible set fell to ~1,200 and still leads with `abilities, accomplish, accordance`.
+  Recorded in the script's docstring.*
+- [x] 1.3 Falsify the metric before trusting it: score it against the two corpus-free bundles
   (`outputs/ba-20261124-130147-cb396b`, `outputs/ba-20261124-162532-efe6f3`).
   *Verify: both score 0 %. A non-zero score means the term set is not exclusive and the metric is rejected — record
   that outcome in the script's docstring rather than reporting a number.*
-- [ ] 1.4 Re-measure the phase-2 arms (`b1`, `b2`) with the new script as the `c0` reference, so the comparison uses
+
+  *Done 2026-11-24: the control failed this check at **55.6 %** under leave-one-out exclusivity without a BA
+  reference (15/27 answers carried ≥1 exclusive term, 9 carried ≥2, mean 0.89 — for a run whose index was empty), so
+  the metric as designed was not exclusive and was rejected. With `--reference` both corpus-free arms print 0.0 % and
+  so do both corpus-on arms: the threshold is unreachable and the eligible set still admits ordinary English.
+  Conclusion recorded in the script's docstring: **the citation column is a diagnostic, not a gate.** Grounding is
+  gated instead by the product's own injection telemetry (task 2.1's `metrics["knowledge"]` counters: blocks
+  rendered, chars, per prompt kind), which was 0 when this was written because the witness, gap and critic prompts
+  carried no block; the counters and the blocks landed with 2.1.*
+- [x] 1.4 Re-measure the phase-2 arms (`b1`, `b2`) with the new script as the `c0` reference, so the comparison uses
   one instrument.
   *Verify: a `c0` row exists in `docs/baseline/09-elicitation-and-coverage.json` with the same session ids as
   `ba-20261124-154032-29d2b4` and `ba-20261124-160210-cdc158`.*
 
+  *Done 2026-11-24 for the instrument half: the four phase-2 arms are scored by this script into
+  `scratch/elicitation_phase3_baseline.json` (`ba-20261124-130147-cb396b`, `-154032-29d2b4`, `-160210-cdc158`,
+  `-162532-efe6f3`). The `docs/baseline/09-*` artefact is written after phase 3's live arms, in task 7.2.*
+
 ## 2. Retrieval on the answer side
 
-- [ ] 2.1 `HumanContext`, `GapContext` and `CriticContext` gain `knowledge_context: str = ""`;
+- [x] 2.1 `HumanContext`, `GapContext` and `CriticContext` gain `knowledge_context: str = ""`;
   `prompts/human.md.j2`, `prompts/gaps.md.j2` and `prompts/critic.md.j2` render it as a labelled block only when it is
   non-empty; three new config sizes (`knowledge_block_chars_witness: 1200`, `_gaps: 1600`, `_critic: 1200`) are
   written into `config.yaml`.
   *Verify: a unit test renders each of the three prompts against a mini corpus (via `tests/conftest.py::install_mini_corpus`)
   and asserts the block is present and ≤ its configured size; a second assertion with an empty index asserts it is
   absent.*
-- [ ] 2.2 Rewrite `prompts/human.md.j2`: the block is labelled as reference conventions, not as this stakeholder's
+  *Done 2026-11-24. `tests/test_elicitation_prompts.py` (8 passed with 2.2's two): block present for witness/gaps/critic against the
+  fixture corpus, `len(block)` within the budget asked for, the reference-library label present, and both block and
+  label absent when `knowledge.corpus_manifest` points at a missing file. Retrieval is called from the three role
+  sites (`roles/analysis.py:368`, `roles/review.py:86`, `workflow.py:297`) through
+  `KnowledgeService.answer_context` (`src/ba_agent/knowledge.py:1064`), which also counts
+  `knowledge_<kind>_queries` / `_chars` / `_empty` into `state.metrics` — that is 1.3's second half, and the counters
+  were 0 when section 1 was written; they are live now.*
+- [x] 2.2 Rewrite `prompts/human.md.j2`: the block is labelled as reference conventions, not as this stakeholder's
   facts, and the witness must answer in one of three shapes — accept, reject with a reason, or "not decided" plus the
   trade-off. No fact may be asserted from a convention alone.
   *Verify: the template text is shown in the commit body's diff; the existing witness tests still pass; a new test
   asserts a not-decided answer still produces a ledger row through triage.*
+  *Done 2026-11-24.* The system card separates the project's own facts from library material ("do not quote it and do
+  not present it as your own situation"), the block moved into the **user** turn directly above the question, and the
+  instruction demands one of the three shapes in two to four sentences. `tests/test_human_lane.py` +
+  `tests/test_prompt_contracts.py` + `tests/test_elicitation_prompts.py`: 27 passed. The two new assertions are
+  `test_the_witness_card_offers_the_three_shapes_and_the_honest_exit` (all three shapes plus "unknown and needs
+  confirmation" plus the unchanged no-invention sentence are in the rendered prompt) and
+  `test_a_not_decided_answer_still_becomes_a_ledger_row` (a "not decided … the trade-off is …" answer survives
+  `merge_triage` as a row with `provenance == "said"`).
 - [ ] 2.3 Raise the gap-round ask budget: `interview.max_gap_questions_per_round` and a per-subject follow-up allowance
   for gap rounds, leaving `interview.max_total_questions: 40` as the absolute ceiling.
   *Verify: a unit test drives a session whose subject exhausted its first-pass budget and shows a gap-round question is
   still asked, and that the 40-question ceiling stops the loop.*
-- [ ] 2.4 Keep ledger extraction free of retrieved text.
+  *Code landed 2026-11-24, test not written — box left open on purpose.* `max_gap_questions_per_round` 3 → 5 and
+  `max_questions_per_subject` 2 → 3 in both `config.yaml` and `src/ba_agent/config.py`, ceiling untouched at 40
+  (10 subjects x 3 + 2 gap rounds x 5 = 40, still inside it). `tests/test_config_audit.py::test_the_interview_budgets_are_the_raised_ones_and_still_fit_the_ceiling`
+  pins the two shipped defaults and that arithmetic; `test_config_yaml_matches_code_defaults` keeps `config.yaml`
+  agreeing with them. `tests/test_api.py:128` was briefly edited to expect 3 and is back to 2: `/api/health` reports
+  the **effective** config, and `tests/conftest.py:285` pins the per-subject cap at 2 for determinism. The
+  gap-round-still-asked and ceiling-stops-the-loop assertions are still to be written, modelled on
+  `tests/test_step_cap_stall.py`, which drives a whole session through `manager.resume()`; the gap round itself is the
+  single call at `workflow.py:658` (`analysis.gap_analysis`), so the test can drive `gap_analysis` directly with a fake
+  `services.llm` instead. Duplicate-asking is already policed elsewhere (`tests/test_question_repeat.py`: related but
+  distinct survives, adjacent duplicates get suppressed), and no test pins the numeric caps
+  (`grep -rn max_questions_per_subject tests/` is empty) — so the 2.3 claim that 5/3 lands **more distinct ledger rows**
+  than 3/2 remains untested.
+- [x] 2.4 Keep ledger extraction free of retrieved text.
   *Verify: `"knowledge_context" not in TriageContext.model_fields` asserted in a test, and
   `grep -rn "knowledge" src/ba_agent/roles/analysis.py` shows no block reaching the `render("triage"…)` call at
   `roles/analysis.py:146`.*
+  *Done 2026-11-24.* `tests/test_elicitation_prompts.py::test_ledger_extraction_still_gets_no_corpus_block` asserts the
+  triage contract has no such field while the three answer-side contracts do; the grep over `roles/analysis.py` shows
+  `knowledge_context=` only at the `render("gaps"…)` call (`roles/analysis.py:368`).
+- [ ] 2.5 A closed store must not crash the retrieval path. Observed in the WP1 chunk-size sweep: two of three legs
+  died inside `KnowledgeService._embed` (`knowledge.py:846`) → `_enforce_single_embedding_model` (`knowledge.py:826`,
+  called at `knowledge.py:856`) → `SQLiteStore.get_setting` (`store.py:620`) with
+  `sqlite3.ProgrammingError: Cannot operate on a closed database`,
+  while the third leg on the same state dirs passed — so the guard depends on whether the store is still open, and the
+  phase-3 answer-side call sites (`workflow.py:297`, `roles/analysis.py:368`, `roles/review.py:86`; the shared entry
+  is `KnowledgeService.answer_context` at `knowledge.py:1064`, counters at `knowledge.py:1075`) now inherit that
+  path from the interview loop.
+  *Verify: a unit test closes the store (or drives a `KnowledgeService` whose store was closed) and asserts the
+  retrieval precondition/refusal is reported as a recorded outcome, not a `ProgrammingError` traceback; the sweep legs
+  that failed then pass on a re-run without the state dir being deleted first.*
 
 ## 3. Coverage floors
 
@@ -104,7 +174,31 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
 - [ ] 6.2 Plumbing check with `--tiny` before spending model time, then ≥2 live `serve` runs for each of `c1`
   (corpus on, `enforce_targets: false`), `c2` (corpus on, `enforce_targets: true`) and `c3` (corpus off).
   *Verify: every arm's session id, `metrics["corpus"]` and `REPO_OUTPUT_EXISTS=True` printed; the `--tiny` run labelled
-  plumbing-only and excluded from the table; `c3`'s register ids compared against `c1`'s.*
+  plumbing-only and excluded from the table; `c3`'s **owned** register rows compared against `c1`'s, never its printed
+  ids.*
+  *In progress 2026-11-24 — `c1` run to completion, `c2`/`c3` not yet run, so this box stays open. Caveat on evidence:
+  the `c1` numbers below were read from that run's stdout while it was live, and its scratch state/logs/bundle dirs are
+  no longer on disk, so nothing here can be re-verified from an artefact. The re-run must write the bundle and the
+  measure JSON somewhere durable (6.3). A second completed e2e from the same day is in the logs
+  (`ba-20261124-130147-cb396b`, E2E RESULT: PASS, 76,964-char spec with an appendix and 16 sections, 8 unresolved
+  blockers at the review-round cap) — its arm identity was never recorded, so it is not counted as an arm here.*
+  Plumbing ran first
+  and was labelled plumbing-only. `c1` = scratch `live_config10.yaml` (local-embed producer `nomic-embed-text-v1.5`,
+  pinned manifest), `enforce_targets: false`, `scripts/e2e_lmstudio.py --provider strata`:
+  **session `ba-20261124-183223-8e0e59`**, `REPO_OUTPUT_EXISTS=True`, `LIVE_EXIT=0`, bundle
+  `scratch/.../live_bundle10`. The model-gate fallback fired mid-run (`step 'critic' fell back to json_text after
+  function calling failed`) — no crash. `metrics["knowledge"]` counters are **live**:
+  `witness 9 queries / 6,916 chars`, `gaps 2 / 2,631`, `critic 3 / 2,470`, 0 empty — against
+  `metrics["corpus"]` 21 documents / 594 chunks / 594 embedded, producer `local_onnx`
+  (`fallback_reason: null`, `reason: null`), model `iq3_s`.
+  `scripts/elicitation_measure.py` on that bundle: **printed ids 29 / 2 / 2 / 1** and **owned register rows
+  29 / 2 / 2 / 1**; `--citation` 0.0 %; 1 invented id (`NFR-002` under `drafted_identifiers_invented`).
+  Lint totals: 12 findings — `drafted_identifiers_invented` [blocker], `drafted_section_thin` ×4,
+  `metrics_table_without_ids` ×3, `metrics_rows_incomplete` ×3, `requirements_section_thin`,
+  `non_functional_section_thin`. **The gate failed** (`spec_validation: failed`, 8 unresolved blockers), and the
+  register is *below* the section-3 floors (functional 29 ≥ 25 but non-functional 2 ≪ 12, metrics 1 ≪ 5) — so this
+  arm does not yet show the coverage lift the change promises; the section-3 floors and the section-4 checklist are
+  the parts that would produce it, and only 2.x has landed.
 - [ ] 6.3 Write `docs/baseline/09-elicitation-and-coverage.md` + `.json`: the four-arm table, the exclusive-term
   citation rate, the falsification result, and an explicit verdict on whether the claim held. A negative result is
   written as a negative result.

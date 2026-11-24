@@ -3,8 +3,11 @@
 ## Why
 
 Phase 2 shipped the pinned reference corpus and proved it does not yet lift coverage. Transplant B measured four
-live `serve` runs against their own state databases: register identifiers came to **30** in the corpus-free control
-(run #10), **3** and **4** in the two corpus-on runs, and **9** in the corpus-off control — and 13 of 16 simulated
+live `serve` runs against their own state databases: numbered register identifiers came to **30** in the transcript
+control (run #10), **3** and **4** in the two corpus-on runs, and **9** in the corpus-off control — of which only **4**
+were rows a ledger actually owns, the other five being prose the run's own lint rejected as
+`drafted_identifiers_invented` (NFR-002…NFR-006). Coverage floors therefore count register rows, not printed ids.
+13 of 16 simulated
 stakeholder answers in the corpus-on run began "Unknown; the brief does not state"
 (`docs/baseline/08-transplant-b-live-corpus-runs.md` §4). The cause is now read out of the code rather than guessed:
 retrieval reaches the **asking** side (`roles/interview.py:42` plan, `roles/interview.py:143` next question,
@@ -17,7 +20,7 @@ Two further mechanisms cap coverage independently of retrieval. A subject is clo
 on evidence: `roles/interview.py:200-201` returns `covered=True` when the budget is exhausted, `roles/interview.py:230-239`
 treats a failed coverage probe as covered, and `workflow.py:576-580` sets `subject.status = "done"` whenever no
 follow-up is queued — whether or not the answer produced a single ledger row. And coverage is only floored on one
-kind: `config.yaml` sets `review.min_functional_requirements: 5`, `spec.py:3170-3185` checks `too_few_requirements`
+kind: `config.yaml` sets `review.min_functional_requirements: 5`, `lint_spec` (`spec.py:2726`) raises `too_few_requirements` at `spec.py:2763`
 for functional rows alone, and `spec.py:3224-3242` counts the register without ever comparing it to a target — while
 the approved design's quality goal (`TFM_BA_GPT/examples/sample_session`: 66 FR rows, 453 register rows) needs
 dozens.

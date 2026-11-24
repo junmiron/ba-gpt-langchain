@@ -125,6 +125,8 @@ def test_health_reports_gateway_and_config(api):
     payload = api.get("/api/health").json()
 
     assert payload["status"] == "ok"
+    # Health reports the *effective* config, and the test fixture pins the per-subject cap at 2
+    # (`tests/conftest.py:285`); the shipped default lives in test_config_audit.py, not here.
     assert payload["config"]["max_questions_per_subject"] == 2
     assert "knowledge" in payload
 

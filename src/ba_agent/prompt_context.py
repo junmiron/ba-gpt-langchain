@@ -84,9 +84,10 @@ class ProbeContext(_Contract):
 
 class HumanContext(_Contract):
     brief: str
-    known_facts: str = ""
+    known_facts: str
     subject: str
     question: str
+    knowledge_context: str = ""
 
 
 class TriageContext(_Contract):
@@ -98,7 +99,8 @@ class TriageContext(_Contract):
 
 class GapContext(_Contract):
     project_name: str
-    objective: str = ""
+    objective: str
+    knowledge_context: str = ""
     brief: str = ""
     coverage_table: str = ""
     deterministic_gaps: list[str] = Field(default_factory=list)
@@ -151,6 +153,7 @@ class CriticContext(_Contract):
     lint_report: list[str] = Field(default_factory=list)
     section_ids: str = ""
     spec_markdown: str
+    knowledge_context: str = ""
 
 
 class DiagramContext(_Contract):

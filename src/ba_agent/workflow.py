@@ -288,12 +288,25 @@ class WorkflowEngine:
         question = state.current_question
         if question is None:
             return False
+        # WP2 (phase 3): the simulated stakeholder is a role with no experience, and phase 2 measured the result -
+        # 139-299 characters per answer on identical seeds (docs/baseline/08 §3). It now gets the corpus as a
+        # labelled reference for the question it is answering. The live path is unaffected: a real person answers
+        # their own project, and ledger extraction still receives no block, so corpus wording cannot enter the
+        # ledger as a stakeholder fact ("Ledger extraction stays free of retrieved text", this change's delta).
+
+        witness_block = await self.services.knowledge.answer_context(
+            state,
+            f"{question.subject}: {question.text}",
+            kind="witness",
+            max_chars=self.config.knowledge.knowledge_block_chars_witness,
+        )
         system, user = render(
             "human",
             brief=state.seed,
             known_facts="\n".join(known_facts_lines(state)) or "(none captured)",
             subject=question.subject,
             question=question.text,
+            knowledge_context=witness_block,
         )
         result = await self.services.gateway.structured(
             StakeholderAnswer,

@@ -77,6 +77,18 @@ async def critique(
 ) -> CriticVerdict:
     lint_lines = [finding.line() for finding in findings]
     document = _spec_for_critic(state.spec_markdown or "")
+    # WP4 (phase 3): the critic's reference point is the requirement classes the reference corpus treats as
+    # normal for a platform like this, not only whether this document agrees with itself - a draft with 3
+    # requirements closed with zero findings (docs/baseline/08 §3) was self-consistent too.
+    critic_query = " ".join(
+        [(state.plan.objective if state.plan else state.title), state.brief[:200], *lint_lines[:6]]
+    )[:400]
+    knowledge_block = await services.knowledge.answer_context(
+        state,
+        critic_query,
+        kind="critic",
+        max_chars=services.config.knowledge.knowledge_block_chars_critic,
+    )
 
     system, user = render(
         "critic",
@@ -84,6 +96,7 @@ async def critique(
         lint_report=lint_lines,
         section_ids=", ".join(s.id for s in SPEC_TEMPLATE if (state.sections.get(s.id) or "").strip()) or "(none)",
         spec_markdown=document,
+        knowledge_context=knowledge_block,
     )
     result = await services.gateway.structured(
         CriticVerdict,

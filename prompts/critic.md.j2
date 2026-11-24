@@ -25,7 +25,12 @@ Deterministic checker report (already known):
 {% endif %}
 
 Sections present: {{ section_ids }}
-
+{% if knowledge_context %}
+Reference material from the project's reference library: requirement classes, obligations and design topics projects
+of this kind normally record. Report one that the document never addresses as a missing-coverage issue and name the
+class in the description; do not write the requirement yourself, and do not invent an identifier or a number for it.
+{{ knowledge_context }}
+{% endif %}
 Draft document:
 """
 {{ spec_markdown }}

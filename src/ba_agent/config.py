@@ -198,11 +198,13 @@ def _default_roles() -> dict[str, RoleParams]:
 
 
 class InterviewConfig(BaseModel):
-    max_questions_per_subject: int = 2
+    # WP2 (phase 3): 2 -> 3, with the evidence comment in config.yaml; 10 x 3 + 2 x 5 stays under the
+    # max_total_questions stall ceiling.
+    max_questions_per_subject: int = 3
     min_subjects: int = 4
     max_subjects: int = 10
     max_gap_rounds: int = 2
-    max_gap_questions_per_round: int = 3
+    max_gap_questions_per_round: int = 5  # WP4: see config.yaml
     # Ceiling on "request changes" at the approval gate, so summary ⇄ approval cannot ping-pong forever.
     max_summary_rejections: int = 2
     # Hard ceiling on interview questions so a run can never stall.
@@ -255,6 +257,11 @@ class KnowledgeConfig(BaseModel):
     #: shipped in the repo. `ensure_pinned_corpus()` indexes the sources it lists — never the directory, which
     #: would also index the manifest and the unavailable-link record.
     corpus_manifest: str = "corpus/manifest.json"
+    # WP2/WP4 (phase 3): retrieval for the side that supplies facts and finds holes.
+    # Sized per prompt because the answers they feed measured 139-299 characters (docs/baseline/08 §3).
+    knowledge_block_chars_witness: int = 1200
+    knowledge_block_chars_gaps: int = 1600
+    knowledge_block_chars_critic: int = 1200
     #: WP1 precondition: `advance()` refuses to plan an interview while the pinned corpus is not in the
     #: index. The measured state before this phase was a live run that indexed 1 document / 281 bytes and
     #: asked 26 questions against it (docs/baseline/03-corpus-and-quality-gap.md). The rule is on the

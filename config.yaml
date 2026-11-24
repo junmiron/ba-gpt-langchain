@@ -65,11 +65,16 @@ roles:
   human:          { temperature: 0.2 }
 
 interview:
-  max_questions_per_subject: 2   # hard cap per subject (initial question + one follow-up)
+  # WP2 (phase 3): the witness now answers in substance, so a subject needs room to be followed up on.
+  # docs/baseline/08 §3: a corpus-off run spent its 30 printed requirements on 30 shallow rows; the
+  # ceiling arithmetic stays under max_total_questions (10 subjects x 3 + 2 gap rounds x 5 = 40).
+  max_questions_per_subject: 3   # hard cap per subject (initial question + two follow-ups)
   min_subjects: 4
   max_subjects: 10               # keep in sync with src/ba_agent/config.py InterviewConfig
   max_gap_rounds: 2              # clarification rounds after the agenda interview
-  max_gap_questions_per_round: 3
+  # WP4: retrieved reference material raises more distinct gaps per round than the deterministic
+  # coverage table alone, which reported "100 % coverage" for a 3-requirement ledger (docs/baseline/08 §3).
+  max_gap_questions_per_round: 5
   max_summary_rejections: 2      # "request changes" at the approval gate; after that the notes go to drafting
   max_total_questions: 40        # absolute ceiling so a run can never stall
   max_transcript_chunks: 24      # transcript mode: chunks of an uploaded transcript to triage
@@ -108,6 +113,12 @@ knowledge:
   # WP1: refuse to plan an interview while the pinned corpus is not in the index (the rule is on the
   # index, not on vectors - `local-embed` is optional, so BM25-only is a reported degrade).
   require_corpus: true
+  # Phase 3 (WP2/WP4): retrieved blocks for the witness, the gap analyst and the critic.
+  # Ledger extraction deliberately gets none - "Ledger extraction stays free of retrieved text",
+  # openspec/changes/ground-interview-questions-and-coverage/specs/knowledge-retrieval/spec.md.
+  knowledge_block_chars_witness: 1200
+  knowledge_block_chars_gaps: 1600
+  knowledge_block_chars_critic: 1200
 
 
 paths:

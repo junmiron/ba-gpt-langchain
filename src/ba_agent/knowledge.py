@@ -1061,6 +1061,23 @@ class KnowledgeService:
             return ""
         return fit_blocks([item.citation() for item in results], max_chars)
 
+    async def answer_context(self, state: Any, query: str, *, kind: str, max_chars: int) -> str:
+        """Retrieved block for a prompt that supplies facts or hunts holes, counted as it is rendered.
+
+        Phase 3 (WP2/WP4) put the corpus in front of the witness, the gap analyst and the critic, not only the
+        drafter; phase 2 measured what that was worth by proxy and the proxy failed (docs/baseline/08 §5, and the
+        three falsifications in the phase-3 design). So the product reports it itself: ``metrics["knowledge_<kind>_
+        queries"]`` counts the prompts that asked, ``..._chars`` the characters actually rendered into them, and
+        ``..._empty`` the times the index answered nothing. A run that claims corpus-grounded answers with
+        ``..._chars`` at zero for ``witness`` is claiming a block that was never sent.
+        """
+        block = await self.context_block(query, max_chars=max_chars)
+        prefix = f"knowledge_{kind}"
+        for suffix, value in (("queries", 1), ("chars", len(block)), ("empty", 0 if block else 1)):
+            key = f"{prefix}_{suffix}"
+            state.metrics[key] = float(state.metrics.get(key, 0.0)) + float(value)
+        return block
+
     def status(self) -> dict[str, Any]:
         entries = self._load_index()
         docs = self.store.kb_docs()

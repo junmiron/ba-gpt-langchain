@@ -27,6 +27,20 @@ def test_config_yaml_matches_code_defaults():
     assert not drift, "config.yaml drift:\n" + "\n".join(f"  {item}" for item in drift)
 
 
+def test_the_interview_budgets_are_the_raised_ones_and_still_fit_the_ceiling():
+    """Phase 3 WP2/WP4: a witness gets a follow-up or two, a gap round gets breadth.
+
+    The arithmetic matters more than the numbers: 10 subjects x 3 questions + 2 gap rounds x 5
+    must stay under `max_total_questions`, or the ceiling silently amputates the gap rounds —
+    the questions the coverage-floor task depends on.
+    """
+    iv = AppConfig().interview
+    assert iv.max_questions_per_subject == 3
+    assert iv.max_gap_questions_per_round == 5
+    planned = iv.max_subjects * iv.max_questions_per_subject + iv.max_gap_rounds * iv.max_gap_questions_per_round
+    assert planned <= iv.max_total_questions, f"{planned} planned questions exceed the {iv.max_total_questions} ceiling"
+
+
 def _fresh_root_logger():
     """Snapshot the process-global root logger so a logging test cannot leak handlers into others."""
     root = logging.getLogger()

@@ -355,6 +355,22 @@ async def gap_analysis(
     services: Services, state: SessionState, deterministic_gaps: list[str], *, emit: Emitter = null_emitter
 ) -> list[GapItem]:
     cfg = services.config.interview
+    # WP4 (phase 3): the corpus is what tells the analyst which concerns a project of this kind has that this one
+    # has not mentioned, so the block travels with the deterministic gaps. Phase 2 shipped this prompt without it
+    # and a run with 3 requirements in the ledger passed as "100 % coverage" (docs/baseline/08 §3).
+    gap_query = " ".join(
+        [
+            (state.plan.objective if state.plan else state.title),
+            *deterministic_gaps,
+            *[s.name for s in state.subjects if s.status != "covered"],
+        ]
+    )[:400]
+    knowledge_block = await services.knowledge.answer_context(
+        state,
+        gap_query,
+        kind="gaps",
+        max_chars=services.config.knowledge.knowledge_block_chars_gaps,
+    )
     system, user = render(
         "gaps",
         project_name=(state.plan.project_name if state.plan else state.title),
@@ -364,6 +380,7 @@ async def gap_analysis(
         deterministic_gaps=deterministic_gaps,
         requirements=requirements_rendered(state),
         facts=facts_lines(state),
+        knowledge_context=knowledge_block,
         max_questions=cfg.max_gap_questions_per_round,
     )
     result = await services.gateway.structured(

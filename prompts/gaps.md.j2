@@ -31,6 +31,12 @@ Requirements captured so far:
 Other ledger entries:
 {% if facts %}{% for f in facts %}- {{ f }}
 {% endfor %}{% else %}- (none){% endif %}
-
+{% if knowledge_context %}
+Reference material from the project's reference library: requirement classes, obligations and design topics that
+projects of this kind normally record. A category here that the ledger and requirements above never mention is a gap
+to ask about. Ask about the concern in the project's own terms — never copy the reference wording into the question,
+and never put an identifier, figure, date or deadline from it into a question.
+{{ knowledge_context }}
+{% endif %}
 Return JSON:
 - gaps: at most {{ max_questions }} items of {subject, question, why}. Return an empty list when nothing important is missing.

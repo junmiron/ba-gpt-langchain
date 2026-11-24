@@ -37,7 +37,8 @@ also never helped, which is the problem in §4.
 | questions / answers mean chars | 27 / 208 | 16 / 139 | 17 / 252 | 18 / 299 |
 | ledger entries | 268 | 112 | 179 | 193 |
 | **functional rows / non-functional rows** | **15 / 6** | **2 / 0** | **3 / 0** | **2 / 1** |
-| register ids, all kinds | 30 | 3 | 4 | **9** |
+| numbered ids printed in the document, all kinds | 30 | 3 | 4 | **9** |
+| rows the register tally owns (`spec_stats.registers`) | 30 | 3 | 4 | **4** |
 | rows with acceptance criteria | 30 | 0 | 3 | 4 |
 | TBD placeholders | 163 | 112 | 111 | 92 |
 | document words | 12,256 | 4,927 | 5,243 | 5,644 |
@@ -74,9 +75,15 @@ treatment run: functional rows went **15 → 2 → 3**, non-functional **6 → 0
 section 14** — sections 15-24 are absent everywhere, which is phase 5's tiered-template problem, not a corpus one.
 
 The cleanest comparison is inside the experiment: **b0** (corpus genuinely absent — `kb_docs 0`, `kb_chunks 0` — same
-driver, same simulator, same shipped `config.yaml` with only the three corpus keys swapped) produced **9** register ids,
-18 questions, 299-character mean answers and 193 ledger entries, against b1's 3 / 16 / 139 / 112 and b2's
-4 / 17 / 252 / 179. The corpus-on runs came out *behind* the corpus-off run on every elicitation count. Transplant A
+driver, same simulator, same shipped `config.yaml` with only the three corpus keys swapped) printed **9** numbered
+ids — 18 questions, 299-character mean answers and 193 ledger entries — against b1's 3 / 16 / 139 / 112 and b2's
+4 / 17 / 252 / 179. The corpus-on runs came out *behind* the corpus-off run on every elicitation count.
+The 9 needs the split: only **4** of those ids are rows the ledger owns (FR 2, INT 1, NFR 1). The other five are
+prose the register never accepted, and the run's own lint says so —
+`[blocker/internal] drafted_identifiers_invented: Drafted prose carries 5 identifier(s) no ledger row owns:
+NFR-002 … NFR-006`. A corpus-free run therefore did not out-elicitate the corpus runs on requirements; it
+out-fabricated them, which is the same defect `docs/baseline/04-baseline-vs-current-writer-reviewer-rag.md` names
+and a reason the coverage floors in phase 3 must count register rows, not printed ids. Transplant A
 measured a 33 % run-to-run spread on identical input, so this is not evidence that the corpus harms anything; it is
 evidence that it does not yet help, which is what the ≥2× expectation needed it to do.
 

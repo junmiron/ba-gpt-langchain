@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from ba_agent.config import AppConfig
 from ba_agent.context import transcript_lines
 from ba_agent.events import EventType
 from ba_agent.mermaid_utils import clean_mermaid, quote_risky_labels, validate_mermaid
@@ -120,9 +121,19 @@ def test_r3_mismatched_brackets_are_still_reported_not_silently_rewritten():
 # --------------------------------------------------------------------------- R4 lint blockers survive truncation
 
 
+class _NoReferenceBlock:
+    """Critique asks the knowledge service for a reference block (phase 3 WP4); these tests pin issue capping and
+    prompt shape, so the seam hands back nothing — which is what a session with no index would see anyway."""
+
+    async def answer_context(self, state, query: str, *, kind: str, max_chars: int) -> str:
+        return ""
+
+
 class _FakeServices:
     def __init__(self, verdict: CriticVerdict):
         self.verdict = verdict
+        self.config = AppConfig()
+        self.knowledge = _NoReferenceBlock()
 
         class _Gateway:
             async def structured(inner, schema, **kwargs):
@@ -200,6 +211,8 @@ def test_r6_critic_prompt_includes_the_tail_of_a_long_spec(monkeypatch):
 
     class _Services:
         gateway = _Gateway()
+        config = AppConfig()
+        knowledge = _NoReferenceBlock()
 
     state = SessionState(session_id="s-r6", brief="b", spec_markdown=document)
     asyncio.run(review.critique(_Services(), state, []))

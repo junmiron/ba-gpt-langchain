@@ -47,7 +47,7 @@ post-hoc string-similarity pass matching ledger rows against corpus chunks, whic
 **4. Evidence for closure is the ledger delta attributable to the subject.** `workflow.py:547-590` closes a subject
 whenever no follow-up is queued. The check becomes: compare `len(state.ledger)` before and after the answer's triage,
 and require the new rows to name the question (`LedgerItem.source_q`, `schemas.py:726`, already required by the
-`ungrounded_claims` lint at `spec.py:3170-3185`). No new rows → the subject stays `pending` with
+`ungrounded_claims` lint at `spec.py:3174-3175` (`provenance == "said" and not source_q`)). No new rows → the subject stays `pending` with
 `notes = "open gap: N answers, no ledger row"` and the next gap round re-queues it. Rejected: a new
 `SubjectStatus` value — `SubjectState.closed` (`schemas.py:706-708`) treats only `done`/`skipped`/`covered` as closed,
 so a new value would silently re-open loops everywhere `closed` is read. The loop is bounded by
@@ -67,20 +67,28 @@ extracts the numbered categories from the pinned NFR catalogue PDF text already 
 `corpus/nfr_categories.yaml`. It refuses to write when it finds fewer than the sources' own count. `corpus/manifest.json`
 gains a `checklists` key that `KnowledgeService.corpus_block_reason()` (phase 2) reports when absent — deliberately
 **not** an indexed document, so the 21 sources / 594 chunks measured in `docs/baseline/07-corpus-indexed-measurement.md`
-stay the retrieval baseline (21 indexed documents from 22 manifest sources).
+stay the retrieval baseline (21 sources, 594 chunks, all 21 indexed).
 
-**7. The citation metric is corpus-exclusive vocabulary, and it is validated against runs that must score zero.**
+**7. The citation metric was built, falsified three times, and is demoted to a diagnostic.**
 Phase 2's token-overlap rule scored 88.9 % for a run that never queried an index
-(`docs/baseline/08-transplant-b-live-corpus-runs.md` §5), so it is replaced. `scripts/elicitation_measure.py` builds
-the term set from corpus chunks minus every term appearing in the corpus-free arms' transcripts and in the brief, then
-reports the share of an arm's answers containing at least one exclusive term. Required falsification: the same metric
-on the corpus-free control and on the `--no-corpus` arm must be 0; if it is not, the term set is not exclusive and the
-metric is rejected rather than reported.
+(`docs/baseline/08-transplant-b-live-corpus-runs.md` §5), so it was replaced by corpus-exclusive vocabulary:
+`scripts/elicitation_measure.py` takes corpus chunks minus every term in the other corpus-free arms' transcripts and
+documents, minus every arm's questions and brief, and reports the share of an arm's answers carrying **at least three
+distinct** exclusive terms. The required falsification then failed on its own instrument, twice: with run prose as the
+only reference, the corpus-free control scored **55.6 %** (its index was empty); adding a BA reference — the AutoGen
+`sample_session` baseline, `--reference`, 2,534 terms — drove all four arms to **0 %** while the eligible set still led
+with ordinary English (`abilities`, `accordance`). A metric that cannot separate corpus-on from corpus-off runs cannot
+gate anything, so grounding is gated instead by telemetry the product records about itself: `metrics["knowledge"]`
+counts the blocks actually rendered per prompt kind with their character totals (task 2.1), which is 0 for the witness,
+gap and critic prompts today because none of them carries a block. The citation column is still printed — a phase-3 arm
+that cannot beat 0 % has demonstrably imported no corpus vocabulary — but no acceptance clause depends on it.
 
 **8. Outcome is measured on the four-arm table, at two runs per arm.** The primary read stays what phase 2 used —
 register ids by kind, categories covered, floors met, rows with acceptance, provenance split — each arm scored against
-**its own** state database (`scratch/transplant_b_table.py`), because run-to-run variance was measured at 33 % and one
-run cannot support a behavioural claim.
+**its own** state database, because run-to-run variance was measured at 33 % and one run cannot support a behavioural
+claim. `scripts/elicitation_measure.py` (task 1.1) is the successor of the phase-2 scratch driver and must reproduce
+that arm's published numbers before any new number is trusted. "Register ids" here means rows the ledger owns
+(`spec_stats.registers`), not ids printed in prose: the corpus-off arm printed 9 and owned 4.
 
 ## Measurement plan
 
@@ -88,9 +96,9 @@ Arms, live `serve` runs through the driver in `scratch/live_b.py`, ≥2 per arm:
 `c0` = phase-2 code with the corpus on (already measured as b1/b2), `c1` = this change with the corpus on and
 `enforce_targets: false`, `c2` = this change with the corpus on and `enforce_targets: true`, `c3` = this change with
 the corpus off (`--no-corpus`, the isolation control). Recorded to
-`docs/baseline/09-elicitation-and-coverage-measurement.md` plus `docs/baseline/09-elicitation-and-coverage.json`.
-The change is not claimed effective unless `c1` beats `c0` on register ids by more than the run-to-run spread, and the
-`c3` arm's exclusive-term score is 0.
+`docs/baseline/09-elicitation-and-coverage.md` plus `docs/baseline/09-elicitation-and-coverage.json`.
+The change is not claimed effective unless `c1` beats `c0` on owned register rows by more than the run-to-run spread,
+and the `c3` arm's exclusive-term score is 0.
 
 ## Out of scope for this change
 
