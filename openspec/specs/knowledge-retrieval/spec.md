@@ -1,7 +1,12 @@
 # knowledge-retrieval Specification
 
 ## Purpose
-TBD - created by archiving change add-cpu-embedding-corpus-phase. Update Purpose after archive.
+Give the product a reference memory it can be held to: the requirements-engineering corpus that guides the
+interviewer and the writer is versioned inside the repository, embedded on local CPU, indexed before an interview is
+allowed to start, and measured by a reproducible retrieval audit. This capability owns what the corpus is, how it is
+kept current, what may block an interview, and how good the search over it has to be — not how the interview or the
+writer consumes it, which is the open gap named in `docs/baseline/08-transplant-b-live-corpus-runs.md` §4 and the
+first work package of the next change, `ground-interview-questions-and-coverage`.
 
 ## Requirements
 
