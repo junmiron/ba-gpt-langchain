@@ -215,6 +215,10 @@ def document_status(state: SessionState) -> str:
 #: Shown when the brief never named the field; the deliverable footer explains what TBD means.
 TBD = "TBD"
 
+#: A row with no acceptance criteria is still owed words: `_missing_` is an internal marker, and a live run
+#: printed it five times in the traceability matrix, where the reviewer is being asked to sign the row off.
+MISSING_ACCEPTANCE = f"{TBD} — no acceptance criteria captured for this row"
+
 
 def cover_fields(state: SessionState, version: str | None = None) -> list[tuple[str, str]]:
     """The title-page metadata as an ordered label/value list — one source for Markdown, HTML and PDF.
@@ -289,7 +293,7 @@ def render_traceability(state: SessionState) -> str:
         "|---|---|---|---|---|---|",
     ]
     for item in requirements:
-        acceptance = "; ".join(item.acceptance) if item.acceptance else "_missing_"
+        acceptance = "; ".join(item.acceptance) if item.acceptance else MISSING_ACCEPTANCE
         source = f"Q{item.source_q}" if item.source_q else "—"
         rows.append(
             f"| {item.id} | {_cell(item.title or item.body)} | "
@@ -917,7 +921,9 @@ def render_user_stories_by_role(state: SessionState) -> str:
             continue
         blocks += ["| ID | User story | Acceptance criteria |", "|---|---|---|"]
         for entry in roles[role]:
-            blocks.append(f"| {entry['id']} | {_cell(entry['story'])} | {_cell(entry['acceptance']) or '_missing_'} |")
+            blocks.append(
+                f"| {entry['id']} | {_cell(entry['story'])} | {_cell(entry['acceptance']) or MISSING_ACCEPTANCE} |"
+            )
         blocks.append("")
 
     if extras:
@@ -930,7 +936,7 @@ def render_user_stories_by_role(state: SessionState) -> str:
         for entry in extras:
             blocks.append(
                 f"| {entry['id']} | {_cell(entry['role'])} | {_cell(entry['story'])} "
-                f"| {_cell(entry['acceptance']) or '_missing_'} |"
+                f"| {_cell(entry['acceptance']) or MISSING_ACCEPTANCE} |"
             )
         claims = ", ".join(dict.fromkeys(entry["role"] for entry in extras))
         blocks.append(

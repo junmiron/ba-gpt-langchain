@@ -97,9 +97,9 @@ mechanism than the plan first sketched, the box says so and points at the decisi
 
 - [x] 6.1 `uv run ruff check src tests scripts`, `uv run ruff format --check src tests scripts`,
       `uv run mypy src`, `node --check src/ba_agent/web/app.js` and `uv run pytest -q` all pass;
-      **671 passed, 1 deselected in 217.35 s** (648 → 671 across the change; 16 tests added, 4 of them by the
-      KPI-016/KPI-017/KPI-022 fixes). Re-run after the last edit: ruff "All checks passed", format "105 files
-      already formatted", mypy "Success: no issues found in 39 source files".
+      **672 passed, 1 deselected in 169.66 s** (648 → 672 across the change; 17 tests added, 5 of them by the
+      KPI-016/KPI-017/KPI-022/KPI-023 fixes). Re-run after the last edit: ruff "All checks passed", format
+      "113 files already formatted", mypy "Success: no issues found in 39 source files".
 - [x] 6.2 Re-run the scripted broker-claims scenario live against Strata (`BA_CONFIG` scratch config, model
       `iq3_s`) into a new `outputs/ba-*` bundle; verify the spine shows capability-named §3 subsections, one
       user-story register, an id-bearing §10.1, §11 ending with summary then dependencies, and the same or
@@ -132,8 +132,9 @@ mechanism than the plan first sketched, the box says so and points at the decisi
 - Archive with `openspec archive align-fsd-structure-and-layout --yes` once a live bundle built with the final
   code shows: 3 §10 subsections, one §11 subsection per named system (Summary then Dependencies last), one
   `KPI-` id per metric row, and no `metrics_table_without_ids` / `kpi_rows_uncaptured` beyond rows the register
-  labels as draft-only. **Run #9** is doing exactly that (`…/cache/scratch/live_gate9.log`, `live_state9`,
-  process `proc_4b687c9bf970`); cite it, then re-validate the promoted specs with
+  labels as draft-only. **That bundle is `ba-20261124-062828-4ecd92`** (run #9, `E2E RESULT: PASS`, log
+  `…/cache/scratch/live_gate9.log`): every criterion holds, 0 lint blockers, 0 PDF QA warnings — recorded in
+  `docs/baseline/02-gate7-live-verification.md`. Archive it, then re-validate the promoted specs with
   `openspec validate --strict`.
 - Commit per decision group where the edits separate cleanly. As executed they did not: D1–D7 all land inside
   `spec.py`'s shared helpers (`_capability_groups`, `_unused_metric_ids`, `render_user_stories_by_role`) and were

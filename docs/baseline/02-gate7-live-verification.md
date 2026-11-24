@@ -28,6 +28,7 @@ re-typesetting it, so the before/after difference is attributable to the assembl
 | KPI-020 | (measurement criterion from task 6.2) | `too_many_tbd` rose **115 → 132 → 141** (baseline → live → fixed rebuild); §10 alone carries 15 → 31 → 40. The +9 in the rebuild is the gap labels on the 8 metrics KPI-016 made visible: the placeholders were always owed, previously they were hidden inside an untracked table. | **Accepted, measured** |
 | KPI-021 | User stories tabulated per role | 21 stories, 21 unique ids, **0** restatements; 5 role tables including `Unassigned` with a "Role as stated" column (`Portal user`); §8 carries use cases only (`UC-01`–`UC-07`), no story list. One register defect: `US-21` renders acceptance criteria as the literal `_missing_`. | **Pass**; `_missing_` parked |
 | KPI-022 | Integration subsections — one per named system (residual) | A **second** live run (`ba-20261124-055840-ec94bf`, built with the KPI-016/017 fixes) split the same integration again: `11.1 REST API` (row `INT-015`, "Adjuster policy-data review via REST API") beside `11.2 Policy-system REST` (row `INT-024`, "call the existing policy system through its documented REST API"). Neither spelling contains the other and they share only the word "REST", so the two-word rule missed it: the row names the door, not the room. | **Fixed** |
+| KPI-023 | (outside the delta — reader-facing wording) | A third live run printed the internal sentinel `_missing_` **five times** in the traceability matrix (`NFR-027`, `FR-030`, `FR-031`, `KPI-032`, `DAT-033`) and it had appeared once in run #7's §9 story table: a row the reviewer is being asked to sign off says nothing about why its acceptance field is empty. Every other unconfirmed field in this document is written as `TBD — <gap in words>`. | **Fixed** |
 | — | Reporting cadence reflects the row | All three captured metrics state no rhythm, so §10.2 files them under `Cadence not stated` and adds the "captured without a review rhythm" note; the row that rules reports out (`KPI-029`, "not included in v1") is not filed under any cadence. | **Pass** |
 
 ## Measured deltas
@@ -63,6 +64,23 @@ held). This is the independent live confirmation the offline rebuild was predict
 | PDF QA (`pdf_qa.json`) | `ok: true`, **0 warnings**, 49/49 requirement ids in the text layer, 0 markdown leaks, 70 outline entries / 70 contents links, 4 diagram bands with band-cut weight 1 |
 | Rebuilt + typeset offline | 32 pages, 599,478 bytes, 86,506 text chars, 0 warnings, 69 outline / 69 links |
 
+## Third live run — the archive cite (`ba-20261124-062828-4ecd92`)
+
+Built with every fix on this page except the `KPI-023` wording fix, which the same state reproduces afterwards.
+`E2E RESULT: PASS — full pipeline reached done; all artifacts downloadable`, driver exit 0, session `done/done`.
+
+| Archive criterion | Result on run #9's bundle |
+|---|---|
+| 3 §10 subsections, one generated metrics table | `10.1 Core KPIs`, `10.2 Reporting Cadence`, `10.3 Dashboard Requirements` — no stray table |
+| One `KPI-` id per metric row | 12 metric rows, all id-bearing; 10 unique ids (`KPI-001`…`KPI-009`, `KPI-032`) in md, Typst source **and** PDF text layer |
+| One §11 subsection per named system, Summary then Dependencies last | `11.1 Policy system REST documented API`, `11.2 Email notification service`, `11.3 Integration Summary`, `11.4 Integration Dependencies` — `integration_subsections` warning gone |
+| `metrics_table_without_ids` | absent; `kpi_rows_uncaptured` fires only for rows the register labels draft-only |
+| §3 capability subsections | 4 capabilities + the single catch-all `Requirements` |
+| Story register once, per persona | 15 stories, 15 unique ids; §9 headings `Broker`, `Adjuster`, `Manager`, `On-duty adjuster`, `Internal claims processing staff`, `Unassigned` — exactly §5's personas plus `Unassigned` |
+| Render gates | 36 pages, 0 pipe-row leaks, `pdf_qa.json` `ok: true` with **0 warnings**, 42/42 requirement ids in the text layer, 72 outline / 72 links, 5 diagram bands (band-cut weight 3) |
+| Lint | 5 warnings, **0 blockers** (`untraceable_requirements` DAT-033, `kpi_subsections`, `swimlane_actors`, `kpi_rows_uncaptured`, `too_many_tbd`) |
+| Rebuilt after `KPI-023` | `_missing_` 5 → **0** occurrences; §10 3 / §11 4 subsections unchanged |
+
 ## What the fixes are
 
 * `ensure_kpi_subsections`: drafted blocks that read as the **same** canonical subsection are folded together
@@ -75,6 +93,8 @@ held). This is the independent live confirmation the offline rebuild was predict
   transport — a row can name the door without owning a room. Drafted prose about a named system is relocated
   into the register's subsection.
 * `lint_spec`: `metrics_table_without_ids` warning for any §10 table with a `Metric` column and no `ID` column.
+* `MISSING_ACCEPTANCE`: the internal `_missing_` sentinel in the traceability matrix and the by-role story tables
+  is replaced by the document's own gap voice (`TBD — no acceptance criteria captured for this row`).
 * `scripts/e2e_lmstudio.py`: 300 s timeout on the post-delivery chat POST (the agent turn is slower than the
   polling client's 30 s; the run lost its chat evidence after every artifact had been downloaded).
 
@@ -107,9 +127,12 @@ linted, one-system-one-subsection, transport row joins its system). `ruff check`
   `diagram:generate` `json_schema` rung timed out after 120 s before falling to the next rung. Run #8 finished
   with **0 PDF QA warnings**.
 * `US-21`'s `_missing_` acceptance criteria appeared on run #7 and not at all on run #8 — an occasional register
-  hole, not a structural one.
+  hole, not a structural one. The sentinel that printed it is fixed (`KPI-023`); the underlying hole (a captured
+  row with no acceptance criteria) is an elicitation gap the linter does not yet name.
 * The data behind `KPI-022` is still thin: row `INT-015` ("Adjuster policy-data review via REST API") names no
   system, so its subsection now borrows the transport-owning row's name. Elicitation should ask *which* system an
   integration row reaches, not only how.
-* A third live run on the final code (`…/cache/scratch/live_gate9.log`, `live_state9`) is the artifact the
-  archive step should cite.
+* Run-to-run variance, not layout: `too_many_tbd` moved 110 (run #8) → 164 (run #9) on the same code, and the
+  review round budget closed with 7 then 8 unresolved blockers listed in the deliverable. The spine is stable;
+  what the interview captured is not.
+* Not covered by this change and still owed: the reference document's sections 15–24.

@@ -12,6 +12,7 @@ from ba_agent.mermaid_utils import clean_mermaid, close_open_blocks, quote_risky
 from ba_agent.sanitize import ensure_table_separators, table_headers_without_separator
 from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
 from ba_agent.spec import (
+    MISSING_ACCEPTANCE,
     assemble_spec,
     deterministic_gaps,
     ensure_integration_subsections,
@@ -25,6 +26,7 @@ from ba_agent.spec import (
     number_subsections,
     render_open_questions,
     render_process_flow,
+    render_traceability,
     render_user_stories_by_role,
     resolved_section_body,
     role_personas_filled,
@@ -542,7 +544,8 @@ def test_user_stories_are_regrouped_into_one_table_per_role():
         "| US-01 | As a broker, I want to upload attachments. | Given valid files, when submitting, then the claim is registered |"
         in body
     ), body
-    assert "| US-02 | As an admin, I want a correction audit trail. | _missing_ |" in body, body
+    #: A story with no acceptance criteria is named as a gap in words, not with an internal sentinel.
+    assert f"| US-02 | As an admin, I want a correction audit trail. | {MISSING_ACCEPTANCE} |" in body, body
 
     document = assemble_spec(state)
     assert "### 9.1 Broker" not in document, "role headings stay plain, like the reference deliverable"
@@ -1451,6 +1454,36 @@ def test_the_duplicated_user_story_register_leaves_section_8_and_stays_in_sectio
     assert "US-01" in section9, section9
     personas, groups = _persona_and_story_groups(document)
     assert groups <= personas | {"unassigned"}, (groups, personas)
+
+
+def test_a_row_without_acceptance_criteria_says_so_in_words():
+    """`_missing_` is an internal marker; it reached a live run's document five times.
+
+    A reviewer signing a row off is owed the gap in the document's own voice, the way every other unconfirmed
+    field is written (`TBD — …`), not a code sentinel in a table cell.
+    """
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        use_cases=(
+            "### UC-01 · Submit claim\n**Main flow:**\n1. The broker uploads the files\n\n"
+            "- **US-01** As a broker, I want to upload attachments.\n"
+        )
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker"])
+    state.ledger.append(
+        LedgerItem(
+            id="FR-041",
+            kind="requirement",
+            title="Email intake until cutover",
+            body="The system shall accept email claims in parallel with portal submission.",
+            category=RequirementCategory.FUNCTIONAL,
+        )
+    )
+
+    for body in (render_user_stories_by_role(state), render_traceability(state), assemble_spec(state)):
+        assert "_missing_" not in body, body[:400]
+        assert MISSING_ACCEPTANCE in body, body[:400]
 
 
 def test_a_story_role_outside_the_approved_personas_gets_one_unassigned_table():
