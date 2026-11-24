@@ -64,12 +64,17 @@ newest record of this workstream. It is also untracked and unimplemented:
 
 **Gate 2 is the open question.** Nothing in any decision record is implemented — per the Phase 1 rule,
 the build work is Phase 3, and DR-001 (LangGraph), DR-002 (extension model) and DR-003 (open-spec)
-stay OPEN until Gate 2 is signed. One premise in the verdict table needs correcting before sign-off:
-item 7 rejects the OpenSpec Node CLI as "a second runtime the user's environment cannot install" —
-`openspec` 1.15.0 is on PATH on this box and drove the whole `align-fsd-output-with-autogen` change on
-2026-11-23 (create, `validate --strict`, `archive`, spec promotion) without incident. The decision to
-make is therefore not whether the CLI can run here but whether the engine should implement the
-convention anyway. Phase 3 drafts already exist out of sequence in
+stay OPEN until Gate 2 is signed. Two corrections to that record before it is signed. First, the
+premise under item 7's "skip the CLI" is false on this box: `openspec --version` → 1.15.0 is on PATH
+and drove the whole `align-fsd-output-with-autogen` change end to end (`new`, `validate --strict`,
+`archive`), so the reason to reject the CLI has to be product-shaped (a second runtime to ship to
+business users), not environment-shaped. Second, none of the 11 verdicts is implemented, as of
+`c00549e`..`6b4d7b9`: no tracked `AGENTS.md`; no `SKILL.md` loader in `src/`; no webhook, A2A task or
+manifest type in `src/` (the only "webhook" hits are keyword lists in `spec.py:1508,1668`); no ROADMAP
+output; `tests/test_architecture_rules.py` still fails on `langgraph`, `deepagents`, `create_agent`,
+`StateGraph`, `interrupt`, `Command`; and `kb_docs` is still `(id, source, uri, sha256, title, bytes,
+chunks, embedded, indexed_at)` — no `kind`/`approved` columns, so Gate 2 item 7's schema bump has not
+happened. Phase 3 drafts already exist out of sequence in
 `docs/redesign/v2/_out_of_order/` (`03-future-architecture.md` — target architecture for the
 *approved* items — and `03-diagrams.md`); they are parked there precisely because Gate 2 has not
 approved the items they assume. Note that v2's item 1 (**F-20**, ingest dedupe: `knowledge.py:468`
