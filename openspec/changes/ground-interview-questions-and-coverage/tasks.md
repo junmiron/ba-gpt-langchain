@@ -288,9 +288,20 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
 
 ## 6. Gate, live proof, record
 
-- [ ] 6.1 Full gate: `ruff check`, `ruff format --check`, `mypy src`, `openspec validate --all --strict`,
+- [x] 6.1 Full gate: `ruff check`, `ruff format --check`, `mypy src`, `openspec validate --all --strict`,
   `python scripts/doc_link_check.py`, `pytest -q`.
   *Verify: each command's exit code 0 and the pytest count recorded, with the deselected ONNX test named.*
+  *Done 2026-11-25 on `23846cb`, with a clean working tree afterwards. Exit codes: `ruff check src tests scripts` 0
+  ("All checks passed!"); `ruff format --check .` 0 ("190 files already formatted");
+  `.venv/Scripts/python.exe -m mypy src` 0 ("Success: no issues found in 40 source files");
+  `openspec validate --all --strict` 0 ("Totals: 5 passed, 0 failed (5 items)"); `scripts/doc_link_check.py` 0
+  ("checked 18 document(s), 2 allow-listed pattern(s) … 0 broken citation(s)"); `pytest -q` exit 0 —
+  **772 passed, 1 deselected in 151.84s**. The task text calls the deselected test "the ONNX test"; the one test the
+  default `addopts = "-m 'not live'"` (pyproject.toml:61) drops is the `live`-marked
+  `tests/test_provider_profiles.py::test_strata_chat_and_structured_ladder` — it exercises the served-model ladder,
+  and `pytest -m live --collect-only` collects exactly 1 of 773, so there is no second one. The count moved from the
+  764 recorded under task 4.5 because of the tests added since (the engine-level checklist test and the provenance
+  census test).*
 - [ ] 6.2 Plumbing check with `--tiny` before spending model time, then ≥2 live `serve` runs for each of `c1`
   (corpus on, `enforce_targets: false`), `c2` (corpus on, `enforce_targets: true`) and `c3` (corpus off).
   *Verify: every arm's session id, `metrics["corpus"]` and `REPO_OUTPUT_EXISTS=True` printed; the `--tiny` run labelled
