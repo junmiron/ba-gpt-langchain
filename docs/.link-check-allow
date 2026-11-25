@@ -1,4 +1,4 @@
 # Paths cited in docs/ that no OpenSpec change has created yet. One glob per line; `#` gives the change that will
 # create it, so a stale citation cannot hide behind this list — when that change ships and the file exists, the line
 # is dead weight and can be removed.
-corpus/nfr_categories.yaml            # extend-spec-template-tiered (design §6, NFR taxonomy)
+corpus/manifest.arm-off.json   # deliberately absent by design: the c3 corpus-off control points knowledge.corpus_manifest here so ensure_pinned_corpus reports "pinned corpus not indexed" instead of raising; recorded in docs/baseline/10-coverage-floors-and-grounded-questions.md 5.4c
