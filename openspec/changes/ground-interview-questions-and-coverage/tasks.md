@@ -470,7 +470,8 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   the six runs asked about were still uncovered at the end of the run — 48 %** — while an ask that names a category buys
   an `NFR-…` row in 42–62 % of windows against 14 % when it names none. Asking is happening; landing is not, and the
   answer path (§5.6, §5.7) is where the loss is — a suspicion that became a measurement at 07:22, when changing only the
-  answerer (`--simulate-stakeholder`, §5.9) cut the asked-but-never-covered rate from 36 of 75 (48 %) to 2 of 9 (22 %) on
+  answerer (`--simulate-stakeholder`, §5.9, §5.11) cut the asked-but-never-covered rate from 36 of 75 (48 %) to 2 of 22 (9 %)
+  over the two simulated legs (`c4` lost 2 of its 9 category-asks, `c6` lost 0 of 13) on
   that one session. One session is directional, not a distribution, which is why `c6` is running. So `coverage.enforce_targets` stays `false`, and the floors move only
   with an owner decision about the question budget. 5.2 stays unticked for the reason written in it (0 of 208 censused
   claim rows carry anything but `said`), which is another reason an archive would be wrong.

@@ -446,7 +446,8 @@ Raising floors without raising the gap budget asks the engine for rows it has no
 One confound has to stay named: under the nine-rule stakeholder of §5.6, an umbrella question invites an off-topic
 canned reply, so part of the umbrella penalty may be the answer rather than the question. The `c4` leg
 (`--simulate-stakeholder`, started 06:52:33) is the run that separates question form from answer quality, and §5.9 will
-carry it.
+carry it. Scope of the tables in this section: the six canned-stakeholder legs. On the two simulated legs (§5.9, §5.11)
+the asked-but-never-landed rate is 2 of 22 category-asks (9 %), not 36 of 75 (48 %).
 
 ### 5.9 The leg that finished: a simulated stakeholder, and what finishing actually showed
 
@@ -487,7 +488,9 @@ Four things this one run settles, and one it does not.
    prose satisfies the category floor while the non-functional row floor (12) misses completely. The two coverage floors
    are not measuring the same thing, and the cheaper one is gameable by wording.
 4. **Elicitation loss fell sharply.** Categories named in some ask vs. covered at the end: **9 asked, 8 covered, 2 never
-   landed (22 %)**, against 36 of 75 (48 %) across the six canned-stakeholder sessions (§5.8). The simulated stakeholder
+   landed (22 %)**, and on the second simulated leg `ba-20261125-062529-637cb4` it named 13 and lost **none** — 2 of 22
+   category-asks lost (9 %) across the two simulated sessions, against 36 of 75 (48 %) across the six canned-stakeholder
+   sessions (§5.8, §5.11). The simulated stakeholder
    is the first intervention that moves that number.
 
 What it does **not** settle: this is one session. Its own gap-ask yields are empty — 15 asks, 4 of them gap asks, 0
