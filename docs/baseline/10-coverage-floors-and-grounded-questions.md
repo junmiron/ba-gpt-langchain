@@ -131,20 +131,96 @@ event log is evidence about the run.
 
 ### 5.2 The witness marker, counted on a live arm
 
-_Replayed offline, same database, same session._ The `c1` arm (corpus on, 594 chunks, code at `da5cdbb` — the revision
-that carries the marker) records **28 asked questions, `knowledge_chars = 0` on every one of them, and 100 claims
-labelled `said`, 0 `confirmed`, 0 `standard`**.
+_Three sessions from the `c1` arm (corpus on, 594 chunks), read read-only from each leg's own SQLite with
+`scripts/arm_census.py`; the numbers below are also committed as `docs/baseline/10-arms-live.json`._ Two legs ran on
+the revision that carries the review-ceiling fix (`428c132`) and one on the revision before it (`da5cdbb`).
 
-That zero is not the marker failing to fire. The block of retrieved reference conventions is produced by the engine's
-own simulated-human path (`_simulate_stakeholder_answer`, reached only when `role("human").model` is set), and every
-arm config leaves the human lane to a person answering over HTTP — in the live runs, the answerer sits outside the
-engine, so the engine genuinely does not know what they read. For that lane `said` is the honest label, and inventing
-`confirmed` from a string-similarity guess afterwards is exactly what design decision 3 forbids. What the census does
-prove is the negative half of §4 on new data, and it bounds where 5.2's claim can be tested at all: a **model-backed
-human lane** (`roles.human.model` pinned, `answer_source="simulated"`) is the only configuration in which a live run
-can put a convention in front of an answer. A leg of that shape (`scratch_e2e/arms/sim`) is pending, and its three
-answers are the marker count, whether any claim moved off `said`, and what the document discloses about simulated
-answers.
+| session | code | reached | questions | `knowledge_chars` | claim rows | claims non-`said` | whole ledger |
+|---|---|---|---|---|---|---|---|
+| `ba-20261125-014357-5e06be` | `da5cdbb` | review, idle | 28 | 0 on all 28 | 77 | 0 | 224 rows, all `said` |
+| `ba-20261125-022823-b9282b` | `428c132` | review, waiting | 24 | 0 on all 24 | 94 | 0 | 224 rows, all `said` |
+| `ba-20261125-024434-3f7517` | `428c132` | review, waiting | 20 | 0 on all 20 | 37 | 0 | 165 rows, **2 `confirmed`** |
+
+So `claim_provenance`'s census — the one task 5.2 names — is **still 0/208 non-`said` across three live arms**, and by
+the wording of that task's own verify clause that is reported as a failure of the task, not a pass. Two facts say why,
+and neither is the marker "not firing".
+
+First, the zero marker is structural. The block of retrieved reference conventions is built by the engine's own
+simulated-human path (`_simulate_stakeholder_answer`, reached only when `role("human").model` resolves), and every arm
+config leaves the human lane to the harness answering over HTTP. The answerer sits outside the engine, so the engine
+genuinely does not know what they read, and `said` is the only label it is entitled to give; reconstructing
+`confirmed` afterwards by string similarity is what design decision 3 forbids. A **model-backed human lane**
+(`roles.human.model` pinned, `answer_source="simulated"`) is therefore the only configuration in which a live run can
+put a convention in front of an answer at all; the unit fixtures that assert `knowledge_chars > 0` are the only place
+that path is currently exercised.
+
+Second — and this is the part that changes what to fix next — the live runs did move a label, just not where the census
+looks. Session `024434` carries two `confirmed` rows, both in the **requirement** register:
+
+```
+NON-SAID [requirement/confirmed]: The system shall support variations within broker, adjuster, and manager
+  roles with different permissions.
+NON-SAID [requirement/confirmed]: … with different audit visibility.
+```
+
+They came from an ordinary stakeholder exchange — the interview asked *"Are there any variations within brokers,
+adjusters, or managers…"* and the reply confirmed them — so the extractor used the `origin` field for the reason the
+field exists, on a human lane, with no marker in sight. But `_CLAIM_KINDS` is `constraint / assumption / decision /
+risk`: requirement rows are outside the census, so a run can be simultaneously "2 rows confirmed" and "0 of 37 claims
+confirmed". Two of the four censused kinds are also written by code that cannot label at all:
+`workflow.py:486` (assumptions from the brief) and `workflow.py:405` (decisions from the summary review) construct
+`LedgerItem` with no `provenance=` argument, so 26 of that session's 37 claims were unlabelable by construction.
+
+### 5.3 Where a provenance label can and cannot reach the page
+
+_Replayed offline by labelling two rows of one finished session by hand and re-assembling its document
+(`scratch_e2e/prove_suffix_render.py`, no model call)._ The unit tests prove the renderer prints the suffixes for a
+labelled row, and the spine probe counts them in every shipped document — always 0. Those two facts leave one
+ambiguity open: is the zero the input's fault or the renderer's?
+
+Taking `ba-20261123-124713-5958a0` (111 ledger rows) as it stands gives the control: suffixes `[0, 0]`, claims
+`{'said': 37, 'confirmed': 0, 'standard': 0}`. Setting one existing **risk** row to `standard` and one existing
+**assumption** row to `confirmed` moves the run record — `claims_by_provenance` becomes
+`{'said': 35, 'confirmed': 1, 'standard': 1}` — and moves the document by **nothing**: suffixes still `[0, 0]`.
+
+So the honest boundary is narrower than "provenance is visible in the document". Two tables print it — the requirement
+register and the constraints table, both through `_source_label` — and the risk register has no Source column at all
+(`| ID | Risk | Impact | Severity |`), as the assumptions list has none either. Risk and assumption rows can therefore
+carry a correct label, be counted correctly in `spec_stats.claims_by_provenance`, and still be invisible to a reader of
+the page. They are also the two largest claim kinds in the runs that ship (in this session: 22 risks, 11 assumptions,
+against 7 FRs). Closing that would mean adding a Source column to those two tables, which changes the generated
+document's layout and is the owner's call, not a midnight edit; the delta text itself only requires that rows carry
+provenance and that the run record reports the counts, and both hold.
+
+### 5.4 Enforcement does not add a step at the end; it spends the interview
+
+_Replayed offline from the two `c2` legs' own stores (`scripts/arm_census.py`, numbers in
+`docs/baseline/10-arms-c2.json`), against the `c1` legs of §5.1 as the control._
+
+`c2` is `c1` with `enforce_targets: true`. Both `c2` legs ended inside **interview** and never reached draft, review or
+sign-off:
+
+| session | phase reached | questions | accounted step seconds | ledger | claims |
+|---|---|---|---|---|---|
+| `ba-20261125-031421-d9788d` | interview, `waiting_user` | 13 | 293.6 (interview only) | 143 | 58, all `said` |
+| `ba-20261125-032939-eb1cc6` | interview, `waiting_user` | 8 | 145.7 (interview only) | 88 | 29, all `said` |
+
+That is the expected shape once the floors are wired to the question budget, and it is worth writing down plainly
+because it is the opposite of what "enforcement" suggests. The shortfall does not appear as a blocker at sign-off; it
+appears as gap questions during elicitation — `coverage_gap_lines` feeds the repair hints, and `max_gap_questions_per_round`
+over `max_gap_rounds` against `max_total_questions = 40` means an enforced run on this single-lane model can spend its
+whole wall budget asking about coverage. The offline spine probe (§2) already showed enforce-on adds exactly four
+shortfall blockers to the verdict; what the arms add is that those four blockers cost real interview time, and at the
+current floors (25 functional / 12 non-functional / 5 metrics / 8 categories) they are not repayable inside 45 minutes.
+The knob that keeps a run shippable is therefore not only `enforce_targets` but the ratio of floors to question budget,
+and that ratio is the thing to change if enforcement is ever turned on for real.
+
+Both `c2` legs are also marked **contaminated** in the ledger, for a harness reason rather than an engine one: the
+driver `scripts/e2e_lmstudio.py` is a child of the chain shell, so killing the chain left the driver and its server
+holding the arm's SQLite open. A later leg's `rm -rf` then failed with *Device or resource busy*, and twice two legs
+wrote the same arm directory simultaneously. Their sessions remain individually identifiable by `created_at` (which is
+how the table above can be stated at all), but they are not clean repeats, and the chain that follows them
+(`scratch_e2e/chain6f.sh`) sweeps any surviving driver before every leg.
 
 ## 6. What is deliberately not claimed
 
@@ -156,3 +232,9 @@ answers.
   interview comes from the census, not from a retrieved chunk.
 * `metadata.json` still reports `status: running` on finished runs (the defect recorded in `docs/baseline/09` §5). It
   was not touched by this change and the arm rows above read the run's own event log for status instead.
+* The `c2` legs of §5.4 are evidence for that section and **not** clean 6.2 repeats: a leaked driver from an earlier
+  chain left two legs writing one arm store at once. They are censused per session because `created_at` separates
+  them, and counted as zero clean repeats for everything else.
+* The engine's live store keeps no raw model reply, so on an arm there is no way to tell whether the triage model
+  omitted the `origin` key or chose `"said"`. §5.2 leaves that distinction open rather than inferring it, because the
+  two causes need different fixes.

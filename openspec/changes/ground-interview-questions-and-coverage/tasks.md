@@ -285,6 +285,24 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   *Measured 2026-11-24 on both phase-3 arms: `ba-20261124-221602-a0a6be` 61/61 and `ba-20261124-223458-449791` 90/90
   rows `"said"`, 0 `confirmed`, 0 `standard` — so **this task fails as specified**. Nothing in the shipped path sets
   `origin`, and 5.1 is untouched.*
+  *Re-measured 2026-11-25 on three live `c1` arms after 5.1 and the witness-marker commit, read read-only from each
+  arm's own store with `scripts/arm_census.py` (numbers also in `docs/baseline/10-arms-live.json`):
+  `ba-20261125-014357-5e06be` 77 claim rows 0 non-`said`; `ba-20261125-022823-b9282b` 94 / 0;
+  `ba-20261125-024434-3f7517` 37 / 0. **Still fails as specified — 0 of 208 censused claim rows carries anything but
+  `said`** — and the artifact carrying the report is this change's `docs/baseline/10-*` pair rather than the phase-3
+  `09-*` file named above, because that one is `scripts/elicitation_measure.py`'s corpus A/B table and mixing a
+  provenance census into it would blur two changes.*
+  *The reason is now narrower than "nothing sets origin". Two of the four censused kinds cannot be labelled at all:
+  `workflow.py:405` (decisions from the summary review) and `workflow.py:486` (assumptions from the brief) build
+  `LedgerItem` with no `provenance=` argument, which is 26 of that session's 37 claims. And the runs did move a label
+  where the census does not look: session `024434` carries two `confirmed` **requirement** rows ("variations within
+  broker, adjuster, and manager roles", from an answer that confirmed them), and requirements are outside
+  `_CLAIM_KINDS`. So the extractor uses the field when a stakeholder explicitly confirms something, and the metric that
+  was supposed to notice is blind to exactly that kind. Three separate decisions follow, none of them taken overnight:
+  whether `claim_provenance` should count register rows (or gain a sibling key), whether the two unlabelled writers
+  should be allowed to say anything inside the three-bucket vocabulary, and whether to persist the raw triage payload —
+  without it, the arms cannot distinguish "the model omitted `origin`" from "the model chose `said`", and the fix for
+  each is different.*
 
 ## 6. Gate, live proof, record
 
@@ -343,6 +361,27 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   `too_few_requirements`, A does not), and that is inside the same-config noise band the phase-2 `b1`/`b2` pair
   measured (2 vs 3 FR). Verdict and full table: `docs/baseline/09-elicitation-and-coverage.md` §2-§4.
   **The box stays open**: one run per arm (6.2 asks ≥2), and `c2` (corpus on, `enforce_targets: true`) has never run.*
+  *Updated 2026-11-25, arms on the current tree (`428c132` and later), all against strata `iq3_s`. The plumbing leg ran
+  first and is excluded from any table: `ba-20261125-021959-b1286a` on the small config, labelled plumbing-only, which
+  drove the whole spine to `summary` (1,032.3 s accounted, review 665.0 s in 2 steps) and so proved the harness and the
+  review-ceiling fix at once. `c1` then has **three** sessions, two of them post-fix
+  (`ba-20261125-022823-b9282b`, `ba-20261125-024434-3f7517`) plus `ba-20261125-014357-5e06be` on the previous
+  revision; `c2` has two (`ba-20261125-031421-d9788d`, `ba-20261125-032939-eb1cc6`) and `c3` has one
+  (`ba-20261125-032326-8bc8fd`). Censuses: `docs/baseline/10-arms-live.json` (c1), `10-arms-c2.json`, `10-arms-c3.json`,
+  all produced by `scripts/arm_census.py` from the live stores. None of the six reached `Phase.DONE`, so none has a
+  `metadata.json` and `scripts/elicitation_measure.py` returns `{"error": "no metadata.json"}` on every one — the
+  owned-register comparison this task asks for (`c3` against `c1`) therefore **cannot be made yet**, and no `metrics["corpus"]`
+  line was printed for these legs; the boxes stay open on that point rather than being read off the offline spine.*
+  *Two things the six legs do settle.* (1) **`enforce_targets: true` moves the cost into the interview.** Both `c2`
+  legs spent their entire budget inside `interview` — 293.6 s and 145.7 s of accounted step time, 13 and 8 questions,
+  still `waiting_user` after 45 wall minutes — while the `c1` legs with the same question budget got to review. The
+  floors turn each shortfall into a gap question and the budget is 40 questions, so an enforced run on this lane spends
+  its hour asking about coverage instead of finishing. (2) **The harness leaks its driver.** `scripts/e2e_lmstudio.py`
+  is a child of the chain shell: killing the chain leaves the driver and its server running, holding the arm's SQLite
+  open, so a later leg's `rm -rf` fails with *Device or resource busy* and — twice — two legs wrote one arm directory
+  at once. Those sessions are still attributable by `created_at`, but the two affected `c2` legs and the affected `c3`
+  leg are marked contaminated and are not counted as clean repeats. `scratch_e2e/chain6f.sh` now sweeps surviving
+  drivers before every leg, which is the first chain this night that enforces one driver at a time.*
 - [x] 6.3 Write `docs/baseline/09-elicitation-and-coverage.md` + `.json`: the four-arm table, the exclusive-term
   citation rate, the falsification result, and an explicit verdict on whether the claim held. A negative result is
   written as a negative result.
