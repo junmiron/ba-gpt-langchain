@@ -21,6 +21,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from ba_agent.config import load_config
@@ -121,12 +123,42 @@ def build(out_path: Path, corpus_dir: Path) -> int:
             continue
         sources.append({"kind": "web", "source_url": url, "status": "unavailable", "reason": reason})
 
+    # A checklist is the stick the coverage floors measure with, not content to retrieve. It is listed so its absence
+    # is visible to the corpus gate, and kept out of `sources`, which is the list the indexer walks: indexing it would
+    # move the 21 sources / 594 chunks every retrieval number in docs/baseline/ is measured against.
+    checklists: list[dict] = []
+    for path in sorted(corpus_dir.glob("*.yaml")):
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        categories = data.get("categories") if isinstance(data, dict) else None
+        if not isinstance(categories, list) or not categories:
+            problems.append(f"{path.name}: a corpus YAML must carry a non-empty `categories:` list")
+            continue
+        count = int(data.get("count") or len(categories))
+        if count != len(categories):
+            problems.append(f"{path.name}: count={count} disagrees with {len(categories)} listed categories")
+        checklists.append(
+            {
+                "kind": "checklist",
+                # Forward slashes on purpose: the document paths above keep the shape this Windows build wrote, and a
+                # mixed manifest is only confusing if something has to read it on another OS. This one does — the
+                # corpus gate resolves it through `AppConfig.root` on whatever machine runs the interview.
+                "path": path.relative_to(ROOT).as_posix(),
+                "bytes": path.stat().st_size,
+                "sha256": _sha256(path),
+                "count": count,
+                "generated": str(data.get("generated") or ""),
+            }
+        )
+    if not checklists:
+        problems.append("no category checklist under corpus/: regenerate with `python scripts/nfr_categories.py`")
+
     manifest = {
         "generated_by": "scripts/corpus_manifest.py",
         "chunk_size": chunk_size,
         "chunk_overlap": overlap,
         "links_listed": len(listed),
         "sources": sources,
+        "checklists": checklists,
         "totals": {
             "documents": len([s for s in sources if s.get("status") != "unavailable"]),
             "unavailable_links": len([s for s in sources if s.get("status") == "unavailable"]),
@@ -164,10 +196,26 @@ def check(out_path: Path, corpus_dir: Path) -> int:
             problems.append(f"drift: {source['path']} sha256 {digest[:12]} != manifest {source['sha256'][:12]}")
         if source.get("chunks", 0) == 1 and source.get("text_chars", 0) > 3 * manifest.get("chunk_size", 900):
             problems.append(f"truncation: {source['path']} is {source['text_chars']} chars in one chunk")
+    checklists = list(manifest.get("checklists", []))
+    if not checklists:
+        problems.append("the manifest lists no category checklist, so the coverage floors have nothing to measure with")
+    for entry in checklists:
+        path = ROOT / str(entry.get("path", ""))
+        if not path.is_file():
+            problems.append(
+                f"category checklist is gone: {entry.get('path')} — regenerate with `python scripts/nfr_categories.py`"
+            )
+            continue
+        digest = _sha256(path)
+        if digest != entry.get("sha256"):
+            problems.append(
+                f"drift: {entry['path']} sha256 {digest[:12]} != manifest {str(entry.get('sha256'))[:12]}"
+                " — a checklist that was hand-edited is not the checklist the floors were sized against"
+            )
     for problem in problems:
         print(f"PROBLEM {problem}", file=sys.stderr)
     print(
-        f"checked {len(manifest.get('sources', []))} source(s), "
+        f"checked {len(manifest.get('sources', []))} source(s), {len(checklists)} checklist(s), "
         f"{manifest.get('totals', {}).get('chunks', 0)} chunk(s): {len(problems)} problem(s)"
     )
     return 1 if problems else 0

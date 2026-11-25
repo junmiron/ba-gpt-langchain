@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Sequence
+
 from ..context import coverage_table, known_facts_lines
 from ..events import Emitter, EventType, null_emitter
 from ..prompts import render
-from ..schemas import PlanResult, ProbeDecision, QuestionDraft, SessionState, SubjectSpec
+from ..schemas import PlanResult, ProbeDecision, QuestionDraft, SessionState, SubjectSpec, question_is_duplicate
 from ..services import Services, session_model
+from ..spec import nfr_category_census
 
 #: Kept from v1's ``interviewer_agent`` prompt — the 8-subject agenda was its best idea. If the model cannot
 #: produce a plan (small quantised model, offline, schema failure) we still run a competent interview.
@@ -120,6 +124,97 @@ def previous_questions(state: SessionState, limit: int = QUESTION_WINDOW) -> lis
 
     budget = max(0, limit - len(open_ones))
     return (open_ones + answered[-budget:])[:limit]
+
+
+#: One gap round asks `interview.max_gap_questions_per_round`; proposing much more is noise for the analyst and
+#: burns retrieval tokens on questions the round cannot spend.
+GAP_CANDIDATE_LIMIT = 6
+_QUESTION_STARTERS = (
+    "what",
+    "how",
+    "who",
+    "which",
+    "when",
+    "where",
+    "why",
+    "can",
+    "could",
+    "do",
+    "does",
+    "is",
+    "are",
+    "have",
+    "has",
+    "should",
+    "would",
+    "tell",
+    "list",
+    "describe",
+    "name",
+)
+
+
+def category_question(category: str) -> str:
+    """The question a quality-attribute category with no requirement behind it deserves.
+
+    Phrased for a stakeholder, not for the writer: the ask is the requirement *and* the evidence, because a coverage
+    floor met by an unmeasurable NFR is the failure `docs/baseline/09` §2 measured.
+    """
+    return (
+        f"What has to hold for {category} in this system, who decides when it is good enough, "
+        f"and how would we know we are meeting it?"
+    )
+
+
+def corpus_question_lines(text: str, *, limit: int = 8) -> list[str]:
+    """Question-shaped lines from retrieved corpus text.
+
+    The pinned corpus is largely question lists ("11 Effective Questions…", "Business Analyst questions for functional
+    requirements interviews"), so its own wording is available for the gap round instead of the analyst inventing a
+    generic ask. One line, no markdown bullets, no fragments under 15 characters.
+    """
+    out: list[str] = []
+    for match in re.findall(r"[^\n?]{15,240}\?", text or ""):
+        line = " ".join(match.split()).lstrip("-*0123456789.) \t")
+        if line.lower().split(" ", 1)[0].rstrip(":") in _QUESTION_STARTERS:
+            out.append(line)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def gap_candidate_questions(
+    state: SessionState,
+    *,
+    checklist: Sequence[str] | None = None,
+    corpus_lines: Sequence[str] = (),
+    limit: int = GAP_CANDIDATE_LIMIT,
+) -> list[str]:
+    """Candidate gap-round questions: the checklist's untouched categories and the corpus's own questions, minus
+    everything the interview already asked (task 4.5).
+
+    Two failure modes this covers, both measured: without the checklist the analyst re-asks the subjects it already
+    likes (the phase-3 pair asked about scope five times and never asked about availability once), and without the
+    corpus it re-words its own generic ask each round. `previous_questions` is the same anti-repetition list the
+    interview prompt uses, and the duplicate test is `question_is_duplicate` — the guard that caught a real model
+    re-asking Q1 as Q2 in spite of being told not to.
+    """
+    asked = [text for text in previous_questions(state, limit=max(1, len(state.questions))) if text.strip()]
+    touched, untouched = nfr_category_census(state, checklist=checklist)
+    #: The names the duplicate guard is allowed to treat as different asks (see `question_is_duplicate`).
+    universe = touched + untouched
+    candidates = [category_question(category) for category in untouched] + [
+        line.strip() for line in corpus_lines if line.strip()
+    ]
+
+    out: list[str] = []
+    for text in candidates:
+        if any(question_is_duplicate(text, prior, asked, distinct_subjects=universe) for prior in asked + out):
+            continue
+        out.append(text)
+        if len(out) >= limit:
+            break
+    return out
 
 
 async def next_question(

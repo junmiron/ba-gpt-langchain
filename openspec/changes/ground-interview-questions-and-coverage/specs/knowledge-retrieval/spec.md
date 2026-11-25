@@ -40,3 +40,10 @@ sources contain.
 
 - **WHEN** the checklist names fewer categories than the corpus sources define
 - **THEN** the generator refuses to write it and reports the count it found
+
+#### Scenario: The promised checklist is not on disk
+
+- **WHEN** the corpus manifest lists a checklist whose file has been renamed, deleted or hand-edited
+- **THEN** the corpus precondition refuses to plan the interview rather than measuring coverage against a stand-in
+- **AND** the reason names the missing file and the command that regenerates it
+- **AND** the corpus manifest checker exits non-zero over the same condition

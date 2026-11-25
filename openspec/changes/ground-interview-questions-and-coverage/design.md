@@ -83,6 +83,23 @@ gains a `checklists` key that `KnowledgeService.corpus_block_reason()` (phase 2)
 **not** an indexed document, so the 21 sources / 594 chunks measured in `docs/baseline/07-corpus-indexed-measurement.md`
 stay the retrieval baseline (21 sources, 594 chunks, all 21 indexed).
 
+> Implemented (2026-11-25, tasks 4.3-4.4). The design's estimate of the stick was wrong and low: the catalogue prints
+> **19** numbered categories, and the list ends in Legal & Regulatory (p30), not Data Management (15th). Measured by
+> `scripts/nfr_categories.py --print`; recorded in `tasks.md` 4.3. `min_nfr_categories: 8` therefore means "8 of 19",
+> not "8 of 11" — a floor the plan never sized against a known denominator. The checklist lives in the manifest's
+> `checklists` key and in `knowledge.nfr_checklist`, is hash-checked by `corpus_manifest.py check`, and the gate now
+> halts a run whose manifest promises a checklist the disk does not hold.
+
+> Implemented (2026-11-25, task 4.5). The gap round's candidate pool exposed a flaw in machinery phase 1 built for a
+> different problem. `question_is_duplicate` compares **wording**, and a checklist-derived question differs from its
+> siblings by exactly one noun: ten untouched categories produced **one** candidate, because "What has to hold for
+> Availability in this system…" and "What has to hold for Backup in this system…" are ~93 % identical characters. The
+> guard is right about a model re-wording a free-form question and wrong about template-shaped ones, so
+> `question_is_duplicate` gained a `distinct_subjects=` exemption — two texts that each name one checklist entry and
+> name *different* entries are not the same ask — and both the candidate pool and `workflow._already_asked` pass the
+> generated checklist in. The live-run Q1/Q2 re-wording pair from the guard's own docstring stays caught; that
+> assertion is in the new test file because the risk of this change is silently weakening the anti-repetition guard.
+
 **7. The citation metric was built, falsified three times, and is demoted to a diagnostic.**
 Phase 2's token-overlap rule scored 88.9 % for a run that never queried an index
 (`docs/baseline/08-transplant-b-live-corpus-runs.md` §5), so it was replaced by corpus-exclusive vocabulary:

@@ -12,7 +12,10 @@ fires at 5, so the run looked fine (`docs/baseline/09` §2). These tests pin the
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+import yaml
 
 from ba_agent.config import AppConfig, CoverageConfig
 from ba_agent.models import StructuredResult
@@ -38,7 +41,12 @@ from conftest import FakeGateway
 
 BRIEF = "We need a portal for insurance brokers to submit and track claims. Today everything is email."
 
-#: The reference catalogue's numbered categories (task 4.3 will generate this file from the pinned corpus).
+REPO = Path(__file__).resolve().parents[1]
+#: The checklist task 4.3 generated from the pinned NFR family — 19 numbered categories, read here so a test cannot
+#: quietly disagree with the file the product measures with.
+CHECKLIST_PATH = REPO / "corpus" / "nfr_categories.yaml"
+
+#: A stand-in universe, deliberately shorter than the generated one, so the counting rule is testable on its own.
 CHECKLIST = [
     "Security",
     "Availability",
@@ -153,9 +161,45 @@ def test_the_category_shortfall_names_the_categories_it_measured(services):
     findings = {f.code: f for f in lint_spec(state, coverage=CoverageConfig(), nfr_categories=CHECKLIST)}
     assert "nfr_category_shortfall" in findings
     message = findings["nfr_category_shortfall"].message
-    assert "the pinned NFR catalogue's categories" in message
+    assert f"the pinned NFR catalogue's {len(CHECKLIST)} categories" in message, message
     for category in untouched[:3]:
         assert category in message, (category, message)
+
+
+def test_the_engine_measures_against_the_generated_checklist(services, tmp_path):
+    """Task 4.4 wiring: the stick is the catalogue's 19 categories, and a missing file falls back out loud.
+
+    The stand-in universe is smaller than the catalogue, so a run that never loads the file can still pass
+    `min_nfr_categories: 8` — which is how a missing measuring stick would hide rather than fail.
+    """
+    engine = WorkflowEngine(services)
+    engine.config = AppConfig(root=REPO)
+    engine._nfr_categories = None
+    titles = engine._coverage_kwargs()["nfr_categories"]
+    assert titles is not None and len(titles) == 19, titles
+    assert "Legal & Regulatory" in titles and "Data Management" in titles
+
+    engine.config = AppConfig(root=tmp_path)  # a root with no corpus/nfr_categories.yaml
+    engine._nfr_categories = None
+    assert engine._coverage_kwargs()["nfr_categories"] is None
+
+
+def test_the_untouched_list_is_capped_at_eight_categories(services):
+    """19 categories, 8 named: this sentence also lands in the gap prompt, and the list was outrunning the ask."""
+    engine = WorkflowEngine(services)
+    engine.config = AppConfig(root=REPO)
+    engine._nfr_categories = None
+    checklist = engine._coverage_kwargs()["nfr_categories"]
+    state = _state(services, functional=30, non_functional=12, reporting=5, topics="the portal must stay available")
+    _, untouched = nfr_category_census(state, checklist=checklist)
+    assert len(untouched) > 8, untouched
+    findings = {f.code: f for f in lint_spec(state, coverage=CoverageConfig(), nfr_categories=checklist)}
+    message = findings["nfr_category_shortfall"].message
+    listed = message.split("Untouched: ", 1)[1].split(" — judged", 1)[0]
+    names = [part.strip() for part in listed.split(" (+", 1)[0].split(", ")]
+    assert names == untouched[:8], listed
+    assert f"(+{len(untouched) - 8} more)" in message, message
+    assert len(yaml.safe_load(CHECKLIST_PATH.read_text(encoding="utf-8"))["categories"]) == 19
 
 
 def test_without_a_checklist_the_finding_says_it_used_the_stand_in(services):

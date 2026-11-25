@@ -271,7 +271,9 @@ QUESTION_DUPLICATE_SUBSET_CONTAINMENT = 0.70
 QUESTION_DUPLICATE_SUBSET_NOVELTY = 0.30
 
 
-def question_is_duplicate(a: str, b: str, corpus: Iterable[str] | None = None) -> bool:
+def question_is_duplicate(
+    a: str, b: str, corpus: Iterable[str] | None = None, *, distinct_subjects: Iterable[str] | None = None
+) -> bool:
     """True when two questions ask the same thing in different words.
 
     Three signals, all cheap and deterministic:
@@ -291,9 +293,23 @@ def question_is_duplicate(a: str, b: str, corpus: Iterable[str] | None = None) -
     `corpus` is the list of questions already in the session. Without it the weighting collapses
     to raw word counts and the thresholds tighten, so the guard errs toward letting a question
     through rather than suppressing it.
+
+    `distinct_subjects` is the checklist-shaped-question exemption. A generated coverage question differs from its
+    siblings by exactly one noun, and that noun is the entire ask: measured, a batch of ten category questions over
+    ten untouched categories kept **one**, because "What has to hold for Availability in this system…" and "What has
+    to hold for Backup in this system…" share ~93 % of their characters. When each text names one entry of
+    `distinct_subjects` and they name *different* entries, they are not the same question however the word overlap
+    reads. Naming the same entry, or neither, leaves the original signals in charge.
     """
     if not (a or "").strip() or not (b or "").strip():
         return False
+
+    if distinct_subjects:
+        subjects = [str(subject) for subject in distinct_subjects if str(subject).strip()]
+        left_named = {s for s in subjects if re.search(rf"\b{re.escape(s)}\b", a, re.I)}
+        right_named = {s for s in subjects if re.search(rf"\b{re.escape(s)}\b", b, re.I)}
+        if left_named and right_named and left_named.isdisjoint(right_named):
+            return False
 
     left, right = a.lower().strip(), b.lower().strip()
     ratio = SequenceMatcher(None, left, right, autojunk=False).ratio()

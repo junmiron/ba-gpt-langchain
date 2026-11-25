@@ -186,18 +186,57 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   re-assembling both retained phase-3 bundles (`scratch_e2e/live_state_on3`, `_off3`) through `spec_stats` prints the
   keys with `open_gaps_total: 0` — correct for those runs, which predate the rule (all 8 subjects read `done`).
   A non-zero count on a live bundle needs the next arm pair, not this one.
-- [ ] 4.3 `scripts/nfr_categories.py` extracts the numbered reference categories from the pinned corpus PDF text and
+- [x] 4.3 `scripts/nfr_categories.py` extracts the numbered reference categories from the pinned corpus PDF text and
   writes `corpus/nfr_categories.yaml`, refusing to write when it finds fewer categories than the sources contain.
   *Verify: run it, print the category names and count — the design's claim is at least 11 categories ending in Data
   Management; if the count is lower, stop and report the sources rather than hand-writing the file.*
-- [ ] 4.4 `corpus/manifest.json` gains a `checklists` key naming that file; `KnowledgeService.corpus_block_reason()`
+  → **Measured 19, not 11**: Availability, Backup, Disaster Recovery, Supportability, Reliability, Maintainability,
+  Integration, Interoperability, Compatibility, Portability, Performance, Capacity, Scalability, Elasticity, Data
+  Management, Data Integrity, Security, Usability, Legal & Regulatory — the list ends in Legal & Regulatory (p30 of
+  `NFRs - Catalogue.doc.pdf`), not Data Management (15th). `NFRs Checklist.doc.pdf` agrees at 19; the RFP catalogue
+  prints 15 because it merges Performance and Capacity into "Performance & Capacity", which is recorded as an alias
+  and **not counted**, because unioning the documents would inflate the denominator every floor is measured against.
+  The refusal guard is not decorative: it fired twice while the heading rule was being written — once losing category
+  16 ("Data integrity", printed lower-case, so a title-case rule dropped it) and once stopping at 3 because a heading
+  wraps across two PDF lines ("3. Disaster" / "Recovery"). Both are now captured; the rule distinguishes a category
+  from a numbered sub-clause by function words, not case, because these documents number their clauses too.
+- [x] 4.4 `corpus/manifest.json` gains a `checklists` key naming that file; `KnowledgeService.corpus_block_reason()`
   (`knowledge.py:779`) reports a missing checklist. The checklist is not indexed as a document.
   *Verify: the pinned-corpus tests still report 21 documents / 594 chunks, and a tamper test (checklist renamed) makes
   the precondition refuse.*
-- [ ] 4.5 Gap-round candidate questions come from the checklist and the corpus question sets minus
+  → `checklists: [{kind: checklist, path: corpus/nfr_categories.yaml, sha256, count: 19, generated}]`, emitted by
+  `scripts/corpus_manifest.py build` (hand-editing the manifest would lose the key on the next rebuild) and enforced by
+  its `check`: a renamed checklist is a problem, a hand-edited one is drift ("a checklist that was hand-edited is not
+  the checklist the floors were sized against"), and a manifest with no checklist at all fails. `check` on the pinned
+  corpus: **22 sources, 1 checklist, 594 chunks, 0 problems**, and the rebuild touched nothing but the new key
+  (`git diff` on `corpus/manifest.json`: 10 insertions, 0 deletions). `corpus_block_reason()` refuses when the manifest
+  lists a checklist the disk does not hold, and the repair names `scripts/nfr_categories.py`. `WorkflowEngine` now
+  measures with the 19 catalogue categories instead of the topic stand-in, and says how many it measured against; the
+  untouched list in that sentence is capped at 8 names because with 19 categories it had outrun the ask it was part of.
+  `tests/test_pinned_corpus.py` covers the 21/594 invariant, the refusal on a scratch root whose checklist is absent,
+  and the two manifest-checker refusals.
+- [x] 4.5 Gap-round candidate questions come from the checklist and the corpus question sets minus
   `previous_questions` (`roles/interview.py:102`).
   *Verify: a unit test asserts the candidates name two uncovered categories and contain no duplicate of a question
   already asked.*
+  *Done 2026-11-25.* `interview.gap_candidate_questions(state, checklist=…, corpus_lines=…, limit=…)` builds the
+  round's pool: one question per untouched checklist category (`category_question`, which asks for the requirement,
+  who signs it off and how it would be measured — a floor met by an unmeasurable NFR is `docs/baseline/09` §2's
+  failure), then the pinned corpus's own question lines (`corpus_question_lines`, which is why the corpus documents
+  being question lists matters), with anything already asked removed via `previous_questions`. `analysis.gap_analysis`
+  appends them to the deterministic gaps — the list that is both the analyst's seed set and the fallback when the
+  model returns nothing — so an untouched category reaches the stakeholder instead of staying a line in a review
+  report; the engine supplies the generated checklist through the `nfr_categories=` argument added for 4.4.
+  **The test caught a real defect, in the phase-1 anti-repetition guard.** Ten untouched categories produced **one**
+  candidate: `question_is_duplicate` compares wording, and "What has to hold for Availability in this system…" and
+  "What has to hold for Backup in this system…" share ~93 % of their characters, so nine of ten asks were suppressed
+  as repeats. Fixed with a `distinct_subjects=` exemption in `schemas.py:274`: when each text names one checklist
+  entry and they name *different* entries they are not the same ask; naming the same entry, or neither, leaves the
+  original signals in charge. `workflow._already_asked` gets the same exemption, so a model's Backup question is not
+  thrown away because an Availability question was already asked. `test_the_duplicate_guard_still_catches_a_real_rewording`
+  pins the other side: the live-run Q1/Q2 re-wording pair from the schemas docstring is still caught, as is a
+  same-category repeat. 9 tests in `tests/test_gap_candidates.py`; suite 764 passed, 1 deselected
+  (`tests/test_provider_profiles.py::test_strata_chat_and_structured_ladder`, marked `live`), 158.75s.*
 
 ## 5. Provenance becomes real
 

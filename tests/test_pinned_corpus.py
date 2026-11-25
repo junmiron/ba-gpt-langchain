@@ -325,3 +325,95 @@ def test_closing_the_store_twice_is_not_an_error(tmp_path: Path) -> None:
     store.close()
     store.close()
     assert not store.is_open
+
+
+# --- The category checklist is measured with, never retrieved (task 4.4) -------------------------------------
+
+
+def _script(name: str):
+    """Import one of the repo's scripts the way `test_units.py` does, so the gate is tested at its real entry point."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(name, REPO / "scripts" / f"{name}.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_corpus_still_holds_21_sources_and_the_checklist_is_not_one_of_them(tmp_path: Path) -> None:
+    """The checklist joined the manifest and must not have joined the index.
+
+    Indexing it would add 19 chunks of category names to the retrieval surface every number in docs/baseline/07 was
+    measured against, and a checklist that can be retrieved is a checklist the writer can paraphrase into coverage.
+    """
+    knowledge = _corpus_knowledge(tmp_path)
+    report = asyncio.run(knowledge.ensure_pinned_corpus())
+    assert report["ok"] and report["indexed"] == 21 and report["chunks"] == 594, report
+    assert report["checklists"] == 1 and report["missing_checklists"] == [], report
+    uris = {str(uri).replace("\\", "/") for uri in _corpus_docs(knowledge)}
+    assert not any(uri.endswith("nfr_categories.yaml") for uri in uris), uris
+    assert asyncio.run(knowledge.corpus_block_reason()) is None
+
+
+def test_a_renamed_checklist_makes_the_precondition_refuse(tmp_path: Path) -> None:
+    """The gate promises the stick the coverage floors count with; without it every floor reads as met."""
+    from ba_agent.knowledge import chunk_text
+
+    root = tmp_path / "root"
+    corpus = root / "corpus"
+    corpus.mkdir(parents=True)
+    body = ("Availability of the platform is reviewed every quarter against a stated target. " * 90).strip()
+    (corpus / "one.md").write_text(body, encoding="utf-8")
+    (corpus / "manifest.json").write_text(
+        json.dumps(
+            {
+                "generated_by": "test",
+                "chunk_size": 900,
+                "chunk_overlap": 140,
+                "links_listed": 0,
+                "sources": [
+                    {
+                        "kind": "text",
+                        "path": "corpus/one.md",
+                        "title": "one",
+                        "sha256": "0" * 64,
+                        "text_chars": len(body),
+                        "chunks": len(chunk_text(body, 900, 140)),
+                    }
+                ],
+                "checklists": [
+                    {"kind": "checklist", "path": "corpus/nfr_categories.yaml", "sha256": "0" * 64, "count": 19}
+                ],
+                "totals": {"documents": 1, "chunks": len(chunk_text(body, 900, 140))},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    knowledge = _corpus_knowledge(tmp_path, root=root)
+    knowledge.config.knowledge.chunk_size = 900
+    knowledge.config.knowledge.chunk_overlap = 140
+    report = asyncio.run(knowledge.ensure_pinned_corpus())
+    assert report["ok"], report
+    assert report["missing_checklists"] == ["corpus/nfr_categories.yaml"], report
+
+    reason = asyncio.run(knowledge.corpus_block_reason())
+    assert reason is not None and "corpus/nfr_categories.yaml" in reason, reason
+    assert "scripts/nfr_categories.py" in reason, reason
+
+
+def test_the_manifest_checker_refuses_a_checklist_that_is_not_on_disk(tmp_path: Path) -> None:
+    module = _script("corpus_manifest")
+    manifest = _manifest()
+
+    moved = dict(manifest)
+    moved["checklists"] = [dict(manifest["checklists"][0], path="corpus/nfr_categories-renamed.yaml")]
+    scratch = tmp_path / "manifest.json"
+    scratch.write_text(json.dumps(moved), encoding="utf-8")
+    assert module.check(scratch, REPO / "corpus") == 1, "a renamed checklist must be reported as gone"
+
+    stripped = dict(manifest)
+    stripped.pop("checklists")
+    scratch.write_text(json.dumps(stripped), encoding="utf-8")
+    assert module.check(scratch, REPO / "corpus") == 1, "a manifest with no checklist has nothing to measure with"

@@ -22,6 +22,8 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
+import yaml
+
 from .context import known_facts_lines, render_summary_markdown
 from .events import Emitter, EventType, null_emitter
 from .export import write_deliverables
@@ -94,6 +96,8 @@ class WorkflowEngine:
     def __init__(self, services: Services) -> None:
         self.services = services
         self.config = services.config
+        #: The generated category checklist, parsed on first use (see `_coverage_kwargs`).
+        self._nfr_categories: list[str] | None = None
 
     # ------------------------------------------------------------------ public API
 
@@ -673,11 +677,21 @@ class WorkflowEngine:
     def _coverage_kwargs(self) -> dict[str, Any]:
         """The coverage floors for the linter and the gap detector, from one place so they cannot drift.
 
-        `nfr_categories` is None until task 4.3 writes `corpus/nfr_categories.yaml`; the category count then uses the
-        `NFR_TOPICS` stand-in, and the finding names which universe it measured rather than pretending it is the
-        catalogue.
+        `nfr_categories` comes from `knowledge.nfr_checklist` — the generated checklist, read once per engine because
+        every lint round asks. When the file is absent the census falls back to the `NFR_TOPICS` stand-in and says
+        which universe it counted, so a missing stick is visible in the finding instead of reading as full coverage.
         """
-        return {"coverage": self.config.coverage, "nfr_categories": None}
+        if self._nfr_categories is None:
+            path = self.config.root / self.config.knowledge.nfr_checklist
+            if path.is_file():
+                try:
+                    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+                except yaml.YAMLError:
+                    data = {}
+                entries = data.get("categories") if isinstance(data, dict) else None
+                titles = [str(e["title"]) for e in entries or [] if isinstance(e, dict) and e.get("title")]
+                self._nfr_categories = titles or None
+        return {"coverage": self.config.coverage, "nfr_categories": self._nfr_categories}
 
     async def _step_clarify(self, state: SessionState, emit: Emitter) -> None:
         cfg = self.config.interview
@@ -736,7 +750,13 @@ class WorkflowEngine:
             state.phase = Phase.SUMMARY
             return
 
-        gaps = await analysis.gap_analysis(self.services, state, code_gaps, emit=emit)
+        gaps = await analysis.gap_analysis(
+            self.services,
+            state,
+            code_gaps,
+            nfr_categories=self._coverage_kwargs()["nfr_categories"],
+            emit=emit,
+        )
         fresh = [gap for gap in gaps if self._already_asked(state, gap.question) is None]
 
         state.gap_round += 1
@@ -1182,8 +1202,9 @@ class WorkflowEngine:
         vocabulary that recurs in every question of the session.
         """
         prior = [existing.text for existing in state.questions]
+        subjects = self._coverage_kwargs()["nfr_categories"] or ()
         for existing in state.questions:
-            if question_is_duplicate(text, existing.text, prior):
+            if question_is_duplicate(text, existing.text, prior, distinct_subjects=subjects):
                 return existing
         return None
 

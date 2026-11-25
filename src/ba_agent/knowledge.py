@@ -691,6 +691,12 @@ class KnowledgeService:
 
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         digest = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        # A checklist is measured with, not retrieved: it sits in the manifest under `checklists` so its absence is
+        # visible to this gate, and outside `sources` so the indexer never turns the stick into 19 more chunks.
+        checklists = [entry for entry in manifest.get("checklists", []) if entry.get("path")]
+        missing_checklists = [
+            str(entry["path"]) for entry in checklists if not (self.config.root / str(entry["path"])).is_file()
+        ]
         # The digest identifies the *text*; the chunking settings identify how that text was cut. Idempotency
         # keyed on the digest alone would keep a stale index after `chunk_size` changed — the manifest digest
         # would match, the promised chunk count would still be satisfied by the old, differently-sized chunks,
@@ -723,6 +729,8 @@ class KnowledgeService:
                 "manifest_chunk_size": manifest.get("chunk_size"),
                 "chunking_signature": signature,
                 "recorded_unavailable": len(recorded),
+                "checklists": len(checklists),
+                "missing_checklists": missing_checklists,
                 "reason": "manifest digest unchanged and already indexed",
             }
             return self._corpus_report
@@ -768,6 +776,8 @@ class KnowledgeService:
             "manifest_chunk_size": manifest.get("chunk_size"),
             "chunking_signature": signature,
             "recorded_unavailable": len(recorded),
+            "checklists": len(checklists),
+            "missing_checklists": missing_checklists,
             "failed": [outcome for outcome in outcomes if not outcome["ok"]],
             "manifest": str(manifest_path),
         }
@@ -795,6 +805,10 @@ class KnowledgeService:
         A chunk count that disagrees with the manifest promise also blocks, but only when the manifest was
         authored at the configured ``chunk_size``: the same condition that turns the audit's FINDING into a NOTE,
         because a promise made at a different chunk size is not comparable with this index.
+
+        A checklist the manifest lists and the disk does not hold blocks too (task 4.4). The checklist is not corpus
+        content — it is the stick the coverage floors count categories against, and with the stick missing the census
+        falls back to the topic stand-in and every floor reads as met.
         """
         # The gate runs whether or not the rule is enforced: `require_corpus: false` turns the halt off, it does
         # not make the corpus optional content, and the metrics a bundle carries should still say what was indexed.
@@ -804,11 +818,16 @@ class KnowledgeService:
         promised = int(report.get("promised_chunks") or 0)
         written = int(report.get("chunks") or 0)
         comparable = report.get("manifest_chunk_size") == self.config.knowledge.chunk_size
-        if report.get("ok") and not (comparable and promised and written != promised):
+        missing_checklists = [str(item) for item in report.get("missing_checklists") or []]
+        if report.get("ok") and not missing_checklists and not (comparable and promised and written != promised):
             return None
 
         parts = ["the pinned corpus is not in the knowledge index, so the interview would plan against nothing"]
         parts.append(f"indexed corpus sources: {report.get('indexed', 0)}")
+        if missing_checklists:
+            parts.append(
+                f"the manifest lists a category checklist that is not on disk: {', '.join(missing_checklists)}"
+            )
         if report.get("reason"):
             parts.append(f"reason: {report['reason']}")
         failed = report.get("failed") or []
@@ -819,7 +838,8 @@ class KnowledgeService:
             parts.append(f"index holds {written} corpus chunks against the manifest's promised {promised}")
         parts.append(
             "repair: run `ba-agent index`, which re-indexes the corpus from corpus/manifest.json (rebuild that "
-            "manifest with `python scripts/corpus_manifest.py build` after changing corpus/); to run without the "
+            "manifest with `python scripts/corpus_manifest.py build` after changing corpus/; regenerate a missing "
+            "category checklist with `python scripts/nfr_categories.py`); to run without the "
             "corpus on purpose, set knowledge.require_corpus: false in config.yaml"
         )
         return "; ".join(parts)

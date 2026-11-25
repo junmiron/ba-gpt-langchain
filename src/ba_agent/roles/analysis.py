@@ -28,6 +28,7 @@ from ..schemas import (
     TriageResult,
 )
 from ..services import Services, session_model
+from . import interview
 
 
 def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str, q_index: int) -> list[LedgerItem]:
@@ -352,7 +353,12 @@ def transcript_covered_subjects(subjects: Sequence[SubjectState], chunks: Sequen
 
 
 async def gap_analysis(
-    services: Services, state: SessionState, deterministic_gaps: list[str], *, emit: Emitter = null_emitter
+    services: Services,
+    state: SessionState,
+    deterministic_gaps: list[str],
+    *,
+    nfr_categories: Sequence[str] | None = None,
+    emit: Emitter = null_emitter,
 ) -> list[GapItem]:
     cfg = services.config.interview
     # WP4 (phase 3): the corpus is what tells the analyst which concerns a project of this kind has that this one
@@ -371,6 +377,17 @@ async def gap_analysis(
         kind="gaps",
         max_chars=services.config.knowledge.knowledge_block_chars_gaps,
     )
+    #: Task 4.5: the round's candidate questions come from the generated checklist and the corpus's own question sets,
+    #  minus everything already asked. They join the deterministic gaps because that list is both the analyst's seed
+    #  set and the fallback when the model returns nothing — so a category the register never touched still reaches
+    #  the stakeholder as a question instead of staying a line in a review report.
+    candidates = interview.gap_candidate_questions(
+        state,
+        checklist=nfr_categories,
+        corpus_lines=interview.corpus_question_lines(knowledge_block),
+        limit=2 * max(3, int(cfg.max_gap_questions_per_round)),
+    )
+    deterministic_gaps = deterministic_gaps + [c for c in candidates if c not in deterministic_gaps]
     system, user = render(
         "gaps",
         project_name=(state.plan.project_name if state.plan else state.title),

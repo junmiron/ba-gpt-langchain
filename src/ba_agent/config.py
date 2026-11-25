@@ -280,6 +280,10 @@ class KnowledgeConfig(BaseModel):
     #: shipped in the repo. `ensure_pinned_corpus()` indexes the sources it lists — never the directory, which
     #: would also index the manifest and the unavailable-link record.
     corpus_manifest: str = "corpus/manifest.json"
+    #: The NFR category checklist the coverage floors count against (task 4.3 generates it from the pinned NFR
+    #: family). Listed in the manifest under `checklists`, never indexed: the retrieval baseline stays 21 sources /
+    #: 594 chunks, and a checklist is a measuring stick, not content to retrieve.
+    nfr_checklist: str = "corpus/nfr_categories.yaml"
     # WP2/WP4 (phase 3): retrieval for the side that supplies facts and finds holes.
     # Sized per prompt because the answers they feed measured 139-299 characters (docs/baseline/08 §3).
     knowledge_block_chars_witness: int = 1200

@@ -269,6 +269,16 @@
       "reason": "HTTPStatusError: Client error '403 Forbidden' for url 'https://www.datacamp.com/blog/business-analyst-interview-questions-and-answers'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/"
     }
   ],
+  "checklists": [
+    {
+      "kind": "checklist",
+      "path": "corpus/nfr_categories.yaml",
+      "bytes": 4706,
+      "sha256": "b76853f991c33efe123cdde36cc24f51c832403f8bf4fe4d04e1f7da4296fb7f",
+      "count": 19,
+      "generated": "2026-11-24T23:53:34Z"
+    }
+  ],
   "totals": {
     "documents": 21,
     "unavailable_links": 1,
