@@ -249,6 +249,12 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   uncovered one. The scenario's other half fails: the delta asks the question to *cite the standard it comes from*, and
   only **2 of 37** mention a source document (`corpus/nfr_categories.yaml` sources are PDF names and pages) in text or
   rationale.
+  *And the scenario's third clause passes, measured 2026-11-25.* `scripts/duplicate_asks.py`
+  (`docs/baseline/10-duplicate-asks.txt`) runs the engine's own `schemas.question_is_duplicate` — the guard
+  `gap_candidate_questions` uses — pairwise over the emitted questions of eight sessions: **2,647 pairs, 1,214 involving a
+  gap ask, zero duplicates**, with or without the catalogue exemption, and with the guard's positive controls printed in
+  the same artefact (it flags the re-ask in its own docstring, and flags two category asks when the exemption is off). So
+  "not a duplicate of any question already asked in the session" holds on live runs; the citation half does not. §5.10.
   *Follow-up the same day — the sentence about the fallback was not yet true at engine level.*
   `test_the_clarify_round_asks_a_category_from_the_checklist_file` installs a checklist at the path
   `WorkflowEngine._coverage_kwargs` reads, drives `_step_clarify` with invented category names, and asserts one of

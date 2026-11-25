@@ -1,0 +1,17 @@
+D:\Code\Ba_gpt\Ba_langchain\.venv\Lib\site-packages\requests\__init__.py:92: RequestsDependencyWarning: Unable to find acceptable character detection dependency (chardet or charset_normalizer).
+  warnings.warn(
+controls: docstring re-ask flagged=True; two category asks flagged without exemption=True, with the catalogue exemption=False
+  c1 5e06be: 28 questions, 378 pairs, guard-with-exemption=0, guard-without-exemption=0
+  c1 b9282b: 23 questions, 253 pairs, guard-with-exemption=0, guard-without-exemption=0
+  c1 3f7517: 18 questions, 153 pairs, guard-with-exemption=0, guard-without-exemption=0
+  c2 eca9a4: 20 questions, 190 pairs, guard-with-exemption=0, guard-without-exemption=0
+  c2 8e177e: 29 questions, 406 pairs, guard-with-exemption=0, guard-without-exemption=0
+  c3 15fe4b: 28 questions, 378 pairs, guard-with-exemption=0, guard-without-exemption=0
+  c4 5a5926: 15 questions, 105 pairs, guard-with-exemption=0, guard-without-exemption=0
+  arms 5e06be: 28 questions, 378 pairs, guard-with-exemption=0, guard-without-exemption=0
+  arms b9282b: 23 questions, 253 pairs, guard-with-exemption=0, guard-without-exemption=0
+  arms 3f7517: 18 questions, 153 pairs, guard-with-exemption=0, guard-without-exemption=0
+
+TOTAL over 5 stores: 2647 question pairs, 0 flagged duplicates with the catalogue exemption, 0 without it
+  gap-involved pairs 1214, of which flagged with exemption: 0
+  candidate-pool reference ask: What has to hold for Availability in this system, who decides when it is good en...

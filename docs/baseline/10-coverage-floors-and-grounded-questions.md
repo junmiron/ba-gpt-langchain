@@ -500,6 +500,24 @@ outside gap-ask windows (agenda questions, clarify, draft). The bundle's own `me
 `c3`'s only in its three paths, so `c4` against `c6` is the corpus-on/off comparison run under an unblocked harness,
 which is the version of task 6.2's comparison that can actually reach sign-off on both sides.
 
+one session per treatment, and it does not undo §5.8 — it shows which side of the exchange the loss sits on.
+
+### 5.10 The one delta clause that passes outright: no emitted question repeats another
+
+`scripts/duplicate_asks.py` runs the engine's own duplicate guard — `schemas.question_is_duplicate`, the same function
+`interview.gap_candidate_questions` uses — pairwise over the emitted questions of every session in these stores: **2,647
+pairs, 1,214 of them involving a gap ask, zero duplicates**, with or without the catalogue exemption the guard carries.
+The probe prints its positive controls in the same file (`docs/baseline/10-duplicate-asks.txt`): the guard flags the
+re-ask quoted in its own docstring, and it flags two checklist asks that differ only by category name when the exemption
+is off and not when it is on. So the zero is a measurement, not a dead probe.
+
+This is the second half of the delta's live-check scenario: "a queued question names that category and cites the standard
+it comes from **AND** the question is not a duplicate of any question already asked in the session" (§1). The first half
+fails — of 37 emitted gap asks only 2 mention a source document at all, and of the 11 that name a category the register
+never covered, 9 name it without citing anything. The second half holds everywhere measured. Whatever this change is
+missing on live runs, repetition is not it: the anti-repetition machinery already works, and the missing property is the
+citation.
+
 ## 6. What is deliberately not claimed
 
 * The spine probe measures verdicts, not elicitation. Whether the interview asks **better** questions because of the
