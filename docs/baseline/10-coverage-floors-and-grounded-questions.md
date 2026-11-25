@@ -265,6 +265,79 @@ that the runs on this lane do not yet reach them, and §5.4 shows the budget can
 floors toward what live runs reach, or raising the question budget and subject count toward what the floors ask for,
 are both real options; both change product behaviour for the owner's project, and neither is a midnight edit.
 
+### 5.4b The 75-minute enforced leg does get past interview — and the clock goes to review
+
+_Same instrument, one longer leg: `docs/baseline/10-arms-c2-long.json` (session `ba-20261125-034809-8e177e`, the only
+session `scratch_e2e/chain6f.sh` created; the second session in that store, `…034807-eca9a4`, belongs to a leftover
+driver from an earlier launcher and is excluded)._
+
+§5.4's 45-minute legs never left interview. With the cap at 75 minutes the same arm reached **review**, so "spends the
+whole budget in interview" was an artifact of the cap, not of enforcement:
+
+| accounted step seconds | interview | clarify | approval | summary | review |
+|---|---|---|---|---|---|
+| 75-min `c2` leg | 277.8 | 129.3 | 79.5 | 0.2 | **2423.3** |
+
+Review is 83 % of the accounted time; the run ended `waiting_user` in review at the deadline (driver exit 1, still no
+`Phase.DONE`). 30 questions, 218 ledger rows, 72 claims — all still `said`.
+
+What enforcement actually buys inside interview, from the same store: the warning `gap-round budget (2) exhausted — 5
+remaining gap(s) recorded as open questions` says seven coverage gaps were generated and two were asked; the other five
+were parked as ledger notes. The two that were asked show the mechanism working and mis-targeted at once —
+`Which of these quality attributes matter for this system: Backup, Disaster Recovery, Sup…` (eight catalogue categories
+in one breath) and `For the metric 'KPI-001': what is the current baseline, the target, who owns it, and how…` (a real
+per-metric ask). A single umbrella question cannot satisfy a floor that counts categories per row (§5.5), and these
+legs shared the model lane with a leftover driver from 04:48 to 05:30, so their wall-clock columns are contended even
+though the accounted seconds are not.
+
+### 5.6 What the arms' stakeholder can say is a nine-rule keyword table
+
+_Read from `scripts/e2e_lmstudio.py` and counted over the six live sessions; the gap-question half is
+`scripts/gap_question_grounding.py`, listing in `docs/baseline/10-gap-question-grounding.txt`._
+
+Every arm answer was written by the harness, not the engine: `canned_answer()` picks from `ANSWER_RULES` — nine keyword
+rules covering actors, volumes, integrations, attachments, status/workflow, security/auth, reports, notifications and
+priority/deadline — falling back to one `DEFAULT_ANSWER` deferral paragraph plus a one-line confirm. That is **eleven
+things the test stakeholder can ever say**. Measured over the six sessions: 108 answers, 42 distinct strings, 66
+repeats, 16 of them the deferral default. Two different gap questions in `…034807-eca9a4` got the identical
+actor-groups paragraph, which is why 0 register rows name backup, retention, availability or security there.
+
+This bounds what the arms can measure, in both directions:
+
+* **Not valid as an absolute:** the category floor (8 of 19) is unreachable by construction, because the scripted
+  stakeholder cannot state an availability, backup, DR, retention, scalability, legal or usability target at all —
+  the majority of the catalogue. §5.5's 0-of-8 is therefore partly a harness property, not only an engine one.
+* **Still valid as a comparison:** both arms face the same eleven replies, so corpus-on/off and enforce-on/off
+  *differences* remain comparable; and the register shapes (§5.1, §5.4b) describe the engine's behaviour, not the
+  stakeholder's.
+
+The part of task 4.5 that the arms *can* judge is the candidate pool, and it does work: of 31 emitted gap questions,
+**0** use the verbatim checklist stem (`What has to hold for …`), but **14 name a catalogue category** and **9 name a
+category the register still had not touched at the end of the run**. The checklist reaches the analyst's questions; the
+answers then cannot land, which is the §5.6 ceiling above rather than a failure of the question generator.
+
+### 5.7 Why every claim row reads `said`: two ceilings, neither about the corpus
+
+_Counted from the same stores with `scripts/arm_census.py`; kind split computed against `spec._CLAIM_KINDS`._
+
+365 claim rows across the live arms break down as constraint 78 / assumption 86 / decision 169 / risk 32. `origin` —
+the field that becomes `LedgerItem.provenance` — exists on `RequirementDraft`, `RiskDraft` and `ConstraintDraft` only,
+so of the four kinds the census counts, **only constraint and risk (110 rows, 30 %) can ever carry a non-`said` label**;
+255 rows are `said` by construction, and decisions — the most numerous kind — are not eligible at all.
+
+The eligible 110 read `said` too, and the reason is visible in the same census: `knowledge_chars = 0` on every question
+of every arm session (72 in the `c1` legs, 53 in the 75-minute `c2` leg, 7 in `c3`). That field is written by
+`workflow._simulate_stakeholder_answer` when it attaches the witness block, and in these arms the harness answered the
+questions instead — so the block never existed, and the extractor was never in a position to call anything
+`standard`. §5.3's "0 of 208" is therefore two harness artifacts stacked on a schema gap, not a measurement of what a
+corpus does to provenance.
+
+The fix is now in the tool rather than in the engine: `scripts/e2e_lmstudio.py --simulate-stakeholder` creates the
+session with `model_overrides["human"]` set — the exact condition `_human_model` tests — so the engine answers its own
+questions through the witness path and records `knowledge_chars`. Any future provenance comparison has to use it, and
+has to report `claims_by_provenance` **per kind**, because a decision-heavy run cannot move the aggregate ratio no
+matter what the corpus does.
+
 ## 6. What is deliberately not claimed
 
 * The spine probe measures verdicts, not elicitation. Whether the interview asks **better** questions because of the
@@ -281,3 +354,7 @@ are both real options; both change product behaviour for the owner's project, an
 * The engine's live store keeps no raw model reply, so on an arm there is no way to tell whether the triage model
   omitted the `origin` key or chose `"said"`. §5.2 leaves that distinction open rather than inferring it, because the
   two causes need different fixes.
+* Every absolute coverage number in this document is bounded by §5.6: the arms' stakeholder is a nine-rule keyword
+  table, so a category floor it cannot speak to is not evidence about the engine. `--simulate-stakeholder` (§5.7) has
+  been added to remove that bound, and as of this commit it has **not** been run at leg length — so the witness path
+  and the per-kind provenance split remain unmeasured, and §5.7's two ceilings are the reason, not a result.

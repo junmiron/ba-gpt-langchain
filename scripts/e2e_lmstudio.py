@@ -11,6 +11,16 @@ Works with whichever provider `config.yaml` (or `BA_PROVIDER`) selects — LM St
     python scripts/e2e_lmstudio.py --model qwen3.8-27b      # pin a specific id
     python scripts/e2e_lmstudio.py --request-changes-first  # also exercise the "Request changes" path
     python scripts/e2e_lmstudio.py --rag                    # index a document and check retrieval end-to-end
+    python scripts/e2e_lmstudio.py --simulate-stakeholder   # the engine answers its own questions (see below)
+
+``--simulate-stakeholder`` replaces this harness's scripted stakeholder with the engine's own. The default driver
+answers every question from ``ANSWER_RULES``/``DEFAULT_ANSWER`` below, which is a nine-rule keyword table: it bounds
+what any arm can ever elicit (``docs/baseline/10-*`` §5.6 measured 108 answers drawn from 42 distinct strings, and
+``knowledge_chars=0`` on every question of every arm session, so the answer-time corpus block never existed). With the
+flag the session is created with ``model_overrides["human"]`` set, which is the condition
+``workflow._human_model`` tests, so the engine routes each question through ``_simulate_stakeholder_answer`` — the
+path that retrieves the witness block and records its size on the question. Use this for anything that measures the
+answer path or claim provenance; the scripted driver is only fit for plumbing tests.
 
 Exit code 0 = run reached ``done`` and every artifact downloaded; anything else prints what failed.
 """
@@ -143,6 +153,11 @@ def main() -> int:
         action="store_true",
         help="send one 'Request changes' at the approval gate before approving",
     )
+    parser.add_argument(
+        "--simulate-stakeholder",
+        action="store_true",
+        help="let the engine answer its own questions (model_overrides['human']) instead of this driver's canned table",
+    )
     parser.add_argument("--deadline-minutes", type=float, default=45.0)
     args = parser.parse_args()
 
@@ -201,12 +216,18 @@ def main() -> int:
                 log(f"FAIL: resume -> {response.status_code} {response.text}")
                 return 1
         else:
+            # `human` in the overrides is what `workflow._human_model` looks for: set, and the engine answers its own
+            # questions through the simulated-stakeholder path (with the witness block); unset, and this driver has to
+            # answer, which is the scripted path the docstring warns about.
+            overrides = {"default": model_id}
+            if args.simulate_stakeholder:
+                overrides["human"] = model_id
             response = client.post(
                 "/api/sessions",
                 json={
                     "brief": args.brief,
                     "title": f"E2E {time.strftime('%Y-%m-%d %H:%M')}",
-                    "model_overrides": {"default": model_id},
+                    "model_overrides": overrides,
                 },
             )
             if response.status_code != 200:
@@ -230,6 +251,11 @@ def main() -> int:
 
             question = state.get("pending_question")
             if awaiting == "answer" and question and question["id"] not in answered:
+                if args.simulate_stakeholder:
+                    # The engine owns this answer now; posting here would win the race and leave the witness block
+                    # unsampled, which is the whole thing this mode exists to measure.
+                    time.sleep(2.0)
+                    continue
                 answer = canned_answer(question)
                 log(f"Q{question['id']} ({question.get('subject', '?')}): {question['text'][:100]}...")
                 response = client.post(

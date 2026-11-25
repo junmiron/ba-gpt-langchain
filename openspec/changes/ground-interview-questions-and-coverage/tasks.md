@@ -237,6 +237,13 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   pins the other side: the live-run Q1/Q2 re-wording pair from the schemas docstring is still caught, as is a
   same-category repeat. 9 tests in `tests/test_gap_candidates.py`; suite 764 passed, 1 deselected
   (`tests/test_provider_profiles.py::test_strata_chat_and_structured_ladder`, marked `live`), 158.75s.*
+  *Live check of the same claim (2026-11-25, `scripts/gap_question_grounding.py`, listing in
+  `docs/baseline/10-gap-question-grounding.txt`):* of 31 emitted gap questions across the six live arm sessions, **0**
+  carry the verbatim checklist stem, **14** name a catalogue category under the census's own matcher, and **9** name a
+  category the register still had not covered at the end of the run. The pool therefore shapes what the analyst asks
+  without the engine's wording surviving to the stakeholder — and the categories still do not become rows, because the
+  arms' scripted stakeholder cannot answer for them (§5.6 of `docs/baseline/10-*`). The unit tests are evidence that a
+  category ask is possible; on live arms it is asked, and not landed.
   *Follow-up the same day — the sentence about the fallback was not yet true at engine level.*
   `test_the_clarify_round_asks_a_category_from_the_checklist_file` installs a checklist at the path
   `WorkflowEngine._coverage_kwargs` reads, drives `_step_clarify` with invented category names, and asserts one of
@@ -406,8 +413,9 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   from the offline spine. (2) Enforcement must not be promoted: `scripts/floor_reachability.py` counts every session
   store on this machine and **0 of the 8 sessions that captured any requirements clear the floors as configured**
   (25/12/5/8), including the one session that ever reached `done` — `docs/baseline/10-coverage-floors-*` §5.5, readings
-  in `docs/baseline/10-floor-reachability.json` — and §5.4 shows an enforced leg spends its whole question budget
-  inside interview without ever reaching draft. So `coverage.enforce_targets` stays `false`, and the floors move only
+  in `docs/baseline/10-floor-reachability.json` — and §5.4/§5.4b show what enforcement costs on live legs: at a 45-minute
+  cap an enforced leg never leaves interview, and at 75 minutes it reaches review but still never reaches sign-off, with
+  review alone accounting for 2423 s of 2910 s of accounted step time. So `coverage.enforce_targets` stays `false`, and the floors move only
   with an owner decision about the question budget. 5.2 stays unticked for the reason written in it (0 of 208 censused
   claim rows carry anything but `said`), which is another reason an archive would be wrong.
   `openspec validate --all --strict` with these annotations: 5 passed / 0 failed.
