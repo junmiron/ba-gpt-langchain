@@ -67,6 +67,10 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
             acceptance=criteria,
             subject=subject_name,
             source_q=q_index,
+            #: Task 5.1: whose words these are, recorded at the moment the answer is triaged. The document's Source
+            #  cell (`_source_label`) and `claim_provenance` both read this; before now nothing wrote it, so every
+            #  row in every live run censused as `said` (docs/baseline/09 §5, tasks 5.2).
+            provenance=draft.origin,
         )
         state.ledger.append(item)
         added.append(item)
@@ -83,6 +87,7 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
             severity=risk_draft.severity,
             subject=subject_name,
             source_q=q_index,
+            provenance=risk_draft.origin,
         )
         state.ledger.append(item)
         added.append(item)
@@ -99,6 +104,7 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
             constraint_type=" ".join((constraint_draft.type or "").split()).title(),
             subject=subject_name,
             source_q=q_index,
+            provenance=constraint_draft.origin,
         )
         state.ledger.append(item)
         added.append(item)

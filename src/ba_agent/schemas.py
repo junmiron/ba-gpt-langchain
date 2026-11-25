@@ -497,12 +497,46 @@ class ProbeDecision(_Strict):
         return QuestionDraft(question=text, rationale=self.follow_up_rationale)
 
 
+#: Where a claim came from. `RequirementDraft.origin`, `RiskDraft.origin` and `ConstraintDraft.origin` (the producers)
+#: and `LedgerItem.provenance` (the record the document and `claim_provenance` read) share this type so the two
+#: cannot drift into different vocabularies.
+RequirementOrigin = Literal["said", "confirmed", "standard"]
+
+#: Why `origin` sits on three draft types and not one: `spec._CLAIM_KINDS` — the kinds the run census asks each
+#: reader to accept as fact — is constraint / assumption / decision / risk, and requirements are not in it. An
+#: `origin` field only on `RequirementDraft` would therefore have left `claims_by_provenance` exactly as it was in
+#: the two live runs that failed task 5.2: 61/61 and 90/90 rows `said`.
+ORIGIN_FIELD_DESCRIPTION = (
+    "said | confirmed | standard — 'said': the stakeholder's own words. 'confirmed': the requirement was put to them "
+    "by the interviewer's question and they agreed to it. 'standard': a convention, policy or industry standard "
+    "quoted in the interview material, not something their situation produced."
+)
+
+
+def _coerce_origin(value: object) -> RequirementOrigin:
+    """Map what a small model actually writes in this field onto the three buckets the census reads."""
+    text = " ".join(str(value or "").split()).lower()
+    if not text:
+        return "said"
+    if any(word in text for word in ("standard", "convention", "policy", "regulator", "industry", "best practice")):
+        return "standard"
+    if any(word in text for word in ("confirm", "agreed", "approved", "yes", "accepted")):
+        return "confirmed"
+    return "said"
+
+
 class RiskDraft(_Strict):
     """A risk as the reference deliverable records it: the risk, its consequence, and how bad it is."""
 
     risk: str = Field(description="The risk itself, one clause.")
     impact: str = Field(default="", description="What goes wrong operationally or financially if it happens.")
     severity: RiskSeverity = Field(default="Medium", description="High | Medium | Low.")
+    origin: RequirementOrigin = Field(default="said", description=ORIGIN_FIELD_DESCRIPTION)
+
+    @field_validator("origin", mode="before")
+    @classmethod
+    def _lenient_origin(cls, value: Any) -> RequirementOrigin:
+        return _coerce_origin(value)
 
     @field_validator("severity", mode="before")
     @classmethod
@@ -521,6 +555,12 @@ class ConstraintDraft(_Strict):
     constraint: str = Field(description="The constraint itself (budget, deadline, mandate, technology).")
     type: str = Field(default="", description="Budget | Timeline | Regulatory | Technical | Resource | Operational.")
     impact: str = Field(default="", description="What the constraint forces or forbids in v1.")
+    origin: RequirementOrigin = Field(default="said", description=ORIGIN_FIELD_DESCRIPTION)
+
+    @field_validator("origin", mode="before")
+    @classmethod
+    def _lenient_origin(cls, value: Any) -> RequirementOrigin:
+        return _coerce_origin(value)
 
 
 class TriageResult(_Strict):
@@ -563,11 +603,20 @@ class RequirementDraft(_Strict):
     category: RequirementCategory = RequirementCategory.FUNCTIONAL
     priority: Priority = Priority.SHOULD
     acceptance_criteria: list[str] = Field(default_factory=list, description="Testable acceptance statements.")
+    #: Where the requirement came from. Declared on the item schema — not inferred afterwards from string similarity
+    #: against the corpus, which would be unfalsifiable padding (design decision 3) — because triage is the moment
+    #: the answer is in front of us and the only moment that can tell whose words these are.
+    origin: RequirementOrigin = Field(default="said", description=ORIGIN_FIELD_DESCRIPTION)
 
     @field_validator("category", mode="before")
     @classmethod
     def _lenient_category(cls, value: Any) -> RequirementCategory:
         return coerce_enum(value, RequirementCategory, RequirementCategory.FUNCTIONAL)
+
+    @field_validator("origin", mode="before")
+    @classmethod
+    def _lenient_origin(cls, value: Any) -> RequirementOrigin:
+        return _coerce_origin(value)
 
     @field_validator("priority", mode="before")
     @classmethod
@@ -758,7 +807,7 @@ class LedgerItem(BaseModel):
     #: gathered today); ``confirmed`` = the agent proposed it and a stakeholder agreed; ``standard`` = industry
     #: practice the stakeholder never mentioned. The deliverable labels the last two, because an unlabelled
     #: standard reads to a sponsor as their own commitment.
-    provenance: Literal["said", "confirmed", "standard"] = "said"
+    provenance: RequirementOrigin = "said"
     created_at: str = Field(default_factory=utcnow)
 
     def absorb(self, *, title: str = "", acceptance: Sequence[str] = ()) -> None:

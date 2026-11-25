@@ -44,6 +44,15 @@ the triage item schema gains `origin: Literal["said","confirmed","standard"] = "
 censused at `spec.py:3237`, **never assigned anywhere in `src/`** — is finally written from it. Rejected: a
 post-hoc string-similarity pass matching ledger rows against corpus chunks, which would be unfalsifiable padding.
 
+> Implemented (2026-11-25, task 5.1). "`origin` field" turned out to be three. The census this exists to satisfy counts
+> `spec._CLAIM_KINDS` — constraint, assumption, decision, risk — and requirements are not among them, so the single
+> field this decision names would have written provenance onto rows the census never reads and left task 5.2 failing
+> for a reason invisible from the code. `origin` therefore sits on `RequirementDraft`, `RiskDraft` **and**
+> `ConstraintDraft`. Assumptions and decisions still arrive as bare `list[str]`, so those two claim kinds cannot carry
+> an origin at all and census as `said`; typing them is a wider change than this one, and the limit is stated in the
+> schema rather than hidden. A prompt consequence worth recording: the three claim kinds are now extracted with an
+> extra key, and `_coerce_origin` has to map the prose small models write into that key onto the three buckets.
+
 **4. Evidence for closure is the ledger delta attributable to the subject.** `workflow.py:547-590` closes a subject
 whenever no follow-up is queued. The check becomes: compare `len(state.ledger)` before and after the answer's triage,
 and require the new rows to name the question (`LedgerItem.source_q`, `schemas.py:726`, already required by the

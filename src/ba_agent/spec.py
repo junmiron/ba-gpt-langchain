@@ -311,6 +311,10 @@ def render_traceability(state: SessionState) -> str:
     for item in requirements:
         acceptance = "; ".join(item.acceptance) if item.acceptance else MISSING_ACCEPTANCE
         source = f"Q{item.source_q}" if item.source_q else "—"
+        #: Task 5.1: the row a stakeholder never said has to say so in the table the sponsor signs. The constraints
+        #  table has labelled provenance since phase 1; the requirement register — where almost every commitment
+        #  actually lives — printed `Q7` for a standard practice and for the stakeholder's own words alike.
+        source += _provenance_suffix(item)
         rows.append(
             f"| {item.id} | {_cell(item.title or item.body)} | "
             f"{item.category.value if item.category else '—'} | "
@@ -1232,13 +1236,18 @@ def _ledger_bullets(items: list[LedgerItem]) -> str:
     return "\n".join(f"- {item.body or item.title}" for item in items)
 
 
+def _provenance_suffix(item: LedgerItem) -> str:
+    """The words that say whose commitment a row is. Two tables print them, so they live in one place."""
+    if item.provenance == "standard":
+        return " — standard practice, not stakeholder-stated"
+    if item.provenance == "confirmed":
+        return " — agent-proposed, stakeholder confirmed"
+    return ""
+
+
 def _source_label(item: LedgerItem) -> str:
     base = f"Q{item.source_q}" if item.source_q else ("brief" if item.subject == "brief" else TBD)
-    if item.provenance == "standard":
-        return f"{base} — standard practice, not stakeholder-stated"
-    if item.provenance == "confirmed":
-        return f"{base} — agent-proposed, stakeholder confirmed"
-    return base
+    return f"{base}{_provenance_suffix(item)}"
 
 
 def _constraints_block(state: SessionState) -> str:
@@ -3145,10 +3154,15 @@ def lint_spec(
         touched, untouched = nfr_category_census(state, checklist=nfr_categories)
         if len(touched) < int(coverage.min_nfr_categories):
             universe = (
-                "the pinned NFR catalogue's categories" if nfr_categories else "the quality-attribute topics we track"
+                f"the pinned NFR catalogue's {len(nfr_categories)} categories"
+                if nfr_categories
+                else "the quality-attribute topics we track"
             )
+            # Capped: this sentence reaches the reader's open-issues list and the gap prompt, and with 16 untouched
+            # categories out of 19 the list was longer than the point being made. The question below keeps six.
+            shown = ", ".join(untouched[:8]) + (f" (+{len(untouched) - 8} more)" if len(untouched) > 8 else "")
             named = (
-                ", ".join(untouched)
+                shown
                 if untouched
                 else "(every listed category matched — the target counts more categories than the checklist holds)"
             )

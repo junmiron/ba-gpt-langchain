@@ -8,6 +8,14 @@ Requirement writing rules
 - `category`: functional | non_functional (performance, security, compliance, availability) | integration | data | reporting.
 - `priority`: must | should | could | wont — use `must` only when the stakeholder made it non-negotiable.
 - `acceptance_criteria`: testable statements ("... within 2 seconds for 10k records"). Leave empty if not derivable.
+Where each entry came from — set `origin` on every requirement, risk and constraint
+- `said` (the default): the stakeholder's own words.
+- `confirmed`: the interviewer's question stated the requirement and the stakeholder agreed to it. The question is
+  quoted below, so a claim that only ever appeared in it is `confirmed`, not `said`.
+- `standard`: a convention, policy or industry standard quoted in the material rather than something their situation
+  produced.
+Nothing is dropped for not being the stakeholder's own invention — the marker is what stops a standard reading to the
+sponsor as their own commitment, and an unmarked one is a commitment nobody agreed to.
 
 ---USER---
 Subject: **{{ subject.name }}**
@@ -26,9 +34,9 @@ Requirement titles already in the ledger (avoid duplicates, extend instead):
 
 Return JSON with:
 - facts: plain statements of fact the answer establishes
-- requirements: [{title, description, category, priority, acceptance_criteria}]
-- risks: [{risk, impact, severity}] — `impact` is what goes wrong if the risk materialises, `severity` is High, Medium or Low
-- constraints: [{constraint, type, impact}] — a boundary the solution must respect (money, deadline, mandate, technology,
+- requirements: [{title, description, category, priority, acceptance_criteria, origin}]
+- risks: [{risk, impact, severity, origin}] — `impact` is what goes wrong if the risk materialises, `severity` is High, Medium or Low
+- constraints: [{constraint, type, impact, origin}] — a boundary the solution must respect (money, deadline, mandate, technology,
   staff). `type` is one of Budget, Timeline, Regulatory, Technical, Resource, Operational; `impact` is what it forces or
   forbids in this release. Extract one only when the stakeholder actually set that boundary.
 - assumptions / decisions: strings

@@ -240,11 +240,29 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
 
 ## 5. Provenance becomes real
 
-- [ ] 5.1 The triage item schema gains `origin: Literal["said", "confirmed", "standard"] = "said"`, and
+- [x] 5.1 The triage item schema gains `origin: Literal["said", "confirmed", "standard"] = "said"`, and
   `LedgerItem.provenance` is written from it — the field exists at `schemas.py:731` and is read at `spec.py:1237`,
   `spec.py:1239` and `spec.py:3174` but assigned nowhere.
   *Verify: `grep -rn "provenance=" src/ba_agent/` is no longer empty, and a test shows a convention-derived row lands
   as `standard`/`confirmed` while a stakeholder's own words land as `said`.*
+  *Done 2026-11-25.* `RequirementOrigin` is now one shared type used by the producers (`RequirementDraft.origin`,
+  `RiskDraft.origin`, `ConstraintDraft.origin`) and the record (`LedgerItem.provenance`), so the vocabulary cannot
+  drift; `merge_triage` writes `provenance=draft.origin` on all three paths, and `prompts/triage.md.j2` gained a
+  "Where each entry came from" block plus the `origin` key in all three JSON shapes — a field no prompt mentions stays
+  at its default, which is exactly how 5.2 failed. **The task's premise was incomplete and the test caught it:**
+  `spec._CLAIM_KINDS` is `constraint / assumption / decision / risk` — requirements are not claims — so an `origin`
+  on `RequirementDraft` alone would have left `claims_by_provenance` reporting 0/0/0 for the kinds it actually
+  counts. Assumptions and decisions arrive as bare `list[str]`, so they structurally cannot carry an origin and stay
+  `said`; that limit is stated in the schema comment rather than papered over. `_coerce_origin` maps the prose small
+  models write ("industry standard", "user confirmed", "regulatory requirement") onto the three buckets, defaulting to
+  the conservative `said`. The label also reaches the requirement register now: `render_traceability`'s Source column
+  printed `Q7` for a standard practice and for the stakeholder's own words alike, so `_provenance_suffix` (one helper,
+  used by the constraints table and the requirement table) appends "standard practice, not stakeholder-stated" /
+  "agent-proposed, stakeholder confirmed". Verify clause kept as a test — `test_provenance_is_actually_assigned_somewhere`
+  greps `src/ba_agent/` for `provenance=`, because three phases of consumers survived with zero producers and nothing
+  in the suite noticed. 7 tests in `tests/test_claim_provenance.py`; `tests/test_units.py` and
+  `tests/test_elicitation_prompts.py` (which already asserted `row.provenance == "said"` for an undecided answer)
+  still pass.*
 - [ ] 5.2 `claim_provenance`'s census is asserted to be non-trivial on a live run (not all `"said"`).
   *Verify: reported in `docs/baseline/09-elicitation-and-coverage.json`; a run where every row is `"said"` is reported
   as a failure of this task, not as a pass.*
