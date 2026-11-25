@@ -397,3 +397,17 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   if 6.2/6.3 were run; if a task is left open deliberately, annotate it with a dated Status note as phase 2's task 1.4
   does.
   *Verify: `openspec archive` exit code, the archive slug, and `openspec validate --all --strict` afterwards.*
+  *Status (2026-11-25, deliberately left open):* **not archived, and the promote decision is taken as "do not promote".**
+  `openspec archive` was therefore not run and this change has no archive slug. Two measured reasons. (1) 6.2's
+  precondition is live runs that reach sign-off: six legs were driven on this tree (`c1` ×3, `c2` ×2, `c3` ×1) and
+  **none reached `Phase.DONE`**, so `scripts/elicitation_measure.py` has no `metadata.json` to read and the
+  `c3`-against-`c1` owned-register comparison does not exist — the corpus-on/corpus-off claim this change set out to
+  prove is still unproven on live runs, and it is recorded as unproven in `docs/baseline/10-*` §6 rather than inferred
+  from the offline spine. (2) Enforcement must not be promoted: `scripts/floor_reachability.py` counts every session
+  store on this machine and **0 of the 8 sessions that captured any requirements clear the floors as configured**
+  (25/12/5/8), including the one session that ever reached `done` — `docs/baseline/10-coverage-floors-*` §5.5, readings
+  in `docs/baseline/10-floor-reachability.json` — and §5.4 shows an enforced leg spends its whole question budget
+  inside interview without ever reaching draft. So `coverage.enforce_targets` stays `false`, and the floors move only
+  with an owner decision about the question budget. 5.2 stays unticked for the reason written in it (0 of 208 censused
+  claim rows carry anything but `said`), which is another reason an archive would be wrong.
+  `openspec validate --all --strict` with these annotations: 5 passed / 0 failed.

@@ -1,0 +1,3610 @@
+{
+  "floors": {
+    "min_functional": 25,
+    "min_non_functional": 12,
+    "min_metrics": 5,
+    "min_nfr_categories": 8,
+    "enforce_targets": false
+  },
+  "sessions": [
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261109-235652-9de2f1",
+      "phase": "approval",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 36,
+        "non_functional": 8,
+        "metrics": 0,
+        "nfr_categories": 4
+      },
+      "shortfalls": {
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          4,
+          8
+        ],
+        "non_functional": [
+          8,
+          12
+        ]
+      },
+      "document_ids": {
+        "DAT": 3,
+        "FR": 36,
+        "NFR": 8,
+        "INT": 3
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261110-172714-2494b4",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261110-173607-eb3ec0",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261110-173756-de610b",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261110-173915-f65551",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261110-174739-6989ee",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261111-193323-de5b79",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261111-212647-fda5f3",
+      "phase": "interview",
+      "status": "idle",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261111-212648-ab068a",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261111-212906-fe5548",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261111-222821-a6bf46",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261111-231155-f789e7",
+      "phase": "intake",
+      "status": "idle",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261112-001427-226585",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261112-003301-0ec5f1",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261112-004506-5a27b2",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261112-004927-8e2b97",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261112-005437-3bcbb1",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261112-010559-a6e4ba",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261112-010857-e00cf7",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261112-024756-d0b31e",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261112-031908-df2abf",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261112-032522-b8daee",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261112-041449-69b22a",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261112-044009-472bda",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-124713-5958a0",
+      "phase": "done",
+      "status": "done",
+      "counts": {
+        "functional": 7,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 3
+      },
+      "shortfalls": {
+        "functional": [
+          7,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          3,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      },
+      "document_ids": {
+        "NFR": 5,
+        "FR": 7
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-135523-05b115",
+      "phase": "interview",
+      "status": "idle",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-135537-1b29b5",
+      "phase": "interview",
+      "status": "error",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-135719-6e8053",
+      "phase": "interview",
+      "status": "error",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-135842-f598de",
+      "phase": "interview",
+      "status": "error",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-135843-108d94",
+      "phase": "interview",
+      "status": "error",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-140001-3f20f4",
+      "phase": "interview",
+      "status": "error",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-140135-068a6f",
+      "phase": "interview",
+      "status": "error",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-140140-a8a00a",
+      "phase": "interview",
+      "status": "error",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-140314-098bb8",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-140421-0b8fbe",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-140537-f1ca88",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-161435-c5047b",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-171657-3a009a",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-172930-8215a8",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-173232-72936d",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-173538-5ed3b7",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-174905-0b408e",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-175214-ec001d",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-175649-095755",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-181033-19e16a",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-181401-de864a",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-183403-f30941",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-183835-885050",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-184952-24377e",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-190532-40e40c",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-190931-56b794",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-191235-c755ea",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-193453-6e10bb",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-202141-5cd284",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-205443-d5ffc8",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-210139-bee206",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-210903-444b6e",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-211616-ed8f7f",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-212452-b22b35",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-213337-8a0f29",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-213935-3e89c0",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-214321-5a9d46",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261123-215052-2ed0fc",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-005651-9125af",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-011923-e225ab",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-022022-9f6665",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-022342-07cce0",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-031010-a2b2ad",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-032919-afae4b",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-043229-a95c26",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-045818-ae6e76",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-055243-100535",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-055655-0f61d5",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-060409-262640",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-063033-79e36d",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-070803-0af818",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-071329-c6cfc3",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-123414-de4567",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-124359-d16a61",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-124649-401683",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-124859-85482b",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-125101-978419",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-125438-3bb26e",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-125557-5bc54e",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-125944-e5a7c3",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-135810-4a6c27",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-140721-8856d6",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-141024-eba31a",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-141628-abc6e5",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-142536-7e10f9",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-145742-50edf9",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-150320-1debb2",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-151338-a25ebc",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-151724-c8fca3",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-170714-c526ed",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-181502-ea93a5",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-182416-92149c",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-183147-e06b5d",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-183816-fc60ca",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-184421-d0442d",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-191145-a6cd8a",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-191830-002ced",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-192505-a21453",
+      "phase": "interview",
+      "status": "idle",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-192551-56291c",
+      "phase": "interview",
+      "status": "idle",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-192637-1e3fc5",
+      "phase": "interview",
+      "status": "idle",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-192844-879ac5",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-193113-440441",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-193131-8a3906",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-193147-9cd509",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-193202-3dbafb",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-193218-81901e",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-193350-b2cfb8",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "state\\ba_agent.db",
+      "session": "ba-20261124-193542-1034f2",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 0,
+        "non_functional": 0,
+        "metrics": 0,
+        "nfr_categories": 0
+      },
+      "shortfalls": {
+        "functional": [
+          0,
+          25
+        ],
+        "metrics": [
+          0,
+          5
+        ],
+        "nfr_categories": [
+          0,
+          8
+        ],
+        "non_functional": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "db": "scratch_e2e\\arms\\saved_6bc\\c1_snapshot.db",
+      "session": "ba-20261125-014357-5e06be",
+      "phase": "review",
+      "status": "idle",
+      "counts": {
+        "functional": 17,
+        "non_functional": 5,
+        "metrics": 6,
+        "nfr_categories": 9
+      },
+      "shortfalls": {
+        "functional": [
+          17,
+          25
+        ],
+        "non_functional": [
+          5,
+          12
+        ]
+      },
+      "document_ids": {
+        "KPI": 6,
+        "FR": 17,
+        "NFR": 5,
+        "INT": 4,
+        "DAT": 1
+      }
+    },
+    {
+      "db": "scratch_e2e\\arms\\saved_6bc\\c1_snapshot.db",
+      "session": "ba-20261125-022823-b9282b",
+      "phase": "review",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 17,
+        "non_functional": 9,
+        "metrics": 1,
+        "nfr_categories": 2
+      },
+      "shortfalls": {
+        "functional": [
+          17,
+          25
+        ],
+        "metrics": [
+          1,
+          5
+        ],
+        "nfr_categories": [
+          2,
+          8
+        ],
+        "non_functional": [
+          9,
+          12
+        ]
+      },
+      "document_ids": {
+        "FR": 17,
+        "NFR": 9,
+        "INT": 4,
+        "DAT": 2,
+        "KPI": 1
+      }
+    },
+    {
+      "db": "scratch_e2e\\arms\\saved_6bc\\c1_snapshot.db",
+      "session": "ba-20261125-024434-3f7517",
+      "phase": "review",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 22,
+        "non_functional": 8,
+        "metrics": 2,
+        "nfr_categories": 14
+      },
+      "shortfalls": {
+        "functional": [
+          22,
+          25
+        ],
+        "metrics": [
+          2,
+          5
+        ],
+        "non_functional": [
+          8,
+          12
+        ]
+      },
+      "document_ids": {
+        "FR": 22,
+        "NFR": 8,
+        "INT": 6,
+        "KPI": 2
+      }
+    },
+    {
+      "db": "scratch_e2e\\arms\\saved_6bc\\c2_snapshot.db",
+      "session": "ba-20261125-031421-d9788d",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 14,
+        "non_functional": 7,
+        "metrics": 1,
+        "nfr_categories": 3
+      },
+      "shortfalls": {
+        "functional": [
+          14,
+          25
+        ],
+        "metrics": [
+          1,
+          5
+        ],
+        "nfr_categories": [
+          3,
+          8
+        ],
+        "non_functional": [
+          7,
+          12
+        ]
+      },
+      "document_ids": {
+        "FR": 14,
+        "NFR": 7,
+        "INT": 4,
+        "KPI": 1
+      }
+    },
+    {
+      "db": "scratch_e2e\\arms\\saved_6bc\\c2_snapshot.db",
+      "session": "ba-20261125-032939-eb1cc6",
+      "phase": "interview",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 12,
+        "non_functional": 6,
+        "metrics": 1,
+        "nfr_categories": 3
+      },
+      "shortfalls": {
+        "functional": [
+          12,
+          25
+        ],
+        "metrics": [
+          1,
+          5
+        ],
+        "nfr_categories": [
+          3,
+          8
+        ],
+        "non_functional": [
+          6,
+          12
+        ]
+      },
+      "document_ids": {
+        "FR": 12,
+        "NFR": 6,
+        "INT": 5,
+        "KPI": 1
+      }
+    },
+    {
+      "db": "scratch_e2e\\arms\\saved_6bc\\c3_snapshot.db",
+      "session": "ba-20261125-032326-8bc8fd",
+      "phase": "clarify",
+      "status": "waiting_user",
+      "counts": {
+        "functional": 15,
+        "non_functional": 2,
+        "metrics": 6,
+        "nfr_categories": 3
+      },
+      "shortfalls": {
+        "functional": [
+          15,
+          25
+        ],
+        "nfr_categories": [
+          3,
+          8
+        ],
+        "non_functional": [
+          2,
+          12
+        ]
+      },
+      "document_ids": {
+        "KPI": 6,
+        "FR": 15,
+        "NFR": 2,
+        "INT": 6,
+        "DAT": 1
+      }
+    }
+  ]
+}

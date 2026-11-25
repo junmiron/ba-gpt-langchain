@@ -222,6 +222,49 @@ wrote the same arm directory simultaneously. Their sessions remain individually 
 how the table above can be stated at all), but they are not clean repeats, and the chain that follows them
 (`scratch_e2e/chain6f.sh`) sweeps any surviving driver before every leg.
 
+### 5.5 No run this project has actually produced would pass the floors
+
+_Replayed offline over every session store on this machine by `scripts/floor_reachability.py --ids`; the per-session
+readings are committed as `docs/baseline/10-floor-reachability.json`. No model call._
+
+The question 6.4 has to answer is whether `coverage.enforce_targets` should be promoted to `true`. The answer depends
+on a number that had never been written down: how many finished sessions clear the floors as configured
+(25 functional / 12 non-functional / 5 metrics / 8 categories)? 119 sessions sit in the shipped store and the three arm
+snapshots; 111 of them captured no requirement row at all (aborted stubs, legs stopped in their first minutes), so the
+honest denominator is the 8 that captured something:
+
+| session | phase reached | FR | NFR | KPI | categories | floors missed |
+|---|---|---|---|---|---|---|
+| `ba-20261109-235652-9de2f1` | approval | 36 | 8 | 0 | 4 | NFR, metrics, categories |
+| `ba-20261123-124713-5958a0` | **done** | 7 | 0 | 0 | 3 | all four |
+| `ba-20261125-014357-5e06be` | review | 17 | 5 | 6 | 9 | FR, NFR |
+| `ba-20261125-022823-b9282b` | review | 17 | 9 | 1 | 2 | FR, metrics, categories |
+| `ba-20261125-024434-3f7517` | review | 22 | 8 | 2 | 14 | FR, metrics |
+| `ba-20261125-031421-d9788d` | interview | 14 | 7 | 1 | 3 | all four |
+| `ba-20261125-032939-eb1cc6` | interview | 12 | 6 | 1 | 3 | all four |
+| `ba-20261125-032326-8bc8fd` | clarify | 15 | 2 | 6 | 3 | FR, NFR, categories |
+
+**0 of 8 clear the floors, and the one session that ever reached `done` misses all four.** The medians across those
+runs are 17 FR / 7 NFR / 1 metrics row / 3 categories, against floors of 25 / 12 / 5 / 8.
+
+Two readings, and they pull in different directions, which is why this is a decision rather than a fix.
+
+* **The conjunction is what blocks, not any single floor.** Per-kind misses: FR 7/8, NFR 8/8, metrics 6/8, categories
+  6/8. Each floor is reachable by *some* run — `5e06be` clears metrics, `3f7517` clears categories with 14 — but no run
+  clears all four, and relaxing one floor does not admit the population because the runs fail in different places. No
+  single-knob tuning (20/10/4/6, 15/8/3/5, 12/5/2/3) let more than 2 of 8 through.
+* **The floors are not miscounting the deliverable.** `coverage_counts` counts ledger rows by category and the reader
+  sees numbered document rows, so the two could have been different populations — they are not. Distinct numbered ids
+  in the re-assembled document against ledger requirement rows: 50/50, 33/33, 33/33, 38/38. The single exception is the
+  2026-11-23 `done` session (7 ledger rows, 12 document ids), whose 5 NFR rows were minted inside the drafted section
+  without ledger rows behind them — a pre-`mint_id` artifact, so floors applied to an old session under-count what its
+  document contains, and never over-count it on a current one.
+
+So the honest verdict on enforcement is: **do not promote it**, and the reason is not that the floors are wrong — it is
+that the runs on this lane do not yet reach them, and §5.4 shows the budget cannot buy the difference. Lowering the
+floors toward what live runs reach, or raising the question budget and subject count toward what the floors ask for,
+are both real options; both change product behaviour for the owner's project, and neither is a midnight edit.
+
 ## 6. What is deliberately not claimed
 
 * The spine probe measures verdicts, not elicitation. Whether the interview asks **better** questions because of the
