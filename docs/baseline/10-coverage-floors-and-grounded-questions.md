@@ -530,8 +530,11 @@ citation.
 `corpus/manifest.arm-off.json`) with `--simulate-stakeholder` added, so it differs from the finished `c4` leg in one
 substantive setting. Session `ba-20261125-062529-637cb4` — the id is minted in UTC, so it reads 06:25:29 while
 `created_at` is `2026-11-25T06:25:29+00:00` = 07:25:29 local — ran 40 wall minutes (chain6h's cap; chain6g used 50) and
-was cut at the deadline with the phase at `draft`. 17 of its 19 answers are `simulated`; the two `human` ones are the
-round-2 review confirmations the driver still answers from its canned table.
+was cut at the deadline with the phase at `draft`. 17 of its 19 questions carry `answer_source='simulated'`. The other
+two (ids 18 and 19, `purpose='review'`, `kind='open'`) were **never answered**: `answer` is empty, `answered_at` is
+`None`, and `'human'` is only the field's default — the state "waiting for a real person", which §5.7 shows the driver
+used to reach. The engine left `review` for `draft` at 07:59:27 with both pending, so they were skipped, not scripted.
+What the driver *does* still supply on a simulated leg is the sign-off: `POST /approve` at 07:37:25 in the run log.
 
 **The `knowledge_chars` 2×2, now complete.** Override off + corpus indexed → 0 on every question (all `c1`/`c2`/`c3`
 legs, §5.7). Override **on** + corpus indexed → 1,193 chars on every one of 15 questions (`c4`, §5.9). Override **on** +
