@@ -57,9 +57,10 @@ document said so, because the census only became a lint (`nfr_category_shortfall
 rich session the census is `{'said': 37, 'confirmed': 0, 'standard': 0}` over 37 claims, and **no** register row in
 any shipped document carries a provenance suffix ("agent-proposed, stakeholder confirmed", "standard practice, not
 stakeholder-stated") — 0 counted in the 24 FR-/NFR- register rows of that session. Task 5.1 put the `origin` field on
-the requirement, risk and constraint drafts and made `triage.md.j2` ask for it on all three; whether a live model
-answer ever sets it to something other than `said` is a live-run question, and the arm rows in §5 answer it for the
-code that has the field.
+the requirement, risk and constraint drafts and made `triage.md.j2` ask for it on all three, and task 5.2 gave triage
+the fact it needs to choose (how much reference material was in front of the answer). The arm census in §5.2 answers
+the live half for now, and its answer is a floor rather than a win: 100 claims, all `said`, because the live harness
+answers its own questions outside the engine — which is why `said` is the only label that engine is entitled to give.
 
 ## 5. Live arms
 
@@ -80,6 +81,70 @@ new data: a run on the code that *can* assign provenance still assigned `said` t
 _Pending, appended as they land:_ the six measured runs (two each of `c1` corpus-on/enforce-off, `c2`
 corpus-on/enforce-on, `c3` corpus-off), each with its session id, `metrics["corpus"]`, whether the bundle exists on
 disk, questions asked, owned register rows, and `spec_stats.claims_by_provenance`.
+
+### 5.1 Where a 45-minute arm actually goes
+
+_Replayed offline from one aborted leg's own event log (`mode=ro`), because the arms' wall-time is a measurement in
+its own right._ `ba-20261125-002021-5b631d` recorded 36 `step_end` events before its deadline expired. Summing them by
+phase:
+
+| phase | wall time |
+|---|---|
+| review | 1,562.0 s |
+| interview | 45.7 s |
+| approval | 30.1 s |
+| clarify | 18.3 s |
+| summary | 0.1 s |
+
+Review was not doing review. Its own event stream repeated `question budget (4) reached` about thirty times against
+the same verdict: when the question ceiling refused a blocker, the step rolled `review_rounds` back — correct, a
+refused ask is not a round the stakeholder was asked — and returned. Nothing about the document had changed, so the
+next pass re-critiqued it to the same result and recorded the same blockers again. The loop was bounded by nothing
+except the deadline, and the same run's open-question register had grown to 236 rows, 45 of them exact duplicates,
+from a session that asked four questions.
+
+A fake-gateway reproduction (three assertions in `tests/test_review_loop_termination.py`, no network, ~8 s) shows the
+same shape with the budget cut to two questions and the round budget raised to fifty: **52 critic calls, 54 warnings,
+ten register rows with one duplicate**, against a document no answer could change. Fixed by making the ceiling a
+terminal condition — a review pass that asked nothing and recorded nothing new emits
+`question ceiling (N) spent with M unresolved blocker(s) already in the register — review is closing` and falls
+through to the internal fixes and then to shipping, so the document reaches approval with its blockers in section 10.
+The register now has one writer-side guard (`_append_open_question`) instead of four different ones; the site that was
+duplicating was the dropped-gap-question loop, which checked the asked questions and never the ledger.
+
+The same instrument over the first leg run on that fix (`ba-20261125-021959-b1286a`, one 25-minute plumbing leg on the
+small config, code `428c132`) is the before/after:
+
+| | review wall | review steps | ceiling warnings | register |
+|---|---|---|---|---|
+| before (`ba-20261125-014357-5e06be`, 45-min leg, code `da5cdbb`) | 912.2 s | 8 | `question budget … reached` ×30 | 34 rows, 100 claims all `said` |
+| after (`ba-20261125-021959-b1286a`, 25-min leg, code `428c132`) | 665.0 s | 2 | each of the five warnings exactly once | 20 rows, 35 claims |
+
+The after-leg's whole event log accounts for 1,032.3 s across seven phases — interview 182.5, review 665.0, draft 57.8,
+clarify 52.7, diagram 51.8, approval 22.6, summary 0.1 — and it reached `summary`, which the before-leg never did. Its
+review said, once each: `question budget (4) reached — 5 blocker(s) recorded as open questions instead of asked`,
+`question ceiling (4) spent with 5 unresolved blocker(s) already in the register — review is closing`,
+`review round budget (1) reached — 6 unresolved blocker(s) are listed in the deliverable`. The driver still reported
+that leg as a deadline failure: its deadline check fired before its next poll, while the bundle for that session id
+exists on disk — so a `FAIL` line from this harness is evidence about the harness's polling, and the session's own
+event log is evidence about the run.
+
+### 5.2 The witness marker, counted on a live arm
+
+_Replayed offline, same database, same session._ The `c1` arm (corpus on, 594 chunks, code at `da5cdbb` — the revision
+that carries the marker) records **28 asked questions, `knowledge_chars = 0` on every one of them, and 100 claims
+labelled `said`, 0 `confirmed`, 0 `standard`**.
+
+That zero is not the marker failing to fire. The block of retrieved reference conventions is produced by the engine's
+own simulated-human path (`_simulate_stakeholder_answer`, reached only when `role("human").model` is set), and every
+arm config leaves the human lane to a person answering over HTTP — in the live runs, the answerer sits outside the
+engine, so the engine genuinely does not know what they read. For that lane `said` is the honest label, and inventing
+`confirmed` from a string-similarity guess afterwards is exactly what design decision 3 forbids. What the census does
+prove is the negative half of §4 on new data, and it bounds where 5.2's claim can be tested at all: a **model-backed
+human lane** (`roles.human.model` pinned, `answer_source="simulated"`) is the only configuration in which a live run
+can put a convention in front of an answer. A leg of that shape (`scratch_e2e/arms/sim`) is pending, and its three
+answers are the marker count, whether any claim moved off `said`, and what the document discloses about simulated
+answers.
 
 ## 6. What is deliberately not claimed
 
