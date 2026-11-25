@@ -305,6 +305,40 @@ per-metric ask). A single umbrella question cannot satisfy a floor that counts c
 legs shared the model lane with a leftover driver from 04:48 to 05:30, so their wall-clock columns are contended even
 though the accounted seconds are not.
 
+### 5.5c The corpus-off leg reached review, and the register is the same size
+
+_Census `docs/baseline/10-arms-c3-long.json`; requirement counters from `scripts/floor_reachability.py --ids` over the
+three live arm stores. The `c3` leg ran 06:01:55 → 06:51:59 (50-minute cap) at rev `5737d7c`, corpus off per §5.4c._
+
+Task 6.2's missing comparison — a corpus-on run and a corpus-off run that both get far enough to have a register worth
+counting — finally exists, and it says nothing in the corpus's favour:
+
+| session | arm | corpus | questions | ledger rows | FR | NFR | KPI | categories |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `…014357-5e06be` | c1 | on | 28 | 224 | 17 | 5 | 6 | 9/19 |
+| `…022823-b9282b` | c1 | on | 24 | 224 | 17 | 9 | 1 | 2/19 |
+| `…024434-3f7517` | c1 | on | 20 | 165 | 22 | 8 | 2 | 14/19 |
+| `…034809-8e177e` | c2 | on, floors enforced | 30 | 218 | 20 | 11 | 1 | 8/19 |
+| `…050200-15fe4b` | c3 | **off** | 30 | 217 | 21 | 12 | 2 | 4/19 |
+
+The corpus-off leg is not distinguishable from the corpus-on legs on any counter the floors use: 217 ledger rows against
+218-224, 21 FR against 17-22, 12 NFR against 5-11, 2 KPI against 1-6. Its one apparently weak number is category spread,
+4 of 19, and the corpus-on legs spread 2, 8, 9 and 14 — so 4 sits inside the corpus-on range rather than below it. The
+first leg of this pair (`docs/baseline/09-*`, 9 owned rows each side, +1 FR with the corpus) read as noise; at 50 minutes
+with 30 questions each, the pair reads as noise again.
+
+What that does and does not support:
+
+* It does **not** support "the pinned corpus adds nothing". One leg per treatment, with the eleven-reply stakeholder of
+  §5.6 answering both, measures an effect ceiling of roughly ±3 FR and ±4 NFR rows; a real corpus effect smaller than
+  that is invisible here.
+* It does mean the corpus is **not** what has been holding the register down. The gap between this project's runs and its
+  quality goal (66 FR / 453 rows in `sample_session`) is not explained by retrieval being on or off, and §5.6 explains
+  where the ceiling actually sits.
+* Neither leg reached `Phase.DONE`, so `scripts/elicitation_measure.py` still has no `metadata.json` and task 6.2's
+  owned-register diff is still not computable as specified. The table above is the substitute, built from
+  `arm_census.py` and `floor_reachability.py --ids` instead.
+
 ### 5.6 What the arms' stakeholder can say is a nine-rule keyword table
 
 _Read from `scripts/e2e_lmstudio.py` and counted over the six live sessions; the gap-question half is
@@ -326,10 +360,18 @@ This bounds what the arms can measure, in both directions:
   *differences* remain comparable; and the register shapes (§5.1, §5.5b) describe the engine's behaviour, not the
   stakeholder's.
 
-The part of task 4.5 that the arms *can* judge is the candidate pool, and it does work: of 31 emitted gap questions,
-**0** use the verbatim checklist stem (`What has to hold for …`), but **14 name a catalogue category** and **9 name a
-category the register still had not touched at the end of the run**. The checklist reaches the analyst's questions; the
-answers then cannot land, which is the §5.6 ceiling above rather than a failure of the question generator.
+The part of task 4.5 that the arms *can* judge is the candidate pool, and it does work: of 37 emitted gap questions,
+**0** use the verbatim checklist stem (`What has to hold for …`), but **16 name a catalogue category** and **11 name a
+category the register still had not touched at the end of the run**. Those totals are one higher than the first run of
+this probe reported (31/14/9) because `_mentions` is case-sensitive and the catalogue titles are capitalised — the
+haystack now gets lowered the way `nfr_category_census` lowers ledger text, so `Backup` in a question counts as naming
+Backup.
+
+The other half of task 4.5's wording is not met. The delta says a gap question "names that category **and cites the
+standard it comes from**" (`specs/interview-elicitation/spec.md`). The catalogue's `sources` are document names and page
+numbers (`corpus/nfr_categories.yaml`: `NFRs - Catalogue.doc.pdf`, page 3), so the citing half is checkable: 2 of 37 gap
+questions mention a source document in their text or rationale, and 2 do both halves. The asking half of that scenario
+ships; the citing half does not reach the stakeholder.
 
 ### 5.7 Why every claim row reads `said`: two ceilings, neither about the corpus
 
@@ -352,6 +394,43 @@ session with `model_overrides["human"]` set — the exact condition `_human_mode
 questions through the witness path and records `knowledge_chars`. Any future provenance comparison has to use it, and
 has to report `claims_by_provenance` **per kind**, because a decision-heavy run cannot move the aggregate ratio no
 matter what the corpus does.
+
+### 5.8 What one ask buys: naming a category is worth three to four NFR rows' worth of chance
+
+_Counted by `scripts/gap_ask_yield.py`; full listing in `docs/baseline/10-gap-ask-yield.txt`. 146 asks across the six
+live sessions. Each ask owns a window that runs from its own question event to the next ask (for the last ask, to that
+session's last ledger write); rows are attributed to the window they were written in, not provenanced to the answer.
+Windows are short — median 62 s, max 1143 s — so triage follows its answer closely, but an early answer whose triage ran
+late can be credited to a later question._
+
+Bucketed by how many of the 19 catalogue categories the question text names:
+
+| bucket | asks | of which gap asks | requirement rows per ask | `NFR-…` rows per ask | asks that bought ≥1 requirement | asks that bought ≥1 NFR row |
+| --- | --- | --- | --- | --- | --- | --- |
+| names no category | 109 | 21 | 1.40 | 0.17 | 58 % | **14 %** |
+| names two or more (umbrella) | 24 | 11 | 1.54 | 0.92 | 62 % | **42 %** |
+| names exactly one category | 13 | 5 | 1.85 | 1.00 | 69 % | **62 %** |
+
+Two things follow, and both are about the shape of the question rather than its content:
+
+* An ask that names a category at all multiplies the chance that the window produces a floor-relevant row: 14 % → 42 % →
+  62 %. That is the strongest argument in this document for the generated checklist reaching the analyst, and it is a
+  measurement rather than a plausibility claim.
+* The umbrella form is the weaker half of that. An ask that names seven or eleven categories at once bought fewer NFR
+  rows (0.92 per ask, 42 % hit rate) than one that names a single category (1.00, 62 %), and it spent no extra question
+  budget doing so. With n=13 single-category asks this is directional, not decisive.
+
+Put the measured yield next to the shipped budgets and the 8-category floor becomes arithmetic, not opinion: 62 % is the
+best per-ask conversion observed, the gap-round budget is 2 rounds × 5 questions (`src/ba_agent/config.py:206-207`), and
+the 75-minute enforced leg used 6 gap asks and parked 5 gaps when the budget ran out (§5.5b). Ten asks at 62 % is about
+six categories from gap rounds — short of eight before anything is counted from the interview's own agenda asks, and the
+session had already spent 30 of its 40-question ceiling (`max_total_questions: 40`, same file) by the time review began.
+Raising floors without raising the gap budget asks the engine for rows it has no questions left to elicit.
+
+One confound has to stay named: under the nine-rule stakeholder of §5.6, an umbrella question invites an off-topic
+canned reply, so part of the umbrella penalty may be the answer rather than the question. The `c4` leg
+(`--simulate-stakeholder`, started 06:52:33) is the run that separates question form from answer quality, and §5.9 will
+carry it.
 
 ## 6. What is deliberately not claimed
 

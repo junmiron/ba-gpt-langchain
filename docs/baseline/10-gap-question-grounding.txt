@@ -1,6 +1,6 @@
 D:\Code\Ba_gpt\Ba_langchain\.venv\Lib\site-packages\requests\__init__.py:92: RequestsDependencyWarning: Unable to find acceptable character detection dependency (chardet or charset_normalizer).
   warnings.warn(
-ba-20261125-014357-5e06be  gap_questions=6  verbatim_template=0
+ba-20261125-014357-5e06be  gap_questions=6  verbatim_template=0  cites_source=1
     [-] Which claim types, broker scenarios, exception paths, additional broker or adjuster actions, and manager or op
     [Data Integrity] What access controls, authentication, audit, retention, privacy or legal, encryption, and data integrity rules
     [Availability,Backup,Disaster Recovery] What availability, backup, disaster recovery, monitoring, incident response, and support expectations must the
@@ -8,7 +8,7 @@ ba-20261125-014357-5e06be  gap_questions=6  verbatim_template=0
     [Backup,Security] What security, legal/regulatory, data-integrity, retention/backup, and data-management obligations must v1 mee
     [Maintainability,Interoperability,Compatibility,Capacity,Scalability,Elasticity,Usability] Beyond the captured capacity, volume, API rate limit, and resilient upload requirements, what must be true for
     categories still untouched at end of run: ['Maintainability', 'Interoperability', 'Compatibility', 'Scalability', 'Elasticity', 'Data Management', 'Data Integrity', 'Security', 'Usability', 'Legal & Regulatory']
-ba-20261125-022823-b9282b  gap_questions=10  verbatim_template=0
+ba-20261125-022823-b9282b  gap_questions=10  verbatim_template=0  cites_source=0
     [-] Which capabilities are explicitly excluded from the first release, especially continued email submission, hist
     [-] What claim states and transitions must the portal support, including draft, submitted, under review, additiona
     [-] Which operational measures should managers and internal teams use to judge the portal, such as claim volume, a
@@ -20,20 +20,20 @@ ba-20261125-022823-b9282b  gap_questions=10  verbatim_template=0
     [-] What confidentiality, access-control, data-retention, and audit rules must apply to broker claims and attachme
     [-] During winter peak, what must be true for the portal to be considered acceptable in terms of reachability, res
     categories still untouched at end of run: ['Availability', 'Backup', 'Disaster Recovery', 'Supportability', 'Reliability', 'Maintainability', 'Interoperability', 'Compatibility', 'Portability', 'Performance', 'Scalability', 'Elasticity', 'Data Management', 'Data Integrity', 'Security', 'Usability', 'Legal & Regulatory']
-ba-20261125-024434-3f7517  gap_questions=5  verbatim_template=0
+ba-20261125-024434-3f7517  gap_questions=5  verbatim_template=0  cites_source=0
     [-] Which claim-handling capabilities are required in the MVP versus phase 2, especially adjuster review, approval
     [-] Beyond claim submission, tracking, lifecycle, and adjuster actions, what additional phase 1 functional require
     [Availability,Backup,Supportability,Reliability,Maintainability,Interoperability,Compatibility,Portability,Performance,Data Integrity,Usability] What are the required minimum standards and owners for portal availability, performance, backup/DR, supportabi
     [-] What mandatory claim fields, validation rules, notifications, and post-submission exception actions (such as b
     [Availability,Disaster Recovery,Scalability,Elasticity] What are the minimum phase-1 non-functional acceptance targets for availability, disaster recovery, scalabilit
     categories still untouched at end of run: ['Disaster Recovery', 'Scalability', 'Elasticity', 'Data Management', 'Legal & Regulatory']
-ba-20261125-034807-eca9a4  gap_questions=4  verbatim_template=0
+ba-20261125-034807-eca9a4  gap_questions=4  verbatim_template=0  cites_source=0
     [-] What additional KPI or operational metric must managers or claims operations see in v1 beyond monthly claims b
     [Backup,Reliability,Integration,Compatibility,Scalability,Elasticity,Security] What security, legal/regulatory, retention, backup, disaster-recovery, support, reliability, integration failu
     [-] Which claim fields, validation rules, workflow exceptions, policy-API failure handling, and additional KPI or 
     [Backup,Disaster Recovery,Supportability,Reliability,Maintainability,Interoperability,Compatibility,Portability,Scalability,Elasticity,Security] What backup, disaster recovery, retention, security/legal, reliability, supportability, maintainability, inter
     categories still untouched at end of run: ['Compatibility', 'Scalability', 'Elasticity', 'Data Management', 'Data Integrity', 'Security', 'Usability', 'Legal & Regulatory']
-ba-20261125-034809-8e177e  gap_questions=6  verbatim_template=0
+ba-20261125-034809-8e177e  gap_questions=6  verbatim_template=0  cites_source=0
     [-] Which claim portal capabilities are confirmed for v1, and which are explicitly deferred, covering broker claim
     [Integration] What reports and KPIs must the portal provide in v1 for claim submission, processing time, state aging, reject
     [Availability,Backup,Disaster Recovery,Performance,Capacity,Usability] What are the required acceptance criteria and owners for portal availability, backup and disaster recovery, in
@@ -41,7 +41,13 @@ ba-20261125-034809-8e177e  gap_questions=6  verbatim_template=0
     [Backup] What uptime, backup, disaster-recovery, support response, data-retention, and maintenance expectations apply t
     [-] What operational reports and business metrics must the portal provide, and who uses them?
     categories still untouched at end of run: ['Interoperability', 'Compatibility', 'Performance', 'Capacity', 'Scalability', 'Elasticity', 'Data Management', 'Data Integrity', 'Security', 'Usability', 'Legal & Regulatory']
-ba-20261125-050200-15fe4b  gap_questions=0  verbatim_template=0
+ba-20261125-050200-15fe4b  gap_questions=6  verbatim_template=0  cites_source=1
+    [-] Which claim-related capabilities are explicitly in scope for v1 and which are deferred to phase 2, especially 
+    [-] Which additional functional requirements and KPI/reporting requirements are still missing for v1, including cl
+    [Availability,Backup,Disaster Recovery,Supportability,Reliability,Maintainability,Interoperability,Compatibility,Portability,Scalability,Elasticity,Data Management,Usability] What measurable availability, backup, disaster recovery, supportability, reliability, maintainability, interop
+    [-] For v1, which functional requirements are still missing and are must-have—especially what happens when policy-
+    [-] Which additional manager reporting/KPI requirements are required in v1—such as claims by state, aging or SLA b
+    [Availability,Backup] What availability, backup, and disaster-recovery targets must the portal meet—uptime, RPO, RTO, maintenance wi
     categories still untouched at end of run: ['Availability', 'Backup', 'Disaster Recovery', 'Supportability', 'Reliability', 'Maintainability', 'Interoperability', 'Compatibility', 'Portability', 'Scalability', 'Elasticity', 'Data Management', 'Data Integrity', 'Usability', 'Legal & Regulatory']
 
-TOTAL gap questions 31: verbatim template 0, names any checklist category 14, names a category the register still never covered 9
+TOTAL gap questions 37: verbatim template 0, names any checklist category 16, names a category the register still never covered 11, cites a source document 2, names an untouched category AND cites a source 2

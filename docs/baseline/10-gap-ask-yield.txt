@@ -1,0 +1,45 @@
+ask window  median=62.3s max=1143.3s  n=146
+
+bucket                     | asks | gap asks | req rows/ask | NFR rows/ask | asks buying >=1 req | asks buying >=1 NFR | categories named/ask
+names no category          |  109 |       21 |         1.40 |         0.17 |                  58% |                  14% |                 0.00
+names two or more (umbrella) |   24 |       11 |         1.54 |         0.92 |                  62% |                  42% |                 4.75
+names exactly one category |   13 |        5 |         1.85 |         1.00 |                  69% |                  62% |                 1.00
+
+per ask (arm/session, question, categories named, requirement rows, NFR rows in the window)
+  c1/5e06be  named=3 rows=0 nfr_rows=0  For v1, what are the mandatory performance, availability, an
+  c1/5e06be  named=2 rows=0 nfr_rows=0  What availability target, response-time target, and security
+  c1/5e06be  named=1 rows=2 nfr_rows=1  What access controls, authentication, audit, retention, priv
+  c1/5e06be  named=3 rows=0 nfr_rows=0  What availability, backup, disaster recovery, monitoring, in
+  c1/5e06be  named=2 rows=4 nfr_rows=0  What security, legal/regulatory, data-integrity, retention/b
+  c1/5e06be  named=7 rows=0 nfr_rows=0  Beyond the captured capacity, volume, API rate limit, and re
+  c1/5e06be  named=1 rows=3 nfr_rows=1  Which security controls and compliance obligations apply to 
+  c1/b9282b  named=1 rows=4 nfr_rows=3  For the winter peak with ~300 brokers, what response-time ta
+  c1/b9282b  named=1 rows=4 nfr_rows=1  What security, privacy, and document-handling obligations ap
+  c1/b9282b  named=3 rows=0 nfr_rows=0  What availability, performance, backup, recovery, and suppor
+  c1/3f7517  named=4 rows=4 nfr_rows=3  What performance, availability, security, and compliance req
+  c1/3f7517  named=2 rows=3 nfr_rows=0  What availability, response-time, security, and compliance e
+  c1/3f7517  named=11 rows=0 nfr_rows=0  What are the required minimum standards and owners for porta
+  c1/3f7517  named=4 rows=1 nfr_rows=0  What are the minimum phase-1 non-functional acceptance targe
+  c1/3f7517  named=1 rows=4 nfr_rows=4  What security and compliance/data privacy controls, standard
+  c1/3f7517  named=3 rows=0 nfr_rows=0  What availability, backup, and disaster recovery targets and
+  c2/eca9a4  named=1 rows=3 nfr_rows=1  For the v1 REST integration, what policy-system data must th
+  c2/eca9a4  named=3 rows=3 nfr_rows=2  What non-functional requirements must the v1 portal meet for
+  c2/eca9a4  named=1 rows=1 nfr_rows=1  For winter peak, what response time and uptime targets shoul
+  c2/eca9a4  named=7 rows=1 nfr_rows=0  What security, legal/regulatory, retention, backup, disaster
+  c2/eca9a4  named=11 rows=1 nfr_rows=1  What backup, disaster recovery, retention, security/legal, r
+  c2/eca9a4  named=7 rows=1 nfr_rows=1  Which of these quality attributes matter for this system: Ba
+  c2/8e177e  named=4 rows=3 nfr_rows=2  For v1, what non-functional requirements must the portal mee
+  c2/8e177e  named=3 rows=1 nfr_rows=0  For v1, what minimum security, compliance, and availability 
+  c2/8e177e  named=2 rows=5 nfr_rows=5  For v1, what minimum security, compliance, and availability 
+  c2/8e177e  named=1 rows=0 nfr_rows=0  What reports and KPIs must the portal provide in v1 for clai
+  c2/8e177e  named=6 rows=0 nfr_rows=0  What are the required acceptance criteria and owners for por
+  c2/8e177e  named=1 rows=0 nfr_rows=0  Which additional claim submission, case-management, and poli
+  c2/8e177e  named=1 rows=2 nfr_rows=0  What uptime, backup, disaster-recovery, support response, da
+  c2/8e177e  named=7 rows=1 nfr_rows=1  Which of these quality attributes matter for this system: Av
+  c3/15fe4b  named=3 rows=4 nfr_rows=3  For v1, what performance, security, availability, and compli
+  c3/15fe4b  named=2 rows=4 nfr_rows=3  For v1, should we assume no special security, availability, 
+  c3/15fe4b  named=13 rows=1 nfr_rows=1  What measurable availability, backup, disaster recovery, sup
+  c3/15fe4b  named=2 rows=0 nfr_rows=0  What availability, backup, and disaster-recovery targets mus
+  c3/15fe4b  named=1 rows=1 nfr_rows=1  What availability target and verification method apply to th
+  c3/15fe4b  named=1 rows=0 nfr_rows=0  What security and compliance standards, data classifications
+  c3/15fe4b  named=1 rows=0 nfr_rows=0  Are the REST API and Policy system integrations the same ext

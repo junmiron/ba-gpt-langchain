@@ -243,7 +243,12 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   category the register still had not covered at the end of the run. The pool therefore shapes what the analyst asks
   without the engine's wording surviving to the stakeholder — and the categories still do not become rows, because the
   arms' scripted stakeholder cannot answer for them (§5.6 of `docs/baseline/10-*`). The unit tests are evidence that a
-  category ask is possible; on live arms it is asked, and not landed.
+  category ask is possible; on live arms it is asked, and not landed. Re-measured 2026-11-25 with the haystack lowered
+  the way `nfr_category_census` lowers ledger text — `_mentions` is case-sensitive and the catalogue titles are
+  capitalised — over the six sessions (37 gap asks): **0** verbatim stem, **16** name a category, **11** name an
+  uncovered one. The scenario's other half fails: the delta asks the question to *cite the standard it comes from*, and
+  only **2 of 37** mention a source document (`corpus/nfr_categories.yaml` sources are PDF names and pages) in text or
+  rationale.
   *Follow-up the same day — the sentence about the fallback was not yet true at engine level.*
   `test_the_clarify_round_asks_a_category_from_the_checklist_file` installs a checklist at the path
   `WorkflowEngine._coverage_kwargs` reads, drives `_step_clarify` with invented category names, and asserts one of
@@ -389,6 +394,16 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   at once. Those sessions are still attributable by `created_at`, but the two affected `c2` legs and the affected `c3`
   leg are marked contaminated and are not counted as clean repeats. `scratch_e2e/chain6f.sh` now sweeps surviving
   drivers before every leg, which is the first chain this night that enforces one driver at a time.*
+  *Status 2026-11-25 06:52 — `c3` ran again, to 50 wall minutes, and the corpus-on/off comparison this task asks for now
+  exists.* `c3` (corpus off, floors warn-only) reached review with 30 questions, 217 ledger rows, 21 FR / 12 NFR / 2 KPI
+  and 4 of 19 categories; the `c1` legs (corpus on, warn-only) produced 20–24 questions, 165–224 rows, 17–22 FR / 5–9 NFR
+  / 1–6 KPI and 2–14 categories; the enforced `c2` leg reached 30 questions, 218 rows, 20 FR / 11 NFR / 1 KPI. Artefacts:
+  `docs/baseline/10-arms-c3-long.json`, `docs/baseline/10-arms-c2-long.json`, counters from
+  `scripts/floor_reachability.py --ids`; write-up §5.5c of `docs/baseline/10-*`. It reads as a null — the corpus-off
+  register is not distinguishable from corpus-on on any counter the floors use, with an effect ceiling near ±3 FR at one
+  leg per treatment. `Phase.DONE` was still never reached, so `elicitation_measure.py` still reports no `metadata.json`
+  and the diff above is built from `arm_census.py` plus `floor_reachability.py` instead of the specified path. Two or
+  more clean `c3` legs have not been run, so the box stays open.*
 - [x] 6.3 Write `docs/baseline/09-elicitation-and-coverage.md` + `.json`: the four-arm table, the exclusive-term
   citation rate, the falsification result, and an explicit verdict on whether the claim held. A negative result is
   written as a negative result.
