@@ -396,7 +396,7 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   drivers before every leg, which is the first chain this night that enforces one driver at a time.*
   *Status 2026-11-25 06:52 — `c3` ran again, to 50 wall minutes, and the corpus-on/off comparison this task asks for now
   exists.* `c3` (corpus off, floors warn-only) reached review with 30 questions, 217 ledger rows, 21 FR / 12 NFR / 2 KPI
-  and 4 of 19 categories; the `c1` legs (corpus on, warn-only) produced 20–24 questions, 165–224 rows, 17–22 FR / 5–9 NFR
+  and 4 of 19 categories; the `c1` legs (corpus on, warn-only) produced 20–28 questions, 165–224 rows, 17–22 FR / 5–9 NFR
   / 1–6 KPI and 2–14 categories; the enforced `c2` leg reached 30 questions, 218 rows, 20 FR / 11 NFR / 1 KPI. Artefacts:
   `docs/baseline/10-arms-c3-long.json`, `docs/baseline/10-arms-c2-long.json`, counters from
   `scripts/floor_reachability.py --ids`; write-up §5.5c of `docs/baseline/10-*`. It reads as a null — the corpus-off
@@ -420,17 +420,25 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   does.
   *Verify: `openspec archive` exit code, the archive slug, and `openspec validate --all --strict` afterwards.*
   *Status (2026-11-25, deliberately left open):* **not archived, and the promote decision is taken as "do not promote".**
-  `openspec archive` was therefore not run and this change has no archive slug. Two measured reasons. (1) 6.2's
-  precondition is live runs that reach sign-off: six legs were driven on this tree (`c1` ×3, `c2` ×2, `c3` ×1) and
-  **none reached `Phase.DONE`**, so `scripts/elicitation_measure.py` has no `metadata.json` to read and the
-  `c3`-against-`c1` owned-register comparison does not exist — the corpus-on/corpus-off claim this change set out to
-  prove is still unproven on live runs, and it is recorded as unproven in `docs/baseline/10-*` §6 rather than inferred
-  from the offline spine. (2) Enforcement must not be promoted: `scripts/floor_reachability.py` counts every session
+  `openspec archive` was therefore not run and this change has no archive slug. Three measured reasons. (1) 6.2's
+  precondition is live runs that reach sign-off: the three live arm stores hold six sessions (`c1` ×3, `c2` ×2,
+  `c3` ×1 — earlier legs survive only in the `saved_6bc` snapshots) and
+  **none reached `Phase.DONE`**, so `scripts/elicitation_measure.py` has no `metadata.json` to read. The
+  `c3`-against-`c1` owned-register comparison has since been built another way (2026-11-25, task 6.2 status and
+  `docs/baseline/10-*` §5.5c): corpus off reached 217 ledger rows / 21 FR / 12 NFR / 2 KPI against corpus-on `c1`'s
+  165–224 rows / 17–22 FR / 5–9 NFR — a null, with an effect ceiling near ±3 FR at one leg per treatment. So the
+  corpus claim is not so much unproven as measured and negative at this budget, which is itself a reason not to promote
+  the elicitation delta on the strength of live runs. (2) Enforcement must not be promoted: `scripts/floor_reachability.py`
+  counts every session
   store on this machine and **0 of the 8 sessions that captured any requirements clear the floors as configured**
   (25/12/5/8), including the one session that ever reached `done` — `docs/baseline/10-coverage-floors-*` §5.5, readings
   in `docs/baseline/10-floor-reachability.json` — and §5.4/§5.5b show what enforcement costs on live legs: at a 45-minute
   cap an enforced leg never leaves interview, and at 75 minutes it reaches review but still never reaches sign-off, with
-  review alone accounting for 2423 s of 2910 s of accounted step time. So `coverage.enforce_targets` stays `false`, and the floors move only
+  review alone accounting for 2423 s of 2910 s of accounted step time. (3) The mechanism this change adds is not what is
+  costing coverage: `scripts/gap_ask_yield.py` (`docs/baseline/10-*` §5.8) finds **36 of the 75 (session, category) pairs
+  the six runs asked about were still uncovered at the end of the run — 48 %** — while an ask that names a category buys
+  an `NFR-…` row in 42–62 % of windows against 14 % when it names none. Asking is happening; landing is not, and the
+  answer path (§5.6, §5.7) is where the loss is. So `coverage.enforce_targets` stays `false`, and the floors move only
   with an owner decision about the question budget. 5.2 stays unticked for the reason written in it (0 of 208 censused
   claim rows carry anything but `said`), which is another reason an archive would be wrong.
   `openspec validate --all --strict` with these annotations: 5 passed / 0 failed.

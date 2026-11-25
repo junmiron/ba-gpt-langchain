@@ -5,6 +5,16 @@ names no category          |  109 |       21 |         1.40 |         0.17 |    
 names two or more (umbrella) |   24 |       11 |         1.54 |         0.92 |                  62% |                  42% |                 4.75
 names exactly one category |   13 |        5 |         1.85 |         1.00 |                  69% |                  62% |                 1.00
 
+asked vs covered over 6 sessions: 75 categories named in some ask, 48 categories the registers cover, 36 asked about and still uncovered at the end of the run
+
+per session (categories named in any ask / register covers / asked and never landed)
+  c1/5e06be  asked_categories=13 covered=9 asked_but_never_covered=8 Compatibility Data Integrity Elasticity Interoperability Maintainability Scalability Security Usability
+  c1/b9282b  asked_categories=4 covered=2 asked_but_never_covered=4 Availability Backup Performance Security
+  c1/3f7517  asked_categories=16 covered=14 asked_but_never_covered=3 Disaster Recovery Elasticity Scalability
+  c2/eca9a4  asked_categories=14 covered=11 asked_but_never_covered=4 Compatibility Elasticity Scalability Security
+  c2/8e177e  asked_categories=12 covered=8 asked_but_never_covered=4 Capacity Performance Security Usability
+  c3/15fe4b  asked_categories=16 covered=4 asked_but_never_covered=13 Availability Backup Compatibility Data Management Disaster Recovery Elasticity Interoperability Maintainability Portability Reliability Scalability Supportability Usability
+
 per ask (arm/session, question, categories named, requirement rows, NFR rows in the window)
   c1/5e06be  named=3 rows=0 nfr_rows=0  For v1, what are the mandatory performance, availability, an
   c1/5e06be  named=2 rows=0 nfr_rows=0  What availability target, response-time target, and security

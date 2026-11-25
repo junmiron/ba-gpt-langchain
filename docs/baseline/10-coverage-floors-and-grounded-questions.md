@@ -420,6 +420,22 @@ Two things follow, and both are about the shape of the question rather than its 
   rows (0.92 per ask, 42 % hit rate) than one that names a single category (1.00, 62 %), and it spent no extra question
   budget doing so. With n=13 single-category asks this is directional, not decisive.
 
+The same probe read at session level is the number that decides where the fault lies:
+
+| session | categories named in some ask | categories the register covers | asked about, never landed |
+| --- | --- | --- | --- |
+| `c1/…5e06be` | 13 | 9 | 8 |
+| `c1/…b9282b` | 4 | 2 | 4 |
+| `c1/…3f7517` | 16 | 14 | 3 |
+| `c2/…eca9a4` | 14 | 11 | 4 |
+| `c2/…8e177e` | 12 | 8 | 4 |
+| `c3/…15fe4b` | 16 | 4 | 13 |
+
+Over the six runs that is **75 (session, category) pairs named in a question, 36 of them — 48 % — still uncovered when
+the run ended**. The interview is not failing to ask: the corpus-off leg named 16 of the 19 categories and landed 4,
+while the best `c1` leg named 16 and landed 14. The loss sits after the question is asked, which is what §5.6 and §5.7
+describe, and it is now a rate rather than an impression.
+
 Put the measured yield next to the shipped budgets and the 8-category floor becomes arithmetic, not opinion: 62 % is the
 best per-ask conversion observed, the gap-round budget is 2 rounds × 5 questions (`src/ba_agent/config.py:206-207`), and
 the 75-minute enforced leg used 6 gap asks and parked 5 gaps when the budget ran out (§5.5b). Ten asks at 62 % is about

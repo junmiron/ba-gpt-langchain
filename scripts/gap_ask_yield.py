@@ -13,8 +13,12 @@ Mechanism, read-only, no model call. The event log gives both sides of the ledge
 A row is attributed to the ask whose window contains the write, where a window runs from one question event to the next
 (and to the end of the session for the last one). Attribution is therefore to the *ask window*, not provenance: a row
 written after answer A may have been triggered by an earlier answer that triage had not reached yet. The window widths
-are printed so the noise can be seen rather than assumed — on these legs windows are 3-90 s and triage follows its
-answer closely.
+are printed so the noise can be seen rather than assumed — on these legs the median window is ~60 s and the longest is
+just under 20 minutes, so triage normally follows its answer closely.
+
+The probe also reports, per session, the categories named in *any* ask against the categories the register covers at the
+end of the run (`nfr_category_census` on that session's own ledger). That difference is the elicitation loss: asked
+about, never landed.
 
 "Names a category" uses `ba_agent.spec._mentions` against the 19 titles in `corpus/nfr_categories.yaml`, the same
 matcher `nfr_category_census` uses (with the haystack lowered, as the census does for ledger text). "Bought a row" is
@@ -38,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from ba_agent.schemas import SessionState  # noqa: E402
-from ba_agent.spec import _mentions  # noqa: E402
+from ba_agent.spec import _mentions, nfr_category_census  # noqa: E402
 
 
 def _ts(value: str) -> datetime:
@@ -60,7 +64,9 @@ def main() -> int:
     ]
     stats: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     window_widths: list[float] = []
-    per_ask: list[tuple[str, str, int, int, int]] = []  # (session, ask, named, req_rows, named_and_landed)
+    per_ask: list[tuple[str, str, int, int, int]] = []  # (session, ask, named, req_rows, nfr_rows)
+    lost: dict[str, float] = defaultdict(float)
+    session_lines: list[str] = []
 
     for arg in sys.argv[1:]:
         db = Path(arg)
@@ -71,11 +77,12 @@ def main() -> int:
         con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
         sessions = list(con.execute("select id, state_json from sessions order by created_at"))
         for sid, state_json in sessions:
-            gap_texts = {
-                q.text
-                for q in SessionState.model_validate_json(state_json).questions
-                if (q.purpose or "") == "gap" and q.emitted and q.text
-            }
+            state = SessionState.model_validate_json(state_json)
+            gap_texts = {q.text for q in state.questions if (q.purpose or "") == "gap" and q.emitted and q.text}
+            # Categories named in some ask, against categories the register ends up covering: the difference is the
+            # elicitation loss, measured on the session's own ledger rather than on a keyword guess.
+            asked_cats: set[str] = set()
+            landed_cats, _untouched = nfr_category_census(state, checklist=titles)
             asks = [
                 (row[0], _ts(row[1]), json.loads(row[2]))
                 for row in con.execute("select session_id, ts, payload from events where type='question' order by ts")
@@ -95,6 +102,7 @@ def main() -> int:
                 window_widths.append(max((stop - when).total_seconds(), 0.0))
                 text = str(payload.get("question") or "")
                 named = [t for t in titles if _mentions(text.lower(), t.lower())]
+                asked_cats.update(named)
                 rows = [it for (ts_, it) in writes if when <= ts_ <= stop and it.get("kind") == "requirement"]
                 # An NFR row is one the register numbers `NFR-…` — the same rows the 12-row / 8-category floors count,
                 # so "did the ask buy floor-relevant content" is answered with the ledger's own ids, not a keyword guess.
@@ -109,6 +117,16 @@ def main() -> int:
                 if text in gap_texts:
                     stats[bucket]["gap_asks"] += 1
                 per_ask.append((f"{arm}/{sid[-6:]}", text[:60], len(named), len(rows), len(nfr_rows)))
+
+            never_landed = sorted(asked_cats - set(landed_cats))
+            lost["sessions"] += 1
+            lost["asked"] += len(asked_cats)
+            lost["landed"] += len(landed_cats)
+            lost["never_landed"] += len(never_landed)
+            session_lines.append(
+                f"  {arm}/{sid[-6:]}  asked_categories={len(asked_cats)} covered={len(landed_cats)} "
+                f"asked_but_never_covered={len(never_landed)} {' '.join(never_landed)}"
+            )
 
     print(
         f"{'ask window':>10}  median={sorted(window_widths)[len(window_widths) // 2]:.1f}s "
@@ -126,6 +144,13 @@ def main() -> int:
             f"{s['nfr_rows'] / asks:12.2f} | {100 * s['got_req'] / asks:19.0f}% | {100 * s['got_nfr'] / asks:19.0f}% | "
             f"{s['named'] / asks:20.2f}"
         )
+    print(
+        f"\nasked vs covered over {lost['sessions']:.0f} sessions: {lost['asked']:.0f} categories named in some ask, "
+        f"{lost['landed']:.0f} categories the registers cover, {lost['never_landed']:.0f} asked about and still "
+        "uncovered at the end of the run"
+    )
+    print("\nper session (categories named in any ask / register covers / asked and never landed)")
+    print("\n".join(session_lines))
     print("\nper ask (arm/session, question, categories named, requirement rows, NFR rows in the window)")
     for arm_sid, text, named, rows, nfr in per_ask:
         if named:
