@@ -3,18 +3,19 @@ ledger rows by provenance, every kind, per store
   c2: said=388  confirmed=3
   c3: said=217
   c4: said=167
+  c6: said=256  confirmed=4
 
 register rows (the kinds the coverage floors count) by provenance
-  said=219  confirmed=5
+  said=244  confirmed=6
 
 all rows by kind and provenance (kind: provenance=n)
-  fact                   said=479
-  requirement            said=219  confirmed=5
-  open_question          said=213
-  decision               said=208
-  assumption             said=104
-  constraint             said=102
-  risk                   said=58
+  fact                   said=602
+  requirement            said=244  confirmed=6
+  open_question          said=238
+  decision               said=220
+  assumption             said=126
+  constraint             said=112  confirmed=3
+  risk                   said=97
 
-register rows carrying anything other than `said`: 5
-{"register_split": {"said": 219, "confirmed": 5}}
+register rows carrying anything other than `said`: 6
+{"register_split": {"said": 244, "confirmed": 6}}

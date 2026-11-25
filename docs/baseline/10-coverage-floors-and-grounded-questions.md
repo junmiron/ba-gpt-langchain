@@ -473,7 +473,10 @@ Four things this one run settles, and one it does not.
    canned-stakeholder legs, none on this witness-path leg. So the extractor does use the field when a stakeholder
    explicitly confirms something, and the origin the spec's fourth requirement asks for — a row that came from a
    retrieved reference standard — has never been emitted on any arm, including the one leg where retrieval actually
-   reached the stakeholder. Task 5.2's blocker stands, now with a witness-path experiment behind it. The probe is
+   reached the stakeholder. Task 5.2's blocker stands, now with a witness-path experiment behind it. (§5.11 adds a
+   fifth store: five stores hold 250 register rows — **244 `said`, 6 `confirmed`, 0 `standard`** — so one `confirmed`
+   register row does sit on a simulated-stakeholder leg, and `standard` is still zero across all 1,648 live ledger
+   rows.) The probe is
    `scripts/row_provenance.py` (`docs/baseline/10-row-provenance.txt`), and it also fixes the row vocabulary: the live
    stores contain `fact` 479, `requirement` 224, `open_question` 213, `decision` 208, `assumption` 104, `constraint`
    102, `risk` 58 — there is **no separate NFR row kind**, so the `NFR-…` ids the floors count ride on `requirement`
@@ -518,6 +521,43 @@ never covered, 9 name it without citing anything. The second half holds everywhe
 missing on live runs, repetition is not it: the anti-repetition machinery already works, and the missing property is the
 citation.
 
+### 5.11 The corpus-off leg under an unblocked harness: the direction is not what the change assumes
+
+`c6` is `c3`'s treatment (`require_corpus: false`, manifest pointed at the deliberately absent
+`corpus/manifest.arm-off.json`) with `--simulate-stakeholder` added, so it differs from the finished `c4` leg in one
+substantive setting. Session `ba-20261125-062529-637cb4` — the id is minted in UTC, so it reads 06:25:29 while
+`created_at` is `2026-11-25T06:25:29+00:00` = 07:25:29 local — ran 40 wall minutes (chain6h's cap; chain6g used 50) and
+was cut at the deadline with the phase at `draft`. 17 of its 19 answers are `simulated`; the two `human` ones are the
+round-2 review confirmations the driver still answers from its canned table.
+
+**The `knowledge_chars` 2×2, now complete.** Override off + corpus indexed → 0 on every question (all `c1`/`c2`/`c3`
+legs, §5.7). Override **on** + corpus indexed → 1,193 chars on every one of 15 questions (`c4`, §5.9). Override **on** +
+corpus **not** indexed → **0 on all 19 questions** (`c6`). So §5.7's diagnosis — the missing `model_overrides["human"]` —
+was necessary but not sufficient: the witness block is retrieved content, and with nothing indexed there is nothing to
+show. `knowledge_chars` is a corpus instrument, not a stakeholder instrument.
+
+| leg | corpus | stakeholder | wall | questions | ledger rows | FR / NFR / KPI ids | categories | floors missed |
+|---|---|---|---|---|---|---|---|---|
+| `c4` `5a5926` | indexed | simulated | 29.5 min, reached `done` | 15 | 167 | **8 / 0 / 0** | 8 of 19 | functional, non-functional, metrics |
+| `c6` `637cb4` | **off** | simulated | 40 min, cut in `draft` | 19 | 260 | **5 / 14 / 2** | **15 of 19** | functional, metrics |
+
+Read plainly: in the only corpus on/off pair this lane has produced **under an unblocked harness**, the corpus-**off** arm
+carried more of the reference coverage into the register — 14 `NFR-…` ids against 0, 15 of 19 categories against 8 — and
+cleared two of the four floors where the corpus-on arm cleared one. Neither clears all four (`floor_reachability.py`,
+0 of 2), and `docs/baseline/10-arms-c6-long.json` holds the census.
+
+Two confounds, stated before any conclusion. `c4` finished at 29.5 minutes and stopped eliciting there (15 questions, 390 s
+of interview); `c6` was still eliciting when its 40-minute cap fired (19 questions, 454 s), so the corpus-off arm had more
+room to accumulate rows. And n = 1 per side. What the pair *does* support is a negative: nothing about the corpus made
+coverage better in the one comparison where the harness was not the binding constraint, and the mechanism the change
+betting on — grounded questions producing reference coverage — is not visible in the counters. What it does **not** support
+is that retrieval is useless: the dense-retrieval baseline in `docs/baseline/05-*` is untouched by this, and the citation
+clause still fails on both sides (§5.10 measured 35 of 37 gap asks citing nothing, on arms that had the corpus indexed).
+
+If the corpus question is to be closed rather than parked, the shape that would answer it is two legs per side at the same
+deadline with enough cap to finish, and the cheaper mechanism to test first is whether an indexed corpus makes the
+interview **shorter for the same register** — the claim the numbers above are silent on.
+
 ## 6. What is deliberately not claimed
 
 * The spine probe measures verdicts, not elicitation. Whether the interview asks **better** questions because of the
@@ -540,5 +580,6 @@ citation.
   (§5.9, arm `c4`): it reached `Phase.DONE` in 29.5 minutes with `knowledge_chars` non-zero on 15 of 15 questions and
   every answer `answer_source='simulated'`. So the witness path is measured, not pending, and the per-kind provenance
   split on a real witness-path run is `said 54 / confirmed 0 / standard 0` — the §5.7 schema ceiling, reproduced with
-  retrieval in front of the stakeholder. What stays unclaimed is the *distribution*: §5.9 is one session, and the
-  `c4`-against-`c6` corpus-on/off pair under this unblocked harness is still running as of this commit.
+  retrieval in front of the stakeholder. What stays unclaimed is the *distribution*: §5.9 and §5.11 are one session per
+  side of the corpus on/off pair, taken at different caps (50 min, which `c4` finished inside; 40 min, which cut `c6`
+  mid-draft), so the pair says the corpus did not raise coverage there — it does not size the effect either way.

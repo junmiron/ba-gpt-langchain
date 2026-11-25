@@ -415,6 +415,15 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   leg per treatment. `Phase.DONE` was still never reached, so `elicitation_measure.py` still reports no `metadata.json`
   and the diff above is built from `arm_census.py` plus `floor_reachability.py` instead of the specified path. Two or
   more clean `c3` legs have not been run, so the box stays open.*
+  *Status 2026-11-25 08:05 — the corpus on/off pair under an unblocked harness has run, and its direction is opposite to
+  the change's premise (n = 1 per side).* `c6` = `c3`'s corpus-off treatment plus the driver's `--simulate-stakeholder`,
+  cut by its 40-minute cap while still in `draft` (`arm_census`: 19 questions, 260 rows, `said 83 / confirmed 3 / standard
+  0`); the `c4` leg below had corpus indexed, finished, at 15 questions and 167 rows. Counters
+  (`scripts/floor_reachability.py`, `docs/baseline/10-arms-c6-long.json`): corpus **off** 5 FR / **14 NFR** / 2 KPI / **15
+  of 19** categories against corpus **on** 8 FR / **0 NFR** / 0 KPI / 8 of 19 — neither clears all four floors (0 of 2). The
+  `knowledge_chars` 2×2 closes too: with the human override on and the corpus unindexed, `knowledge_chars` is 0 on all 19
+  `c6` questions, so that field measures the corpus, not the stakeholder. §5.11. Box stays open: one leg per side, taken at
+  different caps (50 min, finished inside; 40 min, cut mid-draft).
   *Status 2026-11-25 07:22 — that precondition is met for the first time, and the blocker was the harness, not the model.*
   The `c4` leg ran `c1` conditions with the driver's new `--simulate-stakeholder` and reached **`Phase.DONE`** in 29.5
   wall minutes (exit 0, `E2E RESULT: PASS — full pipeline reached done`), with `knowledge_chars` non-zero on 15 of 15
