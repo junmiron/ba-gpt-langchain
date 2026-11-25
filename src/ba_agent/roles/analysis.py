@@ -427,13 +427,51 @@ async def gap_analysis(
                 "detail": (result.error or "")[:300],
             },
         )
-        return [
-            GapItem(subject="Clarification", question=gap, why="detected by the completeness checker")
-            for gap in deterministic_gaps[: cfg.max_gap_questions_per_round]
-        ]
+        return _deterministic_items(deterministic_gaps, cfg.max_gap_questions_per_round, guarantee=candidates)
 
     gaps = [g for g in parsed.gaps if (g.question or "").strip()][: cfg.max_gap_questions_per_round]
+    if not gaps and deterministic_gaps:
+        # An analyst that answers "nothing is missing" has not cancelled what the checker measured. Before this, a
+        # successful-but-empty answer dropped the deterministic list — including the coverage shortfalls and the
+        # checklist categories task 4.5 put in it — and the clarify round went straight to SUMMARY without asking
+        # about a single untouched category. A model may legitimately prefer its own gaps to the checker's, and it
+        # still gets them: only an empty answer falls back.
+        await emit(
+            EventType.WARNING,
+            {
+                "step": "gap_analysis",
+                "role": "interview",
+                "message": "gap analysis proposed no gaps — using the deterministic checker's gaps only",
+                "detail": f"{len(deterministic_gaps)} measured gap(s) would otherwise be dropped",
+            },
+        )
+        return _deterministic_items(deterministic_gaps, cfg.max_gap_questions_per_round, guarantee=candidates)
     return gaps
+
+
+def _deterministic_items(deterministic_gaps: list[str], limit: int, *, guarantee: Sequence[str] = ()) -> list[GapItem]:
+    """The checker's gaps as question items — the answer when the model gives the round nothing to ask.
+
+    `guarantee` (task 4.5's candidates) gets a slot even though it sits at the tail of the list: the leading
+    coverage lines are aggregates ("3 of 19 categories touched") and name nothing a stakeholder can answer, so a
+    round that spends all its questions on them asks nothing actionable. The first finding keeps its place — with a
+    limit of 1 the worst shortfall still wins.
+    """
+    chosen = list(deterministic_gaps[:limit])
+    for wanted in guarantee:
+        if wanted in chosen:
+            continue
+        if len(chosen) < limit:
+            chosen.append(wanted)
+            continue
+        for slot in range(len(chosen) - 1, 0, -1):
+            if chosen[slot] not in guarantee:
+                chosen[slot] = wanted
+                break
+        break
+    return [
+        GapItem(subject="Clarification", question=gap, why="detected by the completeness checker") for gap in chosen
+    ]
 
 
 def deterministic_summary(state: SessionState) -> SummaryDoc:

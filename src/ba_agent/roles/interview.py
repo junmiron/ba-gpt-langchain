@@ -154,6 +154,11 @@ _QUESTION_STARTERS = (
 )
 
 
+#: The stem of every checklist-category ask, named because the tests and any later measurement have to recognise
+#: the question the engine asked without copying the whole sentence. `category_question` is the only producer.
+CATEGORY_QUESTION_PHRASE = "What has to hold for"
+
+
 def category_question(category: str) -> str:
     """The question a quality-attribute category with no requirement behind it deserves.
 
@@ -161,7 +166,7 @@ def category_question(category: str) -> str:
     floor met by an unmeasurable NFR is the failure `docs/baseline/09` §2 measured.
     """
     return (
-        f"What has to hold for {category} in this system, who decides when it is good enough, "
+        f"{CATEGORY_QUESTION_PHRASE} {category} in this system, who decides when it is good enough, "
         f"and how would we know we are meeting it?"
     )
 

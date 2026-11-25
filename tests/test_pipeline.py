@@ -59,9 +59,15 @@ async def test_happy_path_reaches_done_and_writes_deliverables(services):
     assert state.status is RunStatus.DONE
     assert state.awaiting is AwaitKind.FINISHED
 
-    # one agenda question per subject (the probe says "covered") + no clarification rounds
+    # one agenda question per subject (the probe says "covered"); the clarify round then falls back to the
+    # completeness checker, because the scripted analyst reports no gaps while the checker measures shortfalls
     agenda = [q for q in state.questions if q.purpose == "agenda"]
     assert len(agenda) == len(state.subjects) == 2
+    gap_qs = [q for q in state.questions if q.purpose == "gap"]
+    assert len(gap_qs) == 3, [q.text for q in gap_qs]
+    # One of them is a named checklist category asked out loud — the deliverable of tasks 4.3-4.5, and the reason
+    # a thin run can no longer reach sign-off without the stakeholder having been asked.
+    assert any("What has to hold for" in (q.text or "") for q in gap_qs), [q.text for q in gap_qs]
     assert all(q.resolved for q in state.questions)
 
     # the ledger is the source of truth: ids are stable and traceable to a question
@@ -81,7 +87,7 @@ async def test_happy_path_reaches_done_and_writes_deliverables(services):
     assert {"functional_specification.md", "interview.jsonl", "deliverable.html", "metadata.json"} <= names
     out_dir = services.config.out_dir(state.session_id)
     assert (out_dir / "functional_specification.md").read_text(encoding="utf-8").strip()
-    assert len((out_dir / "interview.jsonl").read_text(encoding="utf-8").splitlines()) == 2
+    assert len((out_dir / "interview.jsonl").read_text(encoding="utf-8").splitlines()) == len(state.questions)
 
     # diagrams validated and shipped
     assert state.mermaid_code.startswith("flowchart")

@@ -199,3 +199,49 @@ async def test_the_gap_prompt_receives_the_candidates(services, fake_gateway_cls
     user_prompt = prompts[-1][3]
     assert "What has to hold for Availability" in user_prompt, user_prompt[-1200:]
     assert "Coverage: 0 of 12" in user_prompt, "the measured gap is still the first thing the analyst sees"
+
+
+async def test_the_clarify_round_asks_a_category_from_the_checklist_file(services):
+    """Engine level, no model: the checklist has to reach the stakeholder, not only the analyst's prompt.
+
+    Everything above this test calls `gap_candidate_questions` or `gap_analysis` directly. The scenario in
+    `specs/interview-elicitation/spec.md` is about what the interview asks, so this drives the real `_step_clarify`
+    with a checklist installed at the path the engine reads (`knowledge.nfr_checklist`, parsed by
+    `WorkflowEngine._coverage_kwargs`) and the scripted gateway proposing no gaps of its own — the deterministic
+    list, candidates included, is then the only thing the round can ask with. The category names here are invented,
+    so a match can only have come from the file and not from the `NFR_TOPICS` stand-in.
+    """
+    from ba_agent.schemas import Phase
+    from ba_agent.workflow import WorkflowEngine
+
+    checklist_file = services.config.root / services.config.knowledge.nfr_checklist
+    checklist_file.parent.mkdir(parents=True, exist_ok=True)
+    titles = ["Refund auditability", "Offline resilience", "Retention of evidence"]
+    checklist_file.write_text(
+        yaml.safe_dump({"categories": [{"number": n, "title": t} for n, t in enumerate(titles, 1)]}),
+        encoding="utf-8",
+    )
+    services.config.coverage.min_nfr_categories = 3
+    services.config.interview.max_gap_questions_per_round = 3
+
+    events: list[tuple[str, dict]] = []
+
+    async def recording_emit(kind: str, payload: dict | None = None) -> None:
+        events.append((kind, payload or {}))
+
+    engine = WorkflowEngine(services)
+    state = services.store.create_session(brief="Portal for brokers to submit claims")
+    state.questions = [
+        QuestionState(id=1, subject="Scope In/Out", text="What is in scope?", answer="Intake.", emitted=True)
+    ]
+    state.phase = Phase.CLARIFY
+
+    await engine._step_clarify(state, emit=recording_emit)
+
+    asked = [q for q in state.questions if q.purpose == "gap"]
+    assert asked, [(q.purpose, (q.text or "")[:60]) for q in state.questions]
+    named = [q.text or "" for q in asked if interview.CATEGORY_QUESTION_PHRASE in (q.text or "")]
+    assert named, [(q.text or "")[:90] for q in asked]
+    assert any(title in text for title in titles for text in named), named
+    # And it does not happen quietly: the round says which gaps it fell back to and why.
+    assert any("proposed no gaps" in str(e[1].get("message", "")) for e in events), events

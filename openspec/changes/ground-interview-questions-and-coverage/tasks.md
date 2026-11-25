@@ -224,9 +224,9 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   who signs it off and how it would be measured — a floor met by an unmeasurable NFR is `docs/baseline/09` §2's
   failure), then the pinned corpus's own question lines (`corpus_question_lines`, which is why the corpus documents
   being question lists matters), with anything already asked removed via `previous_questions`. `analysis.gap_analysis`
-  appends them to the deterministic gaps — the list that is both the analyst's seed set and the fallback when the
-  model returns nothing — so an untouched category reaches the stakeholder instead of staying a line in a review
-  report; the engine supplies the generated checklist through the `nfr_categories=` argument added for 4.4.
+  appends them to the deterministic gaps — the list that is both the analyst's seed set and the fallback the round
+  uses when it has nothing else to ask — so an untouched category reaches the stakeholder instead of staying a line
+  in a review report; the engine supplies the generated checklist through the `nfr_categories=` argument added for 4.4.
   **The test caught a real defect, in the phase-1 anti-repetition guard.** Ten untouched categories produced **one**
   candidate: `question_is_duplicate` compares wording, and "What has to hold for Availability in this system…" and
   "What has to hold for Backup in this system…" share ~93 % of their characters, so nine of ten asks were suppressed
@@ -237,6 +237,22 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   pins the other side: the live-run Q1/Q2 re-wording pair from the schemas docstring is still caught, as is a
   same-category repeat. 9 tests in `tests/test_gap_candidates.py`; suite 764 passed, 1 deselected
   (`tests/test_provider_profiles.py::test_strata_chat_and_structured_ladder`, marked `live`), 158.75s.*
+  *Follow-up the same day — the sentence about the fallback was not yet true at engine level.*
+  `test_the_clarify_round_asks_a_category_from_the_checklist_file` installs a checklist at the path
+  `WorkflowEngine._coverage_kwargs` reads, drives `_step_clarify` with invented category names, and asserts one of
+  them is asked out loud. It found the round asked **nothing**: `gap_analysis` fell back to the deterministic list
+  only when the model call failed to *parse*, so a successful answer of `gaps: []` cancelled the checker's shortfalls
+  and the clarify phase went straight to SUMMARY with an untouched checklist. An empty answer now falls back too,
+  with a WARNING naming how many measured gaps would otherwise be dropped, and the fallback reserves a slot for one
+  named category — the leading coverage lines are aggregates ("3 of 19 categories touched") that name nothing a
+  stakeholder can answer. That in turn exposed a second hole: the review step recorded only the *extra* blockers the
+  question ceiling refused, so the round's first blocker never reached section 10 —
+  `test_question_queue::test_budget_dropped_blockers_survive_in_the_deliverable` caught
+  `'How many claims arrive per month?'` missing. Gate at that state: ruff 0, `ruff format --check .` 0 (190 files),
+  mypy 0 (40 source files), `openspec validate --all --strict` 0 (5 passed), doc-link check 0 (18 documents, 0 broken
+  citations); suite **772 passed, 1 deselected** in 151.84s. `interview.CATEGORY_QUESTION_PHRASE` is now a named
+  constant so the tests recognise the ask without copying the sentence, and the happy-path pipeline test pins 3 gap
+  questions including one category ask.*
 
 ## 5. Provenance becomes real
 

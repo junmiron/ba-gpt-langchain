@@ -938,6 +938,12 @@ class WorkflowEngine:
             if asked is None:
                 state.review_rounds -= 1
             dropped: list[str] = []
+            if asked is None:
+                # The ceiling stopped the round's first blocker too. Only the extras used to be written down, which
+                # hid the most important one: with the clarify round having spent the last slot, the blocker never
+                # reached the register and section 10 shipped without it (task 4.5's fallback is what made this
+                # reachable — a gap question now legitimately consumes the slot the blocker would have had).
+                dropped.append(first_text)
             for extra, extra_text in fresh_user[1:]:
                 if (
                     self._queue_question(

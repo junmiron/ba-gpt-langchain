@@ -84,7 +84,18 @@ async def test_a_subject_with_no_generatable_question_is_closed_not_retried(serv
 
     assert state.subjects[0].status == "done", state.subjects[0].status
     assert "no question" in (state.subjects[0].notes or "").lower()
-    assert state.awaiting is not AwaitKind.ANSWER, "the engine waits on a question that does not exist"
+    # The interview must not leave a phantom question for a subject it gave up on. A pending answer is fine only if
+    # it belongs to the clarify round's checker gaps — which is what happens here, since a gateway that cannot
+    # generate agenda questions also reports no gaps, and the round falls back to what the checker measured.
+    assert not [q for q in state.questions if q.subject == "Integration"], [
+        (q.subject, q.text) for q in state.questions
+    ]
+    if state.awaiting is AwaitKind.ANSWER:
+        pending = state.current_question
+        assert pending is not None and pending.purpose == "gap", (
+            pending.subject if pending else None,
+            pending.purpose if pending else None,
+        )
 
 
 @pytest.mark.asyncio
