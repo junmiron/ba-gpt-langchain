@@ -28,7 +28,7 @@ from ba_agent.workflow import WorkflowEngine
 BRIEF = "We need a portal for insurance brokers to submit and track claims. Today everything is email."
 
 
-async def _noop_triage(services, state, subject_name, question_text, answer_text, *, emit=None):
+async def _noop_triage(services, state, subject_name, question_text, answer_text, *, emit=None, **_kw):
     """Triage runs and decides the answer contains nothing worth a row."""
     return []
 
@@ -80,7 +80,7 @@ async def test_an_answer_that_yields_no_ledger_row_leaves_the_subject_open(servi
 
 @pytest.mark.asyncio
 async def test_an_answer_that_yields_a_row_closes_the_subject(services, monkeypatch):
-    async def _landing_triage(services_, state, subject_name, question_text, answer_text, *, emit=None):
+    async def _landing_triage(services_, state, subject_name, question_text, answer_text, *, emit=None, **_kw):
         item = LedgerItem(
             id=state.mint_id("fact"), kind="fact", body="~200 claims a month", subject=subject_name, source_q=1
         )
@@ -118,7 +118,7 @@ async def test_a_restatement_that_only_refines_an_existing_row_counts_as_landed(
     )
     state.ledger.append(existing)
 
-    async def _absorbing_triage(services_, state_, subject_name, question_text, answer_text, *, emit=None):
+    async def _absorbing_triage(services_, state_, subject_name, question_text, answer_text, *, emit=None, **_kw):
         state_.ledger[0].absorb(title="Claim intake with attachments", acceptance=["A broker can attach evidence"])
         return []
 

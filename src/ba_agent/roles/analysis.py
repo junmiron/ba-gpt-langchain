@@ -146,6 +146,7 @@ async def triage(
     question_text: str,
     answer_text: str,
     *,
+    witness_knowledge_chars: int = 0,
     emit: Emitter = null_emitter,
 ) -> list[LedgerItem]:
     existing_titles = [item.title for item in state.requirements()][-40:]
@@ -155,6 +156,10 @@ async def triage(
         question=question_text,
         answer=answer_text[:3500],
         existing_titles=existing_titles,
+        # Task 5.2: whether retrieved reference conventions were in front of the answer. The number is recorded by
+        # the engine on the question, so the extractor can label a convention-derived row `standard`/`confirmed`
+        # instead of defaulting it to `said`; nothing here is guessed from the answer's wording afterwards.
+        witness_knowledge_chars=int(witness_knowledge_chars or 0),
     )
     result = await services.gateway.structured(
         TriageResult,

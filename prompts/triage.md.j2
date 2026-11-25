@@ -27,6 +27,13 @@ Stakeholder answer:
 """
 {{ answer }}
 """
+{% if witness_knowledge_chars %}
+Reference conventions were in front of this answer: the stakeholder was shown {{ witness_knowledge_chars }} characters
+of conventions retrieved from the reference corpus for this question. Anything below that came from those conventions
+rather than from their own situation is NOT `said` — set its `origin` to `standard` (a convention, policy or standard
+they were handed) or `confirmed` (they adopted it in their own words). Only their own words, numbers and systems are
+`said`.
+{% endif %}
 
 Requirement titles already in the ledger (avoid duplicates, extend instead):
 {% if existing_titles %}{% for t in existing_titles %}- {{ t }}

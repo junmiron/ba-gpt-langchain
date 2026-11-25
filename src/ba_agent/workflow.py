@@ -292,7 +292,15 @@ class WorkflowEngine:
         landed = False
         if usable:
             footprint = _ledger_footprint(state)
-            added_rows = await analysis.triage(self.services, state, question.subject, question.text, usable, emit=emit)
+            added_rows = await analysis.triage(
+                self.services,
+                state,
+                question.subject,
+                question.text,
+                usable,
+                witness_knowledge_chars=question.knowledge_chars,
+                emit=emit,
+            )
             landed = bool(added_rows) or _ledger_footprint(state) != footprint
 
         # 2. Route deterministically based on why the question was asked.
@@ -331,6 +339,11 @@ class WorkflowEngine:
             kind="witness",
             max_chars=self.config.knowledge.knowledge_block_chars_witness,
         )
+        # Task 5.2: the answer is about to be extracted into ledger rows, and `origin` has to be decided there, by
+        # the extractor, with the fact in front of it — not reconstructed afterwards from string similarity against
+        # the corpus (design decision 3). So the size of the block this question was answered with is recorded on the
+        # question itself.
+        question.knowledge_chars = len(witness_block)
         system, user = render(
             "human",
             brief=state.seed,

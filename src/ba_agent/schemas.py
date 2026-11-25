@@ -861,6 +861,11 @@ class QuestionState(BaseModel):
     emitted: bool = False
     answer: str | None = None
     answer_source: Literal["human", "simulated"] = "human"
+    #: Characters of retrieved reference conventions the simulated stakeholder was shown for this question
+    #: (task 5.2). Recorded by the engine at answer time rather than inferred afterwards: it is the only honest
+    #: signal that a convention was in front of the answer, and the extractor needs it to label the resulting row
+    #: `standard`/`confirmed` instead of leaving it at the `said` default.
+    knowledge_chars: int = 0
     skipped: bool = False
     not_applicable: bool = False
     asked_at: str = Field(default_factory=utcnow)

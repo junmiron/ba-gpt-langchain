@@ -95,6 +95,9 @@ class TriageContext(_Contract):
     question: str
     answer: str
     existing_titles: list[str] = Field(default_factory=list)
+    #: Characters of retrieved reference conventions the simulated stakeholder was shown for this answer (task 5.2).
+    #: Zero means the witness answered without a block, and the prompt must not claim otherwise.
+    witness_knowledge_chars: int = 0
 
 
 class GapContext(_Contract):
