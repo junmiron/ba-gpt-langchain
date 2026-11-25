@@ -1,0 +1,20 @@
+ledger rows by provenance, every kind, per store
+  c1: said=611  confirmed=2
+  c2: said=388  confirmed=3
+  c3: said=217
+  c4: said=167
+
+register rows (the kinds the coverage floors count) by provenance
+  said=219  confirmed=5
+
+all rows by kind and provenance (kind: provenance=n)
+  fact                   said=479
+  requirement            said=219  confirmed=5
+  open_question          said=213
+  decision               said=208
+  assumption             said=104
+  constraint             said=102
+  risk                   said=58
+
+register rows carrying anything other than `said`: 5
+{"register_split": {"said": 219, "confirmed": 5}}

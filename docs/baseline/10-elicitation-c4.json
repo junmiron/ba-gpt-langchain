@@ -1,0 +1,54 @@
+{
+  "arms": {
+    "ba-20261125-055312-5a5926": {
+      "bundle": "ba-20261125-055312-5a5926",
+      "session_id": "ba-20261125-055312-5a5926",
+      "status": "running",
+      "brief_chars": 186,
+      "questions_asked": 15,
+      "answers_in_transcript": 15,
+      "answer_chars_mean": 514,
+      "ledger_entries": 167,
+      "ids_printed": {
+        "FR": 8,
+        "INT": 3
+      },
+      "ids_printed_total": 11,
+      "ids_owned": {
+        "FR": 8,
+        "INT": 3
+      },
+      "ids_owned_total": 11,
+      "rows_with_acceptance": 8,
+      "claims_by_provenance": {
+        "said": 54,
+        "confirmed": 0,
+        "standard": 0
+      },
+      "tbd_placeholders": 121,
+      "sections_present": 15,
+      "lint_blockers": 0,
+      "lint_findings": 9,
+      "invented_id_findings": [],
+      "corpus_metric": {
+        "required": true,
+        "blocked": false,
+        "indexed": 21,
+        "skipped": 0,
+        "chunks": 594,
+        "promised_chunks": 594,
+        "reason": null,
+        "failed": 0
+      },
+      "corpus_free": false,
+      "nfr_categories": {
+        "covered": 2,
+        "total": 167,
+        "categories": [
+          "count",
+          "categories"
+        ]
+      }
+    }
+  }
+}

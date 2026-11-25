@@ -1,0 +1,78 @@
+{
+  "arm": "c4",
+  "database": "D:\\Code\\Ba_gpt\\Ba_langchain\\scratch_e2e\\arms\\c4\\state\\ba_agent.db",
+  "sessions": [
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 54,
+        "standard": 0
+      },
+      "claims_grounded": 54,
+      "claims_total": 54,
+      "created_at": "2026-11-25T05:53:12+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories"
+      ],
+      "knowledge_chars": {
+        "max": 1193,
+        "nonzero": 15,
+        "questions": 15,
+        "total": 17895,
+        "zero": 0
+      },
+      "ledger_by_provenance": {
+        "said": 167
+      },
+      "ledger_kinds": {
+        "assumption": 15,
+        "constraint": 8,
+        "decision": 7,
+        "fact": 80,
+        "open_question": 22,
+        "requirement": 11,
+        "risk": 24
+      },
+      "ledger_rows": 167,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "done",
+      "phase_seconds": {
+        "approval": 25.1,
+        "clarify": 155.4,
+        "deliver": 108.1,
+        "diagram": 55.6,
+        "done": 6.3,
+        "draft": 95.6,
+        "interview": 390.1,
+        "review": 884.0,
+        "summary": 0.2
+      },
+      "phase_steps": {
+        "approval": 2,
+        "clarify": 9,
+        "deliver": 1,
+        "diagram": 1,
+        "done": 1,
+        "draft": 3,
+        "interview": 10,
+        "review": 7,
+        "summary": 1
+      },
+      "questions": 15,
+      "review_rounds": 1,
+      "session": "ba-20261125-055312-5a5926",
+      "status": "done",
+      "updated_at": "2026-11-25T06:21:56+00:00",
+      "warnings": [
+        {
+          "count": 1,
+          "message": "gap-round budget (2) exhausted \u2014 5 remaining gap(s) recorded as open questions"
+        }
+      ]
+    }
+  ]
+}

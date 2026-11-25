@@ -315,6 +315,11 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   should be allowed to say anything inside the three-bucket vocabulary, and whether to persist the raw triage payload —
   without it, the arms cannot distinguish "the model omitted `origin`" from "the model chose `said`", and the fix for
   each is different.*
+  *Made countable 2026-11-25: `scripts/row_provenance.py` reports the provenance split for **every** ledger kind, not
+  just the four the census looks at (`docs/baseline/10-row-provenance.txt`). Over the four live arm stores: 224
+  `requirement` rows — 219 `said`, 5 `confirmed`, **0 `standard`** — and 1,383 ledger rows overall with only those two
+  labels ever used. It also settles the vocabulary question raised above: there is no `non_functional` row kind, so the
+  `NFR-…` ids the coverage floors count ride on `requirement` rows, which is precisely the kind `_CLAIM_KINDS` excludes.*
 
 ## 6. Gate, live proof, record
 
@@ -404,6 +409,15 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   leg per treatment. `Phase.DONE` was still never reached, so `elicitation_measure.py` still reports no `metadata.json`
   and the diff above is built from `arm_census.py` plus `floor_reachability.py` instead of the specified path. Two or
   more clean `c3` legs have not been run, so the box stays open.*
+  *Status 2026-11-25 07:22 — that precondition is met for the first time, and the blocker was the harness, not the model.*
+  The `c4` leg ran `c1` conditions with the driver's new `--simulate-stakeholder` and reached **`Phase.DONE`** in 29.5
+  wall minutes (exit 0, `E2E RESULT: PASS — full pipeline reached done`), with `knowledge_chars` non-zero on 15 of 15
+  questions and every answer `answer_source='simulated'`. `scripts/elicitation_measure.py` has now been run on a real arm
+  bundle — 11 ids printed against 11 owned (FR 8, INT 3), 8 rows with acceptance text, 0 blockers — in
+  `docs/baseline/10-elicitation-c4.json`, written up as §5.9 of `docs/baseline/10-*`. `c6` (same treatment, corpus off:
+  its config differs from `c3`'s only in three paths) is running as the unblocked pair. The box stays open: one session
+  per side so far, and the finished bundle's own `metadata.json` still says `status: running`
+  (`docs/baseline/09-elicitation-and-coverage.md` §5), so counters come from the probes, not the bundle.
 - [x] 6.3 Write `docs/baseline/09-elicitation-and-coverage.md` + `.json`: the four-arm table, the exclusive-term
   citation rate, the falsification result, and an explicit verdict on whether the claim held. A negative result is
   written as a negative result.
@@ -422,8 +436,10 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   *Status (2026-11-25, deliberately left open):* **not archived, and the promote decision is taken as "do not promote".**
   `openspec archive` was therefore not run and this change has no archive slug. Three measured reasons. (1) 6.2's
   precondition is live runs that reach sign-off: the three live arm stores hold six sessions (`c1` ×3, `c2` ×2,
-  `c3` ×1 — earlier legs survive only in the `saved_6bc` snapshots) and
-  **none reached `Phase.DONE`**, so `scripts/elicitation_measure.py` has no `metadata.json` to read. The
+  `c3` ×1 — earlier legs survive only in the `saved_6bc` snapshots) and **none reached `Phase.DONE` with the shipped
+  scripted stakeholder**, so `scripts/elicitation_measure.py` had no `metadata.json` to read. That precondition has since
+  been met once (2026-11-25 07:22, `c4` with `--simulate-stakeholder`, §5.9), and it makes the case stronger rather than
+  weaker: the one finished run owns **8 FR / 0 NFR / 0 KPI** ids and misses three of the four floors. The
   `c3`-against-`c1` owned-register comparison has since been built another way (2026-11-25, task 6.2 status and
   `docs/baseline/10-*` §5.5c): corpus off reached 217 ledger rows / 21 FR / 12 NFR / 2 KPI against corpus-on `c1`'s
   165–224 rows / 17–22 FR / 5–9 NFR — a null, with an effect ceiling near ±3 FR at one leg per treatment. So the
@@ -438,7 +454,9 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   costing coverage: `scripts/gap_ask_yield.py` (`docs/baseline/10-*` §5.8) finds **36 of the 75 (session, category) pairs
   the six runs asked about were still uncovered at the end of the run — 48 %** — while an ask that names a category buys
   an `NFR-…` row in 42–62 % of windows against 14 % when it names none. Asking is happening; landing is not, and the
-  answer path (§5.6, §5.7) is where the loss is. So `coverage.enforce_targets` stays `false`, and the floors move only
+  answer path (§5.6, §5.7) is where the loss is — a suspicion that became a measurement at 07:22, when changing only the
+  answerer (`--simulate-stakeholder`, §5.9) cut the asked-but-never-covered rate from 36 of 75 (48 %) to 2 of 9 (22 %) on
+  that one session. One session is directional, not a distribution, which is why `c6` is running. So `coverage.enforce_targets` stays `false`, and the floors move only
   with an owner decision about the question budget. 5.2 stays unticked for the reason written in it (0 of 208 censused
   claim rows carry anything but `said`), which is another reason an archive would be wrong.
   `openspec validate --all --strict` with these annotations: 5 passed / 0 failed.

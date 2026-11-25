@@ -448,6 +448,58 @@ canned reply, so part of the umbrella penalty may be the answer rather than the 
 (`--simulate-stakeholder`, started 06:52:33) is the run that separates question form from answer quality, and §5.9 will
 carry it.
 
+### 5.9 The leg that finished: a simulated stakeholder, and what finishing actually showed
+
+`c4` is `c1` — corpus indexed, floors warn-only — with one driver change: `--simulate-stakeholder`, which sets
+`model_overrides["human"]` so the engine's own simulated-stakeholder path answers the questions instead of the driver's
+keyword table. It is the only leg on this tree to reach `Phase.DONE`: session `ba-20261125-055312-5a5926`, exit 0,
+`E2E RESULT: PASS — full pipeline reached done`, 06:52:33 → 07:22:04 — **29.5 wall minutes**, against 45–75 minutes for
+legs that never left review (§5.4, §5.5b). Accounted step seconds: review 884.0, interview 390.1, clarify 155.4,
+deliver 108.1, draft 95.6, diagram 55.6, approval 25.1, done 6.3.
+
+The witness path is real and it fires. `knowledge_chars` is non-zero on **15 of 15 questions**, 1,193 each, 17,895
+characters total — against zero on all 30 questions of the 75-minute enforced leg and all 72 of the `c1` legs (§5.7).
+Every answer carries `answer_source='simulated'`; the canned table never fired, so §5.6's nine-rule ceiling is off this
+leg.
+
+Four things this one run settles, and one it does not.
+
+1. **`Phase.DONE` was never a model or engine limit — it was the harness.** Replacing the scripted answerer removed both
+   the answer-quality ceiling and the wait, and the pipeline closed in under half the time of the shortest blocked leg.
+2. **Provenance still did not move where the spec asks it to.** `claims by provenance: {'said': 54, 'confirmed': 0,
+   'standard': 0}` — with the witness block attached to every question, every claim is still labelled `said`. Widening to
+   the register rows the census is blind to (the `requirement` rows `_CLAIM_KINDS` excludes, §5.2), the four live stores
+   hold **224 requirement rows: 219 `said`, 5 `confirmed`, 0 `standard`** — and the `confirmed` ones are all on the
+   canned-stakeholder legs, none on this witness-path leg. So the extractor does use the field when a stakeholder
+   explicitly confirms something, and the origin the spec's fourth requirement asks for — a row that came from a
+   retrieved reference standard — has never been emitted on any arm, including the one leg where retrieval actually
+   reached the stakeholder. Task 5.2's blocker stands, now with a witness-path experiment behind it. The probe is
+   `scripts/row_provenance.py` (`docs/baseline/10-row-provenance.txt`), and it also fixes the row vocabulary: the live
+   stores contain `fact` 479, `requirement` 224, `open_question` 213, `decision` 208, `assumption` 104, `constraint`
+   102, `risk` 58 — there is **no separate NFR row kind**, so the `NFR-…` ids the floors count ride on `requirement`
+   rows, and `claim_provenance` excludes exactly the kind that carries them.
+3. **The category floor can be met with no NFR row at all.** This run covers 8 of 19 categories — the first session on
+   the machine to satisfy `nfr_categories ≥ 8` (§5.5 said 0 of 8) — while owning **8 FR / 0 NFR / 0 KPI** ids
+   (11 requirement rows: FR 8, INT 3). `nfr_category_census` reads mentions in any non-open-question ledger row, so FR
+   prose satisfies the category floor while the non-functional row floor (12) misses completely. The two coverage floors
+   are not measuring the same thing, and the cheaper one is gameable by wording.
+4. **Elicitation loss fell sharply.** Categories named in some ask vs. covered at the end: **9 asked, 8 covered, 2 never
+   landed (22 %)**, against 36 of 75 (48 %) across the six canned-stakeholder sessions (§5.8). The simulated stakeholder
+   is the first intervention that moves that number.
+
+What it does **not** settle: this is one session. Its own gap-ask yields are empty — 15 asks, 4 of them gap asks, 0
+requirement rows inside any ask window (median window 34.3 s, because the simulated stakeholder answers immediately) —
+so the §5.8 per-ask table cannot be compared across the two answerers yet, and the 8 categories this run covers arrived
+outside gap-ask windows (agenda questions, clarify, draft). The bundle's own `metadata.json` still says
+`status: running / phase: deliver` after a `done` run, the same stale-metadata bug recorded in
+`docs/baseline/09-elicitation-and-coverage.md` §5 — which is why the counters above come from
+`scripts/arm_census.py`, `scripts/floor_reachability.py --ids` and `scripts/elicitation_measure.py`
+(`docs/baseline/10-elicitation-c4.json`) rather than from the bundle metadata.
+
+`c6` (started 07:37, `scratch_e2e/chain6h.sh`) is the same treatment with the corpus **off** — `c6`'s config differs from
+`c3`'s only in its three paths, so `c4` against `c6` is the corpus-on/off comparison run under an unblocked harness,
+which is the version of task 6.2's comparison that can actually reach sign-off on both sides.
+
 ## 6. What is deliberately not claimed
 
 * The spine probe measures verdicts, not elicitation. Whether the interview asks **better** questions because of the
@@ -464,7 +516,11 @@ carry it.
 * The engine's live store keeps no raw model reply, so on an arm there is no way to tell whether the triage model
   omitted the `origin` key or chose `"said"`. §5.2 leaves that distinction open rather than inferring it, because the
   two causes need different fixes.
-* Every absolute coverage number in this document is bounded by §5.6: the arms' stakeholder is a nine-rule keyword
-  table, so a category floor it cannot speak to is not evidence about the engine. `--simulate-stakeholder` (§5.7) has
-  been added to remove that bound, and as of this commit it has **not** been run at leg length — so the witness path
-  and the per-kind provenance split remain unmeasured, and §5.7's two ceilings are the reason, not a result.
+* Every absolute coverage number in §5.1-§5.8 is bounded by §5.6: the arms' stakeholder is a nine-rule keyword table, so
+  a category floor it cannot speak to is not evidence about the engine.
+* The bound in the bullet above no longer applies to one leg. `--simulate-stakeholder` has been run at leg length
+  (§5.9, arm `c4`): it reached `Phase.DONE` in 29.5 minutes with `knowledge_chars` non-zero on 15 of 15 questions and
+  every answer `answer_source='simulated'`. So the witness path is measured, not pending, and the per-kind provenance
+  split on a real witness-path run is `said 54 / confirmed 0 / standard 0` — the §5.7 schema ceiling, reproduced with
+  retrieval in front of the stakeholder. What stays unclaimed is the *distribution*: §5.9 is one session, and the
+  `c4`-against-`c6` corpus-on/off pair under this unblocked harness is still running as of this commit.
