@@ -129,7 +129,10 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
             added.append(item)
 
     note = " ".join((result.coverage_note or "").split())
-    if note and len(note) > 20:
+    # The register is a set of unanswered questions, not a per-writer log: a coverage shortfall may already be
+    # in it from the deterministic gap pass or from a review blocker the question ceiling refused. Writing the
+    # same line twice reads as two open questions and hides the count a reviewer actually needs.
+    if note and len(note) > 20 and not any(item.kind == "open_question" and item.body == note for item in state.ledger):
         item = LedgerItem(
             id=state.mint_id("open_question"), kind="open_question", body=note, subject=subject_name, source_q=q_index
         )

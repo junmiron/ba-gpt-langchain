@@ -725,33 +725,14 @@ class WorkflowEngine:
         #  budget left to ask about it. Before this the shortfall was only ever a review finding, so the deliverable
         #  listed nothing about it and the next reader had no record that anyone had noticed.
         for text in coverage_gap_lines(state, **self._coverage_kwargs()):
-            if any(item.kind == "open_question" and item.body == text for item in state.ledger):
-                continue
-            state.ledger.append(
-                LedgerItem(
-                    id=state.mint_id("open_question"),
-                    kind="open_question",
-                    body=text,
-                    subject="coverage",
-                )
-            )
+            self._append_open_question(state, text, "coverage")
         if not budget_left:
             if code_gaps:
                 # The gaps can no longer be asked, so they have to be written down. Without this the
                 # warning below promises open questions the deliverable never contains.
                 for text in code_gaps:
-                    if self._already_asked(state, text) is not None:
-                        continue
-                    if any(item.kind == "open_question" and item.body == text for item in state.ledger):
-                        continue  # the coverage lines above already recorded this one
-                    state.ledger.append(
-                        LedgerItem(
-                            id=state.mint_id("open_question"),
-                            kind="open_question",
-                            body=text,
-                            subject="clarify",
-                        )
-                    )
+                    # The coverage lines above may already have written this one; the helper will not repeat it.
+                    self._append_open_question(state, text, "clarify")
                 await emit(
                     EventType.WARNING,
                     {
@@ -815,11 +796,7 @@ class WorkflowEngine:
         if asked_first is None or dropped:
             # Gaps the question budget cannot afford still belong in the deliverable's open-questions list.
             for text in ([first.question] if asked_first is None else []) + dropped:
-                if self._already_asked(state, text) is not None:
-                    continue
-                state.ledger.append(
-                    LedgerItem(id=state.mint_id("open_question"), kind="open_question", body=text, subject="clarify")
-                )
+                self._append_open_question(state, text, "clarify")
             if asked_first is None:
                 state.phase = Phase.SUMMARY
 
@@ -932,6 +909,13 @@ class WorkflowEngine:
                 return question
             return (issue.description or "").strip() if issue.source == "critic" else ""
 
+        # 2) Internally fixable blockers → regenerate only the offending sections (never a code-rendered one).
+        internal = [
+            i
+            for i in verdict.issues
+            if i.kind == "internal" and SECTION_BY_ID.get(i.section_id) and SECTION_BY_ID[i.section_id].kind != "static"
+        ]
+
         user_issues = [(issue, askable_text(issue)) for issue in blockers if issue.kind == "user"]
         fresh_user = [(issue, text) for issue, text in user_issues if text and not already_asked(text)]
         if fresh_user and budget_left:
@@ -970,36 +954,36 @@ class WorkflowEngine:
                     is None
                 ):
                     dropped.append(extra_text)
-            if dropped:
-                # A blocker the budget will not let us ask must not vanish: it is recorded as an open
-                # question so it reaches section 10 of the deliverable and the QA report.
-                for text in dropped:
-                    if self._already_asked(state, text) is not None:
-                        continue
-                    state.ledger.append(
-                        LedgerItem(
-                            id=state.mint_id("open_question"),
-                            kind="open_question",
-                            body=text,
-                            subject="review",
-                        )
-                    )
+            # A blocker the budget will not let us ask must not vanish: it is recorded as an open
+            # question so it reaches section 10 of the deliverable and the QA report.
+            recorded = self._record_unasked_blockers(state, dropped)
+            if recorded:
                 await emit(
                     EventType.WARNING,
                     {
                         "step": "review",
                         "message": f"question budget ({self.config.interview.max_total_questions}) reached — "
-                        f"{len(dropped)} blocker(s) recorded as open questions instead of asked",
+                        f"{len(recorded)} blocker(s) recorded as open questions instead of asked",
                     },
                 )
-            return
+            if asked is not None:
+                # `_ask` emitted the question and applied the answer, so this pass made progress: re-critique the
+                # document with the new information rather than closing it out.
+                return
+            # Nothing new to write down and no question asked: the register already carries every unanswered
+            # blocker, the ceiling cannot yield another question, and the round counter was rolled back, so the
+            # next pass would re-critique an unchanged document for exactly the same verdict. A live run showed
+            # what that costs: 1,562 s inside one review phase, ~30 identical warnings, 236 open-question rows
+            # with 45 exact duplicates, and no approval. Fall through to the internal fixes, and to shipping.
+            await emit(
+                EventType.WARNING,
+                {
+                    "step": "review",
+                    "message": f"question ceiling ({self.config.interview.max_total_questions}) spent with "
+                    f"{len(fresh_user)} unresolved blocker(s) already in the register — review is closing",
+                },
+            )
 
-        # 2) Internally fixable blockers → regenerate only the offending sections (never a code-rendered one).
-        internal = [
-            i
-            for i in verdict.issues
-            if i.kind == "internal" and SECTION_BY_ID.get(i.section_id) and SECTION_BY_ID[i.section_id].kind != "static"
-        ]
         if internal and budget_left:
             state.review_rounds += 1
             touched = sorted({i.section_id for i in internal})
@@ -1027,7 +1011,50 @@ class WorkflowEngine:
                     f"{len(blockers)} unresolved blocker(s) are listed in the deliverable",
                 },
             )
+        elif blockers and len(state.questions) >= self.config.interview.max_total_questions:
+            await emit(
+                EventType.WARNING,
+                {
+                    "step": "review",
+                    "message": f"question ceiling ({self.config.interview.max_total_questions}) reached — "
+                    f"{len(blockers)} unresolved blocker(s) are listed in the deliverable, not asked",
+                },
+            )
         state.phase = Phase.DIAGRAM
+
+    def _append_open_question(self, state: SessionState, text: str, subject: str) -> bool:
+        """Add one line to the open-questions register, unless it is already in it.
+
+        Four places write to the register — coverage shortfalls, exhausted gap rounds, dropped gap questions and
+        review blockers the question ceiling refused — and each used its own guard. One of them (the dropped gap
+        questions) only checked the asked questions, not the ledger, so a shortfall line written earlier was
+        written a second time; a live arm carried 236 open-question rows with 45 exact duplicates. The register is
+        a set of unanswered questions: the subject says who noticed it, not how many times.
+        """
+
+        if not text or self._already_asked(state, text) is not None:
+            return False
+        if any(item.kind == "open_question" and item.body == text for item in state.ledger):
+            return False
+        state.ledger.append(
+            LedgerItem(id=state.mint_id("open_question"), kind="open_question", body=text, subject=subject)
+        )
+        return True
+
+    def _record_unasked_blockers(self, state: SessionState, texts: list[str]) -> list[str]:
+        """Write blockers the question ceiling refused into the open-question register, once each.
+
+        Deduped against both the asked questions and the rows already sitting in the register. The review step
+        re-enters, and a register that grows by the same five lines on every pass reads as substance while hiding
+        the one fact a reviewer needs: that the same blocker has been unanswered since the first pass. Measured on
+        a live run — 236 open-question rows from a session that asked four questions, 45 of them exact duplicates.
+        """
+
+        recorded: list[str] = []
+        for text in texts:
+            if self._append_open_question(state, text, "review"):
+                recorded.append(text)
+        return recorded
 
     async def _step_diagram(self, state: SessionState, emit: Emitter) -> None:
         cfg = self.config.diagram
