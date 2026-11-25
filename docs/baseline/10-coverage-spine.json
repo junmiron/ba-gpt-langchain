@@ -1,0 +1,164 @@
+{
+  "database": "D:\\Code\\Ba_gpt\\Ba_langchain\\state\\ba_agent.db",
+  "floors": {
+    "min_functional": 25,
+    "min_non_functional": 12,
+    "min_metrics": 5,
+    "min_nfr_categories": 8,
+    "enforce_targets": false
+  },
+  "checklist": {
+    "path": "D:\\Code\\Ba_gpt\\Ba_langchain\\corpus\\nfr_categories.yaml",
+    "categories": 19
+  },
+  "results": [
+    {
+      "session_id": "ba-20261123-124713-5958a0",
+      "phase": "done",
+      "status": "done",
+      "ledger_rows": 111,
+      "doc_chars": 27466,
+      "register_rows": 24,
+      "labelled_standard": 0,
+      "labelled_confirmed": 0,
+      "enforce_off": {
+        "findings": {
+          "missing_section": "blocker",
+          "missing_acceptance_criteria": "warning",
+          "role_personas": "warning",
+          "scope_subsections": "warning",
+          "kpi_subsections": "warning",
+          "integration_subsections": "warning",
+          "nfr_subsections": "warning",
+          "swimlane_actors": "warning",
+          "no_success_metrics": "warning",
+          "functional_shortfall": "warning",
+          "metrics_shortfall": "warning",
+          "non_functional_shortfall": "warning",
+          "nfr_category_shortfall": "warning",
+          "no_integrations": "warning",
+          "uc_acceptance": "warning",
+          "too_many_tbd": "warning",
+          "drafted_identifiers_invented": "blocker",
+          "auto_filled_subsections": "warning",
+          "register_empty_kind": "warning"
+        },
+        "coverage_findings": {
+          "functional_shortfall": "warning",
+          "metrics_shortfall": "warning",
+          "non_functional_shortfall": "warning",
+          "nfr_category_shortfall": "warning"
+        },
+        "blockers": [
+          "missing_section",
+          "missing_section",
+          "drafted_identifiers_invented"
+        ]
+      },
+      "enforce_on": {
+        "findings": {
+          "missing_section": "blocker",
+          "missing_acceptance_criteria": "warning",
+          "role_personas": "warning",
+          "scope_subsections": "warning",
+          "kpi_subsections": "warning",
+          "integration_subsections": "warning",
+          "nfr_subsections": "warning",
+          "swimlane_actors": "warning",
+          "no_success_metrics": "warning",
+          "functional_shortfall": "blocker",
+          "metrics_shortfall": "blocker",
+          "non_functional_shortfall": "blocker",
+          "nfr_category_shortfall": "blocker",
+          "no_integrations": "warning",
+          "uc_acceptance": "warning",
+          "too_many_tbd": "warning",
+          "drafted_identifiers_invented": "blocker",
+          "auto_filled_subsections": "warning",
+          "register_empty_kind": "warning"
+        },
+        "coverage_findings": {
+          "functional_shortfall": "blocker",
+          "metrics_shortfall": "blocker",
+          "non_functional_shortfall": "blocker",
+          "nfr_category_shortfall": "blocker"
+        },
+        "blockers": [
+          "missing_section",
+          "missing_section",
+          "functional_shortfall",
+          "metrics_shortfall",
+          "non_functional_shortfall",
+          "nfr_category_shortfall",
+          "drafted_identifiers_invented"
+        ]
+      },
+      "shortfalls": {
+        "functional": {
+          "captured": 7,
+          "floor": 25
+        },
+        "non_functional": {
+          "captured": 0,
+          "floor": 12
+        },
+        "metrics": {
+          "captured": 0,
+          "floor": 5
+        }
+      },
+      "census": {
+        "checklist": 19,
+        "touched": 3,
+        "touched_titles": [
+          "Availability",
+          "Performance",
+          "Security"
+        ],
+        "untouched": [
+          "Backup",
+          "Disaster Recovery",
+          "Supportability",
+          "Reliability",
+          "Maintainability",
+          "Integration",
+          "Interoperability",
+          "Compatibility",
+          "Portability",
+          "Capacity",
+          "Scalability",
+          "Elasticity",
+          "Data Management",
+          "Data Integrity",
+          "Usability",
+          "Legal & Regulatory"
+        ]
+      },
+      "claims": {
+        "registers": {
+          "FACT": 54,
+          "ASSUMPTION": 11,
+          "RISK": 22,
+          "OPEN": 13,
+          "FR": 7,
+          "DECISION": 4
+        },
+        "claims_total": 37,
+        "claims_grounded": 37,
+        "claims_ungrounded": 0,
+        "claims_by_provenance": {
+          "said": 37,
+          "confirmed": 0,
+          "standard": 0
+        },
+        "sections_generated": [
+          "process_flow",
+          "user_stories",
+          "integrations",
+          "kpis"
+        ]
+      }
+    }
+  ],
+  "errors": []
+}
