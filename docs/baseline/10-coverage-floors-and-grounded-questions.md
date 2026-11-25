@@ -222,6 +222,16 @@ wrote the same arm directory simultaneously. Their sessions remain individually 
 how the table above can be stated at all), but they are not clean repeats, and the chain that follows them
 (`scratch_e2e/chain6f.sh`) sweeps any surviving driver before every leg.
 
+### 5.4c Control validity, re-measured from the arm configs
+
+`diff` of the four arm configs against shipped `config.yaml`, ignoring comments and YAML flow style, returns exactly the
+intended treatments and nothing else: `c1` differs only in `state_dir` / `outputs_dir` / `logs_dir`; `c2` differs from
+`c1` by one line (`enforce_targets: true`); `c3` by two (`require_corpus: false`, and `corpus_manifest` aimed at a
+deliberately absent `corpus/manifest.arm-off.json`, which the leg logs as `pinned corpus not indexed: no corpus manifest
+at …`). The interview budgets are identical across all four arms and match the code defaults
+(`src/ba_agent/config.py:206-211`), so the single-variable claim in §5.1 holds: the arms differ in the treatment, not in
+the question budget. What does vary leg to leg is the wall cap and — for the 04:48-05:30 window — the lane.
+
 ### 5.5 No run this project has actually produced would pass the floors
 
 _Replayed offline over every session store on this machine by `scripts/floor_reachability.py --ids`; the per-session
@@ -261,11 +271,13 @@ Two readings, and they pull in different directions, which is why this is a deci
   document contains, and never over-count it on a current one.
 
 So the honest verdict on enforcement is: **do not promote it**, and the reason is not that the floors are wrong — it is
-that the runs on this lane do not yet reach them, and §5.4 shows the budget cannot buy the difference. Lowering the
+that the runs on this lane do not yet reach them. §5.4 showed a 45-minute enforced leg never leaves interview; §5.5b
+showed a 75-minute one does get through, spends 83 % of its accounted step time in review, and still never signs off —
+so neither the cap nor the floors can be tuned in isolation. Lowering the
 floors toward what live runs reach, or raising the question budget and subject count toward what the floors ask for,
 are both real options; both change product behaviour for the owner's project, and neither is a midnight edit.
 
-### 5.4b The 75-minute enforced leg does get past interview — and the clock goes to review
+### 5.5b The 75-minute enforced leg does get past interview — and the clock goes to review
 
 _Same instrument, one longer leg: `docs/baseline/10-arms-c2-long.json` (session `ba-20261125-034809-8e177e`, the only
 session `scratch_e2e/chain6f.sh` created; the second session in that store, `…034807-eca9a4`, belongs to a leftover
@@ -281,9 +293,12 @@ whole budget in interview" was an artifact of the cap, not of enforcement:
 Review is 83 % of the accounted time; the run ended `waiting_user` in review at the deadline (driver exit 1, still no
 `Phase.DONE`). 30 questions, 218 ledger rows, 72 claims — all still `said`.
 
-What enforcement actually buys inside interview, from the same store: the warning `gap-round budget (2) exhausted — 5
-remaining gap(s) recorded as open questions` says seven coverage gaps were generated and two were asked; the other five
-were parked as ledger notes. The two that were asked show the mechanism working and mis-targeted at once —
+What enforcement actually buys inside interview, from the same store: the warning `x1 gap-round budget (2) exhausted —
+5 remaining gap(s) recorded as open questions` says what happened to the generated shortfalls — five of them were parked
+as ledger notes instead of asked. All four arm configs carry the shipped budgets (`max_gap_rounds: 2`,
+`max_gap_questions_per_round: 5`, `max_total_questions: 40`, identical to `config.yaml` and to the code defaults in
+`src/ba_agent/config.py:206-211`), so that parking is shipped behaviour, not an arm artifact. The gap questions that
+*were* asked show the mechanism working and mis-targeted at once —
 `Which of these quality attributes matter for this system: Backup, Disaster Recovery, Sup…` (eight catalogue categories
 in one breath) and `For the metric 'KPI-001': what is the current baseline, the target, who owns it, and how…` (a real
 per-metric ask). A single umbrella question cannot satisfy a floor that counts categories per row (§5.5), and these
@@ -308,7 +323,7 @@ This bounds what the arms can measure, in both directions:
   stakeholder cannot state an availability, backup, DR, retention, scalability, legal or usability target at all —
   the majority of the catalogue. §5.5's 0-of-8 is therefore partly a harness property, not only an engine one.
 * **Still valid as a comparison:** both arms face the same eleven replies, so corpus-on/off and enforce-on/off
-  *differences* remain comparable; and the register shapes (§5.1, §5.4b) describe the engine's behaviour, not the
+  *differences* remain comparable; and the register shapes (§5.1, §5.5b) describe the engine's behaviour, not the
   stakeholder's.
 
 The part of task 4.5 that the arms *can* judge is the candidate pool, and it does work: of 31 emitted gap questions,

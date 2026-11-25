@@ -413,7 +413,7 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   from the offline spine. (2) Enforcement must not be promoted: `scripts/floor_reachability.py` counts every session
   store on this machine and **0 of the 8 sessions that captured any requirements clear the floors as configured**
   (25/12/5/8), including the one session that ever reached `done` — `docs/baseline/10-coverage-floors-*` §5.5, readings
-  in `docs/baseline/10-floor-reachability.json` — and §5.4/§5.4b show what enforcement costs on live legs: at a 45-minute
+  in `docs/baseline/10-floor-reachability.json` — and §5.4/§5.5b show what enforcement costs on live legs: at a 45-minute
   cap an enforced leg never leaves interview, and at 75 minutes it reaches review but still never reaches sign-off, with
   review alone accounting for 2423 s of 2910 s of accounted step time. So `coverage.enforce_targets` stays `false`, and the floors move only
   with an owner decision about the question budget. 5.2 stays unticked for the reason written in it (0 of 208 censused
