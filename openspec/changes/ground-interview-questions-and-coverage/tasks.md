@@ -476,3 +476,20 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   with an owner decision about the question budget. 5.2 stays unticked for the reason written in it (0 of 208 censused
   claim rows carry anything but `said`), which is another reason an archive would be wrong.
   `openspec validate --all --strict` with these annotations: 5 passed / 0 failed.
+- [ ] 6.5 Take 6.2's repeat legs on a footing where the only scripted product input is the brief. *Added 2026-11-25 after
+  the owner asked why the live test was scripted; built, gated, and **not yet run against a model**.*
+  *Why: §5.9's and §5.11's legs — the pair 6.2 rests on — had the driver post the sign-off (`POST /approve` 200 OK at
+  07:37:25 on `c6`), and every leg from `c1` to `c6` read the same paragraph, so half of "reached `done`, 8 FR / 0 NFR /
+  0 KPI" was authored by the harness and all of it was authored against one brief.*
+  *Built: `roles["approver"]` + `prompts/approver.md.j2` + `ApproverContext` + `workflow._simulate_sponsor_approval`, inert
+  by default (`model` unset in every profile; `_approver_model()` reads only `model_overrides["approver"]`, so the shipped
+  "approval stays human" invariant in `tests/test_human_lane.py` is untouched), with `source: "human" | "simulated"` stamped
+  on the APPROVAL event; `tests/test_simulated_approval.py` (7 tests, including a persistently refusing sponsor burning
+  `interview.max_summary_rejections` and shipping unsigned, and a failing lane parking rather than faking agreement); and on
+  `scripts/e2e_lmstudio.py` `--simulate-approval` / `--simulate-all`, `BRIEFS` + `--brief-index N` (three in-family briefs),
+  the rejection of `--request-changes-first` alongside `--simulate-approval`, and a per-leg `sign-off: … source=…` log line.
+  `docs/baseline/10-*` §5.12.*
+  *Open: run the pair as `--simulate-all --brief-index {0,1,2}` n=3 per arm, one arm at a time, 50-minute cap, and re-measure
+  §5.11's direction under legs the harness did not sign. The rotation is inside-family on purpose — the corpus is an NFR
+  checklist for that project shape — so it bounds brief-choice variance without claiming a domain-wide sample. Awaiting the
+  owner's go.*

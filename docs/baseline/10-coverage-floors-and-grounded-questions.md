@@ -564,8 +564,42 @@ If the corpus question is to be closed rather than parked, the shape that would 
 deadline with enough cap to finish, and the cheaper mechanism to test first is whether an indexed corpus makes the
 interview **shorter for the same register** — the claim the numbers above are silent on.
 
-## 6. What is deliberately not claimed
+### 5.12 The last two scripted acts: the sign-off, and the one brief every leg read
 
+§5.11's comparison — and every earlier leg in this file — had two acts authored by the harness rather than the model. The
+answers were fixed first (`--simulate-stakeholder`, §5.9). The second was the sign-off: the driver posted
+`POST /approve … {"approved": true}` and the `c6` log shows it returning 200 OK at 07:37:25. So "reached `done`" on that leg
+measured the harness agreeing with itself, and `--request-changes-first` scripted a rejection the same way. The third was
+input-side: every leg from `c1` to `c6` read the same one-paragraph brief, so each arm was also a measurement of that
+paragraph.
+
+Both are now closed in code, and **nothing has been measured with them yet**.
+
+*The sign-off is a model lane.* `roles["approver"]` exists (`config.py`, `config.yaml`) with `model` deliberately unset, and
+`workflow._approver_model()` reads only `model_overrides["approver"]` — narrower than `_human_model()`, so `"default"` never
+activates it and the shipped invariant in `tests/test_human_lane.py::test_selected_human_model_answers_questions_but_keeps_approval_human`
+still holds: the product never approves itself. When a leg does name the lane, `_simulate_sponsor_approval` renders the
+approval card (`context.render_summary_markdown`, the same document a sponsor would read), puts it to
+`prompts/approver.md.j2` with the brief and the rejection count — no reference-library block, mirroring the ledger rule —
+and applies the verdict through `_apply_approval(source=…)`, which now stamps `source: "human" | "simulated"` on the
+APPROVAL event so the log says who signed. A lane that fails or answers rubbish emits a WARNING and parks the gate for a
+real person rather than faking agreement. `tests/test_simulated_approval.py` pins all of it, including that a sponsor who
+keeps refusing burns `interview.max_summary_rejections` (2) and ships **unsigned** — `phase: done` alone would not have
+proved that.
+
+*The brief rotates.* `scripts/e2e_lmstudio.py` carries `BRIEFS` (three one-paragraph ideas) and `--brief-index N`;
+`--simulate-all` turns on both model lanes, and `--request-changes-first` is now rejected together with
+`--simulate-approval` rather than quietly overriding the model's verdict. Each leg logs `brief-index=…` and the brief text,
+and ends with a `sign-off: approved=… source=…` line. On a `--simulate-all` leg the only scripted product input is that
+paragraph: the driver keeps the ports, the artifact downloads and the deadline, which are plumbing, not evidence.
+
+Two costs worth knowing before the legs run. The three briefs stay in the same family — internal insurance process app, a
+REST integration with an existing system, a demand peak, regulated data — because the pinned corpus is an NFR checklist for
+exactly that shape; an out-of-family brief would measure topic fit rather than the corpus, and a leg series must name which
+index it ran. And a critical sponsor is not free: a `changes` verdict costs a clarify→summary round trip, and `c6` spent
+1,463.8 s of its 2,400 s in `review`, so legs that model the sign-off need the 50-minute cap, not 40.
+
+## 6. What is deliberately not claimed
 * The spine probe measures verdicts, not elicitation. Whether the interview asks **better** questions because of the
   checklist is a live-arm measurement (§5), and `docs/baseline/09` §3 is the standing warning that a ±1-row delta on
   this model is inside the noise band.

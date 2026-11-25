@@ -90,6 +90,13 @@ class HumanContext(_Contract):
     knowledge_context: str = ""
 
 
+class ApproverContext(_Contract):
+    project_name: str
+    brief: str
+    summary: str
+    rejections_so_far: int = 0
+
+
 class TriageContext(_Contract):
     subject: SubjectRef
     question: str
@@ -189,6 +196,7 @@ PROMPT_CONTRACTS: dict[str, type[BaseModel]] = {
     "question": QuestionContext,
     "probe": ProbeContext,
     "human": HumanContext,
+    "approver": ApproverContext,
     "triage": TriageContext,
     "gaps": GapContext,
     "summary": SummaryContext,

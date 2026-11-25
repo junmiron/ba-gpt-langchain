@@ -12,6 +12,9 @@ Works with whichever provider `config.yaml` (or `BA_PROVIDER`) selects — LM St
     python scripts/e2e_lmstudio.py --request-changes-first  # also exercise the "Request changes" path
     python scripts/e2e_lmstudio.py --rag                    # index a document and check retrieval end-to-end
     python scripts/e2e_lmstudio.py --simulate-stakeholder   # the engine answers its own questions (see below)
+    python scripts/e2e_lmstudio.py --simulate-approval      # the engine's sponsor lane signs the summary (see below)
+    python scripts/e2e_lmstudio.py --simulate-all           # both: the brief is the only scripted input
+    python scripts/e2e_lmstudio.py --brief-index 2          # rotate to another brief (see BRIEFS below)
 
 ``--simulate-stakeholder`` replaces this harness's scripted stakeholder with the engine's own. The default driver
 answers every question from ``ANSWER_RULES``/``DEFAULT_ANSWER`` below, which is a nine-rule keyword table: it bounds
@@ -21,6 +24,21 @@ flag the session is created with ``model_overrides["human"]`` set, which is the 
 ``workflow._human_model`` tests, so the engine routes each question through ``_simulate_stakeholder_answer`` — the
 path that retrieves the witness block and records its size on the question. Use this for anything that measures the
 answer path or claim provenance; the scripted driver is only fit for plumbing tests.
+
+``--simulate-approval`` does the same for the sign-off gate, which until now this driver always scripted: every leg in
+``docs/baseline/10-*`` ended with a ``POST /approve`` this harness sent itself, so "reached done" was a statement about
+the harness. With the flag the session carries ``model_overrides["approver"]``, the condition
+``workflow._approver_model`` tests, and the engine puts the rendered summary to a model sponsor
+(``prompts/approver.md.j2``) which answers ``approve`` or ``changes``. ``--simulate-all`` sets both, and is what a
+measurement leg should use: brief in, everything else model-generated. The shipped product keeps the gate human —
+``roles["approver"].model`` is unset in every profile, so a model signs off only for a session that names the lane.
+
+Three briefs are defined below and ``--brief-index`` rotates between them, because a single brief makes every leg a
+measurement of that one brief: §5.11's corpus-OFF win (14 NFR ids, 15 of 19 categories) versus corpus-ON (0 NFR ids,
+8 of 19) was one run each, on the same paragraph. The alternates stay in the same family — an internal insurance
+process app with a REST integration, a demand peak and regulated data — because the pinned corpus is an NFR checklist
+for exactly that kind of project; a brief the corpus plainly does not apply to would confound the corpus arm with
+topic drift. Index 0 is the paragraph every earlier leg used, so the series stays comparable.
 
 Exit code 0 = run reached ``done`` and every artifact downloaded; anything else prints what failed.
 """
@@ -45,10 +63,25 @@ from ba_agent.cli import configure_console  # noqa: E402
 from ba_agent.config import get_config  # noqa: E402
 from ba_agent.server.app import create_app  # noqa: E402
 
-BRIEF = (
+# Rotated briefs, index 0 first. Kept one paragraph and in the same family on purpose: the pinned corpus is an NFR
+# checklist for an internal insurance process app with a REST integration, a demand peak and regulated data, so an
+# out-of-family brief would measure topic fit rather than the corpus. Leg series must name which index it ran.
+BRIEFS: tuple[str, ...] = (
+    # 0 — the paragraph every leg in docs/baseline/10-* up to this change used.
     "We need a portal for insurance brokers to submit and track claims. Today everything is email. "
-    "About 300 brokers, peak in winter, must integrate with the existing policy system over REST."
+    "About 300 brokers, peak in winter, must integrate with the existing policy system over REST.",
+    # 1 — same shape of system, different actors and peak.
+    "We need a workspace where underwriters assemble and review commercial policy wordings at renewal. "
+    "Today it is email threads and a shared drive. About 120 underwriters and 20 reviewers, a hard peak in the "
+    "January renewal window, and the workspace has to pull current terms from the existing policy administration "
+    "system over REST. Policyholder data is regulated, so who may see and change what has to be controlled.",
+    # 2 — same shape of system, different workflow and retention rule.
+    "We need a desk where claims adjusters handle disputes against denied insurance claims. "
+    "Right now it is email plus spreadsheets. Around 60 adjusters and 15 supervisors, disputes spike after storm "
+    "events, and the desk must read claim and policy detail from the existing system over REST. Every decision has "
+    "to be auditable and kept for seven years, and only the assigned adjuster may change it.",
 )
+BRIEF = BRIEFS[0]
 
 # Keyword-routed canned stakeholder answers: specific enough that triage can extract real requirements,
 # generic enough to fit whatever the interviewer asks about this domain.
@@ -147,19 +180,54 @@ def main() -> int:
     parser.add_argument(
         "--resume", metavar="SESSION_ID", help="drive an existing session instead of creating a new one"
     )
-    parser.add_argument("--brief", default=BRIEF)
+    parser.add_argument(
+        "--brief",
+        default=None,
+        help="one-paragraph project idea; overrides --brief-index. This is the only scripted product input.",
+    )
+    parser.add_argument(
+        "--brief-index",
+        type=int,
+        default=0,
+        metavar="N",
+        help=f"which of the {len(BRIEFS)} rotated briefs to run (0-based; 0 = the paragraph every earlier leg used)",
+    )
     parser.add_argument(
         "--request-changes-first",
         action="store_true",
-        help="send one 'Request changes' at the approval gate before approving",
+        help="send one 'Request changes' at the approval gate before approving (scripted; not with --simulate-approval)",
     )
     parser.add_argument(
         "--simulate-stakeholder",
         action="store_true",
         help="let the engine answer its own questions (model_overrides['human']) instead of this driver's canned table",
     )
+    parser.add_argument(
+        "--simulate-approval",
+        action="store_true",
+        help="let the engine's sponsor lane (model_overrides['approver']) sign the summary instead of this driver posting /approve",
+    )
+    parser.add_argument(
+        "--simulate-all",
+        action="store_true",
+        help="--simulate-stakeholder and --simulate-approval together: the brief is the only scripted input",
+    )
     parser.add_argument("--deadline-minutes", type=float, default=45.0)
     args = parser.parse_args()
+
+    simulate_stakeholder = args.simulate_all or args.simulate_stakeholder
+    simulate_approval = args.simulate_all or args.simulate_approval
+    if args.brief is None:
+        if not 0 <= args.brief_index < len(BRIEFS):
+            parser.error(f"--brief-index must be 0..{len(BRIEFS) - 1}")
+        brief = BRIEFS[args.brief_index]
+    else:
+        brief = args.brief
+    if args.request_changes_first and simulate_approval:
+        parser.error(
+            "--request-changes-first scripts the rejection this driver is meant to stop scripting; "
+            "drop it, or let the sponsor lane decide (a 'changes' verdict is what the approver prompt asks for)"
+        )
 
     config = get_config()
     if args.provider:
@@ -220,12 +288,17 @@ def main() -> int:
             # questions through the simulated-stakeholder path (with the witness block); unset, and this driver has to
             # answer, which is the scripted path the docstring warns about.
             overrides = {"default": model_id}
-            if args.simulate_stakeholder:
+            if simulate_stakeholder:
                 overrides["human"] = model_id
+            if simulate_approval:
+                # `approver` is what `workflow._approver_model` looks for, and `session_model` reads it back for the
+                # lane. The `"default"` entry above deliberately does NOT activate it: the gate stays a real person
+                # unless this leg names the lane (scripts/e2e_lmstudio.py --simulate-approval).
+                overrides["approver"] = model_id
             response = client.post(
                 "/api/sessions",
                 json={
-                    "brief": args.brief,
+                    "brief": brief,
                     "title": f"E2E {time.strftime('%Y-%m-%d %H:%M')}",
                     "model_overrides": overrides,
                 },
@@ -234,7 +307,9 @@ def main() -> int:
                 log(f"FAIL: create session -> {response.status_code} {response.text}")
                 return 1
             sid = response.json()["session"]["id"]
-            log(f"session {sid} created")
+            lanes = "+".join(sorted(k for k in overrides if k != "default")) or "none"
+            log(f"session {sid} created; brief-index={args.brief_index}; model lanes: {lanes}")
+            log(f"brief: {brief}")
 
         answered: set[int] = set()
         requested_changes = False
@@ -251,7 +326,7 @@ def main() -> int:
 
             question = state.get("pending_question")
             if awaiting == "answer" and question and question["id"] not in answered:
-                if args.simulate_stakeholder:
+                if simulate_stakeholder:
                     # The engine owns this answer now; posting here would win the race and leave the witness block
                     # unsampled, which is the whole thing this mode exists to measure.
                     time.sleep(2.0)
@@ -267,6 +342,13 @@ def main() -> int:
                 elif response.status_code != 409:  # 409 = already resolved, harmless race
                     log(f"FAIL: answer -> {response.status_code} {response.text}")
                     return 1
+
+            if awaiting == "approval" and simulate_approval:
+                # The sponsor lane decides: the engine renders the summary, puts it to `prompts/approver.md.j2`, and
+                # applies the verdict through `_apply_approval(source="simulated")`. Posting here would race it and
+                # put a scripted signature back into the measurement.
+                time.sleep(2.0)
+                continue
 
             if awaiting == "approval":
                 if args.request_changes_first and not requested_changes:
@@ -305,6 +387,27 @@ def main() -> int:
             log(f"FAIL: deadline ({args.deadline_minutes} min) reached; last phase={last_phase}")
             return 1
         log(f"run finished -> {outcome}")
+
+        # Who signed the document? The APPROVAL event carries `source` — "human" for a posted /approve, "simulated"
+        # for the sponsor lane — which is the difference between "the model finished the run" and "the harness clicked
+        # approve" (§5.7). Log it on every leg, pass or fail.
+        signoffs: list[dict] = []
+        for event in client.get(f"/api/sessions/{sid}/events", params={"limit": 500}).json():
+            if event.get("type") != "approval":
+                continue
+            payload = event.get("payload")
+            if isinstance(payload, str):
+                try:
+                    payload = json.loads(payload)
+                except ValueError:
+                    continue
+            if isinstance(payload, dict) and "approved" in payload:
+                signoffs.append(payload)
+        for payload in signoffs:
+            log(f"sign-off: approved={payload['approved']} source={payload.get('source', '?')}")
+        if not signoffs:
+            log("sign-off: no APPROVAL decision event recorded")
+
         if not str(outcome).startswith("done"):
             events = client.get(f"/api/sessions/{sid}/events", params={"limit": 200}).json()
             for event in events[-15:]:

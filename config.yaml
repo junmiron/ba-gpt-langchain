@@ -63,6 +63,9 @@ roles:
   diagrammer:      { temperature: 0.3 }
   mermaid_reviewer: { temperature: 0.1 }
   human:          { temperature: 0.2 }
+  # Sign-off lane. No `model:` key: a real sponsor approves in the shipped product, and only an explicit
+  # session-level override (e2e harness --simulate-approval) lets a model play the sponsor.
+  approver:       { temperature: 0.3 }
 
 interview:
   # WP2 (phase 3): the witness now answers in substance, so a subject needs room to be followed up on.

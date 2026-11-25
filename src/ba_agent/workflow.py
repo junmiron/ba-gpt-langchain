@@ -156,6 +156,32 @@ class WorkflowEngine:
                         self.services.store.save_state(state)
                     break
                 continue
+            if state.awaiting is AwaitKind.APPROVAL and self._approver_model(state):
+                # The sign-off lane is modelled for this session, so the sponsor reads the summary and decides.
+                # Without this branch the loop would park in WAITING_USER and only a human click (or the e2e
+                # driver's POST /approve) could ever finish the run — which is how every leg before this change
+                # ended, and why "the harness, not the model" bounded coverage (docs/baseline/10 §5.7).
+                state.status = RunStatus.RUNNING
+                started = time.perf_counter()
+                before_calls, before_model_ms = self._usage_snapshot()
+                await emit(EventType.STEP_START, {"phase": state.phase.value, "status": state.status.value})
+                try:
+                    decided = await self._simulate_sponsor_approval(state, emit=emit)
+                except Exception as exc:  # noqa: BLE001 - a simulator failure must not fake a sign-off
+                    state.error = f"Approver simulator failed: {type(exc).__name__}: {exc}"
+                    state.status = RunStatus.ERROR
+                    await emit(EventType.ERROR, {"phase": state.phase.value, "message": state.error, "resumable": True})
+                    decided = False
+                wall_ms = int((time.perf_counter() - started) * 1000)
+                self._record_metrics(state, before_calls, before_model_ms, wall_ms)
+                self.services.store.save_state(state)
+                await emit(EventType.STEP_END, {"phase": state.phase.value, "ms": wall_ms})
+                if not decided:
+                    if state.status is not RunStatus.ERROR:
+                        state.status = RunStatus.WAITING_USER
+                        self.services.store.save_state(state)
+                    break
+                continue
             if state.awaiting in (AwaitKind.ANSWER, AwaitKind.APPROVAL):
                 state.status = RunStatus.WAITING_USER
                 break
@@ -383,15 +409,102 @@ class WorkflowEngine:
         )
         return True
 
+    def _approver_model(self, state: SessionState) -> str | None:
+        """Return a selected sponsor model; nothing selected means a real person signs off.
+
+        Narrower on purpose than :meth:`_human_model`: the shipped profiles leave `roles["approver"].model`
+        unset, so a model decides only for a session that explicitly passes `model_overrides["approver"]`.
+        The product never approves its own work.
+        """
+        session_override = (state.model_overrides or {}).get("approver")
+        configured = self.config.role("approver").model
+        return (session_override or configured or "").strip() or None
+
+    async def _simulate_sponsor_approval(self, state: SessionState, *, emit: Emitter) -> bool:
+        """Put the summary to the approver lane and let that model run the real gate.
+
+        The decision goes through :meth:`_apply_approval` — the same transition the UI's approve button makes —
+        so a modelled "changes" verdict lands in the ledger as a decision row, re-opens clarification and burns
+        one of `max_summary_rejections` exactly as a human's would. A lane that returns nothing usable leaves
+        the gate waiting for a person: a failed simulation must never masquerade as a sign-off.
+        """
+        summary_markdown = render_summary_markdown(state.summary)
+        if not summary_markdown.strip():
+            await emit(
+                EventType.WARNING,
+                {
+                    "step": "approval:simulated",
+                    "role": "approver",
+                    "message": "no summary to put to the approver lane; waiting for a real sponsor instead",
+                },
+            )
+            return False
+        system, user = render(
+            "approver",
+            project_name=state.title or "(unnamed project)",
+            brief=state.seed,
+            summary=summary_markdown,
+            rejections_so_far=state.summary_rejections,
+        )
+        result = await self.services.gateway.structured(
+            ApprovalResult,
+            system_prompt=system,
+            user_prompt=user,
+            role="approver",
+            model_override=session_model(state, "approver"),
+            emit=emit,
+            step="approval:simulated",
+        )
+        parsed = result.parsed if isinstance(result.parsed, ApprovalResult) else None
+        decision = (parsed.decision if parsed else "").strip().lower()
+        if decision not in ("approve", "changes"):
+            await emit(
+                EventType.WARNING,
+                {
+                    "step": "approval:simulated",
+                    "role": "approver",
+                    "message": "approver simulator returned no usable decision; waiting for a real sponsor instead",
+                    "detail": (result.error or f"unrecognised decision {decision!r}")[:300],
+                },
+            )
+            return False
+        notes = (parsed.notes or "").strip() if parsed else ""
+        await self._apply_approval(
+            state,
+            approved=decision == "approve",
+            notes=notes,
+            emit=emit,
+            source="simulated",
+        )
+        return True
+
     async def set_approval(
         self, state: SessionState, approved: bool, notes: str = "", *, emit: Emitter = null_emitter
     ) -> SessionState:
         """Approval gate. A rejection becomes ledger input and re-opens clarification."""
+        await self._apply_approval(state, approved, notes, emit=emit)
+        return await self.advance(state, emit=emit)
+
+    async def _apply_approval(
+        self,
+        state: SessionState,
+        approved: bool,
+        notes: str = "",
+        *,
+        emit: Emitter = null_emitter,
+        source: str = "human",
+    ) -> None:
+        """Apply one sign-off decision *without* re-entering the advance loop.
+
+        Split out of :meth:`set_approval` because the modelled-approver lane runs inside that loop and must not
+        recurse into `advance` while it is already executing. `source` rides the APPROVAL event so a reader of
+        the event log can tell a sponsor's click from the harness's approver lane.
+        """
         if state.phase not in (Phase.APPROVAL, Phase.SUMMARY):
             raise ValueError(f"Nothing to approve while in phase '{state.phase.value}'")
 
         verdict = ApprovalResult(decision="approve" if approved else "changes", notes=(notes or "").strip())
-        await emit(EventType.APPROVAL, {"approved": bool(approved), "notes": verdict.notes})
+        await emit(EventType.APPROVAL, {"approved": bool(approved), "notes": verdict.notes, "source": source})
 
         if approved:
             state.approved_summary = True
@@ -424,8 +537,6 @@ class WorkflowEngine:
             else:
                 # Re-open clarification (bounded by max_gap_rounds) so the change is actually elicited.
                 state.phase = Phase.CLARIFY if state.gap_round < self.config.interview.max_gap_rounds else Phase.SUMMARY
-
-        return await self.advance(state, emit=emit)
 
     # ------------------------------------------------------------------ steps
 

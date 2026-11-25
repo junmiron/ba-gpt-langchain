@@ -194,6 +194,10 @@ def _default_roles() -> dict[str, RoleParams]:
         "diagrammer": RoleParams(temperature=0.3),
         "mermaid_reviewer": RoleParams(temperature=0.1),
         "human": RoleParams(temperature=0.2),
+        # The sign-off lane. `model` stays None in every shipped profile: an approval gate always waits for a
+        # real sponsor unless a session explicitly sets `model_overrides["approver"]`, which only the e2e
+        # harness does (scripts/e2e_lmstudio.py --simulate-approval). The product never approves itself.
+        "approver": RoleParams(temperature=0.3),
     }
 
 
