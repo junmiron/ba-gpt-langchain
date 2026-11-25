@@ -1,0 +1,199 @@
+{
+  "arm": "c1",
+  "database": "D:\\Code\\Ba_gpt\\Ba_langchain\\scratch_e2e\\arms\\c1\\state\\ba_agent.db",
+  "sessions": [
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 77,
+        "standard": 0
+      },
+      "claims_grounded": 77,
+      "claims_total": 77,
+      "created_at": "2026-11-25T01:43:57+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories"
+      ],
+      "knowledge_chars": {
+        "max": 0,
+        "nonzero": 0,
+        "questions": 28,
+        "total": 0,
+        "zero": 28
+      },
+      "ledger_by_provenance": {
+        "said": 224
+      },
+      "ledger_kinds": {
+        "assumption": 18,
+        "constraint": 17,
+        "decision": 37,
+        "fact": 78,
+        "open_question": 36,
+        "requirement": 33,
+        "risk": 5
+      },
+      "ledger_rows": 224,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "review",
+      "phase_seconds": {
+        "approval": 34.8,
+        "clarify": 37.5,
+        "interview": 67.8,
+        "review": 1482.9,
+        "summary": 0.1
+      },
+      "phase_steps": {
+        "approval": 2,
+        "clarify": 7,
+        "interview": 7,
+        "review": 13,
+        "summary": 1
+      },
+      "questions": 28,
+      "review_rounds": 2,
+      "session": "ba-20261125-014357-5e06be",
+      "status": "idle",
+      "updated_at": "2026-11-25T02:28:22+00:00",
+      "warnings": [
+        {
+          "count": 1,
+          "message": "gap-round budget (2) exhausted \u2014 3 remaining gap(s) recorded as open questions"
+        }
+      ]
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 94,
+        "standard": 0
+      },
+      "claims_grounded": 94,
+      "claims_total": 94,
+      "created_at": "2026-11-25T02:28:23+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories"
+      ],
+      "knowledge_chars": {
+        "max": 0,
+        "nonzero": 0,
+        "questions": 24,
+        "total": 0,
+        "zero": 24
+      },
+      "ledger_by_provenance": {
+        "said": 224
+      },
+      "ledger_kinds": {
+        "assumption": 27,
+        "constraint": 15,
+        "decision": 40,
+        "fact": 66,
+        "open_question": 31,
+        "requirement": 33,
+        "risk": 12
+      },
+      "ledger_rows": 224,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "review",
+      "phase_seconds": {
+        "approval": 41.6,
+        "clarify": 107.1,
+        "interview": 89.7,
+        "review": 752.5,
+        "summary": 0.3
+      },
+      "phase_steps": {
+        "approval": 2,
+        "clarify": 11,
+        "interview": 3,
+        "review": 4,
+        "summary": 1
+      },
+      "questions": 24,
+      "review_rounds": 1,
+      "session": "ba-20261125-022823-b9282b",
+      "status": "waiting_user",
+      "updated_at": "2026-11-25T03:09:08+00:00",
+      "warnings": [
+        {
+          "count": 1,
+          "message": "gap-round budget (2) exhausted \u2014 5 remaining gap(s) recorded as open questions"
+        }
+      ]
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 37,
+        "standard": 0
+      },
+      "claims_grounded": 37,
+      "claims_total": 37,
+      "created_at": "2026-11-25T02:44:34+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories"
+      ],
+      "knowledge_chars": {
+        "max": 0,
+        "nonzero": 0,
+        "questions": 20,
+        "total": 0,
+        "zero": 20
+      },
+      "ledger_by_provenance": {
+        "confirmed": 2,
+        "said": 163
+      },
+      "ledger_kinds": {
+        "assumption": 8,
+        "constraint": 11,
+        "decision": 15,
+        "fact": 65,
+        "open_question": 25,
+        "requirement": 38,
+        "risk": 3
+      },
+      "ledger_rows": 165,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "review",
+      "phase_seconds": {
+        "approval": 90.8,
+        "clarify": 77.0,
+        "interview": 113.0,
+        "review": 1092.5,
+        "summary": 0.1
+      },
+      "phase_steps": {
+        "approval": 2,
+        "clarify": 6,
+        "interview": 4,
+        "review": 4,
+        "summary": 1
+      },
+      "questions": 20,
+      "review_rounds": 1,
+      "session": "ba-20261125-024434-3f7517",
+      "status": "waiting_user",
+      "updated_at": "2026-11-25T03:28:22+00:00",
+      "warnings": [
+        {
+          "count": 1,
+          "message": "gap-round budget (2) exhausted \u2014 4 remaining gap(s) recorded as open questions"
+        }
+      ]
+    }
+  ]
+}

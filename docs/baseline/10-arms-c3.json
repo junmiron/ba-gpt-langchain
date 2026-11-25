@@ -1,0 +1,62 @@
+{
+  "arm": "c3",
+  "database": "D:\\Code\\Ba_gpt\\Ba_langchain\\scratch_e2e\\arms\\c3\\state\\ba_agent.db",
+  "sessions": [
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 36,
+        "standard": 0
+      },
+      "claims_grounded": 36,
+      "claims_total": 36,
+      "created_at": "2026-11-25T03:23:26+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_chars": {
+        "max": 0,
+        "nonzero": 0,
+        "questions": 12,
+        "total": 0,
+        "zero": 12
+      },
+      "ledger_by_provenance": {
+        "confirmed": 1,
+        "said": 123
+      },
+      "ledger_kinds": {
+        "assumption": 8,
+        "constraint": 7,
+        "decision": 19,
+        "fact": 48,
+        "open_question": 11,
+        "requirement": 29,
+        "risk": 2
+      },
+      "ledger_rows": 124,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 271.3
+      },
+      "phase_steps": {
+        "interview": 5
+      },
+      "questions": 12,
+      "review_rounds": 0,
+      "session": "ba-20261125-032326-8bc8fd",
+      "status": "waiting_user",
+      "updated_at": "2026-11-25T03:44:49+00:00",
+      "warnings": []
+    }
+  ]
+}

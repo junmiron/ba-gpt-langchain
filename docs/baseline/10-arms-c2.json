@@ -1,0 +1,116 @@
+{
+  "arm": "c2",
+  "database": "D:\\Code\\Ba_gpt\\Ba_langchain\\scratch_e2e\\arms\\c2\\state\\ba_agent.db",
+  "sessions": [
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 58,
+        "standard": 0
+      },
+      "claims_grounded": 58,
+      "claims_total": 58,
+      "created_at": "2026-11-25T03:14:21+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_chars": {
+        "max": 0,
+        "nonzero": 0,
+        "questions": 13,
+        "total": 0,
+        "zero": 13
+      },
+      "ledger_by_provenance": {
+        "said": 143
+      },
+      "ledger_kinds": {
+        "assumption": 17,
+        "constraint": 8,
+        "decision": 22,
+        "fact": 47,
+        "open_question": 12,
+        "requirement": 26,
+        "risk": 11
+      },
+      "ledger_rows": 143,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 293.6
+      },
+      "phase_steps": {
+        "interview": 7
+      },
+      "questions": 13,
+      "review_rounds": 0,
+      "session": "ba-20261125-031421-d9788d",
+      "status": "waiting_user",
+      "updated_at": "2026-11-25T03:41:02+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 29,
+        "standard": 0
+      },
+      "claims_grounded": 29,
+      "claims_total": 29,
+      "created_at": "2026-11-25T03:29:39+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_chars": {
+        "max": 0,
+        "nonzero": 0,
+        "questions": 8,
+        "total": 0,
+        "zero": 8
+      },
+      "ledger_by_provenance": {
+        "said": 88
+      },
+      "ledger_kinds": {
+        "assumption": 12,
+        "constraint": 4,
+        "decision": 11,
+        "fact": 28,
+        "open_question": 7,
+        "requirement": 24,
+        "risk": 2
+      },
+      "ledger_rows": 88,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 145.7
+      },
+      "phase_steps": {
+        "interview": 4
+      },
+      "questions": 8,
+      "review_rounds": 0,
+      "session": "ba-20261125-032939-eb1cc6",
+      "status": "waiting_user",
+      "updated_at": "2026-11-25T03:42:26+00:00",
+      "warnings": []
+    }
+  ]
+}
