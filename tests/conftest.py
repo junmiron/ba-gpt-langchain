@@ -287,6 +287,14 @@ def config(tmp_path: Path) -> AppConfig:
     cfg.interview.max_subjects = 4
     cfg.interview.max_gap_rounds = 1
     cfg.review.max_review_rounds = 2
+    # Confirmation-pass budgets kept small, and the switch pinned EXPLICITLY off for the shared
+    # fixture: the shipped default is true (Group 7), but pipeline tests unrelated to the pass
+    # must not change behavior when the default flips. Feature tests flip it per case
+    # (test_confirmation_session.py sets true; the off-regression sets false and compares).
+    cfg.review.confirmation_session = False
+    cfg.review.confirmation_max_questions = 3
+    cfg.review.confirmation_max_draft_cycles = 1
+    cfg.review.confirmation_deadline_minutes = 5.0
     # The scripted gateway yields one requirement per answer; keep the linter's count gate out of the way so
     # each pipeline test exercises its own escalation path (the gate itself is covered in test_units.py).
     cfg.review.min_functional_requirements = 1

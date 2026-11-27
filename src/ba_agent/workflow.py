@@ -37,6 +37,7 @@ from .schemas import (
     ApprovalResult,
     ArtifactRef,
     AwaitKind,
+    ConfirmationState,
     Issue,
     LedgerItem,
     Phase,
@@ -54,6 +55,7 @@ from .schemas import (
 )
 from .services import Services, session_model
 from .spec import (
+    _TBD_RE,
     COVERAGE_LABELS,
     COVERAGE_SECTIONS,
     SECTION_BY_ID,
@@ -64,6 +66,7 @@ from .spec import (
     deterministic_gaps,
     lint_spec,
     nfr_category_census,
+    section_for_gap_text,
     section_title,
     spec_stats,
 )
@@ -334,6 +337,22 @@ class WorkflowEngine:
             if subject is not None:
                 subject.asked += 1
             await self._after_agenda_answer(state, question, subject, usable, landed=landed, emit=emit)
+        elif question.budget_class == "confirmation" and state.confirmation is not None:
+            # Confirmation answers accumulate: the row is marked answered, the affected section is
+            # queued for the single bounded remediation pass, and REVIEW keeps draining questions —
+            # never a per-answer full DRAFT cycle (that routing is the 1,562 s incident, decision 4).
+            conf = state.confirmation
+            if usable:
+                if not state.has_similar(usable):
+                    state.ledger.append(
+                        LedgerItem(id=state.mint_id("fact"), kind="fact", body=usable, subject=question.subject)
+                    )
+                row = self._row_for_confirmation_question(state, question)
+                if row is not None:
+                    row.status = "answered"
+                    if row.target in SECTION_BY_ID and row.target not in conf.touched_sections:
+                        conf.touched_sections.append(row.target)
+                conf.answered += 1
         elif question.purpose == "gap":
             state.phase = Phase.CLARIFY
         else:  # review follow-up → re-draft with the new information, then re-review
@@ -836,14 +855,14 @@ class WorkflowEngine:
         #  budget left to ask about it. Before this the shortfall was only ever a review finding, so the deliverable
         #  listed nothing about it and the next reader had no record that anyone had noticed.
         for text in coverage_gap_lines(state, **self._coverage_kwargs()):
-            self._append_open_question(state, text, "coverage")
+            self._append_open_question(state, text, "coverage", target=section_for_gap_text(text))
         if not budget_left:
             if code_gaps:
                 # The gaps can no longer be asked, so they have to be written down. Without this the
                 # warning below promises open questions the deliverable never contains.
                 for text in code_gaps:
                     # The coverage lines above may already have written this one; the helper will not repeat it.
-                    self._append_open_question(state, text, "clarify")
+                    self._append_open_question(state, text, "clarify", target=section_for_gap_text(text))
                 await emit(
                     EventType.WARNING,
                     {
@@ -907,7 +926,7 @@ class WorkflowEngine:
         if asked_first is None or dropped:
             # Gaps the question budget cannot afford still belong in the deliverable's open-questions list.
             for text in ([first.question] if asked_first is None else []) + dropped:
-                self._append_open_question(state, text, "clarify")
+                self._append_open_question(state, text, "clarify", target=section_for_gap_text(text))
             if asked_first is None:
                 state.phase = Phase.SUMMARY
 
@@ -974,6 +993,11 @@ class WorkflowEngine:
 
     async def _step_review(self, state: SessionState, emit: Emitter) -> None:
         cfg = self.config.review
+        # The confirmation pass runs inside REVIEW (a sub-mode, not a new Phase — rollback one-way
+        # door, openspec: confirmation-session). While it is active it owns the step entirely.
+        if state.confirmation is not None and not state.confirmation.done:
+            await self._step_confirmation(state, emit)
+            return
         if await self._drain_queue(state, emit):  # blockers queued last round, asked one at a time
             return
         # The document in hand was assembled at the end of the draft phase; the review round appends ledger rows of
@@ -1002,6 +1026,8 @@ class WorkflowEngine:
         )
 
         if verdict.status == "complete":
+            if await self._enter_confirmation(state, emit):
+                return
             state.phase = Phase.DIAGRAM
             return
 
@@ -1045,13 +1071,13 @@ class WorkflowEngine:
             )
             if asked is None:
                 state.review_rounds -= 1
-            dropped: list[str] = []
+            dropped: list[tuple[str, str]] = []  # (text, section_id) — the section the blocker named
             if asked is None:
                 # The ceiling stopped the round's first blocker too. Only the extras used to be written down, which
                 # hid the most important one: with the clarify round having spent the last slot, the blocker never
                 # reached the register and section 10 shipped without it (task 4.5's fallback is what made this
                 # reachable — a gap question now legitimately consumes the slot the blocker would have had).
-                dropped.append(first_text)
+                dropped.append((first_text, first.section_id))
             for extra, extra_text in fresh_user[1:]:
                 if (
                     self._queue_question(
@@ -1064,7 +1090,7 @@ class WorkflowEngine:
                     )
                     is None
                 ):
-                    dropped.append(extra_text)
+                    dropped.append((extra_text, extra.section_id))
             # A blocker the budget will not let us ask must not vanish: it is recorded as an open
             # question so it reaches section 10 of the deliverable and the QA report.
             recorded = self._record_unasked_blockers(state, dropped)
@@ -1131,9 +1157,156 @@ class WorkflowEngine:
                     f"{len(blockers)} unresolved blocker(s) are listed in the deliverable, not asked",
                 },
             )
+        if await self._enter_confirmation(state, emit):
+            return
         state.phase = Phase.DIAGRAM
 
-    def _append_open_question(self, state: SessionState, text: str, subject: str) -> bool:
+    # ------------------------------------------------------------- confirmation pass (openspec: confirmation-session)
+
+    async def _enter_confirmation(self, state: SessionState, emit: Emitter) -> bool:
+        """Seed the confirmation pass instead of closing review, when enabled and items are open.
+
+        Questions are seeded from the open-question register — the rows the review already wrote
+        down but never got to ask (proposal: dead-letter register). True means the caller must not
+        set the DIAGRAM phase; the pass now owns REVIEW.
+        """
+        cfg = self.config.review
+        if not cfg.confirmation_session or state.confirmation is not None:
+            return False
+        open_rows = [
+            e for e in state.ledger if e.kind == "open_question" and e.status == "open" and (e.body or e.title).strip()
+        ]
+        if not open_rows:
+            return False
+        state.confirmation = ConfirmationState(
+            question_cap=cfg.confirmation_max_questions,
+            cycle_cap=cfg.confirmation_max_draft_cycles,
+            deadline_minutes=cfg.confirmation_deadline_minutes,
+            seeded=len(open_rows),
+            tbd_before=len(_TBD_RE.findall(assemble_spec(state))),
+        )
+        for row in open_rows:
+            self._queue_question(
+                state,
+                subject=section_title(row.target) if row.target in SECTION_BY_ID else "Open items",
+                text=(row.body or row.title),
+                rationale=row.title or "Unresolved item listed in Open Questions & Gaps.",
+                kind="confirm",
+                purpose="review",
+                round=0,
+                budget_class="confirmation",
+            )
+        await emit(
+            EventType.REVIEW,
+            {
+                "status": "confirmation_enter",
+                "seeded": state.confirmation.seeded,
+                "queued": len(state.unasked_questions),
+                "question_cap": cfg.confirmation_max_questions,
+                "cycle_cap": cfg.confirmation_max_draft_cycles,
+                "deadline_minutes": cfg.confirmation_deadline_minutes,
+            },
+        )
+        return True
+
+    def _confirmation_deadline_hit(self, state: SessionState) -> bool:
+        conf = state.confirmation
+        if conf is None or conf.deadline_minutes <= 0:
+            return False
+        from datetime import UTC, datetime
+
+        try:
+            entered = datetime.fromisoformat(conf.entered_at)
+        except ValueError:
+            return False
+        return (datetime.now(UTC) - entered).total_seconds() > conf.deadline_minutes * 60.0
+
+    def _row_for_confirmation_question(self, state: SessionState, question: QuestionState) -> LedgerItem | None:
+        needle = " ".join((question.text or "").split()).casefold()
+        for item in state.ledger:
+            if item.kind != "open_question" or item.status == "answered":
+                continue
+            body = " ".join(((item.body or item.title) or "").split()).casefold()
+            if body == needle:
+                return item
+        return None
+
+    async def _step_confirmation(self, state: SessionState, emit: Emitter) -> None:
+        """One bounded drain + one remediation pass + a stamped close. Never a full review round."""
+        conf = state.confirmation
+        assert conf is not None  # caller checked
+        pending = [q for q in state.unasked_questions if q.budget_class == "confirmation"]
+        current_tbd = len(_TBD_RE.findall(assemble_spec(state)))
+        conf.tbd_delta = conf.tbd_before - current_tbd
+
+        if self._confirmation_deadline_hit(state):
+            await self._close_confirmation(state, emit, "confirmation_deadline")
+            return
+        # Zero-progress stop: a remediation cycle that closed nothing ends the pass, not asks more.
+        if conf.fix_cycles > 0 and conf.tbd_delta <= 0 and (pending or conf.touched_sections):
+            await self._close_confirmation(state, emit, "confirmation_no_progress")
+            return
+        if pending and conf.asked < conf.question_cap:
+            row = self._row_for_confirmation_question(state, pending[0])
+            if row is not None and row.status == "open":
+                row.status = "asked"
+            conf.asked += 1
+            await self._drain_queue(state, emit)
+            return
+        touched = [sid for sid in conf.touched_sections if sid in SECTION_BY_ID]
+        if touched and conf.fix_cycles < conf.cycle_cap:
+            conf.fix_cycles += 1
+            for section_id in touched:
+                state.sections.pop(section_id, None)
+            conf.touched_sections = []
+            await emit(
+                EventType.REVIEW,
+                {
+                    "status": "confirmation_fix",
+                    "cycle": conf.fix_cycles,
+                    "sections": sorted(touched),
+                    "summary": f"confirmation remediation pass {conf.fix_cycles}: regenerating {len(touched)} section(s)",
+                },
+            )
+            state.phase = Phase.DRAFT
+            return
+        if touched:  # cycle cap reached with work still queued
+            await self._close_confirmation(state, emit, "confirmation_cycle_cap")
+            return
+        cause = "confirmation_question_cap" if pending else "confirmation_complete"
+        await self._close_confirmation(state, emit, cause)
+
+    async def _close_confirmation(self, state: SessionState, emit: Emitter, cause: str) -> None:
+        conf = state.confirmation
+        assert conf is not None
+        conf.done = True
+        conf.close_cause = cause
+        conf.closed = sum(1 for e in state.ledger if e.kind == "open_question" and e.status == "answered")
+        # Anti-fabrication: TBD text removed with no answered row behind it is an unexplained
+        # change, reported, never credited as resolved (spec: traced closure).
+        conf.tbd_delta = conf.tbd_before - len(_TBD_RE.findall(assemble_spec(state)))
+        unexplained = max(0, (-conf.tbd_delta) - conf.closed)
+        # The phase transition is load-bearing: with `done` set but the phase still REVIEW, the
+        # review step's generic queue drain kept surfacing leftover confirmation questions past
+        # their caps (caught by the loop test). Review is over — leave.
+        state.phase = Phase.DIAGRAM
+        await emit(
+            EventType.REVIEW,
+            {
+                "status": "confirmation_close",
+                "close_cause": cause,
+                "seeded": conf.seeded,
+                "asked": conf.asked,
+                "answered": conf.answered,
+                "closed": conf.closed,
+                "fix_cycles": conf.fix_cycles,
+                "tbd_before": conf.tbd_before,
+                "tbd_delta": conf.tbd_delta,
+                "unexplained_tbd_removals": unexplained,
+            },
+        )
+
+    def _append_open_question(self, state: SessionState, text: str, subject: str, target: str = "") -> bool:
         """Add one line to the open-questions register, unless it is already in it.
 
         Four places write to the register — coverage shortfalls, exhausted gap rounds, dropped gap questions and
@@ -1148,11 +1321,13 @@ class WorkflowEngine:
         if any(item.kind == "open_question" and item.body == text for item in state.ledger):
             return False
         state.ledger.append(
-            LedgerItem(id=state.mint_id("open_question"), kind="open_question", body=text, subject=subject)
+            LedgerItem(
+                id=state.mint_id("open_question"), kind="open_question", body=text, subject=subject, target=target
+            )
         )
         return True
 
-    def _record_unasked_blockers(self, state: SessionState, texts: list[str]) -> list[str]:
+    def _record_unasked_blockers(self, state: SessionState, texts: list[tuple[str, str]]) -> list[str]:
         """Write blockers the question ceiling refused into the open-question register, once each.
 
         Deduped against both the asked questions and the rows already sitting in the register. The review step
@@ -1162,8 +1337,8 @@ class WorkflowEngine:
         """
 
         recorded: list[str] = []
-        for text in texts:
-            if self._append_open_question(state, text, "review"):
+        for text, section_id in texts:
+            if self._append_open_question(state, text, "review", target=section_id):
                 recorded.append(text)
         return recorded
 
@@ -1406,6 +1581,7 @@ class WorkflowEngine:
                 "options": question.options,
                 "purpose": purpose,
                 "round": round,
+                "budget_class": question.budget_class,
                 "progress": self._coverage(state),
             },
         )
@@ -1437,6 +1613,7 @@ class WorkflowEngine:
                 "options": question.options,
                 "purpose": question.purpose,
                 "round": question.round,
+                "budget_class": question.budget_class,
                 "progress": self._coverage(state),
             },
         )
@@ -1453,27 +1630,36 @@ class WorkflowEngine:
         options: list[str] | None = None,
         purpose: QuestionPurpose = "agenda",
         round: int = 0,
+        budget_class: Literal["interview", "confirmation"] = "interview",
     ) -> QuestionState | None:
-        """Record a question, unless the interview budget is already spent.
+        """Record a question, unless its own budget or dedup guard refuses it.
 
-        Returns None when the ceiling is reached. Callers that queue follow-ups (review blockers, gap
-        findings) must not be able to inflate `state.questions` past `max_total_questions`; otherwise the
-        budget is advisory only and a critic with many blockers can generate an unbounded queue.
+        Interview-class questions are capped by the session ceiling: callers that queue follow-ups
+        (review blockers, gap findings) must not inflate `state.questions` past
+        `max_total_questions`. Confirmation-class questions (openspec: confirmation-session) are
+        exempt from that ceiling — they answer to `confirmation_max_questions`, enforced at drain —
+        and dedup on exact normalized text only: sibling per-section register rows share IDF-heavy
+        vocabulary and the fuzzy guard would silently drop real questions (design.md, decision 6).
         """
-        ceiling = self.config.interview.max_total_questions
-        if len(state.questions) >= ceiling:
-            return None
-        if self._already_asked(state, text) is not None:
-            return None  # a rephrased question is the same question
+        clean_text = " ".join((text or "").split())[:600]
+        if budget_class == "interview":
+            if len(state.questions) >= self.config.interview.max_total_questions:
+                return None
+            if self._already_asked(state, text) is not None:
+                return None  # a rephrased question is the same question
+        else:
+            if any(q.text == clean_text for q in state.questions):
+                return None  # exact identity against anything already asked, interview class included
         question = QuestionState(
             id=self._next_question_id(state),
             subject=subject,
-            text=" ".join((text or "").split())[:600],
+            text=clean_text,
             rationale=" ".join((rationale or "").split())[:300],
             kind=kind if kind in ("open", "closed", "confirm") else "open",
             options=[o for o in (options or []) if o][:6],
             purpose=purpose,
             round=round,
+            budget_class=budget_class,
         )
         state.questions.append(question)
         self.services.store.add_qa(

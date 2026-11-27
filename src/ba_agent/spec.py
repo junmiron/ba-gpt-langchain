@@ -186,6 +186,71 @@ def section_title(section_id: str, default: str = "Specification review") -> str
     return section.title if section and section.title else default
 
 
+def section_id_for_title(title: str) -> str:
+    """The section whose title matches (casefolded, whitespace-normalized); '' when none does.
+
+    Ledger writers (analysis of an answer) know only the question's subject, which is usually a
+    section title. The confirmation pass can only regenerate a section named by ``row.target``,
+    so a row written from a titled subject must carry that id (arm C': the 8 questions the pass
+    actually asked were analysis-written rows with ``target=''`` and the pass closed with
+    fix_cycles=0 — arms_findings.md). Template titles carry ordinal prefixes ("4. Non-Functional
+    Requirements"); both the full and the prefix-stripped form match.
+    """
+    t = " ".join(title.split()).casefold()
+    if not t:
+        return ""
+    for section in SPEC_TEMPLATE:
+        full = " ".join(section.title.split()).casefold()
+        if not full:  # the document-title section is untitled — never a subject match
+            continue
+        core = re.sub(r"^\d+\.\s+", "", full)
+        if t in (full, core) or t.startswith(core + " "):
+            return section.id
+    return ""
+
+
+_GAP_SECTION_PATTERNS: tuple[tuple[str, str], ...] = (
+    # ordered: "non-functional" must be tested before "functional" (substring containment)
+    ("non-functional", "non_functional_requirements"),
+    ("non functional", "non_functional_requirements"),
+    ("nfr", "non_functional_requirements"),
+    ("performance", "non_functional_requirements"),
+    ("security", "non_functional_requirements"),
+    ("reliability", "non_functional_requirements"),
+    ("usability", "non_functional_requirements"),
+    ("functional requirement", "functional_requirements"),
+    ("integration", "integrations"),
+    ("kpi", "kpis"),
+    ("metric", "kpis"),
+    ("role", "roles_personas"),
+    ("persona", "roles_personas"),
+    ("glossary", "glossary"),
+    ("terminology", "glossary"),
+    ("user stor", "user_stories"),
+    ("use case", "use_cases"),
+    ("scope", "scope"),
+    ("assumption", "assumptions_constraints"),
+    ("constraint", "assumptions_constraints"),
+    ("acceptance", "acceptance_summary"),
+)
+
+
+def section_for_gap_text(text: str) -> str:
+    """Best-effort section id for a prose gap line (coverage floors / deterministic gaps / notes).
+
+    The open-question register feeds the confirmation session, whose remediation pass can only
+    regenerate a section named by ``row.target``. The coverage, clarify and answer-analysis writers
+    know the domain only in prose, so this maps their wording to a section id — '' when genuinely
+    ambiguous. Measured live: 40/40 register rows carried ``target=''``, so the remediation pass
+    could never fire and confirmation answers never reached the spec text (arms_findings.md).
+    """
+    low = text.lower()
+    for needle, section in _GAP_SECTION_PATTERNS:
+        if needle in low:
+            return section
+    return ""
+
+
 def outline_text(current_id: str | None = None) -> str:
     lines = []
     for section in SPEC_TEMPLATE:
@@ -275,8 +340,12 @@ def render_title(state: SessionState, version: str | None = None) -> str:
 def render_open_questions(state: SessionState) -> str:
     items: list[str] = []
     for entry in state.ledger:
-        if entry.kind == "open_question":
-            items.append(entry.body or entry.title)
+        if entry.kind == "open_question" and entry.status != "answered":
+            body = (entry.body or entry.title or "").strip()
+            # The register id rides into the document so an item is traceable to the row (and the
+            # question about it) — openspec: confirmation-session, FSD lifecycle delta.
+            if body:
+                items.append(f"{entry.id}: {body}")
     for issue in state.open_issues:
         if issue.kind == "user" and issue.question_for_user:
             items.append(issue.question_for_user)
@@ -1551,7 +1620,75 @@ def assemble_spec(state: SessionState, version: str | None = None) -> str:
             body = number_subsections(body, int(number_match.group(1)))
         parts.append(f"## {section.title}\n\n{body}\n")
     document = ensure_table_separators("\n".join(parts).strip() + "\n")
+    document = align_register_rows(document, state)[0]
     return re.sub(r"\n{4,}", "\n\n\n", document)
+
+
+#: Register-table sections: the ones whose first-column ids MUST be the ledger's (the traceability
+#: appendix is generated from the ledger already; every other section may cross-reference ids freely).
+_REGISTER_TABLE_SECTIONS = ("3.", "4.", "10.", "11.")
+#: A table row whose first cell carries a register id.
+_REGISTER_ID_ROW_RE = re.compile(r"^\|\s*((?:FR|NFR|KPI|DAT|INT|DEC|CON)-\d+)\s*\|")
+
+
+def _norm_reg(text: str) -> str:
+    return re.sub(r"\W+", "", text or "").casefold()
+
+
+def align_register_rows(document: str, state: SessionState) -> tuple[str, int]:
+    """Make the ledger the only source of body-table ids inside the register sections.
+
+    The writer models restated the same requirement in a second table under the same id (measured on
+    arm D: 13 KPI ids appeared in 10.1 with the ledger title and again in 10.3 with the body text —
+    the body-table id column is model-authored even where the register tables are generated). At
+    assembly: rewrite an id cell to the ledger entry its requirement text actually matches
+    (exact normalized title, else exact normalized body); keep the first occurrence of any id;
+    strip the id cell of every later row that re-states it; strip ids that reference no ledger entry
+    at all. Stripped rows keep their text as untracked prose — silently deleting content is worse
+    than an unlabelled row. Returns ``(document, stripped_count)``; the count is also linted.
+    """
+    index: dict[str, str] = {}
+    texts: dict[str, tuple[str, str]] = {}
+    known: set[str] = set()
+    for item in state.ledger:
+        if not item.id or not _REGISTER_ID_ROW_RE.match(f"| {item.id} |"):
+            continue
+        known.add(item.id)
+        pair = (_norm_reg(item.title), _norm_reg(item.body))
+        texts[item.id] = pair
+        for key in pair:
+            if key:
+                index.setdefault(key, item.id)
+
+    out: list[str] = []
+    current_is_register = False
+    seen: set[str] = set()
+    stripped = 0
+    for line in document.splitlines():
+        head = re.match(r"^## (\d+)\.\s", line)
+        if head:
+            current_is_register = f"{head.group(1)}." in _REGISTER_TABLE_SECTIONS
+            seen = set()
+        match = _REGISTER_ID_ROW_RE.match(line) if current_is_register else None
+        if match:
+            cells = line.split("|")
+            text = cells[2] if len(cells) > 2 else ""
+            stated = match.group(1)
+            norm_text = _norm_reg(text)
+            own = texts.get(stated, ("", ""))
+            if norm_text and norm_text not in own:
+                rid = index.get(norm_text, "")
+                if rid and rid != stated:
+                    cells[1] = f" {rid} "
+                    stated = rid
+            if stated not in known or stated in seen:
+                cells[1] = " — "
+                stripped += 1
+            else:
+                seen.add(stated)
+            line = "|".join(cells)
+        out.append(line)
+    return "\n".join(out), stripped
 
 
 _NUMBER_PREFIX_RE = re.compile(r"^\s*\d+(?:\.\d+)*[.\)]?\s+")
@@ -3416,6 +3553,33 @@ def lint_spec(
                 "warning",
                 "user",
                 "assumptions_constraints",
+            )
+        )
+
+    # Register-id collisions inside the register sections (arm D: 13 KPI ids re-listed by a model
+    # table with body text under the same id). assemble_spec's align_register_rows makes the shipped
+    # document zero by construction; a non-zero count here means some path bypassed it.
+    per_section: dict[str, dict[str, int]] = {}
+    current_number = ""
+    for line in doc.splitlines():
+        head = re.match(r"^## (\d+)\.\s", line)
+        if head:
+            current_number = f"{head.group(1)}."
+            continue
+        if current_number in _REGISTER_TABLE_SECTIONS:
+            hit = _REGISTER_ID_ROW_RE.match(line)
+            if hit:
+                tally = per_section.setdefault(current_number, {})
+                tally[hit.group(1)] = tally.get(hit.group(1), 0) + 1
+    duplicated = sum(n - 1 for tally in per_section.values() for n in tally.values() if n > 1)
+    if duplicated:
+        findings.append(
+            LintFinding(
+                "duplicate_register_ids",
+                f"{duplicated} register-table row(s) repeat an id already used in the same section — "
+                "body-table ids must come from the ledger (assembly alignment failed).",
+                "warning",
+                "internal",
             )
         )
 

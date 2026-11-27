@@ -133,8 +133,18 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
     # in it from the deterministic gap pass or from a review blocker the question ceiling refused. Writing the
     # same line twice reads as two open questions and hides the count a reviewer actually needs.
     if note and len(note) > 20 and not any(item.kind == "open_question" and item.body == note for item in state.ledger):
+        # The confirmation pass can only regenerate a section named by row.target; this writer knew
+        # the domain only as the question's subject (usually a section title) plus prose (arm C').
+        from ..spec import section_for_gap_text, section_id_for_title
+
+        target = section_id_for_title(subject_name) or section_for_gap_text(note)
         item = LedgerItem(
-            id=state.mint_id("open_question"), kind="open_question", body=note, subject=subject_name, source_q=q_index
+            id=state.mint_id("open_question"),
+            kind="open_question",
+            body=note,
+            subject=subject_name,
+            target=target,
+            source_q=q_index,
         )
         state.ledger.append(item)
         added.append(item)

@@ -212,10 +212,35 @@ def close_open_blocks(code: str) -> str:
 
 def mermaid_cli() -> str | None:
     """Resolve ``mmdc``. npm on Windows installs both an extension-less script and a .cmd shim; only the
-    shim is runnable via CreateProcess, so prefer it."""
+    shim is runnable via CreateProcess, so prefer it.
+
+    Falls back to common npm global bin locations so the renderer works even when the npm bin directory
+    is not on PATH (a frequent cause of "mermaid-cli not installed" on Windows boxes)."""
+    import os
     import shutil
 
-    return shutil.which("mmdc.cmd") or shutil.which("mmdc")
+    found = shutil.which("mmdc.cmd") or shutil.which("mmdc")
+    if found:
+        return found
+
+    # Common npm global bin locations (Windows + POSIX).
+    candidates = []
+    npm_prefix = os.environ.get("npm_config_prefix") or os.environ.get("NPM_CONFIG_PREFIX")
+    if npm_prefix:
+        candidates.append(os.path.join(npm_prefix, "mmdc.cmd"))
+        candidates.append(os.path.join(npm_prefix, "mmdc"))
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        candidates.append(os.path.join(appdata, "npm", "mmdc.cmd"))
+        candidates.append(os.path.join(appdata, "npm", "mmdc"))
+    home = os.path.expanduser("~")
+    candidates.append(os.path.join(home, ".npm-global", "bin", "mmdc"))
+    candidates.append(os.path.join(home, "AppData", "Roaming", "npm", "mmdc.cmd"))
+
+    for c in candidates:
+        if c and os.path.isfile(c):
+            return c
+    return None
 
 
 def render_svg_local(
@@ -241,18 +266,28 @@ def render_svg_local(
     svg_path = working_dir / "diagram.svg"
     png_path = working_dir / "diagram.png"
     source.write_text(clean_mermaid(code), encoding="utf-8")
-    try:
-        result = subprocess.run(
-            [binary, "-i", str(source), "-o", str(svg_path), "-q"],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-    except Exception as exc:  # noqa: BLE001 - a missing/hung renderer must not fail the run
-        return None, None, f"mermaid-cli failed: {type(exc).__name__}: {exc}"
-    if result.returncode != 0 or not svg_path.exists():
-        return None, None, (result.stderr or result.stdout or "mermaid-cli produced no SVG").strip()[:300]
-    svg = svg_path.read_text(encoding="utf-8", errors="replace")
+    # Second attempt on the observed load flake: mermaid-cli exits 0, stderr empty, writes NO SVG
+    # (measured on a 3-hour chained run; the same source renders fine seconds later). One retry
+    # distinguishes the flake from a genuinely broken source before the pipeline gives up.
+    svg: str | None = None
+    error = ""
+    for _attempt in range(2):
+        svg_path.unlink(missing_ok=True)
+        try:
+            result = subprocess.run(
+                [binary, "-i", str(source), "-o", str(svg_path), "-q"],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except Exception as exc:  # noqa: BLE001 - a missing/hung renderer must not fail the run
+            return None, None, f"mermaid-cli failed: {type(exc).__name__}: {exc}"
+        if result.returncode == 0 and svg_path.exists():
+            svg = svg_path.read_text(encoding="utf-8", errors="replace")
+            break
+        error = (result.stderr or result.stdout or "mermaid-cli produced no SVG").strip()[:300]
+    if svg is None:
+        return None, None, error
 
     png: bytes | None = None
     if want_png:

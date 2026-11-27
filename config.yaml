@@ -85,11 +85,23 @@ interview:
   subject_coverage_threshold: 2  # transcript evidence units before a subject counts as already answered
 
 review:
-  max_review_rounds: 3           # writer↔critic iterations; leftovers ship as open questions
-                                 # 3, not 2: the critic's 18k-char view covers 10 of 17 sections a round, so
-                                 # 2 rounds left 2 sections unread on the measured b1 spec (15/17); 3 reaches 17/17
+  max_review_rounds: 2           # writer↔critic iterations; leftovers ship as open questions
+  tbd_only_final_round: false     # when true: one extra review pass addressing only TBD/open-question issues
+                                 # 2 rounds cover 15/17 sections on the measured b1 spec (10/round, ~5 overlap);
+                                 # 3 reaches 17/17 but exceeded the 75-min deadline on 2/6 b3 legs (review timeout).
+                                 # raise to 3 for full coverage on longer deadlines.
   min_functional_requirements: 5
   require_acceptance_criteria: true
+  # One switch for the post-review confirmation pass (openspec: add-reviewer-confirmation-session):
+  # unresolved open-question rows are asked of the customer one at a time under their own budgets.
+  # Ships TRUE on the pre-registered rules (docs/baseline/11-confirmation-loop-benchmark.md): fill probe
+  # closed 80% of targeted gaps on a resumed session; persona-parity alone does NOT collapse TBD.
+  # Budgets measured on the 2026-11-27 arms (~4.4-5.7 min/ask on the pinned lane + remediation headroom).
+  # tbd_only_final_round above is a deprecated alias that maps here with a warning when set true.
+  confirmation_session: true
+  confirmation_max_questions: 8
+  confirmation_max_draft_cycles: 2
+  confirmation_deadline_minutes: 60.0
 
 coverage:
   # What a finished register should hold. These are targets, not the hard floor above: with

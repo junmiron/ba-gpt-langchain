@@ -5,7 +5,10 @@ Hard rules
 - Do not repeat the section title as a heading; it is added by the assembler. Use `###` sub-headings only.
 - Base every statement on the approved summary and requirements ledger below. Never invent numbers, systems or policies.
 - Reuse requirement ids exactly (FR-001, NFR-002, INT-003 …). Do not create new ids.
-- If required information is missing, write `TBD — <what is missing>` rather than guessing.
+- Never write placeholder text in this document (`TBD`, `TODO`, `to be confirmed`, `unknown` as a value). A gap
+  you hit is already tracked in the Open questions list below and ships in its own section; if required information
+  is missing, state the requirement only as far as the ledger supports it and leave the rest unsaid — never guess,
+  never mark the gap in prose.
 - Prefer tables for structured content and numbered lists for requirements. Keep sentences short and testable.
 - Target length: about {{ target_words }} words. Never pad to reach it.
 {% if extra_instructions %}- Specific instruction for this pass: {{ extra_instructions }}

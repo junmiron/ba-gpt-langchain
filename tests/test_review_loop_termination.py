@@ -89,7 +89,12 @@ def test_the_same_blocker_is_recorded_once_however_many_passes_find_it(services)
 
     engine = WorkflowEngine(services)
     state = services.store.create_session(brief=BRIEF)
-    texts = ["Only 1 functional requirement was captured.", "Metrics written with no identifiers."]
+    # (text, section_id) pairs — the review call site hands the blocker's section to the register
+    # so the confirmation pass knows what to regenerate (arm C measured 40/40 rows with target='').
+    texts = [
+        ("Only 1 functional requirement was captured.", "functional_requirements"),
+        ("Metrics written with no identifiers.", ""),
+    ]
 
     first = engine._record_unasked_blockers(state, texts)
     second = engine._record_unasked_blockers(state, texts)
@@ -98,6 +103,9 @@ def test_the_same_blocker_is_recorded_once_however_many_passes_find_it(services)
     assert second == [], f"a repeat pass must add nothing, got {second}"
     rows = [item for item in state.ledger if item.kind == "open_question"]
     assert len(rows) == 2, f"{len(rows)} open-question rows for two blockers — the register is duplicating"
+    assert rows[0].target == "functional_requirements", (
+        f"the blocker's section must survive into the register row, got target={rows[0].target!r}"
+    )
     dupes = [body for body, n in Counter(item.body for item in rows).items() if n > 1]
     assert not dupes, f"duplicate register rows: {dupes}"
 
@@ -117,5 +125,5 @@ def test_a_blocker_already_put_to_the_stakeholder_is_not_written_down_again(serv
     )
     assert asked is not None
 
-    recorded = engine._record_unasked_blockers(state, [asked.text])
+    recorded = engine._record_unasked_blockers(state, [(asked.text, "non_functional_requirements")])
     assert recorded == [], "a question the stakeholder was asked must not also appear as an unanswered one"

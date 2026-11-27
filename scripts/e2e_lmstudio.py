@@ -46,7 +46,9 @@ Exit code 0 = run reached ``done`` and every artifact downloaded; anything else 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import shutil
 import socket
 import sys
 import threading
@@ -212,6 +214,15 @@ def main() -> int:
         action="store_true",
         help="--simulate-stakeholder and --simulate-approval together: the brief is the only scripted input",
     )
+    parser.add_argument(
+        "--persona-file",
+        default=None,
+        metavar="PATH",
+        help=(
+            "staged as <root>/prompts/human.md.j2 for this run (the arm's simulated-stakeholder "
+            "persona); its sha256 is logged and written to the bundle as persona_hash.txt"
+        ),
+    )
     parser.add_argument("--deadline-minutes", type=float, default=45.0)
     args = parser.parse_args()
 
@@ -232,6 +243,22 @@ def main() -> int:
     config = get_config()
     if args.provider:
         config.provider = args.provider
+    persona_hash = ""
+    if args.persona_file:
+        persona_path = Path(args.persona_file)
+        if not persona_path.exists():
+            parser.error(f"--persona-file not found: {persona_path}")
+        # ba_agent.prompts resolves paths.prompts_dir against config.root and only falls
+        # back to the repo when the directory itself is missing — so an arm persona must
+        # stage the WHOLE template set into the arm root first, then swap human.md.j2.
+        # A lone copy in a fresh prompts/ dir would shadow nothing and silently run the
+        # shipped persona (each arm's yaml pins its own root).
+        prompts_dest = Path(config.root) / config.paths.prompts_dir
+        if not prompts_dest.exists():
+            shutil.copytree(ROOT / "prompts", prompts_dest)
+        shutil.copy2(persona_path, prompts_dest / "human.md.j2")
+        persona_hash = hashlib.sha256(persona_path.read_bytes()).hexdigest()[:16]
+        log(f"persona staged: {persona_path} -> {prompts_dest / 'human.md.j2'} sha256={persona_hash}")
     port = free_port()
     server = uvicorn.Server(uvicorn.Config(create_app(config), host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, name="e2e-server", daemon=True).start()
@@ -510,6 +537,26 @@ def main() -> int:
         if metadata_path.exists():
             meta = json.loads(metadata_path.read_text(encoding="utf-8"))
             log(f"metadata: {json.dumps(meta, ensure_ascii=False)[:400]}")
+        if persona_hash:
+            (out_dir / "persona_hash.txt").write_text(
+                f"{persona_hash}\t{Path(args.persona_file).name}\n", encoding="utf-8"
+            )
+
+        # The PDF-QA verdict is part of PASS, not advice (arm D: this line printed PASS while its
+        # bundle's pdf_qa.json said "mermaid-cli produced no SVG" x2 — a diagram-free deliverable
+        # shipped under a green result).
+        qa_path = out_dir / "pdf_qa.json"
+        if not qa_path.exists():
+            failures.append("pdf_qa.json missing on disk (PDF QA never ran)")
+        else:
+            qa = json.loads(qa_path.read_text(encoding="utf-8"))
+            failures.extend(
+                f"diagram render failure: {p}" for p in qa.get("checks", {}).get("diagram_render_failures", [])
+            )
+            if not qa.get("ok", True):
+                failures.extend(f"pdf_qa warning: {w}" for w in qa.get("warnings", []))
+            if not qa.get("html", {}).get("ok", True):
+                failures.append("pdf_qa html checks failed")
 
         if failures:
             log(f"E2E RESULT: FAIL — problems: {failures}")

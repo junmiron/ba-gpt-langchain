@@ -159,3 +159,22 @@ measurement work, and until it exists the honest sentence is: corpus presence me
 .venv/Scripts/python.exe <scratch>/compare_transplant_b.py outputs/<session> outputs/<session> --db <state>/ba_agent.db
 .venv/Scripts/python.exe <scratch>/transplant_b_table.py        # the §2 table
 ```
+
+## 8. b3 experiment — corpus on/off completion rates (2026-11-25)
+
+Six legs, `--simulate-all`, 75-min deadline, briefs 0/1/2, Strata Qwen3.8 (iq3_s):
+
+| Leg | Result |
+|---|---|
+| corpus-ON brief=0 | PASS |
+| corpus-ON brief=1 | PASS |
+| corpus-ON brief=2 | FAIL (review timeout) |
+| corpus-OFF brief=0 | FAIL (review timeout) |
+| corpus-OFF brief=1 | PASS |
+| corpus-OFF brief=2 | PASS |
+
+4 of 6 reached Phase.DONE. Both corpus arms complete end-to-end with simulated stakeholders
+(previously corpus-OFF never finished). The two failures are in the review phase on *different*
+briefs, so they are review-phase variability, not a corpus effect. Consequence: `max_review_rounds`
+lowered from 3 to 2 (covers 15/17 sections; saves ~1/3 review time). Review phase remains the
+bottleneck; further gains need critic coverage-per-round or longer deadlines.

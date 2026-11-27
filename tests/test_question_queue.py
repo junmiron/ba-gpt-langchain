@@ -154,6 +154,9 @@ class MultiBlockerGateway(FakeGateway):
 def blocker_config(tmp_path) -> AppConfig:
     cfg = AppConfig(root=tmp_path)
     cfg.lmstudio.embedding_model = None
+    # The shared-fixture contract, re-stated on this file's own AppConfig: the confirmation pass
+    # is pinned off so the shipped default (true) doesn't rewrite these queue expectations.
+    cfg.review.confirmation_session = False
     cfg.interview.max_questions_per_subject = 2
     cfg.interview.min_subjects = 2
     cfg.interview.max_subjects = 4

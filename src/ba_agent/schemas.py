@@ -808,6 +808,15 @@ class LedgerItem(BaseModel):
     #: practice the stakeholder never mentioned. The deliverable labels the last two, because an unlabelled
     #: standard reads to a sponsor as their own commitment.
     provenance: RequirementOrigin = "said"
+    #: Register lifecycle for the confirmation session (openspec: confirmation-session). Only
+    #: ``open_question`` rows are driven through it — seeded rows become ``asked``, a confirmed
+    #: answer makes them ``answered`` and stops them rendering in Open Questions & Gaps. The
+    #: ``open`` default means ledgers written before this field load and render unchanged.
+    status: Literal["open", "asked", "answered"] = "open"
+    #: Best-effort fill target captured at write time — a section id or requirement id the row's
+    #: gap lives in. Rows written before the field carry ``""`` and are judged closed on the
+    #: canonical TBD delta instead of on a target (design.md, legacy-row rule).
+    target: str = ""
     created_at: str = Field(default_factory=utcnow)
 
     def absorb(self, *, title: str = "", acceptance: Sequence[str] = ()) -> None:
@@ -855,6 +864,11 @@ class QuestionState(BaseModel):
     options: list[str] = Field(default_factory=list)
     #: what the question is for — decides where control returns after the answer.
     purpose: QuestionPurpose = "agenda"
+    #: whose question budget the question consumes (openspec: confirmation-session). Confirmation
+    #: questions keep ``purpose="review"`` for routing but draw on their own cap instead of the
+    #: interview ceiling. A separate optional field rather than a new ``QuestionPurpose`` member so
+    #: sessions saved mid-loop still load on code that predates the loop (rollback one-way door).
+    budget_class: Literal["interview", "confirmation"] = "interview"
     round: int = 0  # 0 = agenda interview, ≥1 = clarification/review round
     #: True once the question has been put in front of the stakeholder (a QUESTION event was emitted).
     #: Queued questions are created before they are asked, so this distinguishes "pending" from "queued".
@@ -884,6 +898,34 @@ class ArtifactRef(BaseModel):
     bytes: int = 0
     sha256: str = ""
     created_at: str = Field(default_factory=utcnow)
+
+
+class ConfirmationState(BaseModel):
+    """Progress of the post-review confirmation pass (openspec: confirmation-session).
+
+    ``None`` on :attr:`SessionState.confirmation` means the pass has never been entered; the
+    entry check sets the caps and the clock, the drain updates the counters, and review close
+    stamps ``close_cause`` and flips ``done``. All counters live here rather than in
+    ``metrics`` so a resumed session restores its whole budget position in one field.
+    """
+
+    done: bool = False
+    entered_at: str = Field(default_factory=utcnow)
+    close_cause: str = ""
+    question_cap: int = 0
+    cycle_cap: int = 0
+    deadline_minutes: float = 0.0
+    seeded: int = 0
+    asked: int = 0
+    answered: int = 0
+    closed: int = 0
+    fix_cycles: int = 0
+    #: Canonical TBD count (product regex over the assembled document) when the pass was entered;
+    #: ``tbd_delta`` is measured against it at every checkpoint and at close.
+    tbd_before: int = 0
+    tbd_delta: int = 0
+    #: Section ids whose drafting an answer is expected to touch; drives the bounded fix pass.
+    touched_sections: list[str] = Field(default_factory=list)
 
 
 class SessionState(BaseModel):
@@ -923,6 +965,9 @@ class SessionState(BaseModel):
     sections: dict[str, str] = Field(default_factory=dict)
     spec_markdown: str = ""
     review_rounds: int = 0
+    tbd_review_done: bool = False
+    #: None until the confirmation entry check runs (openspec: confirmation-session).
+    confirmation: ConfirmationState | None = None
     open_issues: list[Issue] = Field(default_factory=list)
     lint_report: list[str] = Field(default_factory=list)
 
