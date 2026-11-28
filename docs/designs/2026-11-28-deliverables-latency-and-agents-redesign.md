@@ -2,7 +2,7 @@
 
 **Author:** EGM Architecture Review  
 **Date:** 2026-11-28  
-**Status:** Approved (2026-11-28) — all 6 architectural decisions locked in (`D1A`, `D2A`, `D3A`, `D4B`, `D5A`, `D6A` + trigger-gated Phase 5 LangGraph option)  
+**Status:** Approved (2026-11-28) — all 6 architectural decisions locked in (`D1A`, `D2A`, `D3A`, `D4B`, `D5A`, `D6A` + trigger-gated Phase 5 LangGraph option). Phases 1-3 are delivered (see section 7); Phase 4 is unspent, Phase 5 is not due.  
 **Evidence:** [`docs/baseline/12-egm-code-review-report.md`](../baseline/12-egm-code-review-report.md), [`docs/baseline/11-confirmation-loop-benchmark.md`](../baseline/11-confirmation-loop-benchmark.md)  
 **Scope:** `Ba_langchain` (informed by `TFM_BA_GPT` and `TFM_BA_GPT/examples/sample_session`)
 
@@ -236,3 +236,49 @@ All six architectural decisions below were reviewed and locked in on **2026-11-2
 3. **Phase 3 — Agent, Prompt & Spec Redesign (D4 Option B + D5 Option A):** Apply pragmatic `human.md.j2` persona + last-8 Q&A history + deterministic `source_channel`, unified zero-body-TBD policy, propose-and-confirm elicitation, typed ledger ownership (code-rendered register tables + 4–5 batched prose-only writer calls), RBAC Matrix, Canonical Status Model, and Won't-Have scope table.
 4. **Phase 4 — End-to-End Verification:** Run live simulated benchmark and compare against `TFM_BA_GPT/examples/sample_session` on wall time, FR/NFR/KPI counts, zero body TBDs, HTML iframe visual inspection, and PDF rendering QA.
 5. **Phase 5 (Future / Trigger-Gated) — Full LangGraph Migration (`StateGraph` + `AsyncSqliteSaver` + `interrupt()`):** Execute Decision 6 Option B only if one or more re-evaluation triggers fire: (i) cloud-scale parallel fan-out/fan-in (`Send()`) with `max_concurrency > 1`, (ii) user-facing time-travel checkpoint branching/forking, or (iii) autonomous multi-agent tool workflows with per-tool HITL interrupts.
+
+
+---
+
+## 7. Implementation status as delivered (2026-11-28, `dbeaddf`)
+
+Recorded so the brief matches the tree instead of aspirating it. Suite at that commit: 813 passed, 1 deselected.
+
+| Item | Status | Where |
+|---|---|---|
+| Phase 1 diagram/PDF/HTML restoration | done, **except the named module** | `artifacts/{typst,html,qa}.py`, `mermaid_utils.py`, `export.py` |
+| `diagram_split.py` + negative `viewBox` handling | covered **inside** `mermaid_utils.py` (band-cut weights, `normalize_svg_root`) and `artifacts/{html,qa,typst}.py`; no separate module was created | — |
+| Phase 2 workflow correctness | done: one `REVIEW` loop, `ALLOWED_TRANSITIONS`/`assert_transition` at every phase write (`workflow._goto`), `runtime.lock` on `edit_ledger`/`rename_session`, `Issue.section_id` + `_WRITABLE_SECTIONS`, `resolved` queue selection, `source_q`, probe+triage coalesced into `turn` | `workflow.py`, `schemas.py`, `runtime.py`, `roles/analysis.py` |
+| Phase 2 concurrency-gated fan-out and per-lane simulator concurrency | **open** | `config.yaml:26 max_concurrency: 1` |
+| Phase 3 persona, last-8 history, `source_channel`, zero-body-TBD, RBAC matrix, §7 status model + swimlane repair, `spec_excerpt` §§5/8/11, `DAT-` in §4, `origin` on five drafts, Won't-Have table | done | `spec.py`, `schemas.py`, `prompts/*` |
+| Phase 3 propose-and-confirm elicitation | **partial** — the receiving end exists, the producing end does not (section 7 note below) | `schemas.QuestionKind`, `RequirementOrigin`, `workflow._landed` |
+| Phase 4 end-to-end benchmark | **unspent** (needs a loaded model id; ~75 min per leg) | `scripts/e2e_live.py`, `scripts/e2e_lmstudio.py` |
+| Phase 5 LangGraph migration | **not due** — none of the three triggers has fired | decision 6, option B |
+
+### Why the two Phase-2 concurrency items are still open
+
+`max_concurrency: 1` is deliberate on this box ("never let two sessions fight for VRAM"): one local server, so parallel
+calls contend for the same model instance. The measured latency problem was calls *per answer*, which the merged `turn`
+call halved (2 → 1, pinned in `tests/test_interview_latency.py`), so the cheap win is already spent and the remaining
+win has never been measured. The second cost is determinism: `scripts/e2e_offline.py`'s spine gate compares each run's recorded
+call and phase sequence (`interview.jsonl`, `metadata.json`) and register ids ride a shared `requirement_seq`, so concurrent lanes, so concurrent lanes
+need a collect-then-merge-in-fixed-order barrier before that gate keeps its teeth. The plain-Python form (~150 LOC:
+`asyncio.TaskGroup` + semaphore on `max_concurrency`) is independent of Phase 5 and would ship with that barrier; the
+measurement that would justify it is the same run as Phase 4.
+
+### What "propose-and-confirm elicitation" still means here
+
+The brief asks for four things; three are in and one is not.
+
+* **In:** `landed` is defined on substance, not noise (`workflow._landed`: `SUBSTANTIVE_KINDS`, or a fact of 40+
+  characters that does not match `_UNDECIDED_RE`), so "X is undecided" no longer spends a subject's budget.
+  `coverage_note` writes no register row at all (design Pillar 4: §14 lists what the *checkers* could not close).
+  `probe_coverage` is gone, so a question is generated on one path rather than a RAG-bypassing second one.
+* **Not in:** nothing in the engine ever emits `kind="confirm"`. `QuestionKind = Literal["open", "closed", "confirm"]`
+  and `RequirementOrigin = Literal["said", "confirmed", "standard"]` both exist, and the validators map a model's prose
+  onto them - but there is no producer, so a live run censuses 0 `confirmed` rows. What is missing is the turn
+  *after* a stakeholder says "not decided": ask the gap analyst to propose named industry-standard defaults as a
+  `kind="confirm"` question, put each one to the stakeholder, record an accepted default as
+  `provenance="confirmed"` and a deferred convention as `standard`. This is the same failure class CR-33 diagnosed
+  (a field the consumers read and no producer writes), so the fix belongs on the question producer
+  (`roles/analysis.gap_analysis` + `roles/interview.gap_candidate_questions`), not in the schema.
