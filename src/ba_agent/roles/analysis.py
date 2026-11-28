@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from typing import Any
 
 from ..context import (
     assumptions_lines,
     facts_lines,
+    known_facts_lines,
     open_questions_lines,
     render_summary_markdown,
     requirements_rendered,
@@ -22,16 +24,27 @@ from ..schemas import (
     GapItem,
     LedgerItem,
     LedgerKind,
+    ProbeDecision,
     SessionState,
+    SourceChannel,
+    SubjectSpec,
     SubjectState,
     SummaryDoc,
     TriageResult,
+    TurnAnalysis,
 )
 from ..services import Services, session_model
 from . import interview
 
 
-def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str, q_index: int) -> list[LedgerItem]:
+def merge_triage(
+    state: SessionState,
+    result: TriageResult,
+    *,
+    subject_name: str,
+    q_index: int | None,
+    source_channel: SourceChannel = "human",
+) -> list[LedgerItem]:
     """Deterministically fold a triage result into the ledger (dedup + ids). Returns the added items."""
     added: list[LedgerItem] = []
 
@@ -39,7 +52,14 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
         clean = " ".join((text or "").split())
         if not clean or state.has_similar(clean):
             continue
-        item = LedgerItem(id=state.mint_id("fact"), kind="fact", body=clean, subject=subject_name, source_q=q_index)
+        item = LedgerItem(
+            id=state.mint_id("fact"),
+            kind="fact",
+            body=clean,
+            subject=subject_name,
+            source_q=q_index,
+            source_channel=source_channel,
+        )
         state.ledger.append(item)
         added.append(item)
 
@@ -67,6 +87,7 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
             acceptance=criteria,
             subject=subject_name,
             source_q=q_index,
+            source_channel=source_channel,
             #: Task 5.1: whose words these are, recorded at the moment the answer is triaged. The document's Source
             #  cell (`_source_label`) and `claim_provenance` both read this; before now nothing wrote it, so every
             #  row in every live run censused as `said` (docs/baseline/09 §5, tasks 5.2).
@@ -87,6 +108,7 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
             severity=risk_draft.severity,
             subject=subject_name,
             source_q=q_index,
+            source_channel=source_channel,
             provenance=risk_draft.origin,
         )
         state.ledger.append(item)
@@ -104,18 +126,26 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
             constraint_type=" ".join((constraint_draft.type or "").split()).title(),
             subject=subject_name,
             source_q=q_index,
+            source_channel=source_channel,
             provenance=constraint_draft.origin,
         )
         state.ledger.append(item)
         added.append(item)
 
-    grouped: tuple[tuple[LedgerKind, list[str]], ...] = (
+    grouped: tuple[tuple[LedgerKind, list[Any]], ...] = (
         ("assumption", result.assumptions),
         ("decision", result.decisions),
     )
     for kind, values in grouped:
-        for text in values:
-            clean = " ".join((text or "").split())
+        for entry in values:
+            # `AssumptionDraft`/`DecisionDraft`, but a lenient validator may hand back the bare-string shape
+            # when a small model answered that way; both shapes are accepted here so the row is never lost.
+            if isinstance(entry, str):
+                clean = " ".join(entry.split())
+            elif kind == "assumption":
+                clean = " ".join(entry.assumption.split())
+            else:
+                clean = " ".join(entry.decision.split())
             if not clean or state.has_similar(clean):
                 continue
             item = LedgerItem(
@@ -124,31 +154,18 @@ def merge_triage(state: SessionState, result: TriageResult, *, subject_name: str
                 body=clean,
                 subject=subject_name,
                 source_q=q_index,
+                source_channel=source_channel,
+                provenance=getattr(entry, "origin", "said"),
             )
             state.ledger.append(item)
             added.append(item)
 
-    note = " ".join((result.coverage_note or "").split())
-    # The register is a set of unanswered questions, not a per-writer log: a coverage shortfall may already be
-    # in it from the deterministic gap pass or from a review blocker the question ceiling refused. Writing the
-    # same line twice reads as two open questions and hides the count a reviewer actually needs.
-    if note and len(note) > 20 and not any(item.kind == "open_question" and item.body == note for item in state.ledger):
-        # The confirmation pass can only regenerate a section named by row.target; this writer knew
-        # the domain only as the question's subject (usually a section title) plus prose (arm C').
-        from ..spec import section_for_gap_text, section_id_for_title
-
-        target = section_id_for_title(subject_name) or section_for_gap_text(note)
-        item = LedgerItem(
-            id=state.mint_id("open_question"),
-            kind="open_question",
-            body=note,
-            subject=subject_name,
-            target=target,
-            source_q=q_index,
-        )
-        state.ledger.append(item)
-        added.append(item)
-
+    # `coverage_note` deliberately writes no register row (design Pillar 4): the note is one model's sentence
+    # about what is still unclear, produced once per answer. A live arm turned 16 answers into 236 open-question
+    # rows with 45 exact duplicates that way (docs/baseline/09 §2 and the arms postmortem), and §14 of the
+    # deliverable is supposed to list what the *checkers* could not close — the deterministic coverage floors
+    # (`coverage_gap_lines`), the unasked review blockers, and the exhausted gap rounds. The note still earns
+    # its place: the engine puts it on the subject that produced it, where the open-gap diagnostic reads it.
     return added
 
 
@@ -159,9 +176,16 @@ async def triage(
     question_text: str,
     answer_text: str,
     *,
+    question_id: int | None = None,
     witness_knowledge_chars: int = 0,
+    source_channel: SourceChannel = "transcript",
     emit: Emitter = null_emitter,
 ) -> list[LedgerItem]:
+    """Structure one input into the ledger, without judging coverage (see `analyze_turn` for that).
+
+    `source_channel` defaults to `transcript` because the interview path now runs through `analyze_turn`;
+    a caller that reuses this for an answered question should pass the channel it is really in.
+    """
     existing_titles = [item.title for item in state.requirements()][-40:]
     system, user = render(
         "triage",
@@ -194,14 +218,9 @@ async def triage(
                 "detail": (result.error or "")[:300],
             },
         )
-        clean = " ".join((answer_text or "").split())[:900]
-        if clean and not state.has_similar(clean):
-            item = LedgerItem(id=state.mint_id("fact"), kind="fact", body=clean, subject=subject_name)
-            state.ledger.append(item)
-            return [item]
-        return []
+        return _store_verbatim(state, subject_name, answer_text)
 
-    added = merge_triage(state, parsed, subject_name=subject_name, q_index=len(state.questions))
+    added = merge_triage(state, parsed, subject_name=subject_name, q_index=question_id, source_channel=source_channel)
     if added:
         await emit(
             EventType.LEDGER,
@@ -213,6 +232,113 @@ async def triage(
             },
         )
     return added
+
+
+def _store_verbatim(
+    state: SessionState, subject_name: str, answer_text: str, *, source_channel: SourceChannel = "human"
+) -> list[LedgerItem]:
+    """Keep an answer the model could not structure, so a failed call loses nothing but the shape.
+
+    Shared by the two extraction paths (`triage` for a transcript chunk, `analyze_turn` for an interview
+    answer): the verbatim fact is the floor, and it is the same floor in both.
+    """
+    clean = " ".join((answer_text or "").split())[:900]
+    if clean and not state.has_similar(clean):
+        item = LedgerItem(
+            id=state.mint_id("fact"), kind="fact", body=clean, subject=subject_name, source_channel=source_channel
+        )
+        state.ledger.append(item)
+        return [item]
+    return []
+
+
+async def analyze_turn(
+    services: Services,
+    state: SessionState,
+    subject_name: str,
+    question_text: str,
+    answer_text: str,
+    *,
+    question_id: int | None = None,
+    witness_knowledge_chars: int = 0,
+    source_channel: SourceChannel = "human",
+    emit: Emitter = null_emitter,
+) -> tuple[list[LedgerItem], ProbeDecision]:
+    """Structure one answer AND decide whether the subject needs another question — in one model call.
+
+    Both halves read the same payload: subject, question, answer, and the rows already gathered for that
+    subject. Running them as two steps doubled the cheapest calls in the run (design Pillar 3, 10-30 per
+    run), and the second one could contradict the first because neither saw the other's output.
+
+    On failure the answer is kept verbatim and the subject counts as covered, matching what the coverage
+    probe did when it could not answer: an unusable judgement must not spin the interview on one subject.
+    """
+    cfg = services.config.interview
+    subject = next((s for s in state.subjects if s.name == subject_name), None)
+    system, user = render(
+        "turn",
+        subject=subject or SubjectSpec(name=subject_name),
+        question=question_text,
+        answer=answer_text[:3500],
+        existing_titles=[item.title for item in state.requirements()][-40:],
+        witness_knowledge_chars=int(witness_knowledge_chars or 0),
+        subject_ledger=[item.as_line() for item in state.ledger if item.subject == subject_name][-12:],
+        asked_count=(subject.asked if subject else 1),
+        max_questions=cfg.max_questions_per_subject,
+        next_subject=next((s.name for s in state.subjects if s.name != subject_name and not s.closed), ""),
+        brief=state.seed[:2500],
+        objective=state.plan.objective if state.plan else "",
+        known_facts=known_facts_lines(state),
+        previous_questions=interview.previous_questions(state),
+    )
+    result = await services.gateway.structured(
+        TurnAnalysis,
+        system_prompt=system,
+        user_prompt=user,
+        role="triage",
+        emit=emit,
+        step=f"turn:{subject_name}",
+        model_override=session_model(state, "triage"),
+    )
+    parsed = result.parsed if isinstance(result.parsed, TurnAnalysis) else None
+    if parsed is None:
+        await emit(
+            EventType.WARNING,
+            {
+                "step": f"turn:{subject_name}",
+                "role": "triage",
+                "message": "answer could not be structured (degraded) — stored verbatim as a fact, and the subject is treated as covered",
+                "detail": (result.error or "")[:300],
+            },
+        )
+        return (
+            _store_verbatim(state, subject_name, answer_text, source_channel=source_channel),
+            ProbeDecision(covered=True, reason="turn analysis unavailable — moving on"),
+        )
+
+    # CR-29: `source_q` pointed at the question COUNT at extraction time, not at the question being
+    # answered — so a row traced to whatever number the interview had reached, and the traceability
+    # appendix named a question that was not the one the fact came from.
+    added = merge_triage(
+        state, parsed.triage_result, subject_name=subject_name, q_index=question_id, source_channel=source_channel
+    )
+    # A judgement with no `reason` but a coverage note is the common local-model shape; carrying the note
+    # across keeps the subject's own diagnostic ("Volume per month still unknown") instead of losing the one
+    # sentence that says why the subject was left open.
+    decision = parsed.decision
+    if not (decision.reason or "").strip():
+        decision = decision.model_copy(update={"reason": " ".join((parsed.coverage_note or "").split())})
+    if added:
+        await emit(
+            EventType.LEDGER,
+            {
+                "step": f"turn:{subject_name}",
+                "role": "triage",
+                "subject": subject_name,
+                "added": [{"id": i.id, "kind": i.kind, "title": i.title, "body": i.body[:180]} for i in added],
+            },
+        )
+    return added, decision
 
 
 async def ingest_transcript(

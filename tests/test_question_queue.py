@@ -13,12 +13,12 @@ from ba_agent.schemas import (
     GapAnalysis,
     Phase,
     PlanResult,
-    ProbeDecision,
     QuestionDraft,
     RequirementDraft,
     RunStatus,
     SummaryDoc,
     TriageResult,
+    TurnAnalysis,
 )
 from ba_agent.services import Services
 from ba_agent.spec import assemble_spec
@@ -111,10 +111,26 @@ class MultiBlockerGateway(FakeGateway):
             parsed = QuestionDraft(
                 question="What is the team's daily routine?", rationale="scope", kind="open", options=[]
             )
-        elif role == "interview" and step.startswith("probe"):
-            parsed = ProbeDecision(covered=True, reason="enough detail")
         elif role == "interview" and step == "gap_analysis":
             parsed = GapAnalysis(gaps=[])
+        elif role == "triage" and step.startswith("turn"):
+            # An agenda answer is extracted AND judged in one call; this stub says "enough detail".
+            parsed = TurnAnalysis(
+                facts=["Claims are validated manually today"],
+                requirements=[
+                    RequirementDraft(
+                        title="Submit claim online",
+                        description="The system shall let a broker submit a claim with attachments.",
+                        acceptance_criteria=["A claim with 5 PDFs uploads in under 10 seconds"],
+                    )
+                ],
+                risks=[],
+                assumptions=[],
+                decisions=[],
+                coverage_note="",
+                covered=True,
+                reason="enough detail",
+            )
         elif role == "triage":
             parsed = TriageResult(
                 facts=["Claims are validated manually today"],
@@ -154,9 +170,8 @@ class MultiBlockerGateway(FakeGateway):
 def blocker_config(tmp_path) -> AppConfig:
     cfg = AppConfig(root=tmp_path)
     cfg.lmstudio.embedding_model = None
-    # The shared-fixture contract, re-stated on this file's own AppConfig: the confirmation pass
-    # is pinned off so the shipped default (true) doesn't rewrite these queue expectations.
-    cfg.review.confirmation_session = False
+    # The review loop is capped at five rounds so the queue expectations below are about the
+    # question ceiling, not about the round budget running out first.
     cfg.interview.max_questions_per_subject = 2
     cfg.interview.min_subjects = 2
     cfg.interview.max_subjects = 4

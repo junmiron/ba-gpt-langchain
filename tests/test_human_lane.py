@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from ba_agent.config import RoleParams
-from ba_agent.models import StructuredResult
+from ba_agent.models import TextResult
 from ba_agent.runtime import SessionManager
 from ba_agent.schemas import AwaitKind
 from ba_agent.spec import assemble_spec
@@ -19,16 +19,17 @@ class StakeholderGateway(FakeGateway):
         super().__init__()
         self.human_calls = 0
 
-    async def structured(self, schema, **kwargs):
-        if kwargs.get("role") == "human":
+    # The stakeholder lane answers in prose (CR-20), so it is metered on the streaming path — a
+    # one-field JSON wrapper was what sent the cheapest role through the whole structured-output ladder.
+    async def stream_text(self, *, role: str = "", **kwargs):
+        if role == "human":
             self.human_calls += 1
-            return StructuredResult(
-                parsed=schema(answer="Staff use the app to track jobs; payments are out of scope."),
-                method="test",
-                attempts=1,
+            return TextResult(
+                text="Staff use the app to track jobs; payments are out of scope.",
                 model="fake-human",
+                latency_ms=5,
             )
-        return await super().structured(schema, **kwargs)
+        return await super().stream_text(role=role, **kwargs)
 
 
 def test_human_lane_is_available_and_defaults_to_a_real_person(config, services) -> None:

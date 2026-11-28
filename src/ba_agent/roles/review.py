@@ -6,7 +6,7 @@ from ..events import Emitter, EventType, null_emitter
 from ..prompts import render
 from ..schemas import CriticVerdict, Issue, SessionState
 from ..services import Services, session_model
-from ..spec import SPEC_TEMPLATE, LintFinding
+from ..spec import SECTION_BY_ID, SPEC_TEMPLATE, LintFinding
 
 
 def issues_from_lint(findings: list[LintFinding]) -> list[Issue]:
@@ -48,6 +48,53 @@ CRITIC_SPEC_HEAD_BUDGET_CHARS = 12_000
 CRITIC_SPEC_TAIL_BUDGET_CHARS = 6_000
 
 
+def critic_budget_chars(context_tokens: int | None) -> int:
+    """The critic's document budget, scaled to the model that has to read it.
+
+    18 000 characters assumes a model with a ~32k window. The local lanes this repo actually runs sit at 4k-8k
+    context, where that slice overflows the window and the reply comes back empty or truncated, which then
+    reads as "the critic found nothing" rather than "the critic could not read the document". Half the window
+    is left for the prompt, the corpus block and the verdict.
+
+    A provider that reports no context length keeps the historical ceiling: an unknown window is not evidence
+    of a small one.
+    """
+    if not context_tokens or context_tokens <= 0:
+        return CRITIC_SPEC_BUDGET_CHARS
+    # ~4 characters per token for English prose, discounted to 50 % of the window for the rest of the prompt.
+    return max(4_000, min(CRITIC_SPEC_BUDGET_CHARS, int(context_tokens * 4 * 0.5)))
+
+
+async def _context_tokens(services: Services, state: SessionState) -> int | None:
+    """What the session's critic model can hold, from the provider's own catalogue (`None` when unreported)."""
+    try:
+        catalogue = await services.gateway.list_models()
+    except Exception:  # noqa: BLE001 - a catalogue failure must not stop a review round
+        return None
+    wanted = session_model(state, "critic") or session_model(state, "default") or ""
+    for info in catalogue:
+        if wanted and info.id != wanted:
+            continue
+        return info.context_length
+    return None
+
+
+def reset_covered_sections(state: SessionState, document: str, section_ids: list[str]) -> None:
+    """Forget the sections a re-draft just rewrote, so the next critic round re-reads them.
+
+    The mask is what lets a second round spend its budget on sections it has not seen yet. A section that was
+    regenerated has not been reviewed since it changed, so its bit is stale evidence that it was reviewed.
+    """
+    mask = int(state.metrics.get("critic_covered_mask", 0.0))
+    if not mask:
+        return
+    wanted = {SECTION_BY_ID[sid].title for sid in section_ids if sid in SECTION_BY_ID}
+    for index, (title, _block) in enumerate(_split_sections(document)):
+        if title in wanted:
+            mask &= ~(1 << index)
+    state.metrics["critic_covered_mask"] = float(mask)
+
+
 def _split_sections(document: str) -> list[tuple[str, str]]:
     """The spec as level-2 blocks, matching how `spec.py:1543` writes them: `(title, block)`."""
     blocks: list[tuple[str, str]] = []
@@ -66,7 +113,9 @@ def _split_sections(document: str) -> list[tuple[str, str]]:
     return blocks
 
 
-def _spec_for_critic(document: str, *, covered: int = 0) -> tuple[str, list[str], list[str], int]:
+def _spec_for_critic(
+    document: str, *, covered: int = 0, budget: int = CRITIC_SPEC_BUDGET_CHARS
+) -> tuple[str, list[str], list[str], int]:
     """What the critic is shown, the section titles in and out of that view, and the new covered mask.
 
     `covered` is a bitmask of section indices already reviewed in earlier rounds. Uncovered sections get first
@@ -75,7 +124,9 @@ def _spec_for_critic(document: str, *, covered: int = 0) -> tuple[str, list[str]
     are unchanged; the run's coverage grows. Above 53 sections a float-valued metric cannot hold the mask
     exactly, so the rotation is dropped and packing falls back to document order.
     """
-    if len(document) <= CRITIC_SPEC_BUDGET_CHARS:
+    head_budget = budget * CRITIC_SPEC_HEAD_BUDGET_CHARS // CRITIC_SPEC_BUDGET_CHARS
+    tail_budget = budget - head_budget
+    if len(document) <= budget:
         return document, [title for title, _ in _split_sections(document)], [], covered
 
     blocks = _split_sections(document)
@@ -90,7 +141,7 @@ def _spec_for_critic(document: str, *, covered: int = 0) -> tuple[str, list[str]
     # spec and the reviewer has to see them every round (the original R6 fix), so they are not rotation
     # candidates.
     for index in range(n - 1, -1, -1):
-        if used + len(blocks[index][1]) > CRITIC_SPEC_TAIL_BUDGET_CHARS:
+        if used + len(blocks[index][1]) > tail_budget:
             break
         chosen.add(index)
         used += len(blocks[index][1])
@@ -103,7 +154,7 @@ def _spec_for_critic(document: str, *, covered: int = 0) -> tuple[str, list[str]
     for index in order:
         if index in chosen:
             continue
-        if used + len(blocks[index][1]) > CRITIC_SPEC_HEAD_BUDGET_CHARS:
+        if used + len(blocks[index][1]) > head_budget:
             continue
         chosen.add(index)
         used += len(blocks[index][1])
@@ -114,7 +165,7 @@ def _spec_for_critic(document: str, *, covered: int = 0) -> tuple[str, list[str]
         shown = [
             (
                 title,
-                f"{block[:CRITIC_SPEC_HEAD_BUDGET_CHARS]}\n\n[… this section is longer than the critic budget; it is truncated …]",
+                f"{block[:head_budget]}\n\n[… this section is longer than the critic budget; it is truncated …]",
             )
         ]
         skipped = list(blocks[1:])
@@ -130,7 +181,7 @@ def _spec_for_critic(document: str, *, covered: int = 0) -> tuple[str, list[str]
     if skipped:
         names = ", ".join(f'"{title or "(preamble)"}"' for title, _ in skipped)
         parts.append(
-            f"[… {len(skipped)} section(s) fall outside the critic's {CRITIC_SPEC_BUDGET_CHARS}-character budget "
+            f"[… {len(skipped)} section(s) fall outside the critic's {budget}-character budget "
             f"and were NOT shown to you: {names}. Do not report on their contents; report that they were out of "
             f"view only if their absence from the review is itself a problem.]"
         )
@@ -160,15 +211,28 @@ def _cap_issues(issues: list[Issue]) -> list[Issue]:
 
 
 async def critique(
-    services: Services, state: SessionState, findings: list[LintFinding], *, emit: Emitter = null_emitter
+    services: Services,
+    state: SessionState,
+    findings: list[LintFinding],
+    *,
+    emit: Emitter = null_emitter,
+    document: str = "",
 ) -> CriticVerdict:
+    """Judge the document the current ledger would produce.
+
+    `document` is what the caller assembled — pass :func:`~ba_agent.spec.assemble_spec` output rather than
+    relying on `state.spec_markdown`, which holds whatever the last phase wrote and lags every ledger row this
+    round added (a round that fixed three rows still reported the document from before them).
+    """
     lint_lines = [finding.line() for finding in findings]
     # WP5: the blind spot became a number. `critic_sections_omitted` is what the old marker refused to say —
     # a round that reviewed 4 of 15 sections now records that, in the same bundle that claims it reviewed one.
     # `critic_covered_mask` is the bitmask of section indices already shown, which is what lets the next round
     # spend its budget on the sections this one could not reach.
-    document, seen_sections, omitted_sections, covered = _spec_for_critic(
-        state.spec_markdown or "", covered=int(state.metrics.get("critic_covered_mask", 0.0))
+    budget = critic_budget_chars(await _context_tokens(services, state))
+    state.metrics["critic_budget_chars"] = float(budget)
+    shown, seen_sections, omitted_sections, covered = _spec_for_critic(
+        document or state.spec_markdown or "", covered=int(state.metrics.get("critic_covered_mask", 0.0)), budget=budget
     )
     state.metrics["critic_covered_mask"] = float(covered)
     state.metrics["critic_sections_total"] = float(len(seen_sections) + len(omitted_sections))
@@ -178,7 +242,7 @@ async def critique(
     ):
         state.metrics[key] = float(state.metrics.get(key, 0.0)) + float(value)
     # WP4 (phase 3): the critic's reference point is the requirement classes the reference corpus treats as
-    # normal for a platform like this, not only whether this document agrees with itself - a draft with 3
+    # normal for a platform like this, not only whether this document agrees with itself — a draft with 3
     # requirements closed with zero findings (docs/baseline/08 §3) was self-consistent too.
     critic_query = " ".join(
         [(state.plan.objective if state.plan else state.title), state.brief[:200], *lint_lines[:6]]
@@ -195,7 +259,7 @@ async def critique(
         project_name=(state.plan.project_name if state.plan else state.title),
         lint_report=lint_lines,
         section_ids=", ".join(s.id for s in SPEC_TEMPLATE if (state.sections.get(s.id) or "").strip()) or "(none)",
-        spec_markdown=document,
+        spec_markdown=shown,
         knowledge_context=knowledge_block,
     )
     result = await services.gateway.structured(

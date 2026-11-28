@@ -182,7 +182,12 @@ class ModelGateway:
         self._tool_probe.clear()
         self._catalog: list[ModelInfo] = []
         self._catalog_ts: float = 0.0
-        self._semaphore = asyncio.Semaphore(max(1, profile.max_concurrency))
+        #: One semaphore per (base_url, model) — CR-20. A single gateway-wide semaphore with
+        #: `max_concurrency: 1` serialised *every* call in the process, so a fan-out (batched drafting, a
+        #: simulated human answering while a writer drafts) could never overlap, and a session against a
+        #: second backend waited behind the first one's model. Concurrency is what a local server can do
+        #: per model, so that is the unit being limited.
+        self._lanes: dict[tuple[str, str], asyncio.Semaphore] = {}
         #: Structured-output rung that last worked for each model. A quantised local model fails
         #: ``json_schema`` the same way on every call, so re-probing it burns a full request timeout
         #: on each of the ~29 steps in a run.
@@ -205,6 +210,38 @@ class ModelGateway:
         self.served_default_model: str | None = None
         #: Cumulative time actually spent inside model calls (used for per-step metrics in the UI).
         self.total_model_ms: int = 0
+
+    def _lane(self, model_id: str | None) -> asyncio.Semaphore:
+        """The semaphore for one (base_url, model) pair, created on first use.
+
+        Rebinding a provider clears the lanes (see :meth:`rebind`): a semaphore inherited across a
+        backend switch would carry the old backend's concurrency limit.
+        """
+        profile = self.config.active_profile
+        key = (profile.base_url, model_id or "")
+        lane = self._lanes.get(key)
+        if lane is None:
+            lane = asyncio.Semaphore(max(1, profile.max_concurrency))
+            self._lanes[key] = lane
+        return lane
+
+    def _count_message_usage(self, message: Any) -> None:
+        """Book the token counts a backend reports, when it reports them.
+
+        `prompt_chars` and `completion_chars` were the whole of cost accounting, and characters are not tokens:
+        a thinking model's real cost is its reasoning, which no counter saw. An OpenAI-compatible server that
+        omits `usage_metadata` (local streaming servers do, unless asked with `stream_options.include_usage`)
+        adds nothing here — a missing number is left missing rather than estimated from character counts.
+        """
+        usage = getattr(message, "usage_metadata", None)
+        if usage is None and isinstance(message, dict):
+            usage = message.get("usage_metadata")
+        if not isinstance(usage, dict):
+            return
+        # `+=` on a missing key would raise inside a call that already succeeded: a test (or a resumed
+        # process) can hand the gateway a `usage` dict that predates a counter. Read-modify-write instead.
+        self.usage["tokens_in"] = float(self.usage.get("tokens_in", 0)) + int(usage.get("input_tokens", 0) or 0)
+        self.usage["tokens_out"] = float(self.usage.get("tokens_out", 0)) + int(usage.get("output_tokens", 0) or 0)
 
     # -- catalogue ----------------------------------------------------------
 
@@ -356,7 +393,7 @@ class ModelGateway:
             func=lambda: "pong",
         )
         try:
-            async with self._semaphore:
+            async with self._lane(resolved):
                 runnable = self.chat(resolved).bind_tools([noop])
                 message = await runnable.ainvoke(
                     [HumanMessage("Call the ping tool exactly once. Do not answer in prose.")]
@@ -466,7 +503,7 @@ class ModelGateway:
             for attempt in range(1, self.config.active_profile.max_retries + 2):
                 attempts += 1
                 try:
-                    async with self._semaphore:
+                    async with self._lane(model_id):
                         if method == "prompt":
                             raw_text = await self._complete(model_id, messages, temperature, max_output_tokens)
                             data = extract_json(raw_text)
@@ -487,6 +524,8 @@ class ModelGateway:
                                     str((result or {}).get("parsing_error") or "model returned no valid payload")
                                 )
 
+                    if method != "prompt":
+                        self._count_message_usage(raw_message)
                     latency_ms = int((time.perf_counter() - started) * 1000)
                     prompt_chars = sum(len(m.content) for m in messages if isinstance(m.content, str))
                     self.usage["calls"] += 1
@@ -648,7 +687,7 @@ class ModelGateway:
                 0
             ].content = f"{system_prompt}\n\n{_SCHEMA_INSTRUCTION.format(schema=dumps(schema.model_json_schema()))}"
             try:
-                async with self._semaphore:
+                async with self._lane(model_id):
                     raw_text = await self._complete(model_id, messages, temperature, None)
                 data = extract_json(raw_text)
                 if data is not None:
@@ -746,7 +785,7 @@ class ModelGateway:
             t0 = time.perf_counter()
             try:
                 client = self.chat(model_id, temperature=temperature, max_output_tokens=token_cap, streaming=True)
-                async with self._semaphore:
+                async with self._lane(model_id):
                     async for chunk in client.astream(build_messages(system_prompt, user_prompt)):
                         delta, think = _chunk_delta(chunk)
                         if think:
@@ -819,6 +858,10 @@ class ModelGateway:
         latency_ms = int((time.perf_counter() - started) * 1000)
         self.total_model_ms += model_ms
         self.usage["completion_chars"] += len(text)
+        # What a thinking model spent its budget on before the first visible character. Recorded here and not
+        # in the per-chunk telemetry so one number answers "why was this call slow" (design WP/latency: a
+        # non-thinking lane for the cheap roles is only worth routing to once the reasoning is measured).
+        self.usage["reasoning_chars"] = float(self.usage.get("reasoning_chars", 0)) + len(reasoning_text)
         return TextResult(text=text, reasoning=reasoning_text, model=model_id or "", latency_ms=latency_ms, error=error)
 
     async def _complete(
@@ -830,6 +873,7 @@ class ModelGateway:
     ) -> str:
         client = self.chat(model_id, temperature=temperature, max_output_tokens=max_output_tokens)
         message = await client.ainvoke(messages)
+        self._count_message_usage(message)
         return _message_text(message.content)
 
     # -- agent loop support -------------------------------------------------

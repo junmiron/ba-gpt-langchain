@@ -24,13 +24,26 @@ def coverage_table(state: SessionState) -> str:
 
 
 def requirements_rendered(state: SessionState, *, limit: int = 60) -> list[str]:
-    lines = []
-    for item in state.requirements()[-limit:]:
+    """Every register row, prose only while the row count fits the budget.
+
+    The old implementation sliced `[-limit:]`, so once a ledger passed 60 rows the *earliest* requirements —
+    `FR-001`, the ones the traceability matrix and the diagrams anchor on — silently vanished from the writer and
+    diagrammer prompts while nothing reported it (CR-31). Losing a body is cheaper than losing an id: past the
+    limit the row keeps its identifier, category and title, and every row still appears.
+    """
+    rows = state.requirements()
+    compact_first = len(rows) > limit
+    lines: list[str] = []
+    for item in rows:
         category = item.category.value if item.category else "functional"
         priority = item.priority.value if item.priority else "-"
+        head = f"- {item.id} [{category}/{priority}] {item.title}"
+        if compact_first:
+            lines.append(head)
+            continue
         acceptance = f" | acceptance: {'; '.join(item.acceptance)}" if item.acceptance else ""
         body = re.sub(r"\s+", " ", item.body or "").strip()
-        lines.append(f"- {item.id} [{category}/{priority}] {item.title}: {body}{acceptance}")
+        lines.append(f"{head}: {body}{acceptance}")
     return lines
 
 
@@ -62,6 +75,22 @@ def open_questions_lines(state: SessionState) -> list[str]:
     if state.summary:
         lines.extend(q for q in state.summary.open_questions if q not in lines)
     return lines[:30]
+
+
+def answered_pairs(state: SessionState, limit: int = 8) -> list[dict[str, str]]:
+    """The last answered question/answer pairs, oldest first, for the stakeholder persona.
+
+    Consistency across an interview is the failure mode a persona alone cannot fix: asked "how many claims a
+    month" at question 3 and again at question 19, a model without the history gives a different number and
+    both become ledger rows. Eight pairs is the window the reference simulator uses (TFM_BA_GPT
+    `HumanSimulator`), and answers are truncated because the persona only needs the shape of what was said.
+    """
+    pairs = [
+        {"question": " ".join(q.text.split())[:300], "answer": " ".join((q.answer or "").split())[:400]}
+        for q in state.questions
+        if q.answer
+    ]
+    return pairs[-limit:]
 
 
 def known_facts_lines(state: SessionState) -> list[str]:
@@ -132,8 +161,21 @@ def transcript_lines(qa_rows: list[dict], *, limit: int = 40) -> list[str]:
 
 
 def spec_excerpt(state: SessionState, max_chars: int = 6000) -> str:
-    """Trimmed document for diagram/critic prompts: always keeps scope + functional requirements."""
-    preferred = ["introduction", "scope", "functional_requirements", "non_functional_requirements"]
+    """Trimmed document for diagram/critic prompts.
+
+    It used to carry only §1-§4, which is why the diagrammer invented actors: the personas (§5), the use cases
+    the lanes walk through (§8) and the external systems (§11) are where the real participants live, and a
+    swimlane summary built without them read `TBD` for every actor (CR-28).
+    """
+    preferred = [
+        "introduction",
+        "scope",
+        "functional_requirements",
+        "roles_personas",
+        "non_functional_requirements",
+        "use_cases",
+        "integrations",
+    ]
     chunks: list[str] = []
     used = 0
     for section_id in preferred:

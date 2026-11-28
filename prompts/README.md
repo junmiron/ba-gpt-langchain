@@ -25,11 +25,11 @@ Template files and their contracts:
 | `human` | [human.md.j2](./human.md.j2) | Stakeholder simulator answering a question from the brief and captured facts | `brief`, `known_facts`, `question`, `subject` |
 | `mermaid_review` | [mermaid_review.md.j2](./mermaid_review.md.j2) | Review/correct a generated Mermaid diagram for parseability, faithfulness, readability | `code`, `spec_excerpt`, `title`, `validation_errors` |
 | `plan` | [plan.md.j2](./plan.md.j2) | Plan the requirements-elicitation interview subjects | `brief`, `knowledge_context`, `max_subjects`, `max_subjects_min`, `prior_lessons` |
-| `probe` | [probe.md.j2](./probe.md.j2) | Judge whether an interview subject is sufficiently covered | `answer`, `asked_count`, `brief`, `known_facts`, `max_questions`, `next_subject`, `objective`, `previous_questions`, `question`, `subject`, `subject_ledger` |
+| `turn` | [turn.md.j2](./turn.md.j2) | One pass over an interview answer: structured ledger entries AND the coverage judgement (one call, one payload) | `answer`, `asked_count`, `brief`, `existing_titles`, `known_facts`, `max_questions`, `next_subject`, `objective`, `previous_questions`, `question`, `subject`, `subject_ledger`, `witness_knowledge_chars` |
 | `question` | [question.md.j2](./question.md.j2) | Ask one interview question for a single subject | `asked_count`, `brief`, `coverage_table`, `knowledge_context`, `known_facts`, `max_questions`, `objective`, `previous_questions`, `project_name`, `subject` |
 | `section` | [section.md.j2](./section.md.j2) | Write one section of the FSD | `extra_instructions`, `facts`, `knowledge_context`, `objective`, `open_questions`, `outline`, `project_name`, `requirements`, `risks`, `section`, `summary_block`, `target_words` |
 | `summary` | [summary.md.j2](./summary.md.j2) | Write the requirements summary for stakeholder approval | `brief`, `facts`, `objective`, `project_name`, `requirements`, `risks`, `transcript` |
-| `triage` | [triage.md.j2](./triage.md.j2) | Convert one interview answer into structured ledger entries | `answer`, `existing_titles`, `question`, `subject` |
+| `triage` | [triage.md.j2](./triage.md.j2) | Convert one transcript chunk into structured ledger entries (an interview answer takes the `turn` template, which judges coverage too) | `answer`, `existing_titles`, `question`, `subject`, `witness_knowledge_chars` |
 | `use_cases` | [use_cases.md.j2](./use_cases.md.j2) | Produce use cases and user stories for the FSD | `max_use_cases`, `objective`, `process_context`, `project_name`, `requirements`, `stakeholders` |
 
 ## Invariants

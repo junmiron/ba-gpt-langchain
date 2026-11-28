@@ -207,8 +207,13 @@ class SessionManager:
     def session_count(self) -> int:
         return self.services.store.count_sessions()
 
-    def edit_ledger(self, session_id: str, item_id: str, patch_data: dict[str, Any]) -> dict[str, Any] | None:
+    async def edit_ledger(self, session_id: str, item_id: str, patch_data: dict[str, Any]) -> dict[str, Any] | None:
         """Edit one ledger entry in place (title, body, category, priority, acceptance).
+
+        CR-38: the edit is serialised on the session's lock. It used to read and write the state with no
+        lock at all, while the engine commits `save_state` after every step — so a correction submitted
+        during a writer call was loaded from a stale copy, edited, and then overwritten by that step's
+        save. The user's click reported success and did nothing.
 
         The merged item is re-validated through :class:`LedgerItem` rather than setattr'd field by field, so an
         invalid priority or a malformed acceptance list is rejected instead of silently corrupting the enum.
@@ -222,6 +227,14 @@ class SessionManager:
         state = self.get_state(session_id)
         if state is None:
             return None
+        # `get_state` registers a runtime for any session it can load, so the lock is always reachable here.
+        async with self.runtimes[session_id].lock:
+            return self._apply_ledger_edit(session_id, state, item_id, patch_data)
+
+    def _apply_ledger_edit(
+        self, session_id: str, state: SessionState, item_id: str, patch_data: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """The ledger edit itself, on the caller's already-held lock (see :meth:`edit_ledger`)."""
         position = next((i for i, item in enumerate(state.ledger) if item.id == item_id), None)
         if position is None:
             return None
@@ -245,16 +258,18 @@ class SessionManager:
         )
         return updated.model_dump()
 
-    def rename_session(self, session_id: str, title: str) -> bool:
+    async def rename_session(self, session_id: str, title: str) -> bool:
+        """Rename a session, serialised on its lock (CR-38): the engine's next `save_state` carries
+        `title` from the in-memory state, so a rename that races a step is lost the same way an edit is.
+        """
         title = (title or "").strip()
         if not title:
             return False
         if self.get_state(session_id) is None:
             return False
-        self.services.store.rename_session(session_id, title)
-        runtime = self.runtimes.get(session_id)
-        if runtime:
-            runtime.state.title = title
+        async with self.runtimes[session_id].lock:
+            self.services.store.rename_session(session_id, title)
+            self.runtimes[session_id].state.title = title
         return True
 
     async def delete_session(self, session_id: str) -> bool:
@@ -416,14 +431,27 @@ class SessionManager:
         return await self._exclusive(session_id, "approve", approved=approved, notes=notes)
 
     async def resume(self, session_id: str) -> dict[str, Any]:
-        state = self.get_state(session_id)
-        if state is None:
-            raise KeyError(f"Unknown session '{session_id}'")
-        if state.phase is Phase.DONE:
-            return {"ok": False, "error": "session already finished"}
-        state.status = RunStatus.RUNNING
-        state.error = None
-        self.services.store.save_state(state)
+        """Re-arm a stalled or errored run.
+
+        Two things this used to get wrong (CR-38): it wrote the state with no lock while a step could be
+        committing its own copy, and it never asked whether a task was already in flight — pressing Resume
+        mid-run scheduled a second `advance` for the same session, and two steps writing one state is
+        how a session ends up with the same section drafted twice or the same question answered twice.
+        """
+        runtime = self._runtime(session_id)
+        if runtime.busy:
+            return {
+                "ok": False,
+                "busy": True,
+                "error": "the agent is already working on this session — nothing to resume",
+            }
+        async with runtime.lock:
+            state = runtime.state
+            if state.phase is Phase.DONE:
+                return {"ok": False, "error": "session already finished"}
+            state.status = RunStatus.RUNNING
+            state.error = None
+            self.services.store.save_state(state)
         return await self.schedule(session_id, "advance")
 
     async def _exclusive(self, session_id: str, reason: str, **kwargs: Any) -> dict[str, Any]:

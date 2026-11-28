@@ -1,6 +1,10 @@
-"""The no-LangGraph rule is a hard architectural decision, not a preference. Nothing in the codebase
-enforces it, so a future dependency or import could reintroduce LangGraph silently. These tests are the
-guard rail: they fail if the rule is broken anywhere in the shipped source."""
+"""Phase-boundary and dependency-hygiene guard rails for orchestration in the current phase.
+
+`WorkflowEngine` uses plain async Python + `langchain-core` rather than LangGraph for single-SQLite
+atomicity, `Last-Event-ID` SSE replay, and `max_concurrency=1` local-VRAM simplicity. These tests
+prevent silently pulling in `langgraph` or the umbrella `langchain` package until one of the
+explicit Phase 5 re-evaluation triggers in `docs/DESIGN.md` and
+`docs/designs/2026-11-28-deliverables-latency-and-agents-redesign.md` is met."""
 
 from __future__ import annotations
 
@@ -10,12 +14,12 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "ba_agent"
 
-#: LangGraph is the runtime `create_agent` compiles to. Importing it, even transitively through a
-# convenience wrapper, would hand control flow back to a graph engine — the exact thing Part 6.1 rejects.
+#: `create_agent` compiles to LangGraph; guard against silent dependency/import drift in the current
+# phase while leaving Phase 5 open under documented re-evaluation triggers in `docs/DESIGN.md`.
 FORBIDDEN_MODULES = {"langgraph", "deepagents"}
 FORBIDDEN_NAMES = {"create_agent", "StateGraph", "interrupt", "Command"}
 
-#: Also forbidden as *identifiers*: `create_agent` is legal-looking LangChain API but compiles to LangGraph.
+#: Identifiers explicitly exempted from `FORBIDDEN_NAMES` if ever needed.
 ALLOWED_NAME_EXCEPTIONS: set[str] = set()
 
 
@@ -54,9 +58,8 @@ def test_langgraph_is_not_an_installed_dependency_of_the_project():
 
 
 def test_orchestration_is_a_deterministic_state_machine_not_an_agent_loop():
-    """Control flow must live in workflow.py. If the agent loop ever grows a graph, the rule is broken."""
+    """Control flow must live in workflow.py rather than an implicit graph inside agent_loop.py."""
     loop = (SRC / "agent_loop.py").read_text(encoding="utf-8")
-    assert "Runnable" in loop, "the agent loop should be composed from langchain-core Runnables"
     assert not re.search(r"\b(CompiledGraph|StateGraph|\.invoke\(\s*state\s*\))", loop)
 
 

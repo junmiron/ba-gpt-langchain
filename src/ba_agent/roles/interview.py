@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from ..context import coverage_table, known_facts_lines
 from ..events import Emitter, EventType, null_emitter
 from ..prompts import render
-from ..schemas import PlanResult, ProbeDecision, QuestionDraft, SessionState, SubjectSpec, question_is_duplicate
+from ..schemas import PlanResult, QuestionDraft, SessionState, SubjectSpec, question_is_duplicate
 from ..services import Services, session_model
 from ..spec import nfr_category_census
 
@@ -283,58 +283,3 @@ async def next_question(
         text = text[:417].rstrip() + "…"
     draft.question = text
     return draft
-
-
-async def probe_coverage(
-    services: Services,
-    state: SessionState,
-    subject_name: str,
-    question_text: str,
-    answer_text: str,
-    *,
-    emit: Emitter = null_emitter,
-) -> ProbeDecision:
-    """Decide whether to follow up. On any failure we treat the subject as covered — never stall the interview."""
-    subject = next((s for s in state.subjects if s.name == subject_name), None)
-    max_questions = services.config.interview.max_questions_per_subject
-    if subject is not None and subject.asked >= max_questions:
-        return ProbeDecision(covered=True, reason="question budget for this subject exhausted")
-
-    subject_ledger = [item.as_line() for item in state.ledger if item.subject == subject_name][-12:]
-    next_subject = next((s.name for s in state.subjects if s.name != subject_name and not s.closed), "")
-    system, user = render(
-        "probe",
-        subject=subject or SubjectSpec(name=subject_name),
-        question=question_text,
-        answer=answer_text[:3000],
-        subject_ledger=subject_ledger,
-        asked_count=(subject.asked if subject else 1),
-        max_questions=max_questions,
-        next_subject=next_subject,
-        brief=state.seed[:2500],
-        objective=state.plan.objective if state.plan else "",
-        known_facts=known_facts_lines(state),
-        previous_questions=previous_questions(state),
-    )
-    result = await services.gateway.structured(
-        ProbeDecision,
-        system_prompt=system,
-        user_prompt=user,
-        role="interview",
-        emit=emit,
-        step=f"probe:{subject_name}",
-        model_override=session_model(state, "interview"),
-    )
-    decision = result.parsed if isinstance(result.parsed, ProbeDecision) else None
-    if decision is None:
-        await emit(
-            EventType.WARNING,
-            {
-                "step": f"probe:{subject_name}",
-                "role": "interview",
-                "message": "coverage probe unavailable — treating the subject as covered and moving on (degraded)",
-                "detail": (result.error or "")[:300],
-            },
-        )
-        return ProbeDecision(covered=True, reason="coverage probe unavailable — moving on")
-    return decision

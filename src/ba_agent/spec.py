@@ -75,7 +75,7 @@ SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
         guidance="Write the five subsections — Availability and Reliability, Security and Compliance, Performance "
         "and Capacity, Usability, Maintainability and Integration Lifecycle. One table per subsection "
         "(| ID | Requirement | Target |) whose Target column states a measurable threshold and how it will be "
-        "verified; mark an unknown target TBD instead of inventing a number.",
+        "verified. Where a target is not yet verified, state the requirement only as far as the ledger supports it and leave the gap to section 14 — never write the word TBD here.",
         target_words=260,
         min_chars=220,
     ),
@@ -135,7 +135,7 @@ SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
         title="10. KPIs, Success Metrics, and Reporting Cadence",
         guidance="One table of measurable success metrics: Metric | Baseline | Target | How measured | Reported by "
         "| Cadence. Do not write an ID column and do not put FR-/NFR-/INT- ids where a metric belongs — the "
-        "assembler gives each metric its own KPI- id and lists the requirement ids it traces to. Mark unknowns TBD.",
+        "assembler gives each metric its own KPI- id and lists the requirement ids it traces to. A metric with no number yet belongs in section 14, not in a placeholder here.",
         target_words=260,
         min_chars=200,
     ),
@@ -268,9 +268,16 @@ def document_version(state: SessionState) -> str:
     return f"1.{state.review_rounds}"
 
 
-def document_status(state: SessionState) -> str:
-    """A cover-page status a human can read: the phase enum value ("deliver") is an internal detail."""
-    if state.phase is Phase.DONE:
+def document_status(state: SessionState, *, delivering: bool = False) -> str:
+    """A cover-page status a human can read: the phase enum value ("deliver") is an internal detail.
+
+    ``delivering`` is passed by whoever writes the bundle: :meth:`workflow._step_deliver` only flips
+    ``state.phase`` to ``DONE`` *after* the artifacts are written, so a finished PDF stamped itself
+    "Draft — awaiting approval" and ``metadata.json`` recorded ``"phase": "deliver"`` (CR-11). The flags are
+    set at write time rather than moving the ``DONE`` assignment earlier, so a crash mid-write still leaves the
+    session honestly in ``DELIVER``.
+    """
+    if state.phase is Phase.DONE or delivering:
         return "Approved draft" if state.approved_summary else "Draft for review"
     if state.approved_summary:
         return "Approved — drafting"
@@ -301,17 +308,19 @@ _AUTO_FILLABLE_SECTIONS = (
 )
 
 
-def cover_fields(state: SessionState, version: str | None = None) -> list[tuple[str, str]]:
+def cover_fields(state: SessionState, version: str | None = None, *, delivering: bool = False) -> list[tuple[str, str]]:
     """The title-page metadata as an ordered label/value list — one source for Markdown, HTML and PDF.
 
     ``Sponsor`` and ``Related Area`` come from the intake plan; when the brief did not name them they are
     rendered as ``TBD`` rather than dropped, so the reviewer sees the gap instead of a missing row.
+    ``delivering`` carries the same meaning as in :func:`document_status`: the bundle is being written from
+    inside ``_step_deliver``, where ``state.phase`` has not flipped to ``DONE`` yet.
     """
     plan = state.plan
     return [
         ("Version", version or document_version(state)),
         ("Date", date.today().isoformat()),
-        ("Status", document_status(state)),
+        ("Status", document_status(state, delivering=delivering)),
         ("Author", "BA agent (LangChain)"),
         ("Sponsor", (plan.sponsor if plan else "") or TBD),
         ("Related Area", (plan.related_area if plan else "") or TBD),
@@ -426,6 +435,7 @@ def render_platforms(state: SessionState) -> str:
 _SECTION2_SUBSECTIONS: tuple[tuple[str, str], ...] = (
     ("In Scope", "in_scope"),
     ("Out of Scope", "out_of_scope"),
+    ("Won't Have", "wont_have"),
     ("Platforms and Systems", "platforms"),
     ("Key Business Objectives", "objectives"),
 )
@@ -434,10 +444,35 @@ _SECTION2_SUBSECTIONS: tuple[tuple[str, str], ...] = (
 #: "in scope" is a substring of "out of scope" — the order decides which heading a drafted block lands under.
 _SECTION2_MATCH: dict[str, tuple[str, ...]] = {
     "out_of_scope": ("out of scope", "out-of-scope", "not in scope", "excluded", "non-goal", "non goal"),
+    # Matched before `in_scope` on purpose: a Won't-Have heading also contains "not", and the MoSCoW label
+    # is the narrower claim. `_scope_key` returns the first bucket whose words hit, so order is the rule.
+    "wont_have": ("won't have", "wont have", "out of the question", "explicitly not", "will not build"),
     "in_scope": ("in scope", "in-scope", "included", "scope"),
     "platforms": ("platform", "system", "channel"),
     "objectives": ("objective", "goal", "outcome", "business case"),
 }
+
+
+def _wont_have_table(state: SessionState) -> str:
+    """The ``Won't Have`` subsection of §2.2: the MoSCoW rows that say what the project will not build.
+
+    A requirement captured with ``priority=wont`` used to disappear: §3.1's Must/Should/Could tables list what
+    is being built, so an excluded capability appeared nowhere in the deliverable, and a sponsor reading
+    silence could sign off on a scope they never agreed to. The reference document lists the exclusions
+    explicitly, as a table, under their own heading — ids stay ledger-owned so a reviewer can trace the row.
+    """
+    rows = [item for item in state.requirements() if item.priority is not None and str(item.priority.value) == "wont"]
+    if not rows:
+        # Not a gap note: with no Won't-Have row the scope decision itself is that nothing was excluded, so
+        # it is stated as a fact rather than as a placeholder the reader would have to chase.
+        return "_Nothing has been classified Won't Have — every captured requirement is Must, Should or Could._"
+    lines = ["| ID | Requirement | Reason recorded |", "| --- | --- | --- |"]
+    for item in rows:
+        reason = item.impact or (item.acceptance[0] if item.acceptance else "")
+        lines.append(
+            f"| {item.id} | {_cell(item.title or item.body, 60)} | {_cell(reason or 'no reason was recorded', 70)} |"
+        )
+    return "\n".join(lines)
 
 
 def _bullets(lines: Iterable[str]) -> str:
@@ -473,6 +508,7 @@ def _scope_fills(state: SessionState) -> dict[str, str]:
         else f"_{TBD}: nothing has been declared out of scope — name the adjacent systems and capabilities this "
         "project will not take on._",
         "platforms": render_platforms(state),
+        "wont_have": _wont_have_table(state),
         "objectives": _bullets(objectives)
         if objectives
         else f"_{TBD}: no business objectives were confirmed — the sponsor must state the outcome this "
@@ -495,7 +531,7 @@ def scope_subsections_filled(state: SessionState) -> list[str]:
 
 
 def ensure_scope_subsections(body: str, state: SessionState) -> str:
-    """Give section 2 its four canonical subsections, in the reference document's order.
+    """Give section 2 its five canonical subsections, in the reference document's order.
 
     A drafted block survives under the canonical heading its words identify; the rest are filled from the approved
     summary. Scope is the section a sponsor reads first and a reviewer signs off on — a run whose writer skipped
@@ -659,6 +695,65 @@ def role_personas_filled(state: SessionState) -> list[str]:
     return [role for role in roles if role not in drafted]
 
 
+#: §5's matrix heading. It sits beside the role summary table because both answer "who may do what", and a
+#: reviewer signs off on the grid, not on a list of twenty-two bullets under one persona.
+_PERMISSION_MATRIX_HEADING = "Permission Matrix"
+
+#: A live arm put 22 permission bullets under one persona. Read as prose it is a wall; read as a grid it is a
+#: policy the sponsor can check row by row, so a persona keeps its boundary sentence and the first few bullets,
+#: and everything the ledger names goes into the matrix below.
+_PERSONA_PERMISSION_PREVIEW = 3
+
+
+def _role_permission_matrix(state: SessionState, roles: Sequence[str]) -> str:
+    """The action/role permission matrix: one row per action the ledger names, one column per approved role.
+
+    The roles are the approved summary's list, and an action earns a row only because some role's capabilities
+    or permissions name it (`_role_capabilities` / `_role_permissions`), so nothing here is invented. A cell
+    holds a dash when the ledger records no permission for that pairing: that is missing evidence, not a
+    prohibition, and the note under the table says so — an empty cell a reader takes as "may not" is a
+    fabricated access rule, which is the opposite of what the register is for.
+    """
+    actions: list[str] = []
+    seen: set[str] = set()
+    per_role: dict[str, set[str]] = {}
+    labels: dict[str, str] = {}
+    for role in roles:
+        lines = [
+            " ".join(line.split())
+            for line in (*_role_capabilities(state, role), *_role_permissions(state, role))
+            if " ".join(line.split())
+        ]
+        owned: set[str] = set()
+        for line in lines:
+            # The key is folded so "May view only." and "may view only" are one row; the label keeps the
+            # ledger's own wording, because a lower-cased action reads as the agent's paraphrase.
+            action = line.rstrip(".").casefold()
+            owned.add(action)
+            if action not in seen:
+                seen.add(action)
+                actions.append(action)
+                labels[action] = line.rstrip(".")
+        per_role[role] = owned
+    if not actions:
+        return (
+            f"_{TBD}: no role has a recorded capability or permission — the access model for this product "
+            "has not been captured and needs sign-off._"
+        )
+    header = "| Action | " + " | ".join(_cell(role, 24) for role in roles) + " |"
+    separator = "| --- | " + " | ".join("---" for _role in roles) + " |"
+    lines_out = [header, separator]
+    for action in actions:
+        cells = ["may" if action in per_role.get(role, set()) else "—" for role in roles]
+        lines_out.append(f"| {_cell(labels[action], 60)} | " + " | ".join(cells) + " |")
+    lines_out.append("")
+    lines_out.append(
+        "_A dash means the ledger records no permission for that pairing — it is missing evidence, not a "
+        "prohibition. A role the matrix leaves unproven is an open question for the sponsor, not a denial._"
+    )
+    return "\n".join(lines_out)
+
+
 def ensure_role_personas(body: str, state: SessionState) -> str:
     """Give section 5 one persona subsection per known role, then the role summary table.
 
@@ -701,16 +796,32 @@ def ensure_role_personas(body: str, state: SessionState) -> str:
             f"_{TBD}: no capability was captured for the {role} role — confirm what this role does in the system._"
         ]
         persona += ["", "**Permissions:**"]
-        persona += [f"- {line}" for line in permissions] or [
-            f"_{TBD}: no permission boundary was confirmed for the {role} role — what it may and may not change needs sign-off._"
-        ]
+        if permissions:
+            persona += [f"- {line}" for line in permissions[:_PERSONA_PERMISSION_PREVIEW]]
+            if len(permissions) > _PERSONA_PERMISSION_PREVIEW:
+                persona.append(
+                    f"- …{len(permissions) - _PERSONA_PERMISSION_PREVIEW} more permission(s) the ledger "
+                    f"records for this role — see the {_PERMISSION_MATRIX_HEADING} below, which states them as "
+                    "an action-by-role grid rather than a list."
+                )
+        else:
+            persona.append(
+                f"_{TBD}: no permission boundary was confirmed for the {role} role — what it may and may "
+                "not change needs sign-off._"
+            )
         out += ["\n".join(persona), ""]
     for index, (heading, text) in enumerate(blocks):  # drafted content is relocated, never dropped
         # except the role summary table: the assembler writes that one from the approved role list below, and a
         # drafted copy beside it printed two "Role Summary Table" subsections in the live run's section 5.
-        if index in used or _normalize_title(heading) == _normalize_title(_ROLE_SUMMARY_HEADING):
+        if index in used or _normalize_title(heading) in {
+            _normalize_title(_ROLE_SUMMARY_HEADING),
+            _normalize_title(_PERMISSION_MATRIX_HEADING),
+        }:
+            # The assembler writes both from the approved role list and the ledger rows; a drafted copy beside
+            # them printed the subsection twice in the live run's section 5.
             continue
         out += [f"### {heading}", "", text, ""]
+    out += [f"### {_PERMISSION_MATRIX_HEADING}", "", _role_permission_matrix(state, roles), ""]
     out += [f"### {_ROLE_SUMMARY_HEADING}", "", _role_summary_table(state, roles), ""]
     return "\n".join(out).strip()
 
@@ -811,7 +922,12 @@ def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]]
             actor = _lane_actor(labels.get(source, ""), roles)
             if actor == TBD:
                 unattributed += 1
-            rows.append((stage, actor, action, state_to if is_state else TBD))
+            # Design line 109's swimlane repair: in a flowchart the target node is the state the system is in
+            # after this action, exactly as in a state diagram, so the Status column reads from it too. It used
+            # to be TBD for every non-stateDiagram row, which left the reference document's fourth column empty
+            # on the diagram shape the writer actually produces. A decision node is not a status: it stays
+            # marked as the gate it is.
+            rows.append((stage, actor, action, outcome))
     return rows, unattributed
 
 
@@ -853,6 +969,82 @@ def render_swimlane_summary(state: SessionState) -> str:
             "Each one needs a lane owner before delivery._"
         )
     return table
+
+
+def status_model_rows(state: SessionState) -> tuple[list[tuple[str, list[str], list[str]]], list[str]]:
+    """The canonical status set read off the run's diagrams, plus the labels deliberately kept out of it.
+
+    Design line 109 adopts the reference deliverable's cut (its §16.2, "Canonical Order Status Model"): the
+    lifecycle stays a single auditable path only if a condition recorded *on* a step — a no-show, a late hand-off,
+    an approval pending, "yes"/"no" on a gate — is not allowed to become a status. Statuses are the named states
+    transitions land on; everything else the diagram labels is reported as a flag instead of silently joining the
+    set, so a reviewer can see the difference rather than re-deriving it from the picture.
+    """
+    enters: dict[str, list[str]] = {}
+    exits: dict[str, list[str]] = {}
+    flags: list[str] = []
+    for diagram in state.diagrams or []:
+        if not isinstance(diagram, dict):
+            continue
+        code = diagram.get("code") or ""
+        if not code.strip():
+            continue
+        labels, decisions, edges, _triggers = _mermaid_graph(code)
+        for source, branch, target in edges:
+            source_label = " ".join((labels.get(source) or source).split())
+            target_label = " ".join((labels.get(target) or target).split())
+            # A gate is a decision point, not a position in the lifecycle; its branch text is a flag. It may still
+            # name where a state is entered from, which is informative, but it must never become a status row
+            # itself - that is the exact confusion the reference deliverable's status model exists to prevent.
+            if target in decisions:
+                flag = " ".join((branch or target_label).split())
+                if flag and flag not in flags:
+                    flags.append(flag)
+                continue
+            if not target_label:
+                continue
+            enters.setdefault(target_label, []).append(source_label)
+            if source not in decisions:
+                exits.setdefault(source_label, []).append(target_label)
+                # A state that is only ever left (the entry point) still belongs to the set.
+                enters.setdefault(source_label, [])
+    rows = [(status, enters.get(status, []), exits.get(status, [])) for status in enters]
+    return rows, [flag for flag in flags if flag not in enters]
+
+
+def _canonical_status_block(state: SessionState) -> list[str]:
+    """§7's status-model subsection: the table, and the flags excluded from it, or the honest statement that
+    neither could be read."""
+    rows, flags = status_model_rows(state)
+    if not rows:
+        return [
+            "",
+            "### Canonical Status Model",
+            "",
+            f"_{TBD}: no status set could be read from this run's diagram, so no lifecycle can be declared. "
+            "Name the states the object passes through, from intake to its final disposition._",
+        ]
+    lines = [
+        "",
+        "### Canonical Status Model",
+        "",
+        "| Status | Entered from | Exits to |",
+        "|---|---|---|",
+    ]
+    for status, sources, targets in rows:
+        lines.append(
+            f"| {_cell(status)} | {_cell(', '.join(dict.fromkeys(sources)) or '— (entry point)')} "
+            f"| {_cell(', '.join(dict.fromkeys(targets)) or '— (terminal)')} |"
+        )
+    table = "\n".join(lines)
+    if flags:
+        table += (
+            f"\n\n_Flags kept out of the status set: "
+            f"{', '.join(repr(flag) for flag in flags)}. Each one is a condition recorded on a step, not a "
+            "position in the lifecycle: a set that mixes the two stops being single-path and stops being "
+            "auditable._"
+        )
+    return [table, ""]
 
 
 def render_process_flow(state: SessionState) -> str:
@@ -898,8 +1090,10 @@ def render_process_flow(state: SessionState) -> str:
     else:
         blocks.append("_No process diagram was produced for this run._")
 
-    # The swimlane table is read off the diagram, so it lands after the diagram and cannot contradict it.
     blocks += ["", "### Swimlane Summary", "", render_swimlane_summary(state)]
+    # The status model closes §7: it is read from the same source as the lanes above it, so the two cannot
+    # disagree, and it stays numbered 7.4 rather than renumbering the subsections the reference document pins.
+    blocks += _canonical_status_block(state)
     return "\n".join(blocks).strip()
 
 
@@ -1486,11 +1680,20 @@ def ensure_use_case_acceptance(body: str, state: SessionState) -> str:
                 if item.id in block and item.acceptance
                 for criterion in item.acceptance[:2]
             )
-            or f"{TBD}: state the Given/When/Then conditions that prove this use case works"
+            or _UC_ACCEPTANCE_MISSING
         )
         parts.append(f"\n**Acceptance criteria:** {criteria}\n")
     return "".join(parts).rstrip() + "\n"
 
+
+#: What §8 says when a use case references no ledger row that states acceptance criteria. The reference
+#: document forbids a placeholder in prose — `**Acceptance criteria:** TBD` is the orphan the review report
+#: names, a label with nothing behind it — so the line states the absence in words instead, and the linter
+#: still reports it (`uc_acceptance_uncaptured`) rather than letting the filled line pass for a settled one.
+_UC_ACCEPTANCE_MISSING = (
+    "_Not captured — no ledger row this use case references states acceptance criteria; "
+    "the conditions that prove it works need sponsor sign-off_"
+)
 
 #: A glossary entry as the writer tends to produce it: `- **Term** — definition` or `- Term: definition`.
 _GLOSSARY_PAIR_RE = re.compile(
@@ -2764,6 +2967,18 @@ class LintFinding:
     #  "only 1 functional requirement captured" would be shown to a human as if it were a question.
     question_for_user: str = ""
 
+    def __post_init__(self) -> None:
+        """Fill in the section a finding belongs to when its author did not name one.
+
+        Three of the ~30 findings in `lint_spec` know their section by id; the rest are wording-only ("section
+        11 cannot name the external systems", "Glossary defines fewer than 5 terms"). The review step can only
+        re-draft a section it can name, so an empty `section_id` is a blocker that gets reported and never fixed
+        — the round spends its budget re-critiquing the same document. The prose mapper used by the open-question
+        register is the same table, so the linter, the register and the remediation pass agree.
+        """
+        if not self.section_id:
+            self.section_id = section_for_gap_text(f"{self.code} {self.message}")
+
     def line(self) -> str:
         return f"[{self.severity}/{self.kind}] {self.code}: {self.message}"
 
@@ -2849,6 +3064,37 @@ _TBD_RE = re.compile(r"(?<![A-Za-z0-9])TBD(?![A-Za-z0-9])", re.I)
 
 #: Uncovered-topic count at which both the linter and the gap detector report a missing quality attribute group.
 NFR_UNCOVERED_THRESHOLD = 3
+
+#: Sections the writer is asked to fill; the static ones are generated, so a placeholder found there is
+#: the assembler reporting a gap in its own words (`_TBD: no risks have been recorded — …_`), which is a
+#: deliberate report and not the defect the reference document forbids.
+_DRAFTED_SECTION_IDS = frozenset(sp.id for sp in SPEC_TEMPLATE if sp.kind != "static")
+
+
+#: A placeholder written as `_TBD: …_` still reads as a word-adjacent token to `\\bTBD\\b`, so counting the
+#: honest gaps needs boundaries that only exclude letters and digits.
+def drafted_tbd_gaps(state: SessionState) -> list[tuple[str, str]]:
+    """Placeholder tokens the *writer* left in prose, as (section id, line).
+
+    The prompt already forbids this (``section.md.j2``: never write placeholder text), and a live arm ignored
+    it: a mandated `TBD —` prose style put the token in 152 places, of which the reviewer could act on none,
+    because an inline placeholder names neither the missing value nor the section that could supply it. The
+    assembler's own gap notes are excluded on purpose — they are the report of a gap, they are counted
+    separately as `tbd_placeholders`, and blanking them would hide information the sponsor needs. What this
+    returns is the actionable class: a drafted section that must be re-drafted without the placeholder.
+    """
+    gaps: list[tuple[str, str]] = []
+    for section_id in _DRAFTED_SECTION_IDS:
+        body = state.sections.get(section_id) or ""
+        for line in body.splitlines():
+            if line.lstrip().startswith("|"):
+                # A cell placeholder is a structural gap the checkers report on (`metric_row_gaps` reads it).
+                continue
+            hit = _TBD_RE.search(line)
+            if hit:
+                gaps.append((section_id, " ".join(line.split())[:120]))
+    return gaps
+
 
 #: What a metrics row must state before it can be chased at sign-off. The reference deliverable carries these as
 #: columns in section 10; a row that leaves one as TBD records an intention, not a measure.
@@ -3397,6 +3643,29 @@ def lint_spec(
                 "use_cases",
             )
         )
+    # The filled line is not the same as a settled one. When §8 says "Not captured", the use case has an
+    # acceptance label with nothing behind it but a description of the absence — a reviewer signing §8 off
+    # would be signing off on an unprovable claim. The marker is a constant so this check cannot drift from
+    # the renderer that writes it, and it reads the assembled document because assembly is what injects it.
+    doc_titles = re.findall(r"(?m)^###\s+(UC-[A-Za-z0-9-]+[^\n]*)$", doc)
+    doc_blocks = re.split(r"(?m)^###\s+UC-[A-Za-z0-9-]+[^\n]*$", doc)
+    uncaptured = [
+        title.strip()
+        for title, block in zip(doc_titles, doc_blocks[1:], strict=False)
+        if _UC_ACCEPTANCE_MISSING in block
+    ]
+    if uncaptured:
+        findings.append(
+            LintFinding(
+                "uc_acceptance_uncaptured",
+                f"{len(uncaptured)} use case(s) state no acceptance criteria at all: "
+                + ", ".join(uncaptured[:8])
+                + " — the conditions that prove them work are an open question for the sponsor.",
+                "warning",
+                "user",
+                "use_cases",
+            )
+        )
 
     glossary = state.sections.get("glossary", "")
     if glossary_term_count(glossary) < 5:
@@ -3408,6 +3677,25 @@ def lint_spec(
     if tbd_count > 8:
         findings.append(
             LintFinding("too_many_tbd", f"{tbd_count} 'TBD' placeholders remain in the document.", "warning", "user")
+        )
+    # The zero-TBD-in-body policy, enforced where it is actionable. A placeholder the *writer* left in prose
+    # names neither the missing value nor the section that could supply it, so the sponsor reads an unfinished
+    # document and the review loop has nothing to re-draft. The finding carries the section id, which is
+    # exactly what `dirty_sections` consumes. The assembler's own `_TBD: …_` notes stay out of this class
+    # on purpose: they are the report of a gap in a section the ledger could not fill, and blanking them
+    # would hide the gap rather than track it (the count above still shows them).
+    drafted_gaps = drafted_tbd_gaps(state)
+    if drafted_gaps:
+        sections_hit = sorted({section_id for section_id, _line in drafted_gaps})
+        findings.append(
+            LintFinding(
+                "tbd_placeholder_in_prose",
+                f"{len(drafted_gaps)} placeholder(s) written in prose in {', '.join(sections_hit)} — the gap "
+                f"belongs in section 14 as an OPEN-### row, not here: {drafted_gaps[0][1]}",
+                "blocker",
+                "user",
+                sections_hit[0],
+            )
         )
 
     # --- identifier integrity (design WP4): one owner, one grammar, nothing invented by drafting ---
@@ -3442,6 +3730,13 @@ def lint_spec(
         "integrations": "INT",
         "kpis": "KPI",
     }
+    #: The register families a first cell can name at all.
+    _REGISTER_PREFIXES = frozenset({"FR", "NFR", "INT", "DAT", "KPI", "REP"})
+    #: §4 is filled from the non-functional AND the data registers — `_nfr_rows_for_topic` says why: an audit
+    #: trail or a retention rule is a quality commitment a delivery team tests, and no other register prints
+    #: data rows, so §4 is the only place `DAT-###` appears in the document. Treating that pairing as a
+    #: misplaced row would block the one section that is doing the right thing.
+    allowed_extra_prefixes: dict[str, set[str]] = {"non_functional_requirements": {"DAT"}}
     misplaced: list[str] = []
     for section_id, want in expected_prefix.items():
         body = resolved_section_body(state, section_id)
@@ -3451,18 +3746,13 @@ def lint_spec(
                     continue
                 first = row[0].strip()
                 found = re.fullmatch(r"([A-Z]+)-(\d{1,3})", first)
+                # `prefix` is "" when the first cell is not an id at all, which is neither a register row
+                # nor a misfiling, so the empty string simply fails the family test below.
+                prefix = found.group(1) if found else ""
                 if (
-                    found
-                    and found.group(1) != want
-                    and found.group(1)
-                    in {
-                        "FR",
-                        "NFR",
-                        "INT",
-                        "DAT",
-                        "KPI",
-                        "REP",
-                    }
+                    prefix != want
+                    and prefix in _REGISTER_PREFIXES
+                    and prefix not in allowed_extra_prefixes.get(section_id, set())
                 ):
                     misplaced.append(f"{first} ({section_id})")
     if misplaced:
@@ -3536,14 +3826,7 @@ def lint_spec(
 
     # A claim that names no origin is a commitment nobody agreed to. Run #9's constraints table shipped rows
     # whose Source cell read `TBD`, and the reader was still asked to sign the section off.
-    ungrounded = [
-        item.id
-        for item in state.ledger
-        if item.kind in _CLAIM_KINDS
-        and item.provenance == "said"
-        and not item.source_q
-        and item.subject not in {"brief", "chat"}
-    ]
+    ungrounded = [item.id for item in state.ledger if item.kind in _CLAIM_KINDS and not _claim_is_grounded(item)]
     if ungrounded:
         findings.append(
             LintFinding(
@@ -3630,6 +3913,24 @@ def deterministic_gaps(
     return gaps
 
 
+def _claim_is_grounded(item: LedgerItem) -> bool:
+    """Is this claim accounted for — by a question, or by a label code wrote at the moment it was born?
+
+    `lint_spec`'s ungrounded-claim finding and `claim_provenance`'s census used to run two different rules over
+    the same ledger, and they disagreed on real sessions: 113 claims censused as `said` were also reported as
+    unsourced, while rows the code itself wrote (the brief, the chat, the summary-approval gate) had no question
+    number to cite and looked abandoned. One rule, read by both views, is what a reviewer can act on.
+    """
+    if item.source_q:
+        return True
+    if item.provenance != "said":
+        # `confirmed`/`standard` are stamps the writers set in code from the channel that produced the row.
+        return True
+    # Code paths with no interview question to point at: rows derived from the brief, from chat, and the notes
+    # the summary-approval gate wrote when a sponsor rejected the summary.
+    return item.subject in {"brief", "chat", "summary review"}
+
+
 def claim_provenance(state: SessionState) -> dict[str, Any]:
     """The register census and the grounded/ungrounded split of the claims the document renders.
 
@@ -3642,7 +3943,7 @@ def claim_provenance(state: SessionState) -> dict[str, Any]:
         if prefix:
             registers[prefix] = registers.get(prefix, 0) + 1
     claims = [item for item in state.ledger if item.kind in _CLAIM_KINDS]
-    grounded = [item for item in claims if item.source_q or item.subject == "brief"]
+    grounded = [item for item in claims if _claim_is_grounded(item)]
     by_class = {cls: sum(1 for item in claims if item.provenance == cls) for cls in ("said", "confirmed", "standard")}
     return {
         "registers": registers,
@@ -3680,6 +3981,7 @@ def spec_stats(state: SessionState) -> dict[str, Any]:
         "non_functional": sum(1 for r in requirements if r.category and r.category.value == "non_functional"),
         "with_acceptance": sum(1 for r in requirements if r.acceptance),
         "tbd_placeholders": len(_TBD_RE.findall(doc)),
+        "tbd_placeholders_in_drafted_prose": len(drafted_tbd_gaps(state)),
         **claim_provenance(state),
         **subject_open_gaps(state),
     }

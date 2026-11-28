@@ -47,16 +47,20 @@ async def test_no_index_means_no_block(services: Services, config: AppConfig) ->
     """The label disappears with the block: a prompt never claims a reference library it did not get."""
     config.knowledge.corpus_manifest = "corpus/not-installed.json"
     state = SessionState(session_id="s-noindex", title="Ledger pilot", brief="Rent portal.")
-    block = await services.knowledge.answer_context(state, CORPUS_QUERY, kind="witness", max_chars=600)
+    block = await services.knowledge.answer_context(state, CORPUS_QUERY, kind="gaps", max_chars=600)
     assert block == ""
-    assert state.metrics["knowledge_witness_empty"] == 1
+    assert state.metrics["knowledge_gaps_empty"] == 1
     _, user = render(
-        "human",
-        brief=state.brief,
-        known_facts="- (none captured)",
-        subject="Reporting",
-        question="Which ledger entries must a supervisor approve before they post?",
+        "gaps",
+        project_name="Ledger pilot",
+        objective="Rent portal.",
         knowledge_context=block,
+        brief=state.brief,
+        coverage_table="",
+        deterministic_gaps=[],
+        requirements=[],
+        facts=[],
+        max_questions=3,
     )
     assert "reference library" not in user.lower()
 
@@ -78,14 +82,6 @@ async def test_the_block_is_labelled_reference_material_in_every_answer_side_pro
     state = SessionState(session_id="s-elicit", title="Ledger pilot", brief="Rent portal.")
     block = await services.knowledge.answer_context(state, CORPUS_QUERY, kind="gaps", max_chars=600)
 
-    human_system, human_user = render(
-        "human",
-        brief=state.brief,
-        known_facts="- (none captured)",
-        subject="Reporting",
-        question="Which ledger entries must a supervisor approve before they post?",
-        knowledge_context=block,
-    )
     gap_system, gap_user = render(
         "gaps",
         project_name="Ledger pilot",
@@ -107,12 +103,15 @@ async def test_the_block_is_labelled_reference_material_in_every_answer_side_pro
         knowledge_context=block,
     )
     for name, prompt in (
-        ("witness", human_system + human_user),
         ("gap analyst", gap_system + gap_user),
         ("critic", critic_system + critic_user),
     ):
         assert block in prompt, f"the block never reached the {name} prompt"
         assert "reference library" in prompt.lower(), f"the {name} block is not labelled as reference material"
+
+    # The stakeholder persona is not in this list because it is not given a block at all (design D4, option B):
+    # the contract has no variable to put one in, so corpus wording cannot become a stakeholder fact.
+    assert "knowledge_context" not in prompt_context.PROMPT_CONTRACTS["human"].model_fields
 
     # Without a block the prompts are unchanged apart from the absent section.
     bare_system, bare_user = render(
@@ -165,8 +164,14 @@ def test_a_not_decided_answer_still_becomes_a_ledger_row() -> None:
     assert row.provenance == "said", "an undecided statement is still something the stakeholder said"
 
 
-def test_the_witness_card_offers_the_three_shapes_and_the_honest_exit() -> None:
-    """WP2's discipline is only real if it is in the prompt the model actually gets."""
+def test_the_stakeholder_persona_answers_concretely_and_consistently() -> None:
+    """Design D4 (option B) in the prompt the model actually gets: reference-parity persona + last-8 pairs.
+
+    The old card was refusal-biased ("never invent numbers", "say it must be confirmed"), and phase 2 measured
+    what that costs: 139-299 characters per answer on identical seeds (docs/baseline/08 §3), which is a thin
+    register no writer can turn into a specification. The reference simulator's persona instead asks for 3-6
+    concrete sentences, realistic figures, and consistency with what was already said.
+    """
 
     system, user = render(
         "human",
@@ -174,29 +179,44 @@ def test_the_witness_card_offers_the_three_shapes_and_the_honest_exit() -> None:
         known_facts="- Rent is charged monthly in arrears.",
         subject="Payments",
         question="Should a corrected charge need written approval?",
-        knowledge_context="Reference material for this question.",
+        previous_pairs=[
+            {"question": "How many rent contracts are active?", "answer": "About twelve, in four buildings."}
+        ],
     )
     card = system + "\n" + user
-    for shape in ("accept", "reject", "not decided"):
-        assert shape in card.lower(), f"{shape} is one of the three allowed shapes and must be named"
-    assert "trade-off" in card.lower()
-    assert "unknown and needs confirmation" in user.lower()
-    assert "Never invent identifiers, numbers, dates or deadlines." in system
+    for phrase in ("3-6 sentences", "realistic numbers", "consistent"):
+        assert phrase in card.lower(), f"{phrase} is the persona the design asks for and must be in the card"
+    assert "Do not mention that you are an AI" in system, "the persona must not announce the role-play"
+    assert "About twelve, in four buildings." in user, "the last answer is not in front of the persona"
+    assert "Never invent identifiers, numbers, dates or deadlines." not in system, (
+        "the refusal-biased rule that produced the thin answers is what this change replaces"
+    )
 
 
 def test_ledger_extraction_still_gets_no_corpus_block() -> None:
     """A corpus term must not be able to become a stakeholder fact (the delta's ledger-extraction scenario)."""
-    fields = prompt_context.PROMPT_CONTRACTS["triage"].model_fields
-    assert "knowledge_context" not in fields
-    for template in ("human", "gaps", "critic"):
+    for name in ("triage", "turn"):
+        fields = prompt_context.PROMPT_CONTRACTS[name].model_fields
+        assert "knowledge_context" not in fields, f"{name} would let corpus text into the ledger"
+    for template in ("gaps", "critic"):
         assert "knowledge_context" in prompt_context.PROMPT_CONTRACTS[template].model_fields
+    assert "knowledge_context" not in prompt_context.PROMPT_CONTRACTS["human"].model_fields
 
 
 def test_the_answer_side_budgets_are_per_prompt_kind() -> None:
-    """The block may not dwarf the prose it feeds: phase-2 witness answers ran 139-299 characters."""
+    """The block may not dwarf the prose it feeds — and a lane with no block has no knob.
+
+    Only two retrieval budgets are configured now, because only two callers ask for a block: the gap
+    analyst and the critic. The stakeholder lane gets none (design D4, option B in
+    docs/designs/2026-11-28-deliverables-latency-and-agents-redesign.md: the thin-answer problem is fixed
+    by the persona plus the last eight question/answer pairs), and `test_config_audit.py::test_no_config_field_is_dead`
+    refuses a knob nothing reads, so the old `knowledge_block_chars_witness` setting was deleted rather
+    than left "for a future caller". A future RAG-backed witness has to add the field back on purpose,
+    together with the code that reads it — which is what this assertion makes loud.
+    """
     from ba_agent.config import KnowledgeConfig
 
     knobs = KnowledgeConfig()
-    assert knobs.knowledge_block_chars_witness == 1200
     assert knobs.knowledge_block_chars_gaps == 1600
     assert knobs.knowledge_block_chars_critic == 1200
+    assert "knowledge_block_chars_witness" not in KnowledgeConfig.model_fields, KnowledgeConfig.model_fields.keys()

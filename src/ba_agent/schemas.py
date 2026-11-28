@@ -359,6 +359,32 @@ class Phase(StrEnum):
 #: narrower (it distinguishes "a question is on screen" from "an approval is pending").
 AWAITING_USER_PHASES = {Phase.INTERVIEW, Phase.CLARIFY, Phase.APPROVAL}
 
+#: The phase graph, as data (design D6, pattern 1). Until now a step could write any phase it liked:
+#: `state.phase = ...` appears in eleven places, and a wrong edge only shows up later as a session parked in
+#: a phase with no handler, or a step that ran twice because an answer bounced the phase back.
+#: :meth:`WorkflowEngine._goto` consults this map; an edge that is not here is recorded on the run
+#: (`metrics["illegal_transitions"]`) instead of being applied silently.
+#:
+#: A write of the phase the state is already in is a no-op in :meth:`WorkflowEngine._goto`, so the
+#: map below lists only the moves that actually happen. Two are worth naming because they look like
+#: bugs: REVIEW can re-enter itself through the question queue (an ask does not change the phase), and
+#: DELIVER re-enters itself when a deliverable write fails and is retried.
+ALLOWED_TRANSITIONS: dict[Phase, frozenset[Phase]] = {
+    Phase.INTAKE: frozenset({Phase.INTERVIEW, Phase.CLARIFY, Phase.SUMMARY}),
+    Phase.INTERVIEW: frozenset({Phase.CLARIFY, Phase.SUMMARY, Phase.DRAFT}),
+    Phase.CLARIFY: frozenset({Phase.INTERVIEW, Phase.SUMMARY}),
+    Phase.SUMMARY: frozenset({Phase.APPROVAL}),
+    Phase.APPROVAL: frozenset({Phase.CLARIFY, Phase.DRAFT}),
+    Phase.DRAFT: frozenset({Phase.REVIEW}),
+    Phase.REVIEW: frozenset({Phase.DRAFT, Phase.DIAGRAM}),
+    Phase.DIAGRAM: frozenset({Phase.DELIVER}),
+    Phase.DELIVER: frozenset({Phase.DONE}),
+    Phase.DONE: frozenset(),
+    #: No handler is registered for PLAN (the phase is vestigial since the intake split); it stays in the
+    #: enum so sessions written before that split still load.
+    Phase.PLAN: frozenset({Phase.INTERVIEW}),
+}
+
 
 class AwaitKind(StrEnum):
     NONE = "none"
@@ -393,6 +419,9 @@ class Priority(StrEnum):
 
 SubjectStatus = Literal["pending", "asking", "done", "skipped", "covered"]
 LedgerKind = Literal["fact", "requirement", "risk", "assumption", "decision", "constraint", "open_question"]
+#: Which channel put a row in the ledger (`LedgerItem.source_channel`). Named so the writers pass a value
+#: mypy can check against the model instead of a bare `str`.
+SourceChannel = Literal["human", "simulated", "transcript", "brief", "engine"]
 #: Identifier prefix per ledger kind. Requirement rows take their prefix from the category instead
 #: (FR / NFR / INT / DAT / KPI) — see :meth:`SessionState.new_requirement_id`.
 ID_PREFIX_BY_KIND: dict[str, str] = {
@@ -467,14 +496,6 @@ class QuestionDraft(_Strict):
     )
 
 
-class StakeholderAnswer(_Strict):
-    """A simulated stakeholder reply; only used when the Human lane is model-backed."""
-
-    answer: str = Field(
-        description="One concise answer to the stakeholder question; say unknown if the brief lacks facts."
-    )
-
-
 class ProbeDecision(_Strict):
     """After an answer: is this subject covered, or do we need one follow-up?
 
@@ -502,10 +523,12 @@ class ProbeDecision(_Strict):
 #: cannot drift into different vocabularies.
 RequirementOrigin = Literal["said", "confirmed", "standard"]
 
-#: Why `origin` sits on three draft types and not one: `spec._CLAIM_KINDS` — the kinds the run census asks each
+#: Why `origin` sits on five draft types rather than one: `spec._CLAIM_KINDS` — the kinds the run census asks each
 #: reader to accept as fact — is constraint / assumption / decision / risk, and requirements are not in it. An
 #: `origin` field only on `RequirementDraft` would therefore have left `claims_by_provenance` exactly as it was in
-#: the two live runs that failed task 5.2: 61/61 and 90/90 rows `said`.
+#: the two live runs that failed task 5.2: 61/61 and 90/90 rows `said`. Assumption and decision drafts joined the
+#: field later (CR-33) because they are the two claim kinds that most often arrive as bare strings, and a string
+#: carries no accountability at all.
 ORIGIN_FIELD_DESCRIPTION = (
     "said | confirmed | standard — 'said': the stakeholder's own words. 'confirmed': the requirement was put to them "
     "by the interviewer's question and they agreed to it. 'standard': a convention, policy or industry standard "
@@ -563,6 +586,49 @@ class ConstraintDraft(_Strict):
         return _coerce_origin(value)
 
 
+class AssumptionDraft(_Strict):
+    """A working assumption, with who is accountable for it.
+
+    Assumptions and decisions used to arrive as bare strings, so every `assumption`/`decision` row in
+    every live run censused as `provenance="said"`: a default the agent inferred read as a commitment the
+    stakeholder made (docs/baseline/09 §5, CR-33 — only the requirement/risk/constraint drafts carried
+    `origin`). A weaker model may still answer with a bare string, and the field validator below keeps
+    that shape loading rather than dropping the row.
+    """
+
+    assumption: str = Field(description="The assumption itself, one clause.")
+    origin: RequirementOrigin = Field(default="said", description=ORIGIN_FIELD_DESCRIPTION)
+
+    @field_validator("origin", mode="before")
+    @classmethod
+    def _lenient_origin(cls, value: Any) -> RequirementOrigin:
+        return _coerce_origin(value)
+
+    @field_validator("assumption", mode="before")
+    @classmethod
+    def _fold_string(cls, value: Any) -> str:
+        return " ".join(str(value or "").split())
+
+
+class DecisionDraft(_Strict):
+    """An explicit choice about the project, with who made it (same reasoning as `AssumptionDraft`)."""
+
+    decision: str = Field(
+        description="The choice, one clause — what was picked and, where the answer states it, what was ruled out."
+    )
+    origin: RequirementOrigin = Field(default="said", description=ORIGIN_FIELD_DESCRIPTION)
+
+    @field_validator("origin", mode="before")
+    @classmethod
+    def _lenient_origin(cls, value: Any) -> RequirementOrigin:
+        return _coerce_origin(value)
+
+    @field_validator("decision", mode="before")
+    @classmethod
+    def _fold_string(cls, value: Any) -> str:
+        return " ".join(str(value or "").split())
+
+
 class TriageResult(_Strict):
     """Structured extraction from one Q&A pair."""
 
@@ -572,9 +638,27 @@ class TriageResult(_Strict):
     constraints: list[ConstraintDraft] = Field(
         default_factory=list, description="Boundaries the solution must respect (budget, deadline, mandate)."
     )
-    assumptions: list[str] = Field(default_factory=list)
-    decisions: list[str] = Field(default_factory=list, description="Explicit choices made by the user.")
+    assumptions: list[AssumptionDraft] = Field(
+        default_factory=list, description="Working assumptions that must be validated before delivery."
+    )
+    decisions: list[DecisionDraft] = Field(default_factory=list, description="Explicit choices made about the project.")
     coverage_note: str = Field(default="", description="One line on what is still unclear after this answer.")
+
+    @field_validator("assumptions", mode="before")
+    @classmethod
+    def _lenient_assumptions(cls, value: Any) -> Any:
+        # The string shape is what small models answer with; wrap it so the row survives even when the
+        # accountability label is missing.
+        if not isinstance(value, list):
+            return value
+        return [{"assumption": item} if isinstance(item, str) else item for item in value]
+
+    @field_validator("decisions", mode="before")
+    @classmethod
+    def _lenient_decisions(cls, value: Any) -> Any:
+        if not isinstance(value, list):
+            return value
+        return [{"decision": item} if isinstance(item, str) else item for item in value]
 
     @field_validator("risks", mode="before")
     @classmethod
@@ -673,6 +757,27 @@ class ApprovalResult(_Strict):
 class Issue(_Strict):
     section_id: str = Field(default="", description="Section id the issue belongs to (empty for document-wide).")
 
+    @field_validator("section_id", mode="before")
+    @classmethod
+    def _canonical_section_id(cls, value: Any) -> str:
+        """Map what the critic wrote ("Roles & Personas", "5", "section 11") onto a canonical section id.
+
+        The critic knows sections by prose name. Every consumer downstream — the internal-fix branch that
+        pops the section for re-drafting, the row-target routing, the UI's section badge — matches on the id,
+        so an unnormalised value silently means "no section" and the blocker is never fixed. Measured: a whole
+        review round reported blockers whose `section_id` matched nothing.
+
+        ``spec`` is imported lazily: it imports this module, so a module-level import would be circular.
+        """
+        text = str(value or "").strip()
+        if not text:
+            return ""
+        try:
+            from .spec import section_id_for_title
+        except ImportError:  # pragma: - a partial module import during startup; keep the raw value
+            return text
+        return section_id_for_title(text) or text
+
     @field_validator("kind", mode="before")
     @classmethod
     def _lenient_kind(cls, value: Any) -> str:
@@ -729,6 +834,103 @@ class CriticVerdict(_Strict):
         ):
             self.status = derived
         return self
+
+
+class TurnAnalysis(_Strict):
+    """One model call answering two questions about one stakeholder reply.
+
+    *what does this add to the ledger* (`TriageResult`) and *is this subject covered yet*
+    (`ProbeDecision`). The two used to be separate calls with the same payload in front of them — subject,
+    question, answer, and the rows already gathered for that subject — so a run spent two structured-output
+    ladders on every agenda answer (design Pillar 3: 10-30 calls per run, on the cheapest roles in the pipeline).
+    Flat rather than nested, like `ProbeDecision`: the local models this project targets handle a flat
+    schema markedly better, and both halves of the verdict are needed at the same moment.
+    """
+
+    # extraction (the ledger half)
+    facts: list[str] = Field(default_factory=list, description="Concrete facts stated by the user.")
+    requirements: list[RequirementDraft] = Field(default_factory=list)
+    risks: list[RiskDraft] = Field(default_factory=list)
+    constraints: list[ConstraintDraft] = Field(
+        default_factory=list, description="Boundaries the solution must respect (budget, deadline, mandate)."
+    )
+    assumptions: list[AssumptionDraft] = Field(
+        default_factory=list, description="Working assumptions that must be validated before delivery."
+    )
+    decisions: list[DecisionDraft] = Field(default_factory=list, description="Explicit choices made about the project.")
+    coverage_note: str = Field(default="", description="One line on what is still unclear after this answer.")
+
+    @field_validator("assumptions", mode="before")
+    @classmethod
+    def _lenient_assumptions(cls, value: Any) -> Any:
+        if not isinstance(value, list):
+            return value
+        return [{"assumption": item} if isinstance(item, str) else item for item in value]
+
+    @field_validator("decisions", mode="before")
+    @classmethod
+    def _lenient_decisions(cls, value: Any) -> Any:
+        if not isinstance(value, list):
+            return value
+        return [{"decision": item} if isinstance(item, str) else item for item in value]
+
+    # coverage (the interview half)
+    covered: bool = Field(default=True, description="True when enough was gathered about this subject to move on.")
+    reason: str = Field(default="", description="Short justification.")
+    follow_up_question: str = Field(default="", description="One follow-up question, only when covered is false.")
+    follow_up_rationale: str = ""
+    next_question: str = Field(default="", description="When covered, one question for the next subject if provided.")
+    next_rationale: str = ""
+
+    @field_validator("risks", mode="before")
+    @classmethod
+    def _lenient_risks(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return [{"risk": value}]
+        if isinstance(value, list):
+            return [{"risk": item} if isinstance(item, str) else item for item in value]
+        return value
+
+    @field_validator("constraints", mode="before")
+    @classmethod
+    def _lenient_constraints(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return [{"constraint": value}]
+        if isinstance(value, list):
+            return [{"constraint": item} if isinstance(item, str) else item for item in value]
+        return value
+
+    @property
+    def triage_result(self) -> TriageResult:
+        """The ledger half, in the shape `merge_triage` already understands."""
+        return TriageResult(
+            facts=self.facts,
+            requirements=self.requirements,
+            risks=self.risks,
+            constraints=self.constraints,
+            assumptions=self.assumptions,
+            decisions=self.decisions,
+            coverage_note=self.coverage_note,
+        )
+
+    @property
+    def decision(self) -> ProbeDecision:
+        """The coverage half, in the shape the engine's routing reads."""
+        return ProbeDecision(
+            covered=self.covered,
+            reason=self.reason,
+            follow_up_question=self.follow_up_question,
+            follow_up_rationale=self.follow_up_rationale,
+            next_question=self.next_question,
+            next_rationale=self.next_rationale,
+        )
+
+    @property
+    def follow_up(self) -> QuestionDraft | None:
+        text = (self.follow_up_question or "").strip()
+        if not text or self.covered:
+            return None
+        return QuestionDraft(question=text, rationale=self.follow_up_rationale)
 
 
 # --------------------------------------------------------------------------- LLM: diagrams
@@ -799,6 +1001,13 @@ class LedgerItem(BaseModel):
     priority: Priority | None = None
     acceptance: list[str] = Field(default_factory=list)
     subject: str = ""
+    #: Which channel put this row in the ledger. Stamped in code from the question that produced it
+    #: (`QuestionState.answer_source`), not asked of a model: `provenance` says *whose words* a row is
+    #: (`said`/`confirmed`/`standard`) while this says *who was speaking at all* — a rehearsal answer is
+    #: not a signed commitment, and a reviewer reading a simulated row should be able to see that from
+    #: the row itself. `engine` covers rows the code wrote (coverage shortfalls, unasked blockers).
+    #: Defaults to `human` so ledgers written before the field load and read unchanged.
+    source_channel: SourceChannel = "human"
     severity: RiskSeverity | None = None
     impact: str = Field(default="", description="Consequence of a risk, or what a constraint forces.")
     constraint_type: str = Field(default="", description="Budget | Timeline | Regulatory | Technical | ...")
@@ -808,13 +1017,15 @@ class LedgerItem(BaseModel):
     #: practice the stakeholder never mentioned. The deliverable labels the last two, because an unlabelled
     #: standard reads to a sponsor as their own commitment.
     provenance: RequirementOrigin = "said"
-    #: Register lifecycle for the confirmation session (openspec: confirmation-session). Only
-    #: ``open_question`` rows are driven through it — seeded rows become ``asked``, a confirmed
-    #: answer makes them ``answered`` and stops them rendering in Open Questions & Gaps. The
-    #: ``open`` default means ledgers written before this field load and render unchanged.
+    #: Register lifecycle. Only ``open_question`` rows are driven through it: a question raised against the
+    #: row makes it ``asked``, a confirmed answer makes it ``answered`` and stops it rendering in
+    #: Open Questions & Gaps. The ``open`` default means ledgers written before the field load unchanged.
+    #: (The post-draft confirmation pass that also drove these states was retired — design D3, option A.)
     status: Literal["open", "asked", "answered"] = "open"
-    #: Best-effort fill target captured at write time — a section id or requirement id the row's
-    #: gap lives in. Rows written before the field carry ``""`` and are judged closed on the
+    #: Best-effort fill target captured at write time — the section id whose body holds this gap. A
+    #: row with no target cannot select a re-draft, which is why the writer-side gap helper refuses
+    #: to mint an untargeted row and why the review loop reads `dirty_sections` rather than this
+    #: field alone. Rows written before the field carry ``""`` and are judged closed on the
     #: canonical TBD delta instead of on a target (design.md, legacy-row rule).
     target: str = ""
     created_at: str = Field(default_factory=utcnow)
@@ -864,11 +1075,6 @@ class QuestionState(BaseModel):
     options: list[str] = Field(default_factory=list)
     #: what the question is for — decides where control returns after the answer.
     purpose: QuestionPurpose = "agenda"
-    #: whose question budget the question consumes (openspec: confirmation-session). Confirmation
-    #: questions keep ``purpose="review"`` for routing but draw on their own cap instead of the
-    #: interview ceiling. A separate optional field rather than a new ``QuestionPurpose`` member so
-    #: sessions saved mid-loop still load on code that predates the loop (rollback one-way door).
-    budget_class: Literal["interview", "confirmation"] = "interview"
     round: int = 0  # 0 = agenda interview, ≥1 = clarification/review round
     #: True once the question has been put in front of the stakeholder (a QUESTION event was emitted).
     #: Queued questions are created before they are asked, so this distinguishes "pending" from "queued".
@@ -887,7 +1093,10 @@ class QuestionState(BaseModel):
 
     @property
     def resolved(self) -> bool:
-        return self.answer is not None or self.skipped
+        # `not_applicable` is a complete answer: without it the queue keeps handing the same question back
+        # forever (the human clicked "N/A", the engine called it unanswered) and the run stalls inside
+        # one phase until the step budget ends.
+        return self.answer is not None or self.skipped or self.not_applicable
 
 
 class ArtifactRef(BaseModel):
@@ -898,34 +1107,6 @@ class ArtifactRef(BaseModel):
     bytes: int = 0
     sha256: str = ""
     created_at: str = Field(default_factory=utcnow)
-
-
-class ConfirmationState(BaseModel):
-    """Progress of the post-review confirmation pass (openspec: confirmation-session).
-
-    ``None`` on :attr:`SessionState.confirmation` means the pass has never been entered; the
-    entry check sets the caps and the clock, the drain updates the counters, and review close
-    stamps ``close_cause`` and flips ``done``. All counters live here rather than in
-    ``metrics`` so a resumed session restores its whole budget position in one field.
-    """
-
-    done: bool = False
-    entered_at: str = Field(default_factory=utcnow)
-    close_cause: str = ""
-    question_cap: int = 0
-    cycle_cap: int = 0
-    deadline_minutes: float = 0.0
-    seeded: int = 0
-    asked: int = 0
-    answered: int = 0
-    closed: int = 0
-    fix_cycles: int = 0
-    #: Canonical TBD count (product regex over the assembled document) when the pass was entered;
-    #: ``tbd_delta`` is measured against it at every checkpoint and at close.
-    tbd_before: int = 0
-    tbd_delta: int = 0
-    #: Section ids whose drafting an answer is expected to touch; drives the bounded fix pass.
-    touched_sections: list[str] = Field(default_factory=list)
 
 
 class SessionState(BaseModel):
@@ -965,9 +1146,12 @@ class SessionState(BaseModel):
     sections: dict[str, str] = Field(default_factory=dict)
     spec_markdown: str = ""
     review_rounds: int = 0
-    tbd_review_done: bool = False
-    #: None until the confirmation entry check runs (openspec: confirmation-session).
-    confirmation: ConfirmationState | None = None
+    #: Sections the critic (or a stakeholder answer) marked for re-drafting. This, and not a prose hint,
+    #: is what selects a section for regeneration: the hint is advice for the writer, and treating its
+    #: presence as a trigger re-drafted every hinted section on every round (1,562 s in one review phase).
+    dirty_sections: list[str] = Field(default_factory=list)
+    #: Open issues consumed by a draft cycle. Kept until the draft has used them, then cleared, so a
+    #: finished round cannot keep triggering re-drafts of sections that are already clean.
     open_issues: list[Issue] = Field(default_factory=list)
     lint_report: list[str] = Field(default_factory=list)
 

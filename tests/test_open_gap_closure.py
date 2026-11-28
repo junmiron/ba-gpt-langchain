@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import pytest
 
-from ba_agent.roles import analysis, interview
+from ba_agent.roles import analysis
 from ba_agent.schemas import LedgerItem, ProbeDecision, QuestionState, RequirementCategory, SubjectState, utcnow
 from ba_agent.spec import spec_stats
 from ba_agent.workflow import WorkflowEngine
@@ -33,8 +33,18 @@ async def _noop_triage(services, state, subject_name, question_text, answer_text
     return []
 
 
-async def _covering_probe(services, state, subject_name, question_text, answer_text, *, emit=None):
-    return ProbeDecision(covered=True, reason="on topic")
+def _turn_of(triage_stub, *, covered: bool = True, reason: str = "on topic"):
+    """Adapt a triage-shaped stub to the coalesced turn call (CR-20: one call, two answers).
+
+    The stub decides what the ledger gains; the coverage half is stated here because these tests are about
+    what an answer leaves open, not about the probe's judgement.
+    """
+
+    async def _impl(services, state, subject_name, question_text, answer_text, **_kw):
+        added = await triage_stub(services, state, subject_name, question_text, answer_text)
+        return added, ProbeDecision(covered=covered, reason=reason)
+
+    return _impl
 
 
 def _state_with_open_subject(services):
@@ -58,8 +68,7 @@ async def _emit_none(*_args, **_kwargs) -> None:
 
 @pytest.mark.asyncio
 async def test_an_answer_that_yields_no_ledger_row_leaves_the_subject_open(services, monkeypatch):
-    monkeypatch.setattr(analysis, "triage", _noop_triage)
-    monkeypatch.setattr(interview, "probe_coverage", _covering_probe)
+    monkeypatch.setattr(analysis, "analyze_turn", _turn_of(_noop_triage))
 
     engine = WorkflowEngine(services)
     state = _state_with_open_subject(services)
@@ -87,8 +96,7 @@ async def test_an_answer_that_yields_a_row_closes_the_subject(services, monkeypa
         state.ledger.append(item)
         return [item]
 
-    monkeypatch.setattr(analysis, "triage", _landing_triage)
-    monkeypatch.setattr(interview, "probe_coverage", _covering_probe)
+    monkeypatch.setattr(analysis, "analyze_turn", _turn_of(_landing_triage))
 
     engine = WorkflowEngine(services)
     state = _state_with_open_subject(services)
@@ -122,8 +130,7 @@ async def test_a_restatement_that_only_refines_an_existing_row_counts_as_landed(
         state_.ledger[0].absorb(title="Claim intake with attachments", acceptance=["A broker can attach evidence"])
         return []
 
-    monkeypatch.setattr(analysis, "triage", _absorbing_triage)
-    monkeypatch.setattr(interview, "probe_coverage", _covering_probe)
+    monkeypatch.setattr(analysis, "analyze_turn", _turn_of(_absorbing_triage))
 
     await engine.submit_answer(state, 1, answer="And they can attach the policy scan.", emit=_emit_none)
 
@@ -136,8 +143,7 @@ async def test_a_restatement_that_only_refines_an_existing_row_counts_as_landed(
 @pytest.mark.asyncio
 async def test_the_last_question_of_a_subject_records_the_gap_and_closes(services, monkeypatch):
     """No spin: the marker survives, and the interview cannot re-ask past the per-subject budget."""
-    monkeypatch.setattr(analysis, "triage", _noop_triage)
-    monkeypatch.setattr(interview, "probe_coverage", _covering_probe)
+    monkeypatch.setattr(analysis, "analyze_turn", _turn_of(_noop_triage))
 
     engine = WorkflowEngine(services)
     state = _state_with_open_subject(services)
@@ -155,8 +161,7 @@ async def test_the_last_question_of_a_subject_records_the_gap_and_closes(service
 
 @pytest.mark.asyncio
 async def test_the_open_gap_list_reaches_spec_stats(services, monkeypatch):
-    monkeypatch.setattr(analysis, "triage", _noop_triage)
-    monkeypatch.setattr(interview, "probe_coverage", _covering_probe)
+    monkeypatch.setattr(analysis, "analyze_turn", _turn_of(_noop_triage))
 
     engine = WorkflowEngine(services)
     state = _state_with_open_subject(services)

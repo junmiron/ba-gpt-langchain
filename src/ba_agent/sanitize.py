@@ -95,9 +95,13 @@ _MD_SEP_CELL_RE = re.compile(r":?-{1,}:?")
 
 
 def split_pipe_row(line: str) -> list[str]:
-    """Cells of a ``| a | b |`` row, excluding the empty strings the leading and trailing pipes create."""
+    """Cells of a ``| a | b |`` row, excluding the empty strings the leading and trailing pipes create.
+
+    A pipe escaped as ``\\|`` is content, not a column separator: ``spec.py`` writes literal pipes into cells
+    that way, and a naive ``split("|")`` cut one cell in two and shifted every later cell one column left.
+    """
     stripped = line.strip().strip("|")
-    return [cell.strip() for cell in stripped.split("|")]
+    return [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", stripped)]
 
 
 def is_table_separator_row(line: str) -> bool:
@@ -167,6 +171,54 @@ def ensure_table_separators(markdown: str) -> str:
 def table_headers_without_separator(markdown: str) -> list[str]:
     """The header rows in *markdown* that a markdown parser will read as text, for a lint to report."""
     return ["| " + " | ".join(cells) + " |" for _, cells in _header_rows_missing_separator(markdown)]
+
+
+#: The `## Functional Specification Document` heading `render_title` writes under the document title.
+_TITLE_SECTION_RE = re.compile(r"^##\s+functional specification document\s*$", re.I)
+_OBJECTIVE_QUOTE_RE = re.compile(r"^>\s*\*\*Objective\.\?\*\*", re.I)
+
+
+def strip_title_block(markdown: str) -> str:
+    """Drop the Markdown title page that :func:`spec.render_title` prepends.
+
+    ``assemble_spec`` keeps it so ``functional_specification.md`` has a proper first page, but both
+    :func:`artifacts.html.build_html` and the Typst template draw their own cover from
+    :func:`spec.cover_fields`. Rendering the block a second time gave a duplicated title straight under the
+    cover, polluted the PDF outline, and its headerless ``| | |`` metadata table drew an all-black
+    ``<thead>`` bar across the page (CR-09).
+
+    Gated on the block's signature — the ``## Functional Specification Document`` heading, which only
+    ``render_title`` writes — rather than on "any leading level-1 heading", so a document that starts with a
+    real section heading is returned untouched.
+    """
+    text = (markdown or "").replace("\r\n", "\n")
+    lines = text.split("\n")
+    marker = next(
+        (i for i, line in enumerate(lines[:12]) if _TITLE_SECTION_RE.match(line.strip())),
+        None,
+    )
+    if marker is None:
+        return text
+
+    index = marker + 1  # everything up to and including the marker heading is the title block
+
+    def _skip_blank() -> None:
+        nonlocal index
+        while index < len(lines) and not lines[index].strip():
+            index += 1
+
+    _skip_blank()
+    # The metadata table: only when its header row is blank — the signature of `render_title`'s `| | |`.
+    if index < len(lines) and lines[index].strip().startswith("|") and not any(split_pipe_row(lines[index])):
+        while index < len(lines) and lines[index].strip().startswith("|"):
+            index += 1
+        index += 1
+    _skip_blank()
+    while index < len(lines) and _OBJECTIVE_QUOTE_RE.match(lines[index].strip()):
+        index += 1
+        while index < len(lines) and lines[index].strip().startswith(">"):
+            index += 1
+    return "\n".join(lines[index:]).lstrip("\n")
 
 
 def sanitize_svg(svg: str | None) -> str:

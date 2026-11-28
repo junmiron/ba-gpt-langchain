@@ -359,7 +359,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     @app.patch("/api/sessions/{session_id}")
     async def rename_session(request: Request, session_id: str, payload: RenameRequest) -> dict[str, Any]:
         _require_same_origin(request)
-        if not mgr(request).rename_session(session_id, payload.title):
+        if not await mgr(request).rename_session(session_id, payload.title):
             raise HTTPException(status_code=400, detail="title cannot be empty or session unknown")
         return {"ok": True}
 
@@ -550,7 +550,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         manager = mgr(request)
         was_finished = (state := manager.get_state(session_id)) is not None and state.phase is Phase.DONE
         try:
-            updated = manager.edit_ledger(session_id, item_id, payload.model_dump(exclude_unset=True))
+            updated = await manager.edit_ledger(session_id, item_id, payload.model_dump(exclude_unset=True))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if updated is None:

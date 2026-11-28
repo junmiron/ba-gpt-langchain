@@ -85,23 +85,15 @@ interview:
   subject_coverage_threshold: 2  # transcript evidence units before a subject counts as already answered
 
 review:
-  max_review_rounds: 2           # writer↔critic iterations; leftovers ship as open questions
-  tbd_only_final_round: false     # when true: one extra review pass addressing only TBD/open-question issues
-                                 # 2 rounds cover 15/17 sections on the measured b1 spec (10/round, ~5 overlap);
-                                 # 3 reaches 17/17 but exceeded the 75-min deadline on 2/6 b3 legs (review timeout).
-                                 # raise to 3 for full coverage on longer deadlines.
+  max_review_rounds: 3           # writer↔critic iterations; leftovers ship as open questions
+                                 # 3 is the cap of the single post-draft loop (design D3, option A: the separate
+                                 # confirmation pass is retired, so these rounds have to drain what the linter
+                                 # found on their own). 2 covered 15/17 sections on the measured b1 spec and 3
+                                 # covers 17/17; 3 only exceeded the 75-min deadline on 2/6 b3 legs when one
+                                 # answer re-drafted every hinted section, which the dirty-section routing
+                                 # removes (one draft per answered batch, not one per answer).
   min_functional_requirements: 5
   require_acceptance_criteria: true
-  # One switch for the post-review confirmation pass (openspec: add-reviewer-confirmation-session):
-  # unresolved open-question rows are asked of the customer one at a time under their own budgets.
-  # Ships TRUE on the pre-registered rules (docs/baseline/11-confirmation-loop-benchmark.md): fill probe
-  # closed 80% of targeted gaps on a resumed session; persona-parity alone does NOT collapse TBD.
-  # Budgets measured on the 2026-11-27 arms (~4.4-5.7 min/ask on the pinned lane + remediation headroom).
-  # tbd_only_final_round above is a deprecated alias that maps here with a warning when set true.
-  confirmation_session: true
-  confirmation_max_questions: 8
-  confirmation_max_draft_cycles: 2
-  confirmation_deadline_minutes: 60.0
 
 coverage:
   # What a finished register should hold. These are targets, not the hard floor above: with
@@ -120,6 +112,9 @@ diagram:
   local_renderer: true           # render SVG/PNG with local mermaid-cli (`mmdc`) when installed
   render_timeout_seconds: 120
   emit_png: false                # a second mmdc invocation per diagram; off unless you need the raster
+  # Re-read a diagram the syntax validator already accepts. Off: the reviewer's only fixable finding there is
+  # style, and each call is a headless-model round on the local lane.
+  semantic_review: false
   # Optional external Mermaid renderer/parser (e.g. https://kroki.io). Disabled by default because it
   # would send your specification to a third party. The browser renders diagrams locally regardless.
   validator_url: null
@@ -145,10 +140,12 @@ knowledge:
   # WP1: refuse to plan an interview while the pinned corpus is not in the index (the rule is on the
   # index, not on vectors - `local-embed` is optional, so BM25-only is a reported degrade).
   require_corpus: true
-  # Phase 3 (WP2/WP4): retrieved blocks for the witness, the gap analyst and the critic.
-  # Ledger extraction deliberately gets none - "Ledger extraction stays free of retrieved text",
-  # openspec/changes/ground-interview-questions-and-coverage/specs/knowledge-retrieval/spec.md.
-  knowledge_block_chars_witness: 1200
+  # Retrieved blocks for the gap analyst and the critic. Ledger extraction deliberately gets none -
+  # "Ledger extraction stays free of retrieved text", openspec/changes/ground-interview-questions-and-coverage/specs/knowledge-retrieval/spec.md.
+  # The stakeholder lane has no block since design D4 (option B,
+  # docs/designs/2026-11-28-deliverables-latency-and-agents-redesign.md): the thin-answer problem (docs/baseline/08
+  # 3) is fixed by the persona plus the last eight question/answer pairs, not by showing the simulator retrieved
+  # conventions - so the old `knowledge_block_chars_witness` knob had nothing left to size and was deleted.
   knowledge_block_chars_gaps: 1600
   knowledge_block_chars_critic: 1200
 

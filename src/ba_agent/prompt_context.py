@@ -68,26 +68,16 @@ class QuestionContext(_Contract):
     knowledge_context: str = ""
 
 
-class ProbeContext(_Contract):
-    subject: SubjectRef
-    question: str
-    answer: str
-    subject_ledger: list[str] = Field(default_factory=list)
-    asked_count: int = 0
-    max_questions: int = 2
-    next_subject: str = ""
-    brief: str = ""
-    objective: str = ""
-    known_facts: list[str] = Field(default_factory=list)
-    previous_questions: list[str] = Field(default_factory=list)
-
-
 class HumanContext(_Contract):
+    """The stakeholder persona. No `knowledge_context` by design (design D4, option B): retrieved conventions
+    stay out of the stakeholder lane, so no corpus wording can enter the ledger as a stakeholder fact.
+    Consistency instead rides on the last answered pairs."""
+
     brief: str
     known_facts: str
     subject: str
     question: str
-    knowledge_context: str = ""
+    previous_pairs: list[dict[str, str]] = Field(default_factory=list)
 
 
 class ApproverContext(_Contract):
@@ -105,6 +95,32 @@ class TriageContext(_Contract):
     #: Characters of retrieved reference conventions the simulated stakeholder was shown for this answer (task 5.2).
     #: Zero means the witness answered without a block, and the prompt must not claim otherwise.
     witness_knowledge_chars: int = 0
+
+
+class TurnContext(_Contract):
+    """One call doing what `triage` and the coverage probe used to do separately.
+
+    The variables are the union of the two old contracts: the extraction half needs the titles already in
+    the register, the coverage half needs the subject's own rows, the question count and the next subject.
+    Stated once, against the same (subject, question, answer) payload — that payload is why the two steps
+    were coalesced (design Pillar 3: 10-30 calls per run saved).
+    """
+
+    subject: SubjectRef
+    question: str
+    answer: str
+    existing_titles: list[str] = Field(default_factory=list)
+    #: Characters of retrieved reference conventions the simulated stakeholder was shown for this answer (task 5.2).
+    #: Zero means the witness answered without a block, and the prompt must not claim otherwise.
+    witness_knowledge_chars: int = 0
+    subject_ledger: list[str] = Field(default_factory=list)
+    asked_count: int = 0
+    max_questions: int = 2
+    next_subject: str = ""
+    brief: str = ""
+    objective: str = ""
+    known_facts: list[str] = Field(default_factory=list)
+    previous_questions: list[str] = Field(default_factory=list)
 
 
 class GapContext(_Contract):
@@ -194,10 +210,10 @@ class ChatAgentContext(_Contract):
 PROMPT_CONTRACTS: dict[str, type[BaseModel]] = {
     "plan": PlanContext,
     "question": QuestionContext,
-    "probe": ProbeContext,
     "human": HumanContext,
     "approver": ApproverContext,
     "triage": TriageContext,
+    "turn": TurnContext,
     "gaps": GapContext,
     "summary": SummaryContext,
     "section": SectionContext,

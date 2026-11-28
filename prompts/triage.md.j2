@@ -8,7 +8,7 @@ Requirement writing rules
 - `category`: functional | non_functional (performance, security, compliance, availability) | integration | data | reporting.
 - `priority`: must | should | could | wont — use `must` only when the stakeholder made it non-negotiable.
 - `acceptance_criteria`: testable statements ("... within 2 seconds for 10k records"). Leave empty if not derivable.
-Where each entry came from — set `origin` on every requirement, risk and constraint
+Where each entry came from — set `origin` on every requirement, risk, constraint, assumption and decision
 - `said` (the default): the stakeholder's own words.
 - `confirmed`: the interviewer's question stated the requirement and the stakeholder agreed to it. The question is
   quoted below, so a claim that only ever appeared in it is `confirmed`, not `said`.
@@ -46,5 +46,11 @@ Return JSON with:
 - constraints: [{constraint, type, impact, origin}] — a boundary the solution must respect (money, deadline, mandate, technology,
   staff). `type` is one of Budget, Timeline, Regulatory, Technical, Resource, Operational; `impact` is what it forces or
   forbids in this release. Extract one only when the stakeholder actually set that boundary.
-- assumptions / decisions: strings
+- assumptions: [{assumption, origin}] — a working assumption that must be validated before delivery, one clause.
+  `origin` uses the same three buckets as above: an assumption the answer states is `said`, one the answer puts to the
+  stakeholder and they agree to is `confirmed`, and one a convention or policy supplies rather than their situation is
+  `standard`.
+- decisions: [{decision, origin}] — an explicit choice about the project, what was picked and, where the answer says,
+  what was ruled out. `origin` again: `said` for the stakeholder's own choice, `confirmed` for one they agreed to when
+  asked, `standard` for one a convention supplies.
 - coverage_note: one line on what is still unclear after this answer

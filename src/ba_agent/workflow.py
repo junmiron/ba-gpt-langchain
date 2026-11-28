@@ -17,37 +17,40 @@ Phases::
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
 import yaml
 
-from .context import known_facts_lines, render_summary_markdown
+from .context import answered_pairs, known_facts_lines, render_summary_markdown
 from .events import Emitter, EventType, null_emitter
 from .export import write_deliverables
-from .mermaid_utils import validate_mermaid
+from .mermaid_utils import clean_mermaid, validate_mermaid
 from .models import no_model_message
 from .prompts import render
 from .roles import analysis, interview, writing
 from .roles import diagram as diagram_roles
 from .roles import review as review_role
 from .schemas import (
+    ALLOWED_TRANSITIONS,
     ApprovalResult,
     ArtifactRef,
     AwaitKind,
-    ConfirmationState,
     Issue,
     LedgerItem,
     Phase,
+    ProbeDecision,
     QAPair,
     QuestionKind,
     QuestionPurpose,
     QuestionState,
     RunStatus,
     SessionState,
-    StakeholderAnswer,
+    SourceChannel,
     SubjectState,
     open_gap_note,
     question_is_duplicate,
@@ -55,9 +58,9 @@ from .schemas import (
 )
 from .services import Services, session_model
 from .spec import (
-    _TBD_RE,
     COVERAGE_LABELS,
     COVERAGE_SECTIONS,
+    LLM_SECTIONS,
     SECTION_BY_ID,
     LintFinding,
     assemble_spec,
@@ -67,6 +70,7 @@ from .spec import (
     lint_spec,
     nfr_category_census,
     section_for_gap_text,
+    section_id_for_title,
     section_title,
     spec_stats,
 )
@@ -83,6 +87,52 @@ class WorkflowHalt(Exception):
 
 
 StepHandler = Callable[[SessionState, Emitter], Awaitable[None]]
+
+#: What a draft step can actually re-write: the 10 `LLM_SECTIONS` plus the two writers that are not entries of
+#: `SPEC_TEMPLATE`. Anything else on `dirty_sections` would send REVIEW -> DRAFT -> REVIEW forever with nothing
+#: for the draft to regenerate: `process_flow`, `title` and `user_stories` are code-rendered (`kind="static"`),
+#: and the registers the code owns are not the writer's to re-draft.
+REGENERABLE_SECTIONS = frozenset({s.id for s in LLM_SECTIONS} | {"use_cases", "glossary"})
+
+
+#: Answers a simulated stakeholder is expected to produce as prose. A local model that has been asked to
+#: "answer as a JSON object" by a previous turn, or that likes quoting its own reply, returns the sentence
+#: wrapped in quotes or a fenced block; stripping the wrapper is not the same as inventing an answer, and
+#: leaving it in would put a code fence in front of a ledger row.
+_FENCED_RE = re.compile(r"^```(?:\w+)?\s*(.*?)\s*```$", re.S)
+
+
+def _plain_answer(text: str | None) -> str:
+    """What the stakeholder lane said, with any quoting or fencing wrapper removed. Empty stays empty."""
+    value = " ".join((text or "").split())
+    if not value:
+        return ""
+    fenced = _FENCED_RE.match(value)
+    if fenced:
+        value = fenced.group(1)
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'“":
+        value = value[1:-1]
+    return value.strip()
+
+
+#: What counts as an answer that moved the interview forward (design Pillar 4). `merge_triage` can add
+#: `open_question` rows and one-word facts, and treating those as coverage is how a 16-question interview
+#: closed every subject while producing 9 requirement-family rows (docs/baseline/09 §2): an entry saying
+#: "nothing is decided yet" is a fact about the interview, not about the project.
+SUBSTANTIVE_KINDS = ("requirement", "decision", "constraint", "risk", "assumption")
+_UNDECIDED_RE = re.compile(r"not (yet )?decided|undecided|no decision|has not chosen|unclear|tbd", re.IGNORECASE)
+
+
+def _landed(rows: list[LedgerItem]) -> bool:
+    """True when the answer put something the document can use into the ledger."""
+    for item in rows:
+        if item.kind in SUBSTANTIVE_KINDS:
+            return True
+        if item.kind == "fact":
+            body = " ".join((item.body or "").split())
+            if len(body) >= 40 and not _UNDECIDED_RE.search(body):
+                return True
+    return False
 
 
 def _ledger_footprint(state: SessionState) -> tuple[int, int]:
@@ -103,6 +153,38 @@ class WorkflowEngine:
         self._nfr_categories: list[str] | None = None
 
     # ------------------------------------------------------------------ public API
+
+    def _goto(self, state: SessionState, target: Phase) -> None:
+        """Move the engine along the phase graph instead of writing `state.phase` by hand.
+
+        Eleven places used to write the phase directly, and an edge that made no sense only surfaced later,
+        as a session parked in a phase with no handler or as a step that ran twice. Writing the phase here
+        means the graph in `schemas.ALLOWED_TRANSITIONS` is checked on every move. An edge that is not in the
+        graph is recorded and applied anyway — a run in progress is not aborted over an engine bug the
+        user cannot see, and `metrics["illegal_transitions"]` reaches metadata.json, where a benchmark
+        diff can blame it.
+        """
+        current = state.phase
+        if target is current:
+            return
+        if target not in ALLOWED_TRANSITIONS.get(current, frozenset()):
+            note = f"{current.value}->{target.value}"
+            seen = state.metrics.setdefault("illegal_transitions", [])
+            if isinstance(seen, list) and note not in seen:
+                seen.append(note)
+        state.phase = target
+
+    def _mark_dirty(self, state: SessionState, question: QuestionState) -> None:
+        """Name the section an answer was about, so one draft step can fix everything the batch touched.
+
+        Review questions are raised against a section, and their `subject` is that section's title, so the
+        id is recoverable here. A subject that is not a section ("Open items", an interview subject name)
+        marks nothing — the interview path re-drafts through its own routing, and guessing a section from
+        prose is how the old confirmation pass produced 40 rows with `target=''`.
+        """
+        section_id = section_id_for_title(question.subject)
+        if section_id and section_id not in state.dirty_sections:
+            state.dirty_sections.append(section_id)
 
     async def advance(self, state: SessionState, *, emit: Emitter = null_emitter) -> SessionState:
         """Run steps until the workflow needs the human, finishes, or hits the step budget."""
@@ -140,7 +222,8 @@ class WorkflowEngine:
             if state.awaiting is AwaitKind.ANSWER and self._human_model(state):
                 state.status = RunStatus.RUNNING
                 started = time.perf_counter()
-                before_calls, before_model_ms = self._usage_snapshot()
+                before = self._usage_snapshot()
+                step_phase = state.phase.value
                 await emit(EventType.STEP_START, {"phase": state.phase.value, "status": state.status.value})
                 try:
                     answered = await self._simulate_stakeholder_answer(state, emit=emit)
@@ -150,9 +233,9 @@ class WorkflowEngine:
                     await emit(EventType.ERROR, {"phase": state.phase.value, "message": state.error, "resumable": True})
                     answered = False
                 wall_ms = int((time.perf_counter() - started) * 1000)
-                self._record_metrics(state, before_calls, before_model_ms, wall_ms)
+                self._record_metrics(state, before, wall_ms, step_phase=step_phase)
                 self.services.store.save_state(state)
-                await emit(EventType.STEP_END, {"phase": state.phase.value, "ms": wall_ms})
+                await emit(EventType.STEP_END, {"phase": step_phase, "ms": wall_ms})
                 if not answered:
                     if state.status is not RunStatus.ERROR:
                         state.status = RunStatus.WAITING_USER
@@ -166,7 +249,8 @@ class WorkflowEngine:
                 # ended, and why "the harness, not the model" bounded coverage (docs/baseline/10 §5.7).
                 state.status = RunStatus.RUNNING
                 started = time.perf_counter()
-                before_calls, before_model_ms = self._usage_snapshot()
+                before = self._usage_snapshot()
+                step_phase = state.phase.value
                 await emit(EventType.STEP_START, {"phase": state.phase.value, "status": state.status.value})
                 try:
                     decided = await self._simulate_sponsor_approval(state, emit=emit)
@@ -176,9 +260,9 @@ class WorkflowEngine:
                     await emit(EventType.ERROR, {"phase": state.phase.value, "message": state.error, "resumable": True})
                     decided = False
                 wall_ms = int((time.perf_counter() - started) * 1000)
-                self._record_metrics(state, before_calls, before_model_ms, wall_ms)
+                self._record_metrics(state, before, wall_ms, step_phase=step_phase)
                 self.services.store.save_state(state)
-                await emit(EventType.STEP_END, {"phase": state.phase.value, "ms": wall_ms})
+                await emit(EventType.STEP_END, {"phase": step_phase, "ms": wall_ms})
                 if not decided:
                     if state.status is not RunStatus.ERROR:
                         state.status = RunStatus.WAITING_USER
@@ -203,8 +287,12 @@ class WorkflowEngine:
                 break
 
             started = time.perf_counter()
-            before_calls, before_model_ms = self._usage_snapshot()
-            await emit(EventType.STEP_START, {"phase": state.phase.value, "status": state.status.value})
+            # CR-18: `state.phase` is read AFTER the handler here, and a step's whole job is often to change
+            # it. The draft step's model calls were booked under "review", the interview's under "summary",
+            # and `by_phase` then argued that the review phase cost 40 calls while it made none.
+            before = self._usage_snapshot()
+            step_phase = state.phase.value
+            await emit(EventType.STEP_START, {"phase": step_phase, "status": state.status.value})
             try:
                 await handler(state, emit)
             except WorkflowHalt as halt:
@@ -219,9 +307,9 @@ class WorkflowEngine:
                 break
 
             wall_ms = int((time.perf_counter() - started) * 1000)
-            self._record_metrics(state, before_calls, before_model_ms, wall_ms)
+            self._record_metrics(state, before, wall_ms, step_phase=step_phase)
             self.services.store.save_state(state)
-            await emit(EventType.STEP_END, {"phase": state.phase.value, "ms": wall_ms})
+            await emit(EventType.STEP_END, {"phase": step_phase, "ms": wall_ms})
         else:
             # The budget ran out without reaching DONE or a human-in-the-loop point. This is the silent-stall
             # case: every inner loop has a budget, so a legitimate run should never get here — but if it does,
@@ -264,15 +352,32 @@ class WorkflowEngine:
         emit: Emitter = null_emitter,
     ) -> SessionState:
         """Record a real stakeholder reply to a pending question and continue the run."""
-        await self._record_answer(
-            state,
-            question_id,
-            answer=answer,
-            skipped=skipped,
-            not_applicable=not_applicable,
-            answer_source="human",
-            emit=emit,
-        )
+        # A real answer is metered like a simulated one: `triage` runs inside it, and without a snapshot here
+        # the calls it made were booked against whatever phase the next step happened to run in (CR-18) — which
+        # is why the per-phase table showed the interview costing zero calls in human mode.
+        started = time.perf_counter()
+        before = self._usage_snapshot()
+        step_phase = state.phase.value
+        try:
+            await self._record_answer(
+                state,
+                question_id,
+                answer=answer,
+                skipped=skipped,
+                not_applicable=not_applicable,
+                answer_source="human",
+                emit=emit,
+            )
+        finally:
+            wall_ms = int((time.perf_counter() - started) * 1000)
+            self._record_metrics(state, before, wall_ms, step_phase=step_phase)
+            # The invariant the UI reads: WAITING_USER <=> a question or an approval on screen. `_ask` set
+            # that status, `_record_answer` cleared `awaiting`, and saving the state in between would persist
+            # a frame where the two disagree — which is exactly what the invariant test snapshots (the loop
+            # below normalises the same pair; a snapshot taken here has to as well).
+            if state.status is RunStatus.WAITING_USER and state.awaiting not in (AwaitKind.ANSWER, AwaitKind.APPROVAL):
+                state.status = RunStatus.RUNNING
+            self.services.store.save_state(state)
         return await self.advance(state, emit=emit)
 
     async def _record_answer(
@@ -318,49 +423,68 @@ class WorkflowEngine:
         usable = "" if (skipped or not_applicable) else text
 
         # 1. Structure the answer into the ledger (nothing is lost even when the model fails here).
+        #    An agenda answer also answers "is this subject covered yet?" — same payload, so one call
+        #    (CR-20), and the judgement it returns is what `_after_agenda_answer` routes on.
         landed = False
+        decision: ProbeDecision | None = None
+        # Who was speaking when this row was written: the sponsor, or the harness's stand-in for them.
+        channel: SourceChannel = "simulated" if question.answer_source == "simulated" else "human"
         if usable:
             footprint = _ledger_footprint(state)
-            added_rows = await analysis.triage(
-                self.services,
-                state,
-                question.subject,
-                question.text,
-                usable,
-                witness_knowledge_chars=question.knowledge_chars,
-                emit=emit,
-            )
-            landed = bool(added_rows) or _ledger_footprint(state) != footprint
+            if question.purpose == "agenda":
+                added_rows, decision = await analysis.analyze_turn(
+                    self.services,
+                    state,
+                    question.subject,
+                    question.text,
+                    usable,
+                    question_id=question.id,
+                    witness_knowledge_chars=question.knowledge_chars,
+                    source_channel=channel,
+                    emit=emit,
+                )
+            else:
+                added_rows = await analysis.triage(
+                    self.services,
+                    state,
+                    question.subject,
+                    question.text,
+                    usable,
+                    question_id=question.id,
+                    witness_knowledge_chars=question.knowledge_chars,
+                    source_channel=channel,
+                    emit=emit,
+                )
+            # A restatement folded into an existing row (`LedgerItem.absorb`) adds acceptance criteria
+            # without adding a row, and that is genuine refinement — the footprint half of the test.
+            landed = _landed(added_rows) or _ledger_footprint(state) != footprint
 
         # 2. Route deterministically based on why the question was asked.
         if question.purpose == "agenda":
             if subject is not None:
                 subject.asked += 1
-            await self._after_agenda_answer(state, question, subject, usable, landed=landed, emit=emit)
-        elif question.budget_class == "confirmation" and state.confirmation is not None:
-            # Confirmation answers accumulate: the row is marked answered, the affected section is
-            # queued for the single bounded remediation pass, and REVIEW keeps draining questions —
-            # never a per-answer full DRAFT cycle (that routing is the 1,562 s incident, decision 4).
-            conf = state.confirmation
-            if usable:
-                if not state.has_similar(usable):
-                    state.ledger.append(
-                        LedgerItem(id=state.mint_id("fact"), kind="fact", body=usable, subject=question.subject)
-                    )
-                row = self._row_for_confirmation_question(state, question)
-                if row is not None:
-                    row.status = "answered"
-                    if row.target in SECTION_BY_ID and row.target not in conf.touched_sections:
-                        conf.touched_sections.append(row.target)
-                conf.answered += 1
+            await self._after_agenda_answer(
+                state, question, subject, usable, landed=landed, decision=decision, emit=emit
+            )
         elif question.purpose == "gap":
-            state.phase = Phase.CLARIFY
-        else:  # review follow-up → re-draft with the new information, then re-review
+            self._goto(state, Phase.CLARIFY)
+        else:  # review follow-up: mark the section it was about, and let the queue drain
+            # CR-15 (the 1,562 s review phase): answering one blocker used to bounce the engine straight to
+            # DRAFT, and DRAFT regenerated *every* hinted section — so N queued blockers cost N full
+            # draft-plus-critique cycles, most of them re-writing sections the answer never touched.
+            # The phase stays REVIEW; the section goes on the dirty list and one DRAFT step fixes the batch.
             if usable and not state.has_similar(usable):
                 state.ledger.append(
-                    LedgerItem(id=state.mint_id("fact"), kind="fact", body=usable, subject=question.subject)
+                    LedgerItem(
+                        id=state.mint_id("fact"),
+                        kind="fact",
+                        body=usable,
+                        subject=question.subject,
+                        source_q=question.id,
+                        source_channel=channel,
+                    )
                 )
-            state.phase = Phase.DRAFT
+            self._mark_dirty(state, question)
 
     def _human_model(self, state: SessionState) -> str | None:
         """Return a selected simulator model; no override means a real stakeholder answers."""
@@ -372,33 +496,28 @@ class WorkflowEngine:
         question = state.current_question
         if question is None:
             return False
-        # WP2 (phase 3): the simulated stakeholder is a role with no experience, and phase 2 measured the result -
-        # 139-299 characters per answer on identical seeds (docs/baseline/08 §3). It now gets the corpus as a
-        # labelled reference for the question it is answering. The live path is unaffected: a real person answers
-        # their own project, and ledger extraction still receives no block, so corpus wording cannot enter the
-        # ledger as a stakeholder fact ("Ledger extraction stays free of retrieved text", this change's delta).
-
-        witness_block = await self.services.knowledge.answer_context(
-            state,
-            f"{question.subject}: {question.text}",
-            kind="witness",
-            max_chars=self.config.knowledge.knowledge_block_chars_witness,
-        )
-        # Task 5.2: the answer is about to be extracted into ledger rows, and `origin` has to be decided there, by
-        # the extractor, with the fact in front of it — not reconstructed afterwards from string similarity against
-        # the corpus (design decision 3). So the size of the block this question was answered with is recorded on the
-        # question itself.
-        question.knowledge_chars = len(witness_block)
+        # Design D4 (option B): the thin-answer problem (139-299 characters per answer on identical seeds,
+        # docs/baseline/08 §3) is fixed on the persona, not by handing the witness retrieved conventions. A
+        # product owner answers from their own operation, concretely and consistently; the reference corpus stays
+        # out of the stakeholder lane entirely, so no corpus wording can reach the ledger as a stakeholder fact
+        # ("Ledger extraction stays free of retrieved text" - the rule is now enforced by construction).
+        # Consistency is carried by the last eight question/answer pairs, the same window the reference simulator
+        # uses, because drift across a long interview is what a persona alone does not prevent.
         system, user = render(
             "human",
             brief=state.seed,
             known_facts="\n".join(known_facts_lines(state)) or "(none captured)",
             subject=question.subject,
             question=question.text,
-            knowledge_context=witness_block,
+            previous_pairs=answered_pairs(state, limit=8),
         )
-        result = await self.services.gateway.structured(
-            StakeholderAnswer,
+        # CR-20 / design D4B: the stakeholder's answer is prose, so it is fetched as prose. Wrapping one
+        # sentence in a one-field JSON object sent the call through the whole structured-output ladder —
+        # json_schema, then function_calling, then prompt-mode — and on a small local model each rung that
+        # refuses costs a retry, so the cheapest role in the run was one of its most expensive steps.
+        # `stream_text` also streams, which is what the writer/glossary/use-case lanes already use, so the
+        # answer appears in the UI as it is produced instead of after it.
+        result = await self.services.gateway.stream_text(
             system_prompt=system,
             user_prompt=user,
             role="human",
@@ -406,8 +525,7 @@ class WorkflowEngine:
             emit=emit,
             step=f"answer:{question.id}",
         )
-        parsed = result.parsed if isinstance(result.parsed, StakeholderAnswer) else None
-        answer = (parsed.answer if parsed else "").strip()
+        answer = _plain_answer(result.text)
         if not answer:
             await emit(
                 EventType.WARNING,
@@ -415,7 +533,7 @@ class WorkflowEngine:
                     "step": f"answer:{question.id}",
                     "role": "human",
                     "message": "stakeholder simulator returned no usable answer; waiting for a real person instead",
-                    "detail": (result.error or "empty structured answer")[:300],
+                    "detail": (result.error or "empty reply")[:300],
                 },
             )
             return False
@@ -529,12 +647,24 @@ class WorkflowEngine:
             state.approved_summary = True
             state.approval_notes = verdict.notes
             state.awaiting = AwaitKind.NONE
-            state.phase = Phase.DRAFT
+            self._goto(state, Phase.DRAFT)
         else:
             for line in [chunk.strip() for chunk in verdict.notes.splitlines() if chunk.strip()]:
                 if not state.has_similar(line):
                     state.ledger.append(
-                        LedgerItem(id=state.mint_id("decision"), kind="decision", body=line, subject="summary review")
+                        LedgerItem(
+                            id=state.mint_id("decision"),
+                            kind="decision",
+                            body=line,
+                            subject="summary review",
+                            # The approver lane is a model; a sponsor's click is a person. The notes land in
+                            # the ledger either way, and a decision nobody signed must not read like one.
+                            # `provenance` is stamped in the same breath: left at the `said` default, an
+                            # approval note censused as the stakeholder's own words (docs/baseline/09 §5),
+                            # which is what made the ungrounded-claim check cry wolf on every rejected summary.
+                            provenance=("standard" if source == "simulated" else "confirmed"),
+                            source_channel=("simulated" if source == "simulated" else "human"),
+                        )
                     )
             state.approved_summary = False
             state.awaiting = AwaitKind.NONE
@@ -552,7 +682,7 @@ class WorkflowEngine:
                         "after the draft.",
                     },
                 )
-                state.phase = Phase.DRAFT
+                self._goto(state, Phase.DRAFT)
             else:
                 # Re-open clarification (bounded by max_gap_rounds) so the change is actually elicited.
                 state.phase = Phase.CLARIFY if state.gap_round < self.config.interview.max_gap_rounds else Phase.SUMMARY
@@ -608,12 +738,25 @@ class WorkflowEngine:
         for fact in plan.known_facts:
             clean = " ".join(fact.split())
             if clean and not state.has_similar(clean):
-                state.ledger.append(LedgerItem(id=state.mint_id("fact"), kind="fact", body=clean, subject="brief"))
+                state.ledger.append(
+                    LedgerItem(
+                        id=state.mint_id("fact"), kind="fact", body=clean, subject="brief", source_channel="brief"
+                    )
+                )
         for assumption in plan.assumptions:
+            # The census has three buckets (`said | confirmed | standard`) and none of them is "inferred from the
+            # brief", so these rows stay on the conservative `said` default rather than being mislabelled as a
+            # convention. The register already separates them by `source_channel="brief"` + `subject="brief"`.
             clean = " ".join(assumption.split())
             if clean and not state.has_similar(clean):
                 state.ledger.append(
-                    LedgerItem(id=state.mint_id("assumption"), kind="assumption", body=clean, subject="brief")
+                    LedgerItem(
+                        id=state.mint_id("assumption"),
+                        kind="assumption",
+                        body=clean,
+                        subject="brief",
+                        source_channel="brief",
+                    )
                 )
 
         await emit(
@@ -649,11 +792,11 @@ class WorkflowEngine:
                 **self._coverage_kwargs(),
             )
             if still_open:
-                state.phase = Phase.INTERVIEW
+                self._goto(state, Phase.INTERVIEW)
             elif gaps:
-                state.phase = Phase.CLARIFY
+                self._goto(state, Phase.CLARIFY)
             else:
-                state.phase = Phase.SUMMARY
+                self._goto(state, Phase.SUMMARY)
             await emit(
                 EventType.SESSION,
                 {
@@ -672,7 +815,7 @@ class WorkflowEngine:
             )
             return
 
-        state.phase = Phase.INTERVIEW
+        self._goto(state, Phase.INTERVIEW)
 
     async def _step_interview(self, state: SessionState, emit: Emitter) -> None:
         cfg = self.config.interview
@@ -689,12 +832,12 @@ class WorkflowEngine:
                 if not subject.closed:
                     subject.status = "skipped"
                     subject.notes = subject.notes or "budget exhausted"
-            state.phase = Phase.CLARIFY
+            self._goto(state, Phase.CLARIFY)
             return
 
         target = state.next_subject()
         if target is None:
-            state.phase = Phase.CLARIFY
+            self._goto(state, Phase.CLARIFY)
             return
 
         draft = await interview.next_question(self.services, state, target.name, emit=emit)
@@ -731,7 +874,7 @@ class WorkflowEngine:
         if asked is None:  # budget consumed between the check above and here
             target.status = "skipped"
             target.notes = "question budget exhausted"
-            state.phase = Phase.CLARIFY
+            self._goto(state, Phase.CLARIFY)
 
     async def _after_agenda_answer(
         self,
@@ -742,18 +885,22 @@ class WorkflowEngine:
         emit: Emitter,
         *,
         landed: bool = True,
+        decision: ProbeDecision | None = None,
     ) -> None:
         if not answer:
             # Skipped / N/A closes the subject instead of nagging (v1 looped on exactly these).
             if subject is not None and subject.status != "done":
                 subject.status = "skipped"
                 subject.notes = "skipped by stakeholder" if question.skipped else "not applicable"
-            state.phase = Phase.INTERVIEW
+            self._goto(state, Phase.INTERVIEW)
             return
 
-        decision = await interview.probe_coverage(
-            self.services, state, question.subject, question.text, answer, emit=emit
-        )
+        # The coverage judgement came in with the answer's ledger extraction (CR-20): one call reads
+        # (subject, question, answer, this subject's rows) and answers both "what does this add" and "is
+        # this covered", where those were two calls over an identical payload. A missing judgement
+        # closes the subject rather than spinning on it — the same choice the probe made when it failed.
+        if decision is None:
+            decision = ProbeDecision(covered=True, reason="no coverage judgement for this answer")
         follow_up = decision.follow_up
         budget_left = subject is not None and subject.asked < self.config.interview.max_questions_per_subject
         if follow_up is not None and self._already_asked(state, follow_up.question) is not None:
@@ -791,7 +938,7 @@ class WorkflowEngine:
                     await emit("warning", {"message": f"{subject.name}: {subject.notes}", "kind": "open_gap"})
                 elif decision.reason:
                     subject.notes = decision.reason[:160]
-        state.phase = Phase.INTERVIEW
+        self._goto(state, Phase.INTERVIEW)
 
         next_subject = state.next_subject()
         next_question = " ".join(decision.next_question.split())
@@ -871,7 +1018,7 @@ class WorkflowEngine:
                         f"{len(code_gaps)} remaining gap(s) recorded as open questions",
                     },
                 )
-            state.phase = Phase.SUMMARY
+            self._goto(state, Phase.SUMMARY)
             return
 
         gaps = await analysis.gap_analysis(
@@ -885,7 +1032,7 @@ class WorkflowEngine:
 
         state.gap_round += 1
         if not fresh:
-            state.phase = Phase.SUMMARY
+            self._goto(state, Phase.SUMMARY)
             return
 
         await emit(
@@ -928,7 +1075,7 @@ class WorkflowEngine:
             for text in ([first.question] if asked_first is None else []) + dropped:
                 self._append_open_question(state, text, "clarify", target=section_for_gap_text(text))
             if asked_first is None:
-                state.phase = Phase.SUMMARY
+                self._goto(state, Phase.SUMMARY)
 
     async def _step_summary(self, state: SessionState, emit: Emitter) -> None:
         summary = await analysis.summarise(self.services, state, emit=emit)
@@ -938,21 +1085,30 @@ class WorkflowEngine:
             EventType.APPROVAL,
             {"requested": True, "project_name": summary.project_name, "objective": summary.objective},
         )
-        state.phase = Phase.APPROVAL
+        self._goto(state, Phase.APPROVAL)
 
     async def _step_draft(self, state: SessionState, emit: Emitter) -> None:
         if not state.approved_summary and state.summary is None:
             raise WorkflowHalt("Draft requested before the requirements summary was approved.")
 
-        from .spec import LLM_SECTIONS
+        # CR-15: what gets regenerated is the dirty list, not "anything the critic wrote a sentence about".
+        # A prose hint is advice for the writer, and treating its presence as a trigger re-drafted every hinted
+        # section on every round: three answered blockers produced three passes over eleven sections, ~1,562 s
+        # inside one review phase, and the same document at the end of it.
+        dirty = {sid for sid in state.dirty_sections if sid in REGENERABLE_SECTIONS}
 
         for section in LLM_SECTIONS:
+            if (state.sections.get(section.id) or "").strip() and section.id not in dirty:
+                continue  # keep what we have; regenerate when it is missing or someone answered about it
             hint = self._fix_hint_for(state, section.id)
-            if (state.sections.get(section.id) or "").strip() and not hint:
-                continue  # keep what we have; regenerate only when the critic complained about it
             markdown = await writing.write_section(self.services, state, section, extra_instructions=hint, emit=emit)
             if markdown:
                 state.sections[section.id] = markdown
+                state.dirty_sections = [s for s in state.dirty_sections if s != section.id]
+                # CR-36: persist after each section that lands, not once at the end of the step. A cancel or a
+                # crash mid-draft used to discard every section the writer had already produced — a measured
+                # run lost 30+ minutes of drafting this way, and Resume restarted the whole draft from empty.
+                self.services.store.save_state(state)
                 await emit(
                     EventType.SPEC,
                     {
@@ -964,11 +1120,12 @@ class WorkflowEngine:
                     },
                 )
 
-        use_case_hint = self._fix_hint_for(state, "use_cases")
-        if not (state.sections.get("use_cases") or "").strip() or use_case_hint:
+        if not (state.sections.get("use_cases") or "").strip() or "use_cases" in dirty:
             markdown = await writing.write_use_cases(self.services, state, emit=emit)
             if markdown:
                 state.sections["use_cases"] = markdown
+                state.dirty_sections = [s for s in state.dirty_sections if s != "use_cases"]
+                self.services.store.save_state(state)
                 await emit(
                     EventType.SPEC,
                     {
@@ -981,35 +1138,58 @@ class WorkflowEngine:
 
         # Assemble once so the glossary sees the whole document, then re-assemble with the glossary included.
         state.spec_markdown = assemble_spec(state)
-        glossary_hint = self._fix_hint_for(state, "glossary")
-        if not (state.sections.get("glossary") or "").strip() or glossary_hint:
+        if not (state.sections.get("glossary") or "").strip() or "glossary" in dirty:
             glossary = await writing.write_glossary(self.services, state, writing.glossary_corpus(state), emit=emit)
             if glossary:
                 state.sections["glossary"] = glossary
+                state.dirty_sections = [s for s in state.dirty_sections if s != "glossary"]
+                self.services.store.save_state(state)
+
+        # The issues this cycle drafted against are consumed: left in place, they make the next round read the
+        # same hints and re-draft the same sections. A critic that still finds a problem writes a fresh issue
+        # in its own round, from the document the fixes produced.
+        state.open_issues = []
+        state.dirty_sections = [s for s in state.dirty_sections if s in REGENERABLE_SECTIONS]
 
         await self._publish_spec(state, emit)
 
-        state.phase = Phase.REVIEW
+        self._goto(state, Phase.REVIEW)
 
     async def _step_review(self, state: SessionState, emit: Emitter) -> None:
         cfg = self.config.review
-        # The confirmation pass runs inside REVIEW (a sub-mode, not a new Phase — rollback one-way
-        # door, openspec: confirmation-session). While it is active it owns the step entirely.
-        if state.confirmation is not None and not state.confirmation.done:
-            await self._step_confirmation(state, emit)
-            return
+        # One loop, one queue (design D3, option A). The post-draft confirmation pass used to run as a second
+        # state machine inside REVIEW — its own caps, its own clock, its own question queue, its own remediation
+        # counter — and the two overlapped: an open-question row could be drained by either, and the review
+        # step's generic drain kept surfacing confirmation questions after their caps (caught by the loop test).
+        # Review now asks what it queued, marks what the answers touched, and hands DRAFT one pass over it.
         if await self._drain_queue(state, emit):  # blockers queued last round, asked one at a time
             return
+        # The answers this round produced are drafted once, together. Reaching the critic first would judge a
+        # document that has not been rewritten with them yet, and a clean verdict would then ship it.
+        dirty = [sid for sid in state.dirty_sections if sid in REGENERABLE_SECTIONS]
+        if dirty:
+            await emit(
+                EventType.REVIEW,
+                {
+                    "round": state.review_rounds,
+                    "status": "dirty_fix",
+                    "sections": sorted(dirty),
+                    "summary": f"re-drafting {len(dirty)} section(s) for the answers this round produced",
+                },
+            )
+            self._goto(state, Phase.DRAFT)
+            return
         # The document in hand was assembled at the end of the draft phase; the review round appends ledger rows of
-        # its own, so measuring that text would report a row the current ledger already places. Lint the document
-        # this ledger would produce — assembly is deterministic, no model call.
+        # its own, so measuring that text would report a row the current ledger already places. Lint and critique
+        # the document this ledger would produce — assembly is deterministic, no model call.
+        assembled = assemble_spec(state)
         findings: list[LintFinding] = lint_spec(
             state,
             min_functional_requirements=cfg.min_functional_requirements,
-            document=assemble_spec(state),
+            document=assembled,
             **self._coverage_kwargs(),
         )
-        verdict = await review_role.critique(self.services, state, findings, emit=emit)
+        verdict = await review_role.critique(self.services, state, findings, emit=emit, document=assembled)
 
         state.lint_report = [finding.line() for finding in findings]
         state.open_issues = verdict.issues
@@ -1026,9 +1206,7 @@ class WorkflowEngine:
         )
 
         if verdict.status == "complete":
-            if await self._enter_confirmation(state, emit):
-                return
-            state.phase = Phase.DIAGRAM
+            self._goto(state, Phase.DIAGRAM)
             return
 
         blockers = [issue for issue in verdict.issues if issue.severity == "blocker"]
@@ -1125,7 +1303,14 @@ class WorkflowEngine:
             state.review_rounds += 1
             touched = sorted({i.section_id for i in internal})
             for section_id in touched:
-                state.sections.pop(section_id, None)
+                # The previous text stays until the writer replaces it. `pop` before drafting meant a failed or
+                # empty writer call left the section blank, and the next round linted a document that had lost a
+                # whole section to a repair attempt.
+                if section_id not in state.dirty_sections:
+                    state.dirty_sections.append(section_id)
+            # A regenerated section has not been reviewed since it changed, so its bit in the critic's covered
+            # mask is stale evidence: clearing it is what lets the next round spend budget where the fix landed.
+            review_role.reset_covered_sections(state, assembled, touched)
             await emit(
                 EventType.REVIEW,
                 {
@@ -1135,7 +1320,7 @@ class WorkflowEngine:
                     "summary": f"regenerating {len(touched)} section(s) from critic feedback",
                 },
             )
-            state.phase = Phase.DRAFT
+            self._goto(state, Phase.DRAFT)
             return
 
         # 3) Out of budget (or nothing actionable) → ship, and report what is still open.
@@ -1157,154 +1342,7 @@ class WorkflowEngine:
                     f"{len(blockers)} unresolved blocker(s) are listed in the deliverable, not asked",
                 },
             )
-        if await self._enter_confirmation(state, emit):
-            return
-        state.phase = Phase.DIAGRAM
-
-    # ------------------------------------------------------------- confirmation pass (openspec: confirmation-session)
-
-    async def _enter_confirmation(self, state: SessionState, emit: Emitter) -> bool:
-        """Seed the confirmation pass instead of closing review, when enabled and items are open.
-
-        Questions are seeded from the open-question register — the rows the review already wrote
-        down but never got to ask (proposal: dead-letter register). True means the caller must not
-        set the DIAGRAM phase; the pass now owns REVIEW.
-        """
-        cfg = self.config.review
-        if not cfg.confirmation_session or state.confirmation is not None:
-            return False
-        open_rows = [
-            e for e in state.ledger if e.kind == "open_question" and e.status == "open" and (e.body or e.title).strip()
-        ]
-        if not open_rows:
-            return False
-        state.confirmation = ConfirmationState(
-            question_cap=cfg.confirmation_max_questions,
-            cycle_cap=cfg.confirmation_max_draft_cycles,
-            deadline_minutes=cfg.confirmation_deadline_minutes,
-            seeded=len(open_rows),
-            tbd_before=len(_TBD_RE.findall(assemble_spec(state))),
-        )
-        for row in open_rows:
-            self._queue_question(
-                state,
-                subject=section_title(row.target) if row.target in SECTION_BY_ID else "Open items",
-                text=(row.body or row.title),
-                rationale=row.title or "Unresolved item listed in Open Questions & Gaps.",
-                kind="confirm",
-                purpose="review",
-                round=0,
-                budget_class="confirmation",
-            )
-        await emit(
-            EventType.REVIEW,
-            {
-                "status": "confirmation_enter",
-                "seeded": state.confirmation.seeded,
-                "queued": len(state.unasked_questions),
-                "question_cap": cfg.confirmation_max_questions,
-                "cycle_cap": cfg.confirmation_max_draft_cycles,
-                "deadline_minutes": cfg.confirmation_deadline_minutes,
-            },
-        )
-        return True
-
-    def _confirmation_deadline_hit(self, state: SessionState) -> bool:
-        conf = state.confirmation
-        if conf is None or conf.deadline_minutes <= 0:
-            return False
-        from datetime import UTC, datetime
-
-        try:
-            entered = datetime.fromisoformat(conf.entered_at)
-        except ValueError:
-            return False
-        return (datetime.now(UTC) - entered).total_seconds() > conf.deadline_minutes * 60.0
-
-    def _row_for_confirmation_question(self, state: SessionState, question: QuestionState) -> LedgerItem | None:
-        needle = " ".join((question.text or "").split()).casefold()
-        for item in state.ledger:
-            if item.kind != "open_question" or item.status == "answered":
-                continue
-            body = " ".join(((item.body or item.title) or "").split()).casefold()
-            if body == needle:
-                return item
-        return None
-
-    async def _step_confirmation(self, state: SessionState, emit: Emitter) -> None:
-        """One bounded drain + one remediation pass + a stamped close. Never a full review round."""
-        conf = state.confirmation
-        assert conf is not None  # caller checked
-        pending = [q for q in state.unasked_questions if q.budget_class == "confirmation"]
-        current_tbd = len(_TBD_RE.findall(assemble_spec(state)))
-        conf.tbd_delta = conf.tbd_before - current_tbd
-
-        if self._confirmation_deadline_hit(state):
-            await self._close_confirmation(state, emit, "confirmation_deadline")
-            return
-        # Zero-progress stop: a remediation cycle that closed nothing ends the pass, not asks more.
-        if conf.fix_cycles > 0 and conf.tbd_delta <= 0 and (pending or conf.touched_sections):
-            await self._close_confirmation(state, emit, "confirmation_no_progress")
-            return
-        if pending and conf.asked < conf.question_cap:
-            row = self._row_for_confirmation_question(state, pending[0])
-            if row is not None and row.status == "open":
-                row.status = "asked"
-            conf.asked += 1
-            await self._drain_queue(state, emit)
-            return
-        touched = [sid for sid in conf.touched_sections if sid in SECTION_BY_ID]
-        if touched and conf.fix_cycles < conf.cycle_cap:
-            conf.fix_cycles += 1
-            for section_id in touched:
-                state.sections.pop(section_id, None)
-            conf.touched_sections = []
-            await emit(
-                EventType.REVIEW,
-                {
-                    "status": "confirmation_fix",
-                    "cycle": conf.fix_cycles,
-                    "sections": sorted(touched),
-                    "summary": f"confirmation remediation pass {conf.fix_cycles}: regenerating {len(touched)} section(s)",
-                },
-            )
-            state.phase = Phase.DRAFT
-            return
-        if touched:  # cycle cap reached with work still queued
-            await self._close_confirmation(state, emit, "confirmation_cycle_cap")
-            return
-        cause = "confirmation_question_cap" if pending else "confirmation_complete"
-        await self._close_confirmation(state, emit, cause)
-
-    async def _close_confirmation(self, state: SessionState, emit: Emitter, cause: str) -> None:
-        conf = state.confirmation
-        assert conf is not None
-        conf.done = True
-        conf.close_cause = cause
-        conf.closed = sum(1 for e in state.ledger if e.kind == "open_question" and e.status == "answered")
-        # Anti-fabrication: TBD text removed with no answered row behind it is an unexplained
-        # change, reported, never credited as resolved (spec: traced closure).
-        conf.tbd_delta = conf.tbd_before - len(_TBD_RE.findall(assemble_spec(state)))
-        unexplained = max(0, (-conf.tbd_delta) - conf.closed)
-        # The phase transition is load-bearing: with `done` set but the phase still REVIEW, the
-        # review step's generic queue drain kept surfacing leftover confirmation questions past
-        # their caps (caught by the loop test). Review is over — leave.
-        state.phase = Phase.DIAGRAM
-        await emit(
-            EventType.REVIEW,
-            {
-                "status": "confirmation_close",
-                "close_cause": cause,
-                "seeded": conf.seeded,
-                "asked": conf.asked,
-                "answered": conf.answered,
-                "closed": conf.closed,
-                "fix_cycles": conf.fix_cycles,
-                "tbd_before": conf.tbd_before,
-                "tbd_delta": conf.tbd_delta,
-                "unexplained_tbd_removals": unexplained,
-            },
-        )
+        self._goto(state, Phase.DIAGRAM)
 
     def _append_open_question(self, state: SessionState, text: str, subject: str, target: str = "") -> bool:
         """Add one line to the open-questions register, unless it is already in it.
@@ -1322,7 +1360,12 @@ class WorkflowEngine:
             return False
         state.ledger.append(
             LedgerItem(
-                id=state.mint_id("open_question"), kind="open_question", body=text, subject=subject, target=target
+                id=state.mint_id("open_question"),
+                kind="open_question",
+                body=text,
+                subject=subject,
+                target=target,
+                source_channel="engine",
             )
         )
         return True
@@ -1350,10 +1393,16 @@ class WorkflowEngine:
                 EventType.WARNING,
                 {"step": "diagram", "message": "no diagram could be produced — continuing without one"},
             )
-            state.phase = Phase.DELIVER
+            self._goto(state, Phase.DELIVER)
             return
 
         for item in diagrams:
+            # A diagram the validator already accepts needs no model round: the reviewer's only job there is
+            # syntax, which the deterministic repair in generate_diagrams already handled. Measured on the live
+            # run, the two `review_diagram` calls cost 2 of 98 model calls and the diagrams still shipped
+            # revised — semantic review stays available behind `diagram.semantic_review` (CR-20/CR-03).
+            if item.get("valid") and not (item.get("errors") or []) and not self.config.diagram.semantic_review:
+                continue
             for _round in range(cfg.max_revision_rounds + 1):
                 verdict = await diagram_roles.review_diagram(
                     self.services, state, item, list(item.get("errors") or []), emit=emit
@@ -1369,6 +1418,19 @@ class WorkflowEngine:
                     )
                 if verdict.get("approved") or not revised:
                     break
+
+        # Re-render anything the revision loop touched: the SVG Typst and the HTML frame consume is the one
+        # stored in `item["svg"]`, so leaving it at its pre-revision bytes shipped a picture of a diagram the
+        # reviewer had already corrected (CR-03).
+        for position, item in enumerate(diagrams, start=1):
+            if (item.get("code_sha256") or "") != hashlib.sha256(
+                clean_mermaid(item["code"]).encode("utf-8")
+            ).hexdigest():
+                await diagram_roles.render_diagram(self.services, state, item, position=position)
+                await emit(
+                    EventType.DIAGRAM,
+                    {"step": "diagram:render", "title": item["title"], "code": item["code"], "valid": item["valid"]},
+                )
 
         state.diagrams = diagrams
         primary = diagram_roles.primary_diagram(diagrams)
@@ -1395,7 +1457,7 @@ class WorkflowEngine:
         # was produced while the HTML and PDF of the same session embed it.
         await self._publish_spec(state, emit)
 
-        state.phase = Phase.DELIVER
+        self._goto(state, Phase.DELIVER)
 
     async def _step_deliver(self, state: SessionState, emit: Emitter) -> None:
         # Reassemble when the spec is missing (a post-delivery ledger edit clears it) so the bundle always
@@ -1419,7 +1481,7 @@ class WorkflowEngine:
 
         lessons = self._record_lessons(state)
         state.artifacts = artifacts
-        state.phase = Phase.DONE
+        self._goto(state, Phase.DONE)
         state.status = RunStatus.DONE
         state.awaiting = AwaitKind.FINISHED
 
@@ -1514,11 +1576,25 @@ class WorkflowEngine:
         setting cannot make the guard meaningless.
         """
         cfg = self.config
-        review = 2 * cfg.review.max_review_rounds
+        # Every iteration this loop can consume is counted by what makes it happen, and the review term is the
+        # one that used to be wrong. A round is not 2 steps: ask (1) + answer (1) + draft (1) + critique (1),
+        # and in simulated mode the answer is itself an engine iteration with its own step — a 3-round review
+        # therefore spends ~16 iterations, where `2 * rounds` booked 6 and the guard truncated the run before
+        # the last round could close. That truncation is reported as "running with nothing scheduled", which
+        # the UI cannot resume: the budget guard itself was the stall it was supposed to prevent.
+        review = cfg.review.max_review_rounds * 5
+        # A remediation cycle for the answered batch (draft + critique), once per queue drain rather than
+        # per answer — see `_step_review`'s dirty branch.
+        remediation = cfg.review.max_review_rounds * 2
         clarify = cfg.interview.max_gap_rounds * (1 + cfg.interview.max_gap_questions_per_round)
         diagram = cfg.diagram.max_diagrams * (1 + cfg.diagram.max_revision_rounds)
-        interview = cfg.interview.max_total_questions + len(state.subjects) + 2
-        return min(MAX_STEPS_PER_ADVANCE + review + clarify + diagram + interview, 500)
+        # One iteration per question asked (and one more per answer in simulated mode), plus one per subject.
+        interview = (
+            2 * min(cfg.interview.max_total_questions, len(state.questions) + cfg.interview.max_total_questions)
+            + len(state.subjects)
+            + 4
+        )
+        return min(MAX_STEPS_PER_ADVANCE + review + remediation + clarify + diagram + interview, 500)
 
     def _already_asked(self, state: SessionState, text: str) -> QuestionState | None:
         """The existing question that asks the same thing, or None.
@@ -1581,7 +1657,6 @@ class WorkflowEngine:
                 "options": question.options,
                 "purpose": purpose,
                 "round": round,
-                "budget_class": question.budget_class,
                 "progress": self._coverage(state),
             },
         )
@@ -1613,7 +1688,6 @@ class WorkflowEngine:
                 "options": question.options,
                 "purpose": question.purpose,
                 "round": question.round,
-                "budget_class": question.budget_class,
                 "progress": self._coverage(state),
             },
         )
@@ -1630,26 +1704,21 @@ class WorkflowEngine:
         options: list[str] | None = None,
         purpose: QuestionPurpose = "agenda",
         round: int = 0,
-        budget_class: Literal["interview", "confirmation"] = "interview",
     ) -> QuestionState | None:
-        """Record a question, unless its own budget or dedup guard refuses it.
+        """Record a question, unless the session's question ceiling or the dedup guard refuses it.
 
-        Interview-class questions are capped by the session ceiling: callers that queue follow-ups
-        (review blockers, gap findings) must not inflate `state.questions` past
-        `max_total_questions`. Confirmation-class questions (openspec: confirmation-session) are
-        exempt from that ceiling — they answer to `confirmation_max_questions`, enforced at drain —
-        and dedup on exact normalized text only: sibling per-section register rows share IDF-heavy
-        vocabulary and the fuzzy guard would silently drop real questions (design.md, decision 6).
+        There is one ceiling (`interview.max_total_questions`) and one guard: a re-phrased question is the
+        same question. The second class this used to have (`budget_class="confirmation"`) exempted rows
+        from both, which is how a live run ended up with 236 open-question rows and 45 exact duplicates
+        inside one review phase: sibling register rows share the domain vocabulary, so the fuzzy guard
+        "silently dropping real questions" was mostly the guard working, and the exact-only path let
+        verbatim duplicates through instead.
         """
         clean_text = " ".join((text or "").split())[:600]
-        if budget_class == "interview":
-            if len(state.questions) >= self.config.interview.max_total_questions:
-                return None
-            if self._already_asked(state, text) is not None:
-                return None  # a rephrased question is the same question
-        else:
-            if any(q.text == clean_text for q in state.questions):
-                return None  # exact identity against anything already asked, interview class included
+        if len(state.questions) >= self.config.interview.max_total_questions:
+            return None
+        if self._already_asked(state, text) is not None:
+            return None  # a rephrased question is the same question
         question = QuestionState(
             id=self._next_question_id(state),
             subject=subject,
@@ -1659,7 +1728,6 @@ class WorkflowEngine:
             options=[o for o in (options or []) if o][:6],
             purpose=purpose,
             round=round,
-            budget_class=budget_class,
         )
         state.questions.append(question)
         self.services.store.add_qa(
@@ -1753,24 +1821,90 @@ class WorkflowEngine:
                 },
             )
 
-    def _usage_snapshot(self) -> tuple[int, int]:
-        return int(self.services.gateway.usage.get("calls", 0)), int(self.services.gateway.total_model_ms)
+    def _usage_snapshot(self) -> dict[str, float]:
+        """The gateway's counters, as a plain dict so a step can be metered as a *delta* over them.
 
-    def _record_metrics(self, state: SessionState, calls_before: int, model_ms_before: int, wall_ms: int) -> None:
-        calls, model_ms = self._usage_snapshot()
-        delta_calls = max(0, calls - calls_before)
-        delta_model_ms = max(0, model_ms - model_ms_before)
+        Tuple-shaped snapshots had to be extended by hand every time a counter was added, which is why
+        prompt/completion characters and the retry count existed on the gateway but never reached a session:
+        a per-session record of what a run cost has to name every counter, not two of them.
+        """
+        usage = self.services.gateway.usage
+        return {
+            "calls": float(usage.get("calls", 0)),
+            "model_ms": float(self.services.gateway.total_model_ms),
+            "failures": float(usage.get("failures", 0)),
+            "prompt_chars": float(usage.get("prompt_chars", 0)),
+            "completion_chars": float(usage.get("completion_chars", 0)),
+            "reasoning_chars": float(usage.get("reasoning_chars", 0)),
+            "tokens_in": float(usage.get("tokens_in", 0)),
+            "tokens_out": float(usage.get("tokens_out", 0)),
+        }
 
-        state.metrics["calls"] = float(state.metrics.get("calls", 0)) + delta_calls
-        state.metrics["model_seconds"] = float(state.metrics.get("model_seconds", 0)) + delta_model_ms / 1000.0
+    #: Session counters that mirror the gateway ones. `metrics` is persisted with the session, so a
+    #: resumed run keeps its own accounting instead of inheriting the process-wide totals of whoever
+    #: else shares the gateway (CR-22: two sessions in one server both reported the sum of both).
+    _METRIC_KEYS = (
+        "calls",
+        "model_seconds",
+        "failures",
+        "prompt_chars",
+        "completion_chars",
+        "reasoning_chars",
+        "tokens_in",
+        "tokens_out",
+    )
+
+    def _record_metrics(
+        self,
+        state: SessionState,
+        before: dict[str, float],
+        wall_ms: int,
+        *,
+        step_phase: str,
+    ) -> None:
+        """Book one step's cost against the phase that ran it.
+
+        `step_phase` is captured before the handler: a step whose job is to change the phase otherwise
+        files its own model calls under the phase it is leaving (the draft step's 14 calls were booked
+        as "review", and the per-phase table then argued the review phase never called a model at all).
+        """
+        now = self._usage_snapshot()
+        deltas = {
+            "calls": max(0.0, now["calls"] - before["calls"]),
+            "model_seconds": max(0.0, now["model_ms"] - before["model_ms"]) / 1000.0,
+            "failures": max(0.0, now["failures"] - before["failures"]),
+            "prompt_chars": max(0.0, now["prompt_chars"] - before["prompt_chars"]),
+            "completion_chars": max(0.0, now["completion_chars"] - before["completion_chars"]),
+            "reasoning_chars": max(0.0, now["reasoning_chars"] - before["reasoning_chars"]),
+            "tokens_in": max(0.0, now["tokens_in"] - before["tokens_in"]),
+            "tokens_out": max(0.0, now["tokens_out"] - before["tokens_out"]),
+        }
+        for key in self._METRIC_KEYS:
+            if key == "model_seconds":
+                continue
+            state.metrics[key] = float(state.metrics.get(key, 0)) + deltas[key]
+        state.metrics["model_seconds"] = float(state.metrics.get("model_seconds", 0)) + deltas["model_seconds"]
         state.metrics["wall_seconds"] = float(state.metrics.get("wall_seconds", 0)) + wall_ms / 1000.0
 
         # Per-phase attribution: "the run took 25 minutes" is not actionable, "interview took 19 of
-        # them, 40 model calls, and 3 of those calls retried" is.
-        phase = state.phase.value
+        # them, 40 model calls, 61k prompt characters, and 3 of those calls retried" is.
         by_phase = state.metrics.setdefault("by_phase", {})
-        entry = by_phase.setdefault(phase, {"calls": 0.0, "model_seconds": 0.0, "wall_seconds": 0.0, "steps": 0})
-        entry["calls"] += delta_calls
-        entry["model_seconds"] += delta_model_ms / 1000.0
+        entry = by_phase.setdefault(
+            step_phase,
+            {
+                "calls": 0.0,
+                "model_seconds": 0.0,
+                "wall_seconds": 0.0,
+                "steps": 0,
+                "prompt_chars": 0.0,
+                "completion_chars": 0.0,
+                "failures": 0.0,
+            },
+        )
+        entry["calls"] += deltas["calls"]
+        entry["model_seconds"] += deltas["model_seconds"]
         entry["wall_seconds"] += wall_ms / 1000.0
         entry["steps"] += 1
+        entry["prompt_chars"] += deltas["prompt_chars"]
+        entry["completion_chars"] += deltas["completion_chars"]
+        entry["failures"] += deltas["failures"]

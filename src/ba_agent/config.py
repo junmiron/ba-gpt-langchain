@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 log = logging.getLogger(__name__)
 
@@ -222,41 +222,14 @@ class InterviewConfig(BaseModel):
 
 
 class ReviewConfig(BaseModel):
-    #: 3, not 2: the critic sees whole sections under an 18,000-character budget, which on a measured
-    #: 32,109-character / 17-section spec is 10 sections a round and 15/17 across two rounds. A third round
-    #: closes the last two (measured 17/17) for two more model calls.
-    max_review_rounds: int = 2
+    #: 3, not 2: the critic sees whole sections under one budget, which on a measured 32,109-character / 17
+    #: section spec is 10 sections a round and 15/17 across two rounds. A third round closes the last two
+    #: (measured 17/17) for two more model calls. This is also the cap of the single post-draft loop — the
+    #: separate confirmation pass that used to run after it is retired (design D3, option A), so the rounds
+    #: that remain have to be enough to drain what the linter found.
+    max_review_rounds: int = 3
     min_functional_requirements: int = 5
     require_acceptance_criteria: bool = True
-    #: **Deprecated alias of `confirmation_session`.** The dead experiment flag (default off, no measured
-    #: effect) is retired; a config still setting true loads with a warning and enables the confirmation
-    #: pass (openspec: confirmation-session, CUJ 3). Its TBD-substring filter is deleted, not ported.
-    tbd_only_final_round: bool = False
-    #: The single behavior switch for the post-review confirmation pass (openspec: confirmation-session):
-    #: unresolved open-question rows are asked of the customer one at a time under their own budgets.
-    #: Ships TRUE on the pre-registered rules (arms_findings.md, 2026-11-27): rule (a) (persona-parity
-    #: collapse) not triggered — commitment persona RAISES TBD (212 vs 128); rule (b) fired — the resumed-
-    #: session fill probe closed 4/5 targeted gaps (0.80, PASS). Live arms are TBD-neutral (C' 134/143 vs
-    #: A 128/137; D 199/229 vs B 212/234) but halve rendered open items (59→39, 66→39) and retire rows
-    #: with traced closure; false still reproduces the previous review behavior exactly.
-    confirmation_session: bool = True
-    #: Budget parameters under the one switch — never separate enable flags. Measured on the 2026-11-27
-    #: arms (one pinned lane): baseline ~4.4 min/ask, commitment persona ~5.7 min/ask; 8 asks fit either
-    #: inside a 60-min deadline with remediation headroom (the 40-min arm budget DEADLINE-CLOSED the
-    #: parity arm after 7/26 asks — arms_findings.md, arm D).
-    confirmation_max_questions: int = 8
-    confirmation_max_draft_cycles: int = 2
-    confirmation_deadline_minutes: float = 60.0
-
-    @model_validator(mode="after")
-    def _map_tbd_only_alias(self) -> ReviewConfig:
-        if self.tbd_only_final_round and not self.confirmation_session:
-            log.warning(
-                "review.tbd_only_final_round is deprecated and was mapped to review.confirmation_session=true; "
-                "the TBD-substring final round no longer exists"
-            )
-            self.confirmation_session = True
-        return self
 
 
 class CoverageConfig(BaseModel):
@@ -293,6 +266,10 @@ class DiagramConfig(BaseModel):
     #: Also emit a raster PNG next to each SVG. Costs a second headless-browser render per diagram, so it
     #: is off unless a stakeholder actually wants the bitmap.
     emit_png: bool = False
+    #: Ask the model to re-read a diagram the syntax validator already accepts. Off by default: the reviewer's
+    #: only fixable finding on a valid diagram is style, and the two calls cost ~2 of 98 model calls on the
+    #: measured live run. Turn it on when you want a semantic check that the picture matches section 7.
+    semantic_review: bool = False
 
 
 class KnowledgeConfig(BaseModel):
@@ -319,7 +296,6 @@ class KnowledgeConfig(BaseModel):
     nfr_checklist: str = "corpus/nfr_categories.yaml"
     # WP2/WP4 (phase 3): retrieval for the side that supplies facts and finds holes.
     # Sized per prompt because the answers they feed measured 139-299 characters (docs/baseline/08 §3).
-    knowledge_block_chars_witness: int = 1200
     knowledge_block_chars_gaps: int = 1600
     knowledge_block_chars_critic: int = 1200
     #: WP1 precondition: `advance()` refuses to plan an interview while the pinned corpus is not in the

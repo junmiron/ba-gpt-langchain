@@ -13,17 +13,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ba_agent.models import StructuredResult
+from ba_agent.models import TextResult
 from ba_agent.roles.analysis import merge_triage
 from ba_agent.schemas import (
+    AssumptionDraft,
     ConstraintDraft,
+    DecisionDraft,
     LedgerItem,
     QuestionState,
     RequirementCategory,
     RequirementDraft,
     RiskDraft,
     SessionState,
-    StakeholderAnswer,
     TriageResult,
 )
 from ba_agent.spec import claim_provenance, render_traceability
@@ -35,18 +36,16 @@ class WitnessGateway(FakeGateway):
 
     `FakeGateway` refuses unscripted roles on purpose (a role nobody scripted is a role a test should not be
     quietly skipping); the witness is the one role the provenance path needs an answer from.
+
+    The witness lane answers in prose (CR-20), so the script sits on `stream_text`: a script on the structured
+    path would never be reached and the test would be asserting on an answer nobody gave.
     """
 
-    async def structured(self, schema, **kw):  # type: ignore[no-untyped-def]
-        if kw.get("role") == "human":
+    async def stream_text(self, *, role: str = "", **kw):  # type: ignore[no-untyped-def]
+        if role == "human":
             self.prompts.append(("human", kw.get("step", ""), kw.get("system_prompt", ""), kw.get("user_prompt", "")))
-            return StructuredResult(
-                parsed=StakeholderAnswer(answer="Yes — nightly off-site backup, that is how we do it."),
-                raw_text="",
-                method="scripted",
-                attempts=1,
-            )
-        return await super().structured(schema, **kw)
+            return TextResult(text="Yes — nightly off-site backup, that is how we do it.", model="scripted-witness")
+        return await super().stream_text(role=role, **kw)
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -151,6 +150,44 @@ def test_small_models_answer_origin_in_prose_and_the_bucket_survives():
     assert ConstraintDraft.model_validate({"constraint": "c", "origin": "regulatory requirement"}).origin == "standard"
 
 
+def test_an_inferred_assumption_is_not_counted_as_the_stakeholder_s_words():
+    """The other half of CR-33: only requirement/risk/constraint drafts carried `origin`, so every
+    `assumption`/`decision` row fell to the `said` default and the census reported the agent's inferences as the
+    sponsor's commitments (113/113 in the corpus-on arm, docs/baseline/09 §5)."""
+
+    state = _state("s-assumption-origin")
+    merge_triage(
+        state,
+        TriageResult(
+            assumptions=[AssumptionDraft(assumption="Nightly backups run on the existing host", origin="standard")],
+            decisions=[DecisionDraft(decision="A correction needs written approval before it posts")],
+        ),
+        subject_name="Payments",
+        q_index=1,
+        source_channel="transcript",
+    )
+    rows = [(item.kind, item.provenance) for item in state.ledger if item.kind in ("assumption", "decision")]
+    assert rows == [("assumption", "standard"), ("decision", "said")], rows
+    # The two stamps are independent and both must survive: `provenance` says whose words these are, `source_channel`
+    # says which lane carried them. `merge_triage`'s own default is `human`, so the channel only appears when the
+    # caller states it - which is what the interview and rehearsal lanes now do.
+    assert all(item.source_channel == "transcript" for item in state.ledger), (
+        f"a claim row lost its channel: {[(item.id, item.source_channel) for item in state.ledger]}"
+    )
+
+
+def test_assumption_and_decision_drafts_still_load_the_string_shape():
+    """Small models answer `"assumptions": ["Payment execution"]`; the row is worth keeping even when the
+    accountability label is missing, so the validator wraps the string instead of rejecting it."""
+
+    loaded = TriageResult.model_validate({"assumptions": ["Payment execution"], "decisions": ["Keep SQLite"]})
+    assert [item.assumption for item in loaded.assumptions] == ["Payment execution"]
+    assert [item.decision for item in loaded.decisions] == ["Keep SQLite"]
+    assert loaded.assumptions[0].origin == "said", "a wrapped string sits on the conservative default, not invented"
+    assert AssumptionDraft.model_validate({"assumption": "rpo of 4 hours"}).origin == "said"
+    assert DecisionDraft.model_validate({"decision": "d", "origin": "industry standard"}).origin == "standard"
+
+
 def test_a_standard_requirement_is_labelled_in_the_table_the_sponsor_signs():
     """The reason the field exists: an unlabelled standard reads to a sponsor as their own commitment."""
     state = _state()
@@ -246,33 +283,28 @@ def test_the_triage_prompt_says_which_answers_had_conventions_in_front_of_them()
     )
 
 
-async def test_the_witness_records_the_conventions_it_was_shown(services) -> None:
-    """The marker is recorded by the engine and reaches the extractor in the same breath (design decision 3).
+async def test_a_simulated_answer_is_stamped_with_the_channel_that_produced_it(services) -> None:
+    """Design D4 (option B): the stakeholder lane answers as a persona, with no corpus block in front of it.
 
-    `_simulate_stakeholder_answer` is where the retrieved block is built for the witness, so it is the only place the
-    fact that a block existed can be captured truthfully. A later string-similarity pass over the answer against the
-    corpus would label whatever it liked and could never be falsified. This drives the real chain — witness block,
-    question, triage prompt — and reads the prompt the gateway was actually handed.
+    The `witness_knowledge_chars` marker stays in the extraction prompt (a transcript or a future RAG-backed
+    witness can still hand conventions to an answer), but the simulated stakeholder is no longer that witness:
+    the persona is what makes thin answers concrete (docs/baseline/08 §3), and removing the block is what makes
+    "corpus wording cannot enter the ledger as a stakeholder fact" true by construction rather than by label.
+    What identifies a rehearsal answer is now `LedgerItem.source_channel`, stamped in code.
     """
     from ba_agent.events import null_emitter
-    from ba_agent.models import StructuredResult
     from ba_agent.workflow import WorkflowEngine
 
     class WitnessGateway(FakeGateway):
         """Plays the simulated stakeholder so a witness answer reaches triage instead of stalling the lane."""
 
-        async def structured(self, schema, **kw):  # type: ignore[no-untyped-def]
-            if kw.get("role") == "human":
+        async def stream_text(self, *, role: str = "", **kw):  # type: ignore[no-untyped-def]
+            if role == "human":
                 self.prompts.append(
                     ("human", kw.get("step", ""), kw.get("system_prompt", ""), kw.get("user_prompt", ""))
                 )
-                return StructuredResult(
-                    parsed=StakeholderAnswer(answer="Yes — nightly off-site backup, that is how we do it."),
-                    raw_text="",
-                    method="scripted",
-                    attempts=1,
-                )
-            return await super().structured(schema, **kw)
+                return TextResult(text="Yes — nightly off-site backup, that is how we do it.", model="scripted-witness")
+            return await super().stream_text(role=role, **kw)
 
     services.gateway = WitnessGateway()
     state = SessionState(session_id="s-witness-origin", title="Ledger pilot", brief="Rent portal.")
@@ -283,31 +315,38 @@ async def test_the_witness_records_the_conventions_it_was_shown(services) -> Non
     state.questions.append(q)
     assert state.current_question is q, "the harness is not driving the question it thinks it is"
     await engine._simulate_stakeholder_answer(state, emit=null_emitter)
-    assert q.knowledge_chars > 0, "the witness was given a corpus and the question still records nothing"
+    assert q.knowledge_chars == 0, "the stakeholder persona must not be handed retrieved conventions"
 
-    triage_prompt = next(user for role, _step, _system, user in services.gateway.prompts if role == "triage")
-    assert f"was shown {q.knowledge_chars} characters" in triage_prompt, (
-        "the extractor never learns a convention was in front of the answer, so the row stays `said`"
+    human_prompts = [(system, user) for role, _step, system, user in services.gateway.prompts if role == "human"]
+    assert human_prompts, "the persona call was never made, so nothing here was actually answered"
+    card = "\n".join(human_prompts[0])
+    assert "reference library" not in card.lower(), "the persona prompt claims a corpus it is not given"
+    assert "written approval of a posted charge" in card, "the persona was not put the question on screen"
+
+    rows = [item for item in state.ledger if item.kind in ("fact", "requirement")]
+    assert rows, "the witness answer produced no ledger row at all"
+    channels = [(item.id, item.source_channel) for item in rows]
+    assert all(item.source_channel == "simulated" for item in rows), (
+        f"a rehearsal answer reached the ledger looking like the sponsor's own words: {channels}"
     )
 
 
-async def test_a_question_answered_without_a_corpus_gets_no_marker(services) -> None:
-    """The negative half, on a session that never indexed anything.
+async def test_a_session_with_an_index_still_gives_the_persona_no_block(services) -> None:
+    """The negative half, and now the stronger one: with a corpus actually indexed, the lane still gets nothing.
 
-    Kept separate from the positive test on purpose: the `services` fixture is a fresh database per test, and
-    retrieving for the first question in this same session would have left a real index behind for the second — which
-    is exactly how a check like this quietly stops checking anything.
+    The old version of this check compared two retrieval states; with the block removed from the lane entirely,
+    the only honest form is "even when retrieval would have answered, the persona is not asked".
     """
     from ba_agent.events import null_emitter
     from ba_agent.workflow import WorkflowEngine
 
     services.gateway = WitnessGateway()
-    services.config.knowledge.corpus_manifest = "corpus/not-installed.json"
-    state = SessionState(session_id="s-no-corpus-origin", title="Ledger pilot", brief="Rent portal.")
+    state = SessionState(session_id="s-indexed-origin", title="Ledger pilot", brief="Rent portal.")
     engine = WorkflowEngine(services)
-    q = QuestionState(id=1, subject="Billing", text="What has to hold here with no corpus at all?", emitted=True)
+    q = QuestionState(id=1, subject="Billing", text="What has to hold here with a corpus indexed?", emitted=True)
     state.questions.append(q)
     await engine._simulate_stakeholder_answer(state, emit=null_emitter)
-    assert q.knowledge_chars == 0, (
-        f"the marker claims {q.knowledge_chars} characters of conventions for a session with no index"
+    assert q.knowledge_chars == 0, "the persona path still writes a corpus marker it no longer earns"
+    assert state.metrics.get("knowledge_witness_queries", 0) == 0, (
+        "the stakeholder lane retrieved for the witness, which design D4 puts out of the lane"
     )

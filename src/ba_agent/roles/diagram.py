@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 
 from ..context import requirements_rendered, spec_excerpt
@@ -30,13 +31,60 @@ def _save_png(services: Services, state: SessionState, position: int, png: bytes
     return str(target)
 
 
+async def render_diagram(
+    services: Services,
+    state: SessionState,
+    item: dict,
+    *,
+    position: int,
+) -> dict:
+    """Render one diagram's final code to SVG (and optionally PNG), stamping the source hash.
+
+    Kept separate from :func:`generate_diagrams` because a diagram the reviewer revises must be re-rendered
+    afterwards: the live run shipped `process_diagram_1.svg` and `process_diagram_2.svg` with pre-revision
+    labels while the `.mmd` files carried the corrected code (CR-03). `code_sha256` rides along so QA can prove
+    the SVG on the page came from the code in the bundle instead of trusting the render order.
+    """
+    cfg = services.config.diagram
+    code = clean_mermaid(item.get("code") or "")
+    item["code"] = code
+    svg, render_error = await render_svg(code, cfg.validator_url)
+    png_path = ""
+    if not svg and cfg.local_renderer:
+        # Render into a scratch folder, not the deliverable directory: mmdc leaves `diagram.mmd`,
+        # `diagram.svg` and `diagram.png` behind, and those are intermediates, not deliverables.
+        svg, png, local_error = render_svg_local(
+            code,
+            services.config.out_dir(state.session_id) / "_render",
+            timeout=cfg.render_timeout_seconds,
+            want_png=cfg.emit_png,
+            # One root id per diagram: Mermaid keys its `<style>` block on it, so two diagrams in one HTML
+            # page overrode each other's colours and markers (CR-04).
+            svg_id=f"ba-diagram-{position}",
+        )
+        if svg:
+            render_error = None
+        elif local_error:
+            render_error = local_error
+        if png:
+            # A PNG is a deliverable, so it goes straight into the output folder and only its path is kept in
+            # the session state: raw image bytes in `state_json` are not JSON-serialisable and would break every
+            # later save.
+            png_path = _save_png(services, state, position, png)
+    item["svg"] = svg or ""
+    item["png_path"] = png_path
+    item["render_error"] = render_error or ""
+    item["code_sha256"] = hashlib.sha256(code.encode("utf-8")).hexdigest()
+    return item
+
+
 async def generate_diagrams(services: Services, state: SessionState, *, emit: Emitter = null_emitter) -> list[dict]:
     cfg = services.config.diagram
     system, user = render(
         "diagram",
         project_name=(state.plan.project_name if state.plan else state.title),
         spec_excerpt=spec_excerpt(state, max_chars=5200),
-        requirements=requirements_rendered(state)[:40],
+        requirements=requirements_rendered(state),
         max_diagrams=cfg.max_diagrams,
     )
     result = await services.gateway.structured(
@@ -90,40 +138,19 @@ async def generate_diagrams(services: Services, state: SessionState, *, emit: Em
                     if candidate_report.ok or len(candidate_report.errors) < len(retry.errors):
                         code, report = candidate_report.code, candidate_report
 
-        svg, render_error = await render_svg(code, cfg.validator_url)
-        png_path: str = ""
-        if not svg and cfg.local_renderer:
-            # Render into a scratch folder, not the deliverable directory: mmdc leaves `diagram.mmd`,
-            # `diagram.svg` and `diagram.png` behind, and those are intermediates, not deliverables.
-            svg, png, local_error = render_svg_local(
-                code,
-                services.config.out_dir(state.session_id) / "_render",
-                timeout=cfg.render_timeout_seconds,
-                want_png=cfg.emit_png,
-            )
-            if svg:
-                render_error = None
-            elif local_error:
-                render_error = local_error
-            if png:
-                # A PNG is a deliverable, so it goes straight into the output folder and only its path is
-                # kept in the session state: raw image bytes in `state_json` are not JSON-serialisable and
-                # would break every later save.
-                png_path = _save_png(services, state, len(diagrams) + 1, png)
-        diagrams.append(
-            {
-                "title": (draft.title or "Process diagram").strip(),
-                "diagram_type": draft.diagram_type or "flowchart",
-                "code": code,
-                "notes": draft.notes or "",
-                "valid": report.ok,
-                "errors": report.errors,
-                "warnings": report.warnings,
-                "svg": svg or "",
-                "png_path": png_path,
-                "render_error": render_error or "",
-            }
-        )
+        item = {
+            "title": (draft.title or "Process diagram").strip(),
+            "diagram_type": draft.diagram_type or "flowchart",
+            "code": code,
+            "notes": draft.notes or "",
+            "valid": report.ok,
+            "errors": report.errors,
+            "warnings": report.warnings,
+        }
+        # Rendering is a separate step so the revision loop in `_step_diagram` can re-render the corrected code
+        # before the bundle ships (CR-03: SVGs of a superseded diagram reached both PDF and HTML).
+        diagrams.append(await render_diagram(services, state, item, position=len(diagrams) + 1))
+
         await emit(
             EventType.DIAGRAM,
             {

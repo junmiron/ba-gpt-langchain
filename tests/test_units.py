@@ -487,11 +487,12 @@ def test_assembled_document_carries_the_parity_sections():
     assert "7. Risks & Dependencies" not in document, "risks live in §6.4 now, not a section of their own"
     assert "### 2.1 In Scope" in document, document
     assert "### 2.2 Out of Scope" in document, document
-    assert "### 2.3 Platforms and Systems" in document, document
-    assert "### 2.4 Key Business Objectives" in document, document
+    assert "### 2.4 Platforms and Systems" in document, document
+    assert "### 2.5 Key Business Objectives" in document, document
     assert "### 7.1 Process Flow Narrative" in document, document
     assert "### 7.2 Process Diagram" in document, document
     assert "### 7.3 Swimlane Summary" in document, document
+    assert "### 7.4 Canonical Status Model" in document, document
     for heading in (
         "### 10.1 Core KPIs",
         "### 10.2 Reporting Cadence",
@@ -516,7 +517,7 @@ def test_scope_gets_a_deterministic_platforms_and_systems_subsection():
         )
     )
     document = assemble_spec(state)
-    assert "### 2.3 Platforms and Systems" in document, document
+    assert "### 2.4 Platforms and Systems" in document, document
     assert "Stripe card payment processing" in document, document
 
     # A model that already wrote the subsection must not be doubled.
@@ -525,7 +526,7 @@ def test_scope_gets_a_deterministic_platforms_and_systems_subsection():
     )
     written_state.ledger = list(state.ledger)
     written_doc = assemble_spec(written_state)
-    assert written_doc.count("### 2.3 Platforms and Systems") == 1, written_doc
+    assert written_doc.count("### 2.4 Platforms and Systems") == 1, written_doc
     assert "iOS and Android apps." in written_doc
 
 
@@ -778,6 +779,8 @@ def test_use_cases_get_acceptance_criteria_from_the_ledger():
     state = _state_with_sections(
         use_cases=(
             "### UC-01 · Submit claim\n**Main flow:**\n1. Broker uploads files covering FR-001\n\n"
+            # No acceptance line and no requirement id: the ledger cannot fill this one.
+            "### UC-03 · Cancel claim\n**Main flow:**\n1. Sponsor cancels the claim\n\n"
             "### UC-02 · Approve claim\n**Main flow:**\n1. Manager approves\n"
             "**Acceptance criteria:** Given a pending claim, when approved, then it is closed\n"
         )
@@ -795,10 +798,22 @@ def test_use_cases_get_acceptance_criteria_from_the_ledger():
 
     document = assemble_spec(state)
     assert "**Acceptance criteria:** FR-001: Under 10 seconds" in document, document
-    assert document.count("**Acceptance criteria:**") == 2, document
+    assert document.count("**Acceptance criteria:**") == 3, document
+
+    # The unfilled case used to print `**Acceptance criteria:** TBD — state the Given/When/Then conditions…`:
+    # a label with a placeholder behind it, which the reference document forbids and a reviewer cannot act on.
+    section_8 = document.split("### UC-03 · Cancel claim")[1].split("### UC-02")[0]
+    assert "TBD" not in section_8, section_8
+    assert "_Not captured — no ledger row this use case references states acceptance criteria" in section_8, section_8
 
     codes = {finding.code for finding in lint_spec(state, min_functional_requirements=1)}
     assert "uc_acceptance" in codes, codes
+    # UC-03 is filled with the absence statement, so the label exists and the old rule is silent about it.
+    # This is the rule that keeps that fill honest: a named use case still owes its provable outcome.
+    uc_hits = [f for f in lint_spec(state, min_functional_requirements=1) if f.code == "uc_acceptance_uncaptured"]
+    assert len(uc_hits) == 1, uc_hits
+    assert "UC-03" in uc_hits[0].message, uc_hits[0]
+    assert uc_hits[0].kind == "user", uc_hits[0]
 
 
 def test_no_heading_is_glued_to_the_line_above_it():
@@ -872,7 +887,7 @@ def test_section_5_gets_a_persona_per_role_and_the_reference_summary_table():
     numbered = number_subsections(body, 5)
     assert "### 5.1 Broker Persona" in numbered, numbered
     assert "### 5.2 Case handler Persona" in numbered, numbered
-    assert "### 5.3 Role Summary Table" in numbered, numbered
+    assert "### 5.4 Role Summary Table" in numbered, numbered
     assert "| Role | Primary Responsibility | Access Scope | Key Actions |" in numbered, numbered
     assert "**Persona:** submits claims without rekeying" in body, body
     assert "- The system shall let a broker submit a claim with attachments." in body, body
@@ -885,6 +900,48 @@ def test_section_5_gets_a_persona_per_role_and_the_reference_summary_table():
 
     codes = {finding.code for finding in lint_spec(state, min_functional_requirements=1)}
     assert "role_personas" in codes, codes
+
+
+def test_a_wall_of_permission_bullets_becomes_an_action_by_role_matrix():
+    """22 boundaries for one role read as a wall; the matrix is the same facts as a grid a sponsor can sign."""
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(roles_personas="Framing paragraph about who uses the portal.\n" + "r" * 220)
+    state.summary = SummaryDoc(
+        project_name="Claims Portal",
+        stakeholders=["Manager — runs the intake desk", "Broker — submits claims"],
+    )
+    state.ledger.extend(
+        [
+            LedgerItem(
+                id=f"DEC-{index:03d}",
+                kind="decision",
+                title=f"Manager boundary {index}",
+                body=f"A manager may perform intake task number {index} on a claim.",
+            )
+            for index in range(1, 23)
+        ]
+    )
+
+    body = ensure_role_personas(state.sections["roles_personas"], state)
+    manager_block = body.split("### Manager Persona")[1].split("### Broker Persona")[0]
+    # The persona keeps a preview, not the whole wall, and says where the rest went.
+    assert manager_block.count("\n- ") == 4, manager_block  # three bullets plus the pointer to the matrix
+    assert "19 more permission(s) the ledger records for this role" in manager_block, manager_block
+
+    matrix = body.split("### Permission Matrix")[1].split("### Role Summary Table")[0]
+    assert matrix.count("\n| ") >= 22 + 2, matrix  # header, separator, one row per action
+    assert "| Action | Manager | Broker |" in matrix, matrix
+    action_rows = [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in matrix.splitlines()
+        if line.lower().startswith("| a manager")
+    ]
+    assert len(action_rows) == 22, matrix
+    assert {row[1] for row in action_rows} == {"may"}, action_rows  # the manager may do every one it owns
+    assert {row[2] for row in action_rows} == {"—"}, action_rows  # the broker's pairing is unevidenced
+    # A dash is missing evidence, never a denial the agent invented on the sponsor's behalf.
+    assert "missing evidence, not a prohibition" in matrix, matrix
 
 
 def test_a_drafted_persona_survives_under_the_canonical_heading():
@@ -956,7 +1013,13 @@ def test_one_role_spelled_two_ways_in_the_summary_gets_one_persona():
     body = ensure_role_personas(state.sections["roles_personas"], state)
     numbered = number_subsections(body, 5)
     headings = [line for line in numbered.splitlines() if line.startswith("### ")]
-    assert headings == ["### 5.1 Managers Persona", "### 5.2 Brokers Persona", "### 5.3 Role Summary Table"], numbered
+    assert headings == [
+        "### 5.1 Managers Persona",
+        "### 5.2 Brokers Persona",
+        # The action-by-role grid the reference document expects; the bullets under a persona preview it.
+        "### 5.3 Permission Matrix",
+        "### 5.4 Role Summary Table",
+    ], numbered
     # Evidence recorded under the other spelling still reaches the persona that survived.
     assert "- The system shall let a manager approve a claim exception." in body, body
     assert "Managers may refund up to 500 without finance sign-off" in body, body
@@ -985,7 +1048,11 @@ def test_a_drafted_heading_that_differs_only_by_plural_is_adopted_not_duplicated
 
     body = ensure_role_personas(state.sections["roles_personas"], state)
     headings = [line for line in number_subsections(body, 5).splitlines() if line.startswith("### ")]
-    assert headings == ["### 5.1 Managers Persona", "### 5.2 Role Summary Table"], headings
+    assert headings == [
+        "### 5.1 Managers Persona",
+        "### 5.2 Permission Matrix",
+        "### 5.3 Role Summary Table",
+    ], headings
     # The drafted content is adopted under the summary's spelling, not dropped.
     assert "Internal manager monitoring claims via dashboards." in body, body
     assert "- May view only." in body, body
@@ -1054,6 +1121,53 @@ def test_a_state_diagram_fills_the_status_column_from_its_transitions():
     out = render_process_flow(state)
     # In a state diagram the target node *is* the status, and the label on the arrow is the action.
     assert "| Booked | TBD | staff checks items in | CheckedIn |" in out, out
+
+
+def test_a_flow_diagram_declares_the_canonical_status_set_and_excludes_its_gates():
+    """Design line 109's Canonical Status Model: the lifecycle is a set of named states, and a condition
+    recorded on a step stays a flag. Read off the diagram, so the table cannot disagree with the figure."""
+
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": (
+                "flowchart TD\n"
+                '    A["Broker submits claim"] --> B{"Claim valid?"}\n'
+                '    B -- "yes" --> C["Claim registered"]\n'
+                '    B -- "no" --> D["Rejection notice"]\n'
+            ),
+        }
+    ]
+    out = render_process_flow(state)
+    assert "### Canonical Status Model" in out, out
+    assert "| Status | Entered from | Exits to |" in out, out
+    assert "| Claim registered | Claim valid? | — (terminal) |" in out, out
+    assert "| Rejection notice | Claim valid? | — (terminal) |" in out, out
+    assert "Flags kept out of the status set: 'Claim valid?'" in out, out
+    # The gate may name an entry (informative) but never becomes a row in the set itself.
+    from ba_agent.spec import status_model_rows
+
+    assert [row[0] for row in status_model_rows(state)[0]] == ["Claim registered", "Rejection notice"], out
+
+
+def test_a_flowchart_fills_the_status_column_from_its_target_node():
+    """The swimlane's fourth column used to be TBD for every non-stateDiagram row, so the reference document's
+    State column was empty on the diagram shape the writer actually draws."""
+
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": 'flowchart TD\n    A["Broker submits claim"] --> C["Claim registered"]\n',
+        }
+    ]
+    out = render_process_flow(state)
+    assert "| Broker submits claim | Broker | Claim registered | Claim registered |" in out, out
 
 
 def test_a_diagram_that_cannot_be_read_says_so_rather_than_printing_an_empty_lane_table():
@@ -1347,10 +1461,13 @@ def _persona_and_story_groups(document: str) -> tuple[set[str], set[str]]:
             return []
         return re.findall(r"(?m)^###\s+(?:(?:\d+\.\d+)\s+)?(.+?)\s*$", found.group(0))
 
+    #: §5 ends with two assembler-written tables, not personas; neither folds into a role key worth comparing
+    #: against section 9's story groups.
+    assembler_tables = ("role summary", "permission matrix")
     personas = {
         _role_key(re.sub(r"(?i)\s+personas?$", "", heading))
         for heading in heads("5")
-        if "role summary" not in heading.lower()
+        if not any(table in heading.lower() for table in assembler_tables)
     }
     return personas, {_role_key(heading) for heading in heads("9")}
 
@@ -1819,7 +1936,7 @@ def test_a_rest_row_that_names_no_system_joins_the_system_it_reaches():
     assert "Integration Summary" in heads[-2] and "Integration Dependencies" in heads[-1], heads
 
 
-def test_section_2_renders_the_four_reference_subsections_from_the_summary():
+def test_section_2_renders_the_five_reference_subsections_from_the_summary():
     from ba_agent.schemas import PlanResult, SummaryDoc
 
     state = _state_with_sections(scope="The boundary the stakeholder agreed in the summary gate.\n" + "s" * 250)
@@ -1830,26 +1947,43 @@ def test_section_2_renders_the_four_reference_subsections_from_the_summary():
         scope_out=["Payment execution", "Policy system rewrites"],
         objectives=["Remove manual rekeying between email and the policy system."],
     )
-    state.ledger.append(
-        LedgerItem(
-            id="INT-001",
-            kind="requirement",
-            title="Policy system API",
-            body="The system shall read policy details from the legacy system.",
-            category=RequirementCategory.INTEGRATION,
-        )
+    state.ledger.extend(
+        [
+            LedgerItem(
+                id="INT-001",
+                kind="requirement",
+                title="Policy system API",
+                body="The system shall read policy details from the legacy system.",
+                category=RequirementCategory.INTEGRATION,
+            ),
+            LedgerItem(
+                id="FR-009",
+                kind="requirement",
+                title="Legacy PDF claim intake",
+                body="Claims arrive as signed PDFs and are re-entered by hand.",
+                category=RequirementCategory.FUNCTIONAL,
+                priority="wont",
+                acceptance=["Excluded: the sponsor declined a PDF reader for this release"],
+            ),
+        ]
     )
 
     document = assemble_spec(state)
     assert "### 2.1 In Scope" in document, document
     assert "### 2.2 Out of Scope" in document, document
-    assert "### 2.3 Platforms and Systems" in document, document
-    assert "### 2.4 Key Business Objectives" in document, document
+    # A `wont` requirement used to vanish: §3.1's Must/Should/Could tables list what ships, so an exclusion the
+    # sponsor agreed to appeared nowhere. Section 2.3 now carries it, with its ledger id.
+    won_t_have = document.split("### 2.3 Won't Have")[1].split("### 2.4")[0]
+    assert "Legacy PDF claim intake" in won_t_have, document
+    assert "FR-009" in won_t_have, won_t_have
+    assert "Excluded: the sponsor declined a PDF reader for this release" in won_t_have, won_t_have
+    assert "### 2.4 Platforms and Systems" in document, document
+    assert "### 2.5 Key Business Objectives" in document, document
     assert "- Claim submission with attachments" in document, document
     assert "- Payment execution" in document, document
     assert "- Remove manual rekeying between email and the policy system." in document, document
     assert "Policy system API" in document, document
-    assert document.index("### 2.1 In Scope") < document.index("### 2.4 Key Business Objectives"), document
+    assert document.index("### 2.1 In Scope") < document.index("### 2.5 Key Business Objectives"), document
 
     codes = {finding.code for finding in lint_spec(state, min_functional_requirements=0)}
     assert "scope_subsections" in codes, codes
@@ -1862,7 +1996,7 @@ def test_an_out_of_scope_block_is_never_misfiled_under_in_scope():
         + "\n\n### Out of scope for v1\n- In-app payments\n- Multi-currency pricing\n\n### In scope\n- Upload\n"
     )
     body = number_subsections(ensure_scope_subsections(state.sections["scope"], state), 2)
-    out_block = body[body.index("### 2.2 Out of Scope") : body.index("### 2.3 Platforms and Systems")]
+    out_block = body[body.index("### 2.2 Out of Scope") : body.index("### 2.4 Platforms and Systems")]
     in_block = body[body.index("### 2.1 In Scope") : body.index("### 2.2 Out of Scope")]
     assert "Multi-currency pricing" in out_block, body
     assert "Multi-currency pricing" not in in_block, body
@@ -1993,12 +2127,55 @@ def test_section_4_is_rebuilt_on_the_five_reference_subsections():
     assert "nfr_subsections" in codes, codes
 
 
-def test_italic_tbd_placeholders_are_counted_as_gaps():
-    from ba_agent.spec import assemble_spec, spec_stats
+def test_a_placeholder_in_drafted_prose_is_a_blocker_and_the_assembler_note_is_not():
+    """Zero-TBD-in-body policy: the rule forbids the *writer's* placeholder, not the gap report."""
+    from ba_agent.spec import assemble_spec, lint_spec, spec_stats
 
     state = _state_with_sections(introduction="_TBD: name the sponsor._ " + "i" * 400)
     assemble_spec(state)
     assert spec_stats(state)["tbd_placeholders"] >= 1
+    assert spec_stats(state)["tbd_placeholders_in_drafted_prose"] == 1, spec_stats(state)
+
+    hits = [f for f in lint_spec(state, min_functional_requirements=0) if f.code == "tbd_placeholder_in_prose"]
+    assert len(hits) == 1, hits
+    assert hits[0].severity == "blocker", hits[0]
+    # The section id is the point: `dirty_sections` consumes it, so the next round re-drafts only this section.
+    assert hits[0].section_id == "introduction", hits[0]
+
+    # The assembler's own note (`_TBD: no risks have been recorded — …_`) reports a gap the ledger could not
+    # fill. It is still counted as a placeholder, but making it a blocker would push the loop to re-draft a
+    # section whose emptiness is the truth, so it must not fire.
+    quiet = _state_with_sections(introduction="i" * 400, scope="s" * 400)
+    document = assemble_spec(quiet)
+    assert "_TBD: no risks have been recorded" in document, document
+    assert not [f for f in lint_spec(quiet, min_functional_requirements=0) if f.code == "tbd_placeholder_in_prose"], (
+        document
+    )
+
+
+def test_a_generated_gap_note_is_not_drafted_placeholder():
+    """`drafted_tbd_gaps` reads `state.sections` only — generated bodies cannot trip the policy."""
+    from ba_agent.schemas import LedgerItem, Phase, QuestionState, SessionState
+    from ba_agent.spec import assemble_spec, drafted_tbd_gaps
+
+    state = SessionState(session_id="s-1", project="Claims Portal", phase=Phase.DRAFT)
+    state.questions = [QuestionState(id=1, text="What does the product do?", subject="Product Overview")]
+    state.ledger = [
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Broker claim submission",
+            body="Brokers submit claims and check their status.",
+            category="functional",
+            priority="must",
+            acceptance=["A submitted claim is retrievable by id"],
+            subject="Product Overview",
+            source_q=1,
+        )
+    ]
+    document = assemble_spec(state)
+    assert "_TBD:" in document, document[:600]
+    assert drafted_tbd_gaps(state) == []
 
 
 def test_lint_flags_metric_and_integration_gaps_and_clears_when_ledger_has_them():
@@ -2493,7 +2670,12 @@ def test_a_row_filed_in_the_wrong_register_is_a_blocker():
     finding = findings["identifier_section_mismatch"]
     assert finding.severity == "blocker", finding
     assert "FR-009 (non_functional_requirements)" in finding.message, finding.message
-    assert "DAT-005 (non_functional_requirements)" in finding.message, finding.message
+    # A `DAT-` row in section 4 is NOT a misfiling: `_nfr_rows_for_topic` fills that section from the non-functional
+    # AND the data registers on purpose (an audit trail or a retention rule is a quality commitment, and no
+    # other register prints data rows), so section 4 is where the data register lives. The baseline counted
+    # DAT ids among run #9's hand-filed rows because that run wrote them without owning them; the check cannot
+    # tell those two apart from the id alone, and blocking the assembler's own table is the worse error.
+    assert "DAT-005" not in finding.message, finding.message
     assert "NFR-001" not in finding.message, finding.message
 
 
@@ -2505,15 +2687,32 @@ def test_an_unsourced_claim_is_named_and_counted():
         LedgerItem(id="CONSTRAINT-002", kind="constraint", body="SAML only", constraint_type="Technical", source_q=4)
     )
     state.ledger.append(LedgerItem(id="DECISION-001", kind="decision", body="Ship read-only first"))
+    # A note the summary-approval gate wrote is accounted for by its own stamp, not by a question number.
+    state.ledger.append(
+        LedgerItem(
+            id="DECISION-002",
+            kind="decision",
+            body="The rejected summary dropped the refund path.",
+            subject="summary review",
+            provenance="standard",
+            source_channel="simulated",
+        )
+    )
 
     finding = next(item for item in lint_spec(state, min_functional_requirements=0) if item.code == "ungrounded_claims")
     assert "CONSTRAINT-001" in finding.message and "DECISION-001" in finding.message, finding.message
     assert "CONSTRAINT-002" not in finding.message, finding.message
+    assert "DECISION-002" not in finding.message, finding.message
 
     census = claim_provenance(state)
-    assert census["claims_total"] == 3 and census["claims_grounded"] == 1, census
+    # The census and the finding must agree: DECISION-002 carries a code-written origin, so it is neither
+    # an unsourced claim nor a mystery — it is grounded by its label.
+    assert census["claims_total"] == 4, census
+    assert census["claims_grounded"] == 2, census
+    assert census["claims_ungrounded"] == 2, census
+    assert census["claims_by_provenance"]["standard"] == 1, census
     assert census["claims_ungrounded"] == 2 and census["claims_by_provenance"]["said"] == 3, census
-    assert census["registers"] == {"CONSTRAINT": 2, "DECISION": 1}, census
+    assert census["registers"] == {"CONSTRAINT": 2, "DECISION": 2}, census
 
     document = assemble_spec(state)
     assert "| Constraint | Type | Impact | Source |" in document, document
