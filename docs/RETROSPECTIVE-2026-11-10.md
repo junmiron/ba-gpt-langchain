@@ -1,7 +1,7 @@
 # Sprint retrospective — 2026-11-02 → 2026-11-10
 
 Repo: `Ba_langchain` (`ba_agent`), published at `github.com/junmiron/ba-gpt-langchain`.
-Scope: Phases 0–3 of `docs/REDESIGN_PLAN.md`, the Phase 5 release pass, and the 2026-11-10 usability pass triggered by user testing.
+Scope: Phases 0–3 of [docs/designs/archive/2026-11-09-full-analysis-and-implementation-plan-v1.md](designs/archive/2026-11-09-full-analysis-and-implementation-plan-v1.md), the Phase 5 release pass, and the 2026-11-10 usability pass triggered by user testing.
 
 ## Numbers
 

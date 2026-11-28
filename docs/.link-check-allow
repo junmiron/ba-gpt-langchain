@@ -1,4 +1,6 @@
-# Paths cited in docs/ that no OpenSpec change has created yet. One glob per line; `#` gives the change that will
-# create it, so a stale citation cannot hide behind this list — when that change ships and the file exists, the line
-# is dead weight and can be removed.
+# Paths cited in docs/ that are not in the tree: either one no OpenSpec change has created yet, or one that a
+# recorded decision retired. One glob per line; `#` gives the change or decision that explains it, so a stale
+# citation cannot hide behind this list — when the path appears again, the line is dead weight and can be removed.
 corpus/manifest.arm-off.json   # deliberately absent by design: the c3 corpus-off control points knowledge.corpus_manifest here so ensure_pinned_corpus reports "pinned corpus not indexed" instead of raising; recorded in docs/baseline/10-coverage-floors-and-grounded-questions.md 5.4c
+scripts/fill_probe.py   # retired with the post-draft confirmation loop (docs/designs/2026-11-28-deliverables-latency-and-agents-redesign.md, Decision 3A deleted the loop and its measurement tooling); docs/baseline/11 quotes it as the provenance of the pre-registered decision rules, so the citation stays and the file does not
+tests/test_confirmation_session.py   # same retirement as scripts/fill_probe.py; docs/baseline/11 §5 names the offline spine test as evidence

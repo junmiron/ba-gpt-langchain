@@ -1,3 +1,7 @@
+> **Archived 2026-11-28.** Superseded by [docs/designs/2026-11-28-deliverables-latency-and-agents-redesign.md](../2026-11-28-deliverables-latency-and-agents-redesign.md);
+> kept because [docs/RETROSPECTIVE-2026-11-10.md](../../RETROSPECTIVE-2026-11-10.md) argues from its phases and its
+> suite counts. `scripts/doc_link_check.py` resolves the citation only if this copy stays where the sitemap puts it.
+
 # Ba_langchain — Full Analysis, Ecosystem Research, Target Architecture & Implementation Plan
 
 Status: **approved and executed** — Phases 0–3 shipped on 2026-11-09; Phase 4 dropped; the release pass (Phase 5) is the remaining work.

@@ -5,6 +5,10 @@ sufficient question source for the confirmation loop, or do TBD cells hide gaps 
 saw? A scratch census on run B reported "28 of 40 overlap"; that recipe was never recorded, so this
 is the canonical one — its numbers supersede the scratch figure.
 
+The confirmation loop this was written for was retired (design D3, option A: one review loop). The census
+stays because the register's sufficiency is still load-bearing: it feeds the interview's gap rounds and
+section 14, and a TBD cell the register cannot name is still invisible to both.
+
 Recipe (canonical)::
 
     tokens(text)   = lowercase runs of >= 3 ASCII letters, stop words removed

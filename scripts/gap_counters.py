@@ -1,8 +1,10 @@
 """Canonical gap counters over one or more finished run bundles — offline, no model calls.
 
-The confirmation-session change (`openspec/changes/add-reviewer-confirmation-session`) is judged by
-numbers, and one bundle was caught disagreeing with itself (103 / 135 / 152 "TBDs"). This script is
-the one place those views are defined; every report quotes it, never an ad hoc ``grep -c``.
+Judged by numbers, one place: the TBD and open-question counters every baseline report quotes. The
+confirmation-session change (`openspec/changes/add-reviewer-confirmation-session`) that first needed them was
+retired (design D3, option A — one review loop), and the change's own measurement scripts were deleted with it;
+what survives is the counting itself, because the ceilings the interview owes are still judged on these views
+and one bundle was caught disagreeing with itself (103 / 135 / 152 "TBDs").
 
 Views per bundle (JSON to stdout, or ``--json <path>``):
 

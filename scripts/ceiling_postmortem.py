@@ -5,6 +5,10 @@ ceiling ever actually refused a question at review close, in any session this pr
 The change's ceiling-exemption (and whether a no-ceiling measurement arm is mandatory) hinges on
 this census, not on vibes from one run.
 
+The change itself was retired (design D3, option A: one review loop, no post-draft confirmation pass).
+The census stays and its preregistered criterion is untouched: the interview still spends the questions it
+budgets, so "did the ceiling ever refuse a question?" remains the question this script answers.
+
 Preregistered criterion — fixed at authoring (2026-11-26), do not edit after numbers exist:
     If no stored session reaches the ceiling (questions asked >= ceiling) AND none of the code's
     close/refusal strings (``question budget (N) reached``, ``question ceiling (N) spent``,

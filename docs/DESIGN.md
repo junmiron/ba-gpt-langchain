@@ -1,8 +1,8 @@
 # Design — `Ba_langchain` (Business Analyst agent, LangChain reimplementation)
 
-Scope: reimplement the pipeline reviewed in [ANALYSIS.md](ANALYSIS.md) on **LangChain only**
-(`langchain-core` + `langchain-openai`, no LangGraph), with a web UI and a local model server
-backend (model chosen from a dropdown at runtime).
+Scope: reimplement the pipeline reviewed in [ANALYSIS.md](ANALYSIS.md) on **LangChain Core**
+(`langchain-core` + `langchain-openai`, with plain-Python orchestration in `WorkflowEngine`),
+plus a web UI and a local model server backend (model chosen from a dropdown at runtime).
 
 ---
 
@@ -75,8 +75,14 @@ These are the lessons of the last year of agent engineering, applied deliberatel
         Strata (:47831, default) or LM Studio (:1234) — local models, embeddings where available
 ```
 
-No LangGraph import anywhere: the loop is `llm.bind_tools(...).astream()` + tool execution, and the
-orchestrator is a plain async state machine. (`langgraph` is not even a dependency.)
+`WorkflowEngine` is kept as a plain async state machine (and `agent_loop.py` as a direct
+`llm.bind_tools(...).astream()` loop) for pragmatic current-phase reasons: single-SQLite atomic
+persistence (`store.py`), `Last-Event-ID` SSE replay, and `max_concurrency=1` local-VRAM execution
+without dual-checkpointer complexity. Re-evaluate adopting `langgraph` in a future Phase 5 only if
+an explicit trigger fires: (1) cloud-scale parallel subgraph fan-out/fan-in (`Send()`) with
+`max_concurrency > 1`, (2) user-facing time-travel checkpoint branching/forking, or (3) autonomous
+multi-agent tool workflows requiring per-tool HITL interrupts (see
+[`docs/designs/2026-11-28-deliverables-latency-and-agents-redesign.md`](designs/2026-11-28-deliverables-latency-and-agents-redesign.md)).
 
 ---
 
@@ -208,7 +214,7 @@ The engine runs as a background asyncio task per session, so HTTP disconnects do
 | VRAM contention / model swap stalls | global semaphore, load-aware timeout + status event, `/api/models` shows loaded state |
 | Section-by-section drafting loses coherence | each section call receives the ledger + previously written section headings/summaries; assembler enforces template order and cross-references |
 | Interview fatigue (too many questions) | per-subject cap (default 2), "covered?" probe can end a subject early, skip/N-A always available, progress shown |
-| Review loop oscillation | hard `max_review_rounds` (default 2); remaining issues are reported in the deliverable as *Open questions* rather than looping forever |
+| Review loop oscillation | hard `max_review_rounds` (default 3, the cap of the one post-draft loop); remaining issues are reported in the deliverable as *Open questions* rather than looping forever |
 
 ---
 
