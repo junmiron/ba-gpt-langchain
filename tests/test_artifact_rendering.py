@@ -15,11 +15,12 @@ from ba_agent.artifacts.html import build_html, markdown_to_html
 from ba_agent.artifacts.typst import build_typst_source, markdown_to_typst
 
 
-def test_fenced_code_blocks_render_as_code_and_mermaid_is_marked():
-    markdown = "```mermaid\ngraph TD; A-->B;\n```\n\n```python\nx = 1 < 2\n```\n"
+def test_fenced_code_blocks_render_as_code_and_mermaid_is_dropped_from_the_body():
+    markdown = "```mermaid\ngraph TD; A-->B;\n```\n\n```python\nx = 1 < 2\n```"
     html = markdown_to_html(markdown, [])
-    assert "<details" in html and "Diagram source (Mermaid)" in html
-    assert "<pre>graph TD; A--&gt;B;</pre>" in html, "the Mermaid source stays folded under the rendered figure"
+    # The figure block owns the Mermaid source next to its own viewport, so the body must not print a second,
+    # detached copy of the same code.
+    assert "graph TD" not in html, "the Mermaid fence belongs to the figure, not to the prose flow"
     assert "<pre>x = 1 &lt; 2</pre>" in html, "a plain code block must be escaped, not interpreted"
 
 
@@ -30,8 +31,10 @@ def test_diagram_source_is_folded_and_the_figure_stays_primary():
         [{"title": "Claim flow", "code": "flowchart TD\n  A-->B", "svg": '<svg viewBox="0 0 10 10"></svg>'}],
     )
     body = html.split("<main>", 1)[1]
-    assert "<figure>" in body, html
-    assert body.index("<figure>") < body.index("<details"), "the picture comes first, the source folds after it"
+    assert '<figure class="diagram"' in body, html
+    assert "<iframe" in body, "the diagram renders in its own frame, so its style block cannot collide"
+    assert body.index("<iframe") < body.index("<details"), "the picture comes first, the source folds after it"
+    assert "flowchart TD" in body, "the Mermaid source rides with its own figure"
 
 
 def test_a_table_without_a_separator_row_stays_plain_text():

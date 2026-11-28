@@ -6,29 +6,50 @@ spec it came from, and fails loudly enough to show up in the timeline and the de
 
 Checks (all evidence-based, read from the actual file):
   1. file opens and has > 0 pages
-  2. no raw Markdown syntax leaked into the text (``|---|``, ``` ``` `, ``**``, pipe-delimited table rows)
+  2. no raw Markdown, emphasis or Typst/Mermaid source leaked into the text (``|---|``, ``` ``` ``, ``**``, pipe
+     rows, ``_emphasis_``, ``raw(``, ``link(``, a bare ``flowchart TD``)
   3. every requirement ID in the spec appears in the PDF text
-  4. the linked contents outline exists and covers the top-level headings
-  5. diagrams are present, and any banded figure's cut rows contain no dark ink
+  4. the linked contents outline exists, covers the top-level headings, and is clickable
+  5. diagrams are present, their SVG carries native ``<text>`` labels rather than ``<foreignObject>``, the SVG
+     was rendered from the code that ships (hash match), and any banded figure's cut rows contain no dark ink
+  6. the page reports the fonts and objects it embedded, so "the diagram is missing" and "the labels are blank"
+     are distinguishable from each other
+
+Items in 5 and 6 are hard failures where the old gate stayed silent: a deliverable that ships a blank diagram
+or an SVG of a superseded revision is worse than one that admits it could not render, because the reader
+cannot tell the difference from the page (CR-12).
 """
 
 from __future__ import annotations
 
+import hashlib
 import html
 import re
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from .typst import cut_ink, prepare_diagrams
+from ..sanitize import strip_title_block
+from .typst import BUNDLED_FONT_FAMILIES, cut_ink, prepare_diagrams
 
 MARKDOWN_LEAKS = ("|---|", "```", "**")
 
 #: A pipe-delimited row that the PDF printed as text instead of typesetting as a table. The live run
 #: ba-20261124-034407-e66bfd leaked exactly `| ID | Requirement |` for a drafted table whose `|---|` row was
-#: missing, so the marker list is not enough: the check looks for the shape, not for that one string. Two or
-#: more cells are required, so a pair of pipes inside a sentence stays legal.
+#: missing, so the check looks for the shape, not for that one string. Two or more cells are required, so a
+#: pair of pipes inside a sentence stays legal.
 _PIPE_ROW_RE = re.compile(r"^\s*\|[^|\n]+\|(?:[^|\n]+\|)+\s*$", re.M)
+
+#: Emphasis markers that reached the reader. Bounded by word boundaries so `snake_case` and `FR_001` — one
+#: underscore each — do not read as a leak, while `_TBD: needs sponsor input_` does (CR-06).
+_UNRENDERED_EMPHASIS_RE = re.compile(r"(?<!\w)_[^_\n]{2,80}_(?![\w_])")
+#: Typst or Mermaid source printed verbatim instead of being typeset or rendered (CR-07, CR-14 evidence).
+_SOURCE_LEAK_RES = (
+    re.compile(r"(?<![.\w])raw\("),
+    re.compile(r"(?<![.\w])link\("),
+    re.compile(r"^\s*(?:graph|flowchart)\s+(TD|TB|BT|LR|RL)\b", re.M),
+    re.compile(r"^\s*(sequenceDiagram|stateDiagram(?:-v\d)?|classDiagram|erDiagram|gantt)\b", re.M),
+)
 
 
 def _extract_text(pdf_path: Path) -> str:
@@ -97,11 +118,61 @@ def _link_annotations(pdf_path: Path) -> int:
         return 0
 
 
-def audit_html(html_path: Path) -> dict:
-    """QA gate for the HTML deliverable: every Contents entry must actually reach a heading.
+def _page_resources(pdf_path: Path) -> dict[str, Any]:
+    """Fonts and embedded objects the PDF actually carries, read from its resource dictionaries.
 
-    A TOC whose anchors do not resolve is worse than no TOC, so this checks anchor coverage
-    rather than a raw link count.
+    A missing bundled font is otherwise invisible to the reader: Typst substitutes a fallback face and the
+    document looks fine at a glance (CR-10). Note what Typst does *not* do: it inlines an SVG's vector content
+    into the page's content stream instead of attaching an XObject, so an XObject count says nothing about Typst
+    diagrams — the diagram checks live on the SVG side (labels, hash) and ReportLab's raster path is what
+    `images` reflects. pymupdf would do the same font job for the price of a second PDF stack, so pypdf is asked
+    directly.
+    """
+    fonts: set[str] = set()
+    forms = images = 0
+    try:
+        from pypdf import PdfReader
+
+        for page in PdfReader(str(pdf_path)).pages:
+            # pypdf types `/Resources` as an indirect object: a dict, or None. `cast(Any, ...)` says "stop
+            # checking this" once, which is what the resolution of an indirect object needs; a variable
+            # annotation on the left-hand side does not, because the union is formed by the expression.
+            resources = cast(Any, page.get("/Resources") or {}).get_object()
+            for entry in (resources.get("/Font") or {}).values():
+                base = entry.get_object().get("/BaseFont")
+                if base:
+                    fonts.add(str(base).split("+")[-1])
+            for entry in (resources.get("/XObject") or {}).values():
+                obj = entry.get_object()
+                subtype = obj.get("/Subtype")
+                if subtype == "/Image":
+                    images += 1
+                elif subtype == "/Form":
+                    forms += 1
+    except Exception:  # noqa: BLE001 - QA must not crash the deliverable
+        pass
+    return {"fonts": sorted(fonts), "form_objects": forms, "images": images}
+
+
+def _text_leaks(text: str) -> list[str]:
+    """Markdown, emphasis or renderer source that reached the reader instead of being typeset."""
+    leaks = [marker for marker in MARKDOWN_LEAKS if marker in text]
+    leaks += [m.group(0).strip()[:80] for m in _PIPE_ROW_RE.finditer(text)][:10]
+    leaks += [m.group(0)[:80] for m in _UNRENDERED_EMPHASIS_RE.finditer(text)][:10]
+    for pattern in _SOURCE_LEAK_RES:
+        found = pattern.search(text)
+        if found:
+            leaks.append(found.group(0).strip()[:80])
+    return leaks
+
+
+def audit_html(html_path: Path) -> dict:
+    """QA gate for the HTML deliverable: TOC anchors must resolve, and diagrams must be real and isolated.
+
+    A TOC whose anchors do not resolve is worse than no TOC, so this checks anchor coverage rather than a raw
+    link count. It also checks what the previous version missed (CR-04/CR-12): two inline SVGs sharing one
+    ``id="my-svg"`` (their internal ``<style>`` rules then fight), a diagram with code but no rendered frame,
+    and Typst/Mermaid source or raw emphasis printed as text.
     """
     try:
         text = html_path.read_text(encoding="utf-8")
@@ -110,14 +181,28 @@ def audit_html(html_path: Path) -> dict:
 
     toc = re.search(r'<(?:nav|aside) class="toc"[^>]*>(.*?)</(?:nav|aside)>', text, re.S)
     links = re.findall(r'<a href="#([^"]+)"', toc.group(1)) if toc else []
-    ids = set(re.findall(r'<h[123] id="([^"]+)"', text))
+    ids = set(re.findall(r'<h[1234] id="([^"]+)"', text))
     unresolved = [link for link in links if link not in ids]
-    checks = {
+
+    # Root ids of every SVG in the page, including inside an iframe `srcdoc`, where the markup is escaped.
+    svg_ids = re.findall(r'<svg[^>]*\sid="([^"]+)"', text) + re.findall(r'&lt;svg[^"]*?id=\\&quot;([^&]+)', text)
+    duplicated = sorted({svg_id for svg_id in svg_ids if svg_ids.count(svg_id) > 1})
+    # Tags are stripped before the leak scan so `<em>` does not read as emphasis and `raw(` in an attribute
+    # (a filename, say) is judged on the text the reader actually sees.
+    body = re.search(r"<main><article>(.*)</article></main>", text, re.S)
+    visible = re.sub(r"<[^>]+>", " ", body.group(1) if body else text)
+    leaks = _text_leaks(html.unescape(visible))
+
+    checks: dict[str, Any] = {
         "toc_present": bool(toc),
         "toc_links": len(links),
         "headings": len(ids),
         "unresolved_links": unresolved[:10],
+        "diagram_frames": text.count("<iframe"),
         "inline_svg": text.count("<svg"),
+        "duplicate_svg_ids": duplicated[:6],
+        "mermaid_source_blocks": text.count('class="mermaid-src"'),
+        "text_leaks": leaks[:10],
     }
     warnings = []
     if not toc:
@@ -126,11 +211,21 @@ def audit_html(html_path: Path) -> dict:
         warnings.append("Contents block is empty")
     elif unresolved:
         warnings.append(f"{len(unresolved)} Contents links point at anchors that do not exist")
-    return {"ok": bool(toc and links and not unresolved), "checks": checks, "warnings": warnings}
+    if duplicated:
+        warnings.append(f"duplicated SVG id(s) {duplicated} — their style blocks collide")
+    if leaks:
+        warnings.append(f"{len(leaks)} unrendered markup snippet(s) in the HTML text: {leaks[:4]}")
+    ok = bool(toc) and bool(links) and not unresolved and not duplicated and not leaks
+    return {"ok": ok, "checks": checks, "warnings": warnings}
 
 
-def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict]) -> dict:
-    """Return a QA report. ``ok`` is False only for structural failures, not soft warnings."""
+def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engine: str | None = None) -> dict:
+    """Return a QA report. ``ok`` is False for structural failures — including a missing, blank or stale diagram.
+
+    The heading comparison runs against :func:`~ba_agent.sanitize.strip_title_block` output: the renderers drop
+    the Markdown title page because the cover already carries it, so measuring against the raw file would report
+    the document title as a missing bookmark that was never meant to be one (CR-09/CR-12).
+    """
     text = _extract_text(pdf_path)
     # The pattern must cover every identifier the ledger mints, not only the requirement registers. It used to
     # read `ASM|DEC|RISK|Q`, while the capture path writes FACT-, CONSTRAINT-, ASSUMPTION-, DECISION- and OPEN-
@@ -145,9 +240,9 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict]) -> dict:
         }
     )
     missing_ids = [rid for rid in requirement_ids if rid not in text]
-    leaks = [marker for marker in MARKDOWN_LEAKS if marker in text]
-    leaks += [match.group(0).strip() for match in _PIPE_ROW_RE.finditer(text)][:10]
-    headings = [line.lstrip("#").strip() for line in (spec_markdown or "").split("\n") if re.match(r"^#{1,3}\s", line)]
+    leaks = _text_leaks(text)
+    body_markdown = strip_title_block(spec_markdown or "")
+    headings = [line.lstrip("#").strip() for line in body_markdown.split("\n") if re.match(r"^#{1,4}\s", line)]
     outline = _outline_titles(pdf_path)
 
     # Compare on a normalised form: engines may emit "Risks &amp; Dependencies" where the source said
@@ -170,6 +265,12 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict]) -> dict:
         "diagram_bands": 0,
         "diagram_render_failures": [],
         "band_cut_weight": None,
+        "foreign_object_svgs": [],
+        "stale_svgs": [],
+        "label_free_svgs": [],
+        "fonts": [],
+        "form_objects": 0,
+        "images": 0,
     }
     try:
         from pypdf import PdfReader
@@ -178,6 +279,11 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict]) -> dict:
     except Exception:  # noqa: BLE001 - page count is informational
         pass
 
+    resources = _page_resources(pdf_path)
+    checks["fonts"] = resources["fonts"]
+    checks["form_objects"] = resources["form_objects"]
+    checks["images"] = resources["images"]
+
     # Re-run the banding the renderer used, so QA measures the exact rows the PDF will slice at.
     with tempfile.TemporaryDirectory(prefix="ba_qa_") as working:
         for figure in prepare_diagrams(diagrams or [], Path(working)):
@@ -185,15 +291,38 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict]) -> dict:
             if figure.cuts:
                 checks["band_cut_weight"] = max(checks["band_cut_weight"] or 0, cut_ink(figure.source_svg, figure.cuts))
 
-    # A diagram with code but no SVG means the figure is silently missing from the PDF. Name the real
-    # reason: a parse error is a code problem, not a missing renderer, and telling the user to install
-    # mermaid-cli when it is already installed sends them hunting the wrong thing.
+    # A diagram with code but no SVG means the figure is silently missing from the PDF. Name the real reason: a
+    # parse error is a code problem, not a missing renderer, and telling the user to install mermaid-cli when it
+    # is already installed sends them hunting the wrong thing.
     for diagram in diagrams or []:
-        if (diagram.get("code") or "").strip() and not (diagram.get("svg") or "").strip():
-            title = diagram.get("title") or "untitled diagram"
+        code = (diagram.get("code") or "").strip()
+        svg = (diagram.get("svg") or "").strip()
+        title = diagram.get("title") or "untitled diagram"
+        if not code:
+            continue
+        if not svg:
             reason = (diagram.get("render_error") or "").strip()
             checks["diagram_render_failures"].append(
                 f"{title}: {reason[:160]}" if reason else f"{title}: no rendered SVG (no Mermaid renderer available)"
+            )
+            continue
+        # The SVG Typst typesets must be the one rendered from the code that ships (CR-03): a diagram revised
+        # after the SVG was written looks correct on the page and is the wrong picture.
+        recorded = (diagram.get("code_sha256") or "").strip()
+        if recorded:
+            actual = hashlib.sha256(code.encode("utf-8")).hexdigest()
+            if actual != recorded:
+                checks["stale_svgs"].append(f"{title}: SVG rendered from a different Mermaid source")
+        if "<foreignobject" in svg.lower():
+            # `htmlLabels: false` is what makes labels selectable PDF text; Typst drops foreignObject labels.
+            checks["foreign_object_svgs"].append(title)
+        elif "<text" not in svg and re.search(r"\b(graph|flowchart)\b", code):
+            # The shape of what arrived is what makes this diagnosable: a 30 KB SVG with `<tspan>`s is a
+            # different defect from a 200-byte stub, and one with no boxes at all is not the same failure
+            # as boxes drawn and words dropped (the blank-page PDF class this gate exists for).
+            checks["label_free_svgs"].append(
+                f"{title} (svg {len(svg)} bytes, <tspan>={svg.count('<tspan')}, "
+                f"<rect>={svg.count('<rect')}, viewBox={'viewBox' in svg})"
             )
 
     warnings: list[str] = []
@@ -201,6 +330,18 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict]) -> dict:
         warnings.append(
             f"{len(checks['diagram_render_failures'])} diagram(s) are missing from the PDF — "
             f"{'; '.join(checks['diagram_render_failures'])}"
+        )
+    if checks["foreign_object_svgs"]:
+        warnings.append(
+            f"{len(checks['foreign_object_svgs'])} diagram(s) use htmlLabels, whose labels Typst drops "
+            f"(boxes render blank): {checks['foreign_object_svgs']}"
+        )
+    if checks["stale_svgs"]:
+        warnings.append(f"{len(checks['stale_svgs'])} diagram(s) ship an SVG that does not match the Mermaid code")
+    if checks["label_free_svgs"]:
+        warnings.append(
+            f"{len(checks['label_free_svgs'])} diagram(s) have no <text> labels at all: "
+            + "; ".join(checks["label_free_svgs"])
         )
     if outline and checks["contents_links"] < len(outline):
         warnings.append(
@@ -213,6 +354,27 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict]) -> dict:
             f"diagram band cut slices through ink (weight {checks['band_cut_weight']}) — "
             "it should land in the gap between nodes"
         )
+    if diagrams and engine and engine != "typst" and not resources["form_objects"] and not resources["images"]:
+        # Typst inlines an SVG's vector content into the page, so an empty object list says nothing about it;
+        # the fallback renderers attach a figure as an object, and none means no figure in the document.
+        warnings.append("the PDF embeds no image or vector object — the diagrams are not in the document")
+    if engine == "typst" and not any(
+        family.casefold() in name.lower() for name in resources["fonts"] for family in BUNDLED_FONT_FAMILIES
+    ):
+        # The renderer asked for the bundled Inter faces; a PDF whose fonts list no Inter means Typst silently
+        # substituted a fallback and the deliverable is not typeset as shipped (CR-10).
+        warnings.append(
+            f"the PDF's fonts are {resources['fonts']} — the bundled Inter face is not among them, so a "
+            "fallback font was substituted"
+        )
 
-    ok = checks["pages"] > 0 and not leaks and not missing_ids
+    hard_failures = (
+        checks["markdown_leaks"]
+        or checks["requirements_missing"]
+        or checks["diagram_render_failures"]
+        or checks["foreign_object_svgs"]
+        or checks["stale_svgs"]
+        or checks["label_free_svgs"]
+    )
+    ok = checks["pages"] > 0 and not hard_failures
     return {"ok": ok, "engine_pdf": str(pdf_path), "checks": checks, "warnings": warnings}

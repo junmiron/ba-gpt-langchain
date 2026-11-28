@@ -8,9 +8,11 @@ check; it is **off by default** because it would send your specification to a th
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 DIAGRAM_KEYWORDS = (
     "flowchart",
@@ -98,6 +100,96 @@ def strip_fences(code: str) -> str:
     return "\n".join(lines).strip()
 
 
+#: The mermaid config `mmdc` is handed (CR-01). Mermaid defaults to ``htmlLabels: true`` for flowcharts,
+#: which emits labels as ``<foreignObject>`` XHTML. Typst's SVG engine drops ``<foreignObject>`` entirely, so
+#: every flowchart box in the PDF rendered blank while the HTML looked fine. With ``htmlLabels: false`` the
+#: labels come out as native ``<text>`` elements — selectable PDF text, and visible geometry for the ink profile.
+#: The spacing values match the reference renderer (`TFM_BA_GPT/.../typst_render.py`): tighter rank/node spacing
+#: keeps a tall flowchart from growing past two extra pages once word-wrap is no longer done by CSS.
+VECTOR_MERMAID_CONFIG: dict[str, Any] = {
+    "htmlLabels": False,
+    "flowchart": {"htmlLabels": False, "rankSpacing": 20, "nodeSpacing": 12},
+}
+
+#: A `%%{init: ...}%%` directive is *not* a comment: it is how a diagram sets its own orientation and theme.
+#: `clean_mermaid` used to drop every line starting with `%%`, which threw those settings away.
+_INIT_DIRECTIVE_RE = re.compile(r"^\s*%%\{.*\}\s*%%\s*$")
+
+
+def _fix_semicolon_messages(text: str) -> str:
+    """Rewrite semicolons inside a diagram's message text (ported from the reference Mermaid MCP).
+
+    Mermaid reads `;` as a statement separator, so `PC-->>S: Open record; same actions allowed` parses as a
+    message followed by a dangling statement and the whole render fails. Only lines whose text before the
+    colon contains an arrow are touched, so `classDef` separators on a definition line survive.
+    """
+    out: list[str] = []
+    for line in text.splitlines():
+        head, colon, tail = line.partition(":")
+        if colon and ";" in tail and re.search(r"->|>>|<-|\.\.", head):
+            line = head + colon + tail.replace(";", ",")
+        out.append(line)
+    return "\n".join(out)
+
+
+#: A node label longer than this gets wrapped. The trigger is deliberately higher than the wrap width:
+#: with `htmlLabels: false` (see VECTOR_MERMAID_CONFIG) Mermaid no longer wraps labels with CSS, so an
+#: unwrapped sentence turns into one enormous box that pushes the whole flowchart off the page. Wrapping
+#: only long labels keeps short ones untouched and keeps the `.mmd` source byte-stable.
+LABEL_WRAP_AT = 40
+LABEL_WRAP_WIDTH = 28
+_QUOTED_LABEL_RE = re.compile(r'(?P<open>[\[{(])"(?P<label>[^"]*)"(?P<close>[\]})])')
+_PLAIN_LABEL_RE = re.compile(r'(?P<open>[\[{(])(?P<label>[^"()\[\]{}|>]*)(?P<close>[\]})])')
+
+
+def _wrap_label(label: str) -> str:
+    """Break one long label at word boundaries and rejoin with `<br/>`.
+
+    Mermaid splits a label on `<br/>` into stacked tspans whether or not `htmlLabels` is on, so this is
+    the deterministic replacement for the CSS word-wrap that `htmlLabels: false` turns off. An existing
+    `<br/>` is respected: only a segment that is still too long gets split further.
+    """
+    segments = [part.strip() for part in re.split(r"<br\s*/?>", label) if part.strip()]
+    if not segments or max(len(part) for part in segments) <= LABEL_WRAP_AT:
+        return label
+    wrapped: list[str] = []
+    for segment in segments:
+        current = ""
+        for word in segment.split():
+            candidate = f"{current} {word}".strip()
+            if current and len(candidate) > LABEL_WRAP_WIDTH:
+                wrapped.append(current)
+                current = word
+            else:
+                current = candidate
+        if current:
+            wrapped.append(current)
+    return "<br/>".join(wrapped)
+
+
+def wrap_labels(code: str) -> str:
+    """Wrap over-long node labels so a flowchart fits the page instead of growing one huge box."""
+    if not any(len(line) > LABEL_WRAP_AT for line in code.splitlines()):
+        return code
+
+    def _fix(match: re.Match[str]) -> str:
+        opener, close = match.group("open"), match.group("close")
+        if _CLOSER_FOR.get(opener) != close:
+            return match.group(0)
+        label = (match.group("label") or "").strip()
+        if not label:
+            return match.group(0)
+        new_label = _wrap_label(label)
+        if new_label == label:
+            return match.group(0)
+        # A wrapped label carries `<br/>` markup, so it has to be quoted to survive the parser.
+        safe = new_label.replace('"', "'")
+        return f'{opener}"{safe}"{close}'
+
+    text = _QUOTED_LABEL_RE.sub(_fix, code)
+    return _PLAIN_LABEL_RE.sub(_fix, text)
+
+
 def clean_mermaid(code: str) -> str:
     """Normalise whitespace, drop comments/emoji that break parsers, keep indentation."""
     cleaned: list[str] = []
@@ -105,11 +197,14 @@ def clean_mermaid(code: str) -> str:
         line = raw.rstrip()
         if not line.strip():
             continue
+        if _INIT_DIRECTIVE_RE.match(line):
+            cleaned.append(line.strip())  # a real directive: orientation/theme, not a comment
+            continue
         if line.lstrip().startswith("%%"):  # mermaid comments are fine but models emit junk there
             continue
         line = line.replace("\t", "    ")
         cleaned.append(line)
-    return "\n".join(cleaned).strip()
+    return wrap_labels(_fix_semicolon_messages("\n".join(cleaned)).strip())
 
 
 def validate_mermaid(code: str, *, max_nodes: int = 40) -> MermaidReport:
@@ -225,7 +320,9 @@ def mermaid_cli() -> str | None:
 
     # Common npm global bin locations (Windows + POSIX).
     candidates = []
-    npm_prefix = os.environ.get("npm_config_prefix") or os.environ.get("NPM_CONFIG_PREFIX")
+    # npm sets the lowercase name, the capitalised spelling is the documented one, and os.environ is
+    # case-sensitive on POSIX — so both spellings are checked rather than collapsed into one.
+    npm_prefix = os.environ.get("npm_config_prefix") or os.environ.get("NPM_CONFIG_PREFIX")  # noqa: SIM112
     if npm_prefix:
         candidates.append(os.path.join(npm_prefix, "mmdc.cmd"))
         candidates.append(os.path.join(npm_prefix, "mmdc"))
@@ -243,8 +340,59 @@ def mermaid_cli() -> str | None:
     return None
 
 
+def normalize_svg_root(svg_text: str, *, svg_id: str | None = None) -> str:
+    """Give an mmdc SVG an explicit `width`/`height` and drop its `max-width` style.
+
+    mmdc writes the root as `width=\"100%\"` with `style=\"max-width: 168px\"` and *no* `height`. Typst and the
+    HTML frame both need a real intrinsic size to scale a diagram proportionally: a percentage width plus a
+    stale `max-width` is what let a 648 x 2583 flowchart collapse to ~175 px in the HTML deliverable, and
+    band crops inherit the mess (CR-02).
+    """
+    if "<svg" not in svg_text:
+        return svg_text
+    box = _svg_viewbox_root(svg_text)
+    if not box:
+        return svg_text
+    _origin_x, _origin_y, width, height = box
+    start, end = svg_text.find("<svg"), svg_text.find(">", svg_text.find("<svg"))
+    if end < 0 or end < start:
+        return svg_text
+    root = svg_text[start:end]
+    root = re.sub(r'\s+style="[^"]*max-width[^"]*"', "", root)
+    root = re.sub(r'\bwidth="[^"]*"', f'width="{width}"', root)
+    root = re.sub(r'\bheight="[^"]*"', f'height="{height}"', root)
+    if 'width="' not in root:
+        root = root.replace("<svg", f'<svg width="{width}" height="{height}"', 1)
+    if svg_id:
+        root = re.sub(r'\bid="[^"]*"', f'id="{svg_id}"', root, count=1)
+    return svg_text[:start] + root + svg_text[end:]
+
+
+def _svg_viewbox_root(svg_text: str) -> tuple[float, float, float, float] | None:
+    """The root `<svg>`'s viewBox as (origin_x, origin_y, width, height), negative origins allowed."""
+    start = svg_text.find("<svg")
+    end = svg_text.find(">", start)
+    if start < 0 or end < 0:
+        return None
+    match = re.search(r'viewBox="([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+)"', svg_text[start:end])
+    if not match:
+        return None
+    origin_x, origin_y, width, height = (float(value) for value in match.groups())
+    return (origin_x, origin_y, width, height) if width > 0 and height > 0 else None
+
+
+#: A source node that carries a label (``A[text]``, ``A{decision?}``, ``A("actor")``). Only its presence
+#: matters: it says the rendered SVG owes the reader some words.
+_LABELLED_NODE_RE = re.compile(r"""[A-Za-z_][\w-]*\s*[\[{(]""")
+
+
 def render_svg_local(
-    code: str, working_dir: Path, *, timeout: float = 120.0, want_png: bool = False
+    code: str,
+    working_dir: Path,
+    *,
+    timeout: float = 120.0,
+    want_png: bool = False,
+    svg_id: str | None = None,
 ) -> tuple[str | None, bytes | None, str | None]:
     """Render with the local mermaid CLI -> ``(svg, png, error)``.
 
@@ -254,6 +402,14 @@ def render_svg_local(
     ``-b`` in mermaid-cli is *background colour*, not a second output file, so the PNG needs its own
     invocation. It is opt-in because each call spins up a headless browser; the PDF and HTML deliverables
     only need the SVG.
+
+    Three flags carry the fix for the blank-label PDF (CR-01) and the bloated HTML (a nit):
+      * ``-c`` hands Mermaid :data:`VECTOR_MERMAID_CONFIG`, so labels become ``<text>`` instead of
+        ``<foreignObject>`` — Typst drops ``<foreignObject>``, which is why every flowchart box was blank.
+      * ``-I`` gives each diagram its own root id, so the ``#id`` rules inside each SVG's ``<style>`` block
+        cannot collide when several diagrams share one HTML page.
+      * ``--no-font-embed`` stops mmdc inlining a base64 WOFF2 per diagram; three diagrams were worth ~360 KB
+        of duplicated font data in ``deliverable.html``.
     """
     binary = mermaid_cli()
     if not binary:
@@ -265,25 +421,40 @@ def render_svg_local(
     source = working_dir / "diagram.mmd"
     svg_path = working_dir / "diagram.svg"
     png_path = working_dir / "diagram.png"
+    config_path = working_dir / "mermaid-config.json"
     source.write_text(clean_mermaid(code), encoding="utf-8")
-    # Second attempt on the observed load flake: mermaid-cli exits 0, stderr empty, writes NO SVG
-    # (measured on a 3-hour chained run; the same source renders fine seconds later). One retry
-    # distinguishes the flake from a genuinely broken source before the pipeline gives up.
+    config_path.write_text(json.dumps(VECTOR_MERMAID_CONFIG), encoding="utf-8")
+    command = [binary, "-i", str(source), "-o", str(svg_path), "-c", str(config_path), "-q", "--no-font-embed"]
+    if svg_id:
+        command += ["-I", svg_id]
+    # Second attempt on the observed load flake, which shows up in two shapes. mermaid-cli exits 0, writes
+    # nothing at all (measured on a 3-hour chained run; the same source renders fine seconds later), or —
+    # the meaner one — it writes an SVG whose boxes and edges are drawn but whose words are gone. The
+    # QA gate counts `<text>` nodes exactly because that second shape is the blank-box PDF this whole
+    # path exists to prevent (CR-01), so a label-less SVG is treated here as a failed render and the
+    # same source is tried again. A source that names no labelled node is accepted as-is: nothing was
+    # dropped, so there is nothing to retry, and a repeated headless-browser launch would be pure cost.
+    labelled = _LABELLED_NODE_RE.search(clean_mermaid(code))
     svg: str | None = None
     error = ""
     for _attempt in range(2):
         svg_path.unlink(missing_ok=True)
         try:
             result = subprocess.run(
-                [binary, "-i", str(source), "-o", str(svg_path), "-q"],
+                command,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
+                stdin=subprocess.DEVNULL,
             )
         except Exception as exc:  # noqa: BLE001 - a missing/hung renderer must not fail the run
             return None, None, f"mermaid-cli failed: {type(exc).__name__}: {exc}"
         if result.returncode == 0 and svg_path.exists():
-            svg = svg_path.read_text(encoding="utf-8", errors="replace")
+            candidate = svg_path.read_text(encoding="utf-8", errors="replace")
+            if labelled and "<text" not in candidate:
+                error = "mermaid-cli wrote an SVG with no text labels"
+                continue
+            svg = candidate
             break
         error = (result.stderr or result.stdout or "mermaid-cli produced no SVG").strip()[:300]
     if svg is None:
@@ -293,16 +464,17 @@ def render_svg_local(
     if want_png:
         try:
             png_result = subprocess.run(
-                [binary, "-i", str(source), "-o", str(png_path), "-q"],
+                [binary, "-i", str(source), "-o", str(png_path), "-c", str(config_path), "-q"],
                 capture_output=True,
                 text=True,
                 timeout=timeout,
+                stdin=subprocess.DEVNULL,
             )
             if png_result.returncode == 0 and png_path.exists():
                 png = png_path.read_bytes()
         except Exception:  # noqa: BLE001 - the PNG is a bonus; the SVG is the deliverable
             png = None
-    return svg, png, None
+    return normalize_svg_root(svg, svg_id=svg_id), png, None
 
 
 async def render_svg(code: str, endpoint: str | None, *, timeout: float = 20.0) -> tuple[str | None, str | None]:

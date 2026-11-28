@@ -119,7 +119,9 @@ def _fake_run_factory(succeed_on_attempt: int):
     def fake_run(cmd, **kwargs):
         calls.append(list(cmd))
         if len(calls) == succeed_on_attempt:
-            Path(cmd[cmd.index("-o") + 1]).write_text("<svg>x</svg>", encoding="utf-8")
+            # A label-bearing stub: a source with `A[Start]` owes the reader words, and a stub without
+            # them would now be a failed render (the blank-box PDF class), not a success to assert on.
+            Path(cmd[cmd.index("-o") + 1]).write_text("<svg>x<text>Start</text></svg>", encoding="utf-8")
 
         class Result:
             returncode = 0
@@ -137,7 +139,7 @@ def test_mermaid_renders_retry_the_observed_empty_svg_flake(tmp_path: Path, monk
     monkeypatch.setattr("subprocess.run", fake)
     svg, _png, error = render_svg_local("graph TD\n  A[Start] --> B[End]", tmp_path)
     assert len(fake.calls) == 2  # type: ignore[arg-type]
-    assert svg == "<svg>x</svg>" and not error
+    assert svg == "<svg>x<text>Start</text></svg>" and not error
 
 
 def test_mermaid_renders_give_up_after_the_retry(tmp_path: Path, monkeypatch) -> None:
@@ -146,6 +148,31 @@ def test_mermaid_renders_give_up_after_the_retry(tmp_path: Path, monkeypatch) ->
     svg, _png, error = render_svg_local("graph TD\n  A[Start] --> B[End]", tmp_path)
     assert len(fake.calls) == 2  # type: ignore[arg-type]
     assert svg is None and error is not None and "produced no SVG" in error
+
+
+def test_a_label_less_svg_retries_the_same_source(tmp_path: Path, monkeypatch) -> None:
+    """mmdc's second flake shape: boxes drawn, words dropped — the blank-box PDF, so retry it, don't ship it."""
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        out = Path(cmd[cmd.index("-o") + 1])
+        if len(calls) == 1:
+            out.write_text("<svg><rect width='9' height='9'/></svg>", encoding="utf-8")
+        else:
+            out.write_text("<svg><text>Start</text></svg>", encoding="utf-8")
+
+        class Result:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        return Result()
+
+    monkeypatch.setattr("subprocess.run", fake_run)
+    svg, _png, error = render_svg_local("graph TD\n  A[Start] --> B[End]", tmp_path)
+    assert len(calls) == 2, calls
+    assert error is None and "<text" in (svg or ""), (svg, error)
 
 
 def test_the_writer_prompt_no_longer_mandates_inline_tbd() -> None:

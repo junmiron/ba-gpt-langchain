@@ -1,7 +1,13 @@
-"""Self-contained HTML deliverable: rendered Markdown, a linked Contents block, inline SVG diagrams.
+"""Self-contained HTML deliverable: rendered Markdown, a linked Contents block, isolated diagram viewports.
 
 The sibling project shipped HTML that relied on client-side ``marked.js`` and had no navigable outline.
 This renders server-side so the file is readable without JavaScript, printable, and has real anchor links.
+
+Each diagram gets its own sandboxed iframe (Decision 2A). Sharing one page scope is what let diagram 2's
+``#my-svg`` ``<style>`` rules override diagram 1's colours and markers, and a ``max-height: 70vh`` on the
+``<svg>`` itself crushed a 648 x 2583 flowchart down to ~175 px. The frame gives each diagram its own
+viewport, id scope and origin; a print rule swaps in the standalone ``process_diagram_N.svg`` sitting next to
+the page, which is the same file the PDF and the deliverable folder use.
 """
 
 from __future__ import annotations
@@ -31,6 +37,7 @@ h1,h2,h3,h4 { line-height:1.25; margin:1.5em 0 .5em }
 h1 { font-size:2rem; border-bottom:3px solid var(--accent); padding-bottom:.3em }
 h2 { font-size:1.4rem; border-bottom:1px solid var(--line); padding-bottom:.25em }
 h3 { font-size:1.08rem; color:#2c3640 }
+h4 { font-size:.98rem; color:#3b454f }
 p, ul, ol, table, blockquote, figure { max-width:none }
 /* Lists and numbered items start at the same left edge as the text and run to the same right edge. */
 ul, ol { margin:1em 0; padding-left:1.4rem }
@@ -63,13 +70,25 @@ aside.toc li.lvl2 { padding-left:2rem }
 aside.toc a { color:var(--accent); text-decoration:none; display:block; padding:2px 6px; border-radius:4px }
 aside.toc a:hover { text-decoration:underline }
 aside.toc a.active { background:var(--accent); color:#fff }
-figure { margin:1.5em 0; }
-figure svg, figure img { width:100%; height:auto; max-height:70vh; border:1px solid var(--line); border-radius:6px }
+figure { margin:1.5em 0 }
 figcaption { color:var(--muted); font-size:.85rem; margin-top:.4em }
+/* One viewport per diagram. The FRAME is sized by the page and the SVG inside it is fitted by its own script,
+   so nothing needs a max-height on the <svg> — that rule is what turned tall flowcharts into thumbnails. */
+figure.diagram { margin:1.6em 0 }
+figure.diagram .diagram-frame { height:min(78vh,900px); border:1px solid var(--line); border-radius:6px; background:#fff; overflow:hidden }
+figure.diagram iframe { width:100%; height:100%; border:0; display:block; background:#fff }
+figure.diagram .diagram-print { display:none }
+details.mermaid-src { margin:.6em 0 }
+details.mermaid-src summary { color:var(--muted); font-size:.85rem; cursor:pointer }
+details.mermaid-src pre { margin:.4em 0 0 }
 footer { margin-top:3rem; padding-top:1rem; border-top:1px solid var(--line); color:var(--muted); font-size:.8rem }
-@media print { body { background:#fff } .layout { display:block } aside.toc { display:none } article { box-shadow:none; max-width:none; padding:0 } .table-scroll { overflow:visible } thead th { position:static } footer { display:none } }
+@media print { body { background:#fff } .layout { display:block } aside.toc { display:none } article { box-shadow:none; max-width:none; padding:0 } .table-scroll { overflow:visible } thead th { position:static } footer { display:none }
+  /* A sandboxed iframe does not print reliably; the standalone SVG file next to this page prints instead. */
+  figure.diagram iframe, figure.diagram .diagram-frame { display:none }
+  figure.diagram .diagram-print { display:block; max-height:240mm; width:auto }
+}
 @media (max-width:1280px) { :root { --sidebar-w:19rem } article { padding:2rem 2.25rem 4rem } }
-@media (max-width:900px) { .layout { grid-template-columns:1fr } aside.toc { position:static; height:auto; border-right:none; border-bottom:1px solid var(--line) } article { padding:1.5rem 1.1rem 3rem } }
+@media (max-width:900px) { .layout { grid-template-columns:1fr } aside.toc { position:static; height:auto; border-right:none; border-bottom:1px solid var(--line) } article { padding:1.5rem 1.1rem 3rem } figure.diagram .diagram-frame { height:70vh } }
 """
 
 # Progressive enhancement only: the sidebar and its links work without this, and print/mobile rules
@@ -94,6 +113,81 @@ _JS = """<script>
 })();
 </script>"""
 
+#: The document inside one diagram's iframe. Its own scope is the point: Mermaid writes a `<style>` block keyed
+#: on the SVG's root id, so two diagrams on one page were overriding each other (CR-04). The size comes from
+#: the SVG's own viewBox, because mmdc writes `width="100%"`, a stale `max-width` style and no `height`.
+_DIAGRAM_DOC = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>{title}</title><style>
+html,body {{ margin:0; height:100%; overflow:hidden; background:#fff }}
+.wrap {{ position:absolute; top:0; left:0; transform-origin:0 0 }}
+svg {{ display:block }}
+.bar {{ position:absolute; right:8px; top:8px; display:flex; gap:4px; font-size:12px }}
+.bar button {{ border:1px solid #cbd3da; background:#fff; color:#16191d; border-radius:4px; padding:3px 7px; cursor:pointer }}
+.bar span {{ color:#5b6672; padding:3px 5px; background:#fff; border:1px solid #cbd3da; border-radius:4px }}
+@media print {{ svg {{ width:100%; height:auto }} .bar {{ display:none }} }}
+</style></head><body>
+<div class="wrap" id="wrap">{svg}</div>
+<div class="bar" role="toolbar" aria-label="Diagram controls">
+<button id="fit" title="Fit the whole diagram">fit</button>
+<button id="zin" title="Zoom in">+</button>
+<button id="zout" title="Zoom out">&#8211;</button>
+<span id="readout">fit</span>
+</div>
+<script>
+(function(){{
+  var svg = document.querySelector('svg');
+  if (!svg) return;
+  var wrap = document.getElementById('wrap');
+  var box = svg.getAttribute('viewBox');
+  var parts = box ? box.split(/[\\s,]+/).map(Number) : [];
+  var w = parts.length === 4 ? parts[2] : (parseFloat(svg.getAttribute('width')) || 800);
+  var h = parts.length === 4 ? parts[3] : (parseFloat(svg.getAttribute('height')) || 600);
+  svg.setAttribute('width', w);
+  svg.setAttribute('height', h);
+  svg.removeAttribute('style');
+  var scale = 1, x = 0, y = 0;
+  function apply() {{
+    wrap.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')';
+    document.getElementById('readout').textContent = Math.round(scale * 100) + '%';
+  }}
+  function fit() {{
+    var vw = window.innerWidth, vh = window.innerHeight;
+    scale = Math.min(vw / w, vh / h) * 0.98;
+    if (!isFinite(scale) || scale <= 0) scale = 1;
+    x = (vw - w * scale) / 2;
+    y = (vh - h * scale) / 2;
+    apply();
+  }}
+  function zoom(factor) {{
+    // Keep the viewport centre fixed while the scale changes.
+    var vw = window.innerWidth, vh = window.innerHeight;
+    x = vw / 2 - (vw / 2 - x) * factor;
+    y = vh / 2 - (vh / 2 - y) * factor;
+    scale *= factor;
+    apply();
+  }}
+  document.getElementById('fit').onclick = fit;
+  document.getElementById('zin').onclick = function(){{ zoom(1.3); }};
+  document.getElementById('zout').onclick = function(){{ zoom(1 / 1.3); }};
+  var dragging = null;
+  wrap.addEventListener('mousedown', function(e){{ dragging = [e.clientX, e.clientY]; }});
+  window.addEventListener('mousemove', function(e){{
+    if (!dragging) return;
+    x += e.clientX - dragging[0];
+    y += e.clientY - dragging[1];
+    dragging = [e.clientX, e.clientY];
+    apply();
+  }});
+  window.addEventListener('mouseup', function(){{ dragging = null; }});
+  window.addEventListener('resize', fit);
+  fit();
+}})();
+</script></body></html>"""
+
+#: Model-authored Mermaid can smuggle script into a label. The iframe is sandboxed with an opaque origin either
+#: way, and an `<img>` of the same file executes nothing at all, so a hit downgrades instead of unblocking.
+_EXECUTABLE_SVG_RE = re.compile(r"<\s*script|on[a-z]+\s*=|javascript\s*:", re.I)
+
 
 def _slug(text: str, used: set[str]) -> str:
     base = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-") or "section"
@@ -106,16 +200,25 @@ def _slug(text: str, used: set[str]) -> str:
 
 
 def _inline(text: str) -> str:
+    """Inline Markdown -> HTML, escaping first so a model cannot inject markup.
+
+    Underscore emphasis is matched on word boundaries: `_priority_` becomes `<em>` while `snake_case` and
+    register ids stay literal. Only `*italic*` was handled before, so the deliverable printed raw underscores
+    wherever the assembler wrote `_TBD: …_` (CR-06).
+    """
     out = escape(text)
     out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
     out = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", out)
-    out = re.sub(r"(?<![\w])\*([^*\s][^*]*?)\*(?![\w])", r"<em>\1</em>", out)
+    out = re.sub(r"(?<!\w)\*([^*\s][^*]*?)\*(?!\w)", r"<em>\1</em>", out)
+    out = re.sub(r"(?<!\w)_([^_\s][^_]*?)_(?!\w)", r"<em>\1</em>", out)
     out = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2">\1</a>', out)
     return out
 
 
 def _cells(line: str) -> list[str]:
-    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+    """Split a table row on unescaped pipes only, then unescape `\\|` back to a literal pipe (CR-13)."""
+    stripped = (line or "").strip().strip("|")
+    return [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", stripped)]
 
 
 def _list_match(line: str) -> tuple[int, str, str] | None:
@@ -131,9 +234,10 @@ def _list_match(line: str) -> tuple[int, str, str] | None:
 def _render_list_block(lines: list[str], index: int) -> tuple[str, int]:
     """Group the run of list lines starting at ``index`` into nested ``<ul>``/``<ol>`` lists.
 
-    Rendering each item as its own list (the previous behaviour) made every item restart at
-    "1." in the browser, so a 1.-5. block showed up as five "1."s. Indentation nests a child
-    list inside its parent ``<li>``; a kind change at the same level closes and reopens the list.
+    Rendering each item as its own list (the previous behaviour) made every item restart at "1." in the browser,
+    so a 1.-5. block showed up as five "1."s. Indentation nests a child list inside its parent ``<li>``; a kind
+    change at the same level closes and reopens the list. Every ``<li>`` is now closed explicitly — leaving
+    siblings unclosed made the browser's error recovery re-parent later items (a nit).
     """
     items: list[tuple[int, str, str]] = []
     while index < len(lines):
@@ -151,13 +255,13 @@ def _render_list_block(lines: list[str], index: int) -> tuple[str, int]:
         rank = rank_of[indent]
         while stack and stack[-1][0] > rank:
             out.append(f"</li></{stack.pop()[1]}>")
-        if stack and stack[-1][0] == rank:
-            if stack[-1][1] != tag:
-                out.append(f"</li></{stack.pop()[1]}>")
-                out.append(f"<{tag}><li>{_inline(content)}")
-                stack.append((rank, tag))
-            else:
-                out.append(f"<li>{_inline(content)}")
+        at_same_rank = stack and stack[-1][0] == rank
+        if at_same_rank and stack[-1][1] == tag:
+            out.append(f"</li><li>{_inline(content)}")
+        elif at_same_rank:
+            out.append(f"</li></{stack.pop()[1]}>")
+            out.append(f"<{tag}><li>{_inline(content)}")
+            stack.append((rank, tag))
         else:
             out.append(f"<{tag}><li>{_inline(content)}")
             stack.append((rank, tag))
@@ -183,15 +287,11 @@ def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str
                 index += 1
             index += 1
             if language.lower() == "mermaid":
-                body = "\n".join(block)
-                # The rendered SVG sits above this as a <figure>; the source belongs folded away underneath
-                # so the section is not two tall blocks of the same picture.
-                out.append(
-                    f'<details class="mermaid-src"><summary>Diagram source (Mermaid)</summary>'
-                    f"<pre>{escape(body)}</pre></details>"
-                )
-            else:
-                body = "\n".join(block)
+                # The figure block carries the source next to its own viewport, so the fence is dropped
+                # rather than printing a second, detached copy of the same code.
+                continue
+            body = "\n".join(block)
+            if body.strip():
                 out.append(f"<pre>{escape(body)}</pre>")
             continue
 
@@ -202,11 +302,17 @@ def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str
                 table.append(lines[index])
                 index += 1
             if len(table) >= 2 and _SEP_ROW_RE.match(table[1]):
-                head = "".join(f"<th>{_inline(cell)}</th>" for cell in _cells(table[0]))
+                head_cells = _cells(table[0])
+                body_cells = [_cells(row) for row in table[2:]]
+                # A headerless table (`| | |`) gets no <thead>: an all-blank header row drew a solid black bar
+                # across the page in the deliverable (CR-09).
+                head = ""
+                if any(head_cells):
+                    head = "<thead><tr>" + "".join(f"<th>{_inline(cell)}</th>" for cell in head_cells) + "</tr></thead>"
                 body = "".join(
-                    "<tr>" + "".join(f"<td>{_inline(cell)}</td>" for cell in _cells(row)) + "</tr>" for row in table[2:]
+                    "<tr>" + "".join(f"<td>{_inline(cell)}</td>" for cell in row) + "</tr>" for row in body_cells
                 )
-                wrapped = f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+                wrapped = f"<table>{head}<tbody>{body}</tbody></table>"
                 # A wide register table scrolls inside its own wrapper instead of widening the page.
                 out.append(f'<div class="table-scroll">{wrapped}</div>')
             else:
@@ -225,8 +331,17 @@ def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str
 
         quote = _QUOTE_RE.match(line)
         if quote:
-            out.append(f"<blockquote>{_inline(quote.group(1))}</blockquote>")
+            # Consecutive `>` lines are one quotation: emitting a <blockquote> per line split a single quoted
+            # objective into a stack of separate boxes (a nit).
+            quoted = [quote.group(1)]
             index += 1
+            while index < len(lines):
+                following = _QUOTE_RE.match(lines[index])
+                if not following:
+                    break
+                quoted.append(following.group(1))
+                index += 1
+            out.append(f"<blockquote>{'<br/>'.join(_inline(part) for part in quoted)}</blockquote>")
             continue
 
         match = _LIST_RE.match(line) or _ORDERED_RE.match(line)
@@ -243,6 +358,30 @@ def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str
 
 
 _FIGURE_HEADING_RE = re.compile(r"process diagram", re.I)
+
+
+def _diagram_figure(position: int, title: str, svg: str, code: str) -> str:
+    """One diagram: its own sandboxed viewport, its caption, and its Mermaid source folded underneath."""
+    safe_title = escape(title)
+    if _EXECUTABLE_SVG_RE.search(svg):
+        return (
+            f'<figure class="diagram" id="diagram-{position}">'
+            f'<img src="process_diagram_{position}.svg" alt="{safe_title}" loading="lazy">'
+            f"<figcaption>{safe_title} (renderer output suppressed)</figcaption>"
+            "</figure>"
+        )
+    inner = _DIAGRAM_DOC.format(title=safe_title, svg=svg)
+    return (
+        f'<figure class="diagram" id="diagram-{position}">'
+        f'<div class="diagram-frame">'
+        f'<iframe title="{safe_title}" sandbox="allow-scripts" srcdoc="{escape(inner, quote=True)}"></iframe>'
+        f"</div>"
+        f'<img class="diagram-print" src="process_diagram_{position}.svg" alt="{safe_title}">'
+        f"<figcaption>{safe_title} — fitted to the frame; drag to pan, +/− to zoom</figcaption>"
+        f'<details class="mermaid-src"><summary>Diagram source (Mermaid)</summary>'
+        f"<pre>{escape(code)}</pre></details>"
+        "</figure>"
+    )
 
 
 def _place_figures(body_html: str, figures_html: str, headings: list[tuple[int, str, str]]) -> str:
@@ -262,6 +401,32 @@ def _place_figures(body_html: str, figures_html: str, headings: list[tuple[int, 
     return f"{body_html}\n{figures_html}"
 
 
+def _scan_headings(markdown: str) -> list[tuple[int, str, str]]:
+    """(level, anchor, title) for every heading, skipping fenced blocks.
+
+    A `#` inside a fenced block (a shell comment in an example) was counted as a heading, which shifted every
+    later anchor and left Contents links pointing at the wrong section (a nit).
+    """
+    used: set[str] = set()
+    found: list[tuple[int, str, str]] = []
+    fence: str | None = None
+    for line in (markdown or "").replace("\r\n", "\n").split("\n"):
+        fence_match = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if fence is None:
+                fence = marker
+            elif marker == fence:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        match = _HEADING_RE.match(line)
+        if match:
+            found.append((len(match.group(1)), _slug(match.group(2), used), match.group(2).strip()))
+    return found
+
+
 def build_html(
     state_title: str,
     spec_markdown: str,
@@ -270,17 +435,17 @@ def build_html(
     meta: str = "",
     cover: list[tuple[str, str]] | dict[str, str] | None = None,
 ) -> str:
-    """Render the spec as a standalone HTML document with a sidebar Contents and inline SVG figures.
+    """Render the spec as a standalone HTML document with a sidebar Contents and diagram viewports.
 
     ``cover`` is the title-page metadata (label/value pairs from ``spec.cover_fields``); the HTML cover block
-    and the Markdown title table come from the same source, so the two deliverables cannot drift.
+    and the Markdown title table come from the same source, so the two deliverables cannot drift. The Markdown
+    title block itself is stripped from the body — the cover already renders it, and the duplicate added a
+    second title plus an empty-header table (CR-09).
     """
-    used: set[str] = set()
-    headings: list[tuple[int, str, str]] = []
-    for line in (spec_markdown or "").split("\n"):
-        match = _HEADING_RE.match(line)
-        if match:
-            headings.append((len(match.group(1)), _slug(match.group(2), used), match.group(2).strip()))
+    from ..sanitize import strip_title_block
+
+    body_markdown = strip_title_block(spec_markdown or "")
+    headings = _scan_headings(body_markdown)
 
     cover_html = ""
     if cover:
@@ -314,9 +479,9 @@ def build_html(
         svg = diagram.get("svg") if isinstance(diagram, dict) else None
         if not svg:
             continue
-        title = diagram.get("title") or f"Process diagram {position}"
-        figures.append(f"<figure>{svg}<figcaption>{escape(title)}</figcaption></figure>")
-    body_html = _place_figures(markdown_to_html(spec_markdown, headings), chr(10).join(figures), headings)
+        title = (diagram.get("title") or f"Process diagram {position}").strip()
+        figures.append(_diagram_figure(position, title, str(svg), str(diagram.get("code") or "")))
+    body_html = _place_figures(markdown_to_html(body_markdown, headings), chr(10).join(figures), headings)
 
     return (
         f'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
@@ -329,7 +494,7 @@ def build_html(
         f"<main><article>\n"
         f'<div class="meta">{meta or escape(state_title)}</div>\n'
         f"{body_html}\n"
-        f"<footer>Generated by the BA agent (LangChain implementation). Items marked TBD still need "
-        f"stakeholder input.</footer>\n</article></main>\n</div>\n"
+        f"<footer>Generated by the BA agent (LangChain implementation). Items still needing sponsor input are "
+        f"listed as open questions in section 14.</footer>\n</article></main>\n</div>\n"
         f"{_JS}\n</body>\n</html>\n"
     )

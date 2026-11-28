@@ -79,8 +79,11 @@ def test_a_pipe_line_without_a_separator_row_stays_literal_text():
 
 def test_fenced_code_becomes_raw_block_and_mermaid_is_dropped():
     body = markdown_to_typst('```json\n{"claim": "C-1"}\n```\n\n```mermaid\ngraph TD; A-->B;\n```\n')
-    assert "raw(block: true, dedent: true," in body, body
-    assert "claim" in body and body.count("raw(block: true") == 1
+    # `raw(...)` without `#` prints its own source in the PDF, and `dedent:` is not a parameter of `raw` in
+    # Typst 0.15 — both made the generated document fail to compile.
+    assert "#raw(" in body and "block: true" in body, body
+    assert "dedent" not in body, body
+    assert "claim" in body and body.count("#raw(") == 1
     assert "graph TD" not in body, "the mermaid source must not be printed as text — it is rendered as a figure"
 
 
@@ -92,9 +95,33 @@ def test_an_empty_code_fence_emits_nothing():
 
 def test_inline_emphasis_survives_typst_escaping():
     assert inline_markdown("**bold** and *italic*") == "*bold* and _italic_"
-    assert inline_markdown("`status_code`") == "raw(`status\\_code`)"
-    assert inline_markdown("100% uptime & <5s") == "100% uptime & <5s", "typst needs no escaping here"
+    # `raw(...)` without `#` is not a Typst markup call: the PDF printed the literal text `raw(x)` (CR-07),
+    # and escaping `_` inside the string was a compile error (CR-06/07). A code span is a code-mode string.
+    assert inline_markdown("`status_code`") == '#raw("status_code")'
+    assert inline_markdown("100% uptime & <5s") == "100% uptime & \\<5s", "markup metacharacters are escaped"
     assert inline_markdown("the #1 cause is $X") == "the \\#1 cause is \\$X"
+    # A URL is not a comment: `//` opened a Typst line comment and truncated the rest of the line (CR-08).
+    assert inline_markdown("see https://x.example/a") == "see https:\\/\\/x.example/a"
+
+
+def test_an_underscore_in_a_word_stays_literal_while_a_real_emphasis_pair_becomes_italic():
+    """CR-06: neither renderer turned `_..._` into emphasis, so both printed raw underscores in the deliverable
+    while `snake_case` and register IDs had to keep working."""
+    assert inline_markdown("_confirmed by the sponsor_") == "_confirmed by the sponsor_"
+    assert inline_markdown("_priority_ is set") == "_priority_ is set"
+    assert inline_markdown("FR_001 and snake_case stay literal") == "FR\\_001 and snake\\_case stay literal"
+
+
+def test_a_link_uses_typst_markup_link_with_the_target_first():
+    assert inline_markdown("[policy API](https://x/a)") == '#link("https://x/a")[policy API]'
+
+
+def test_an_escaped_pipe_stays_inside_its_cell():
+    """CR-13: `spec.py` escapes a literal pipe as `\\|`; both renderers split on it and shifted the row."""
+    from ba_agent.artifacts.typst import _cells
+
+    cells = _cells("| Sign a document | yes \\| maybe | 1 day |")
+    assert cells == ["Sign a document", "yes | maybe", "1 day"], cells
 
 
 def test_quotes_and_headings_are_emitted_as_typst_blocks():

@@ -26,7 +26,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..sanitize import ensure_table_separators
+from ..mermaid_utils import normalize_svg_root
+from ..sanitize import ensure_table_separators, strip_title_block
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -37,6 +38,18 @@ DIAGRAM_CAP_PT = 42.0  # room for the figure caption
 MAX_DIAGRAM_HEIGHT_PT = CONTENT_HEIGHT_PT - DIAGRAM_CAP_PT
 GLYPH_ADVANCE_PT = 6.5
 CELL_PAD_PT = 10.0
+
+#: The font families the template asks for, and where they live. Typst silently substitutes a fallback face
+#: when a family is missing, so a deliverable can end up typeset in Libertinus Serif while looking intentional
+#: (CR-10). QA reads the font list back out of the produced PDF against this.
+BUNDLED_FONT_FAMILIES = ("Inter",)
+
+
+def bundled_font_dir() -> Path | None:
+    """The vendored font directory Typst is pointed at, or None when the fonts are not present."""
+    font_dir = PROJECT_ROOT / "vendor" / "fonts"
+    return font_dir if font_dir.is_dir() else None
+
 
 _TEMPLATE = r"""#set document(title: "__TITLE__")
 #let doc-title = "__TITLE__"
@@ -61,12 +74,17 @@ _TEMPLATE = r"""#set document(title: "__TITLE__")
     }
   },
 )
-#set text(size: 10pt, lang: "en")
+#set text(size: 10pt, lang: "en", font: ("Inter", "Segoe UI"))
 #set par(justify: true, leading: 0.85em)
 #set heading(numbering: none)
 #show heading.where(level: 1): set text(size: 17pt, weight: "bold", fill: ink)
 #show heading.where(level: 2): set text(size: 14pt, weight: "bold", fill: ink)
 #show heading.where(level: 3): set text(size: 12pt, weight: "bold", fill: rgb("#1f2937"))
+#show heading.where(level: 4): set text(size: 10.5pt, weight: "bold", fill: rgb("#374151"))
+// A 6-8 column register table set in justified prose style breaks words mid-syllable (`ment to confirm`)
+// and runs them to the cell edges (CR-10). Tables get their own paragraph and hyphenation settings.
+#show table: set text(size: 8.5pt, hyphenate: false)
+#show table: set par(justify: false)
 
 #let info-row(label, value) = table(
   columns: (26%, 74%),
@@ -96,7 +114,7 @@ __COVER_ROWS__
 #pagebreak()
 
 // ---------- linked contents ----------
-#outline(title: [Contents], depth: 3)
+#outline(title: [Contents], depth: 3, indent: 0.6em)
 #pagebreak()
 
 __BODY__
@@ -128,13 +146,41 @@ def typst_version(binary: str) -> str:
         return ""
 
 
+#: Characters Typst's *markup* parser gives a special meaning. Anything a model can type into prose has to
+#: survive as literal text, or the document silently loses content: `https://x` and any `//` opens a line comment
+#: and truncates the rest of the line, `@author` triggers a citation lookup, `<role>` parses as a label, and a
+#: stray `[` / `]` / `*` is a hard syntax error (CR-08).
+_TYPST_MARKUP_META = "#$_*@<>[]~`"
+
+
 def _escape(value: str) -> str:
     """Make plain text safe inside Typst markup."""
-    return (value or "").replace("\\", "\\\\").replace("#", "\\#").replace("$", "\\$").replace("_", "\\_")
+    if not value:
+        return ""
+    text = (value or "").replace("\\", "\\\\")
+    # `/` is only dangerous as a comment opener, so escape both slashes of `//` and the opener of `/*`;
+    # escaping only the first leaves a bare `/` next to an escaped one, and escaping every `/` would litter
+    # the source. The `*` in `/*` is escaped again by the meta loop below, so `/*` reaches Typst as `\/\*`.
+    text = text.replace("//", "\\/\\/").replace("/*", "\\/\\*")
+    for char in _TYPST_MARKUP_META:
+        text = text.replace(char, "\\" + char)
+    return text
 
 
 def _typst_string(value: str) -> str:
-    return _escape((value or "").strip()).replace('"', '\\"')
+    """Escape a Typst *code-mode string literal*.
+
+    Inside a double-quoted Typst string only `\\`, `\"` and control-character escapes are legal, and a raw
+    newline is not allowed at all. The old version ran the markup `_escape()` here, so a title, header or
+    code span containing `#`, `$` or `_` produced `\\#` / `\\$` / `\\_` — a compile error that threw the whole
+    document onto the ReportLab fallback (CR-07), and a fenced code block with a body was equally fatal
+    because its newlines were emitted raw.
+    """
+    if not value:
+        return ""
+    text = value.replace("\\", "\\\\").replace('"', '\\"')
+    text = text.replace("\t", "\\t").replace("\n", "\\n")
+    return text.replace(chr(13), "")
 
 
 # ---------------------------------------------------------------- markdown → typst
@@ -147,23 +193,78 @@ _LIST_RE = re.compile(r"^(\s*)([-*+]\s+)(.*)$")
 _ORDERED_RE = re.compile(r"^(\s*)(\d+\.\s+)(.*)$")
 _QUOTE_RE = re.compile(r"^\s*>\s?(.*)$")
 
+#: Inline Markdown split into typed runs, so escaping and emphasis are decided per run instead of by chained
+#: regex substitutions. `**bold**` matches before `*italic*`, and the word-boundary lookbehinds are what let
+#: `snake_case` stay literal while a real `_ital_` becomes emphasis — the old escape-then-substitute order
+#: escaped `_` first, so no emphasis ever survived (CR-06).
+_INLINE_TOKEN_RE = re.compile(
+    r"\*\*(?P<strong>.+?)\*\*"
+    r"|(?<!\w)_(?P<italic>[^_\s][^_]*?)_(?!\w)"
+    r"|(?<!\w)\*(?P<italic_star>[^*\s][^*]*?)\*(?!\w)"
+    r"|`(?P<code>[^`]+)`"
+    r"|\[(?P<link_text>[^\]]+)\]\((?P<href>[^)]+)\)"
+)
+
+
+def _inline_runs(text: str) -> list[tuple[str, str, str]]:
+    """One line of Markdown -> `[(kind, payload, extra)]`, with `plain` runs for everything unmatched.
+
+    For a link the payload is the visible text and `extra` the target, so each renderer can put the two where
+    its own syntax needs them.
+    """
+    runs: list[tuple[str, str, str]] = []
+    text = text or ""
+    position = 0
+    for match in _INLINE_TOKEN_RE.finditer(text):
+        if match.start() > position:
+            runs.append(("plain", text[position : match.start()], ""))
+        groups = match.groupdict()
+        if groups["strong"] is not None:
+            runs.append(("strong", groups["strong"], ""))
+        elif groups["italic"] is not None:
+            runs.append(("emph", groups["italic"], ""))
+        elif groups["italic_star"] is not None:
+            runs.append(("emph", groups["italic_star"], ""))
+        elif groups["code"] is not None:
+            runs.append(("code", groups["code"], ""))
+        else:
+            runs.append(("link", groups["link_text"], groups["href"]))
+        position = match.end()
+    if position < len(text):
+        runs.append(("plain", text[position:], ""))
+    return runs
+
 
 def inline_markdown(text: str) -> str:
-    """Bold/italic/links/code in one line of Markdown → Typst.
+    """One line of Markdown -> Typst *markup*.
 
-    Order matters: Typst bold is `*x*` and italic is `_x_`. Converting `**x**` first would leave `*x*`,
-    which the italic rule then mis-reads as emphasis. Match single-asterisk italic before bold.
+    `raw(...)` and `link(...)` are functions, and a bare function call is not a Typst markup element: the
+    previous output printed the literal source `raw(x)` / `link("url", body)` into the PDF (CR-07). A markup
+    call needs `#`, and `link` takes its target first with the label as a content block.
     """
-    text = _escape(text)
-    text = re.sub(r"(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])", r"_\1_", text)
-    text = re.sub(r"\*\*(.+?)\*\*", r"*\1*", text)
-    text = re.sub(r"`([^`]+)`", r"raw(`\1`)", text)
-    text = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'link("\2", \1)', text)
-    return text
+    parts: list[str] = []
+    for kind, payload, extra in _inline_runs(text):
+        if kind == "plain":
+            parts.append(_escape(payload))
+        elif kind == "strong":
+            parts.append(f"*{_escape(payload)}*")
+        elif kind == "emph":
+            parts.append(f"_{_escape(payload)}_")
+        elif kind == "code":
+            parts.append(f'#raw("{_typst_string(payload)}")')
+        else:
+            parts.append(f'#link("{_typst_string(extra)}")[{_escape(payload)}]')
+    return "".join(parts)
 
 
 def _cells(line: str) -> list[str]:
-    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+    """Split a Markdown table row on real column separators only (CR-13).
+
+    `spec.py` escapes a literal pipe inside a cell as `\\|`; a naive `split("|")` turned one cell into two and
+    shifted every later cell one column left. Split on unescaped pipes, then unescape.
+    """
+    stripped = (line or "").strip().strip("|")
+    return [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", stripped)]
 
 
 def _column_widths(rows: list[list[str]]) -> list[int]:
@@ -198,41 +299,31 @@ def _header_expr(cell: str) -> str:
     """Header cells are already bold by table styling, so Markdown emphasis is stripped, not doubled."""
     plain = re.sub(r"\*\*(.+?)\*\*", r"\1", cell or "")
     plain = re.sub(r"(?<!\w)\*([^*\s][^*]*?)\*(?!\w)", r"\1", plain)
+    plain = re.sub(r"(?<!\w)_([^_\s][^_]*?)_(?!\w)", r"\1", plain)
     return f'text("{_typst_string(plain)}", fill: white, weight: "bold")'
 
 
-_INLINE_TOKEN_RE = re.compile(r"\*\*(.+?)\*\*|\*([^*\s][^*]*?)\*|`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)")
-
-
-def _code_string(value: str) -> str:
-    return (value or "").replace("\\", "\\\\").replace('"', '\\"')
-
-
 def _inline_code(text: str) -> str:
-    """Inline Markdown emphasis in one line -> a Typst *code-mode* expression.
+    """Inline Markdown in one line -> a Typst *code-mode* expression.
 
     Table cells are parsed as code, where `*x*` is a syntax error: emphasis has to be spelled as the
-    `strong`/`emph`/`raw`/`link` functions instead.
+    `strong`/`emph`/`raw`/`link` functions instead, and adjacent runs joined with `+` — a comma builds an
+    array, which `table` rejects.
     """
     parts: list[str] = []
-    position = 0
-    text = text or ""
-    for match in _INLINE_TOKEN_RE.finditer(text):
-        if match.start() > position:
-            parts.append(f'"{_code_string(text[position : match.start()])}"')
-        if match.group(1) is not None:
-            parts.append(f'strong("{_code_string(match.group(1))}")')
-        elif match.group(2) is not None:
-            parts.append(f'emph("{_code_string(match.group(2))}")')
-        elif match.group(3) is not None:
-            parts.append(f'raw("{_code_string(match.group(3))}")')
+    for kind, payload, extra in _inline_runs(text):
+        if kind == "plain":
+            parts.append(f'"{_typst_string(payload)}"')
+        elif kind == "strong":
+            parts.append(f'strong("{_typst_string(payload)}")')
+        elif kind == "emph":
+            parts.append(f'emph("{_typst_string(payload)}")')
+        elif kind == "code":
+            parts.append(f'raw("{_typst_string(payload)}")')
         else:
-            parts.append(f'link("{_code_string(match.group(5))}", "{_code_string(match.group(4))}")')
-        position = match.end()
-    if position < len(text):
-        parts.append(f'"{_code_string(text[position:])}"')
-    # In code mode a cell must be one expression; adjacent content is joined with `+`, not with a
-    # comma (a comma builds an array, which `table` rejects).
+            parts.append(f'link("{_typst_string(extra)}", "{_typst_string(payload)}")')
+    if not parts:
+        return '"\u2014"'
     return parts[0] if len(parts) == 1 else " + ".join(parts)
 
 
@@ -254,11 +345,23 @@ def _content_expr(cell: str) -> str:
 def _table_to_typst(lines: list[str]) -> list[str]:
     header = _cells(lines[0])
     rows = [_cells(line) for line in lines[2:]]
+    # A ragged row shifts every later cell into the wrong column, and `zip(*rows)` silently drops the
+    # overflow instead of widening the table (CR-10).
+    rows = [row[: len(header)] + [""] * max(0, len(header) - len(row)) for row in rows]
     widths = _column_widths([header, *rows])
+    # `render_title()` emits a headerless `| | |` metadata table, and an all-blank header drew a solid black
+    # bar across the page in both deliverables (CR-09).
+    has_header = any(cell for cell in header)
     out = ["#table(", f"  columns: ({', '.join(f'{w}%' for w in widths)}),", '  stroke: 0.4pt + rgb("#d0d5dd"),']
-    out.append('  fill: (x, y) => if y == 0 { rgb("#111827") } else if y / 2 * 2 == y { rgb("#f6f8fa") },')
+    # Typst's `/` is floating-point division, so `y / 2 * 2 == y` was true for every row `y` and painted
+    # every body row grey (CR-05).
+    if has_header:
+        out.append('  fill: (x, y) => if y == 0 { rgb("#111827") } else if calc.even(y) { rgb("#f6f8fa") },')
+    else:
+        out.append('  fill: (x, y) => if calc.odd(y) { rgb("#f6f8fa") },')
     out.append("  inset: (x: 6pt, y: 5pt),")
-    out.append("  table.header(" + ", ".join(_header_expr(cell) for cell in header) + "),")
+    if has_header:
+        out.append("  table.header(" + ", ".join(_header_expr(cell) for cell in header) + "),")
     for row in rows:
         out.append("  " + ", ".join(_content_expr(cell) for cell in row) + ",")
     out.append(")")
@@ -267,10 +370,9 @@ def _table_to_typst(lines: list[str]) -> list[str]:
 
 def markdown_to_typst(markdown: str) -> str:
     """Hand-generated Typst body — no pandoc, no post-processing patch-ups."""
-    # A table header with no `|---|` row is a paragraph to Typst, whose fallback prints the pipes as text —
-    # exactly the `markdown_leaks` entry the live run ba-20261124-034407-e66bfd shipped. The assembler already
-    # repairs this; the renderer repairs it too, so a document stored before the fix still renders as a table.
-    lines = ensure_table_separators(markdown or "").split("\n")
+    # The Typst template already draws a cover from `cover_fields`, so the Markdown title page `assemble_spec`
+    # prepends would duplicate it and add an empty-header table to the outline (CR-09).
+    lines = ensure_table_separators(strip_title_block(markdown or "")).split("\n")
     out: list[str] = []
     index = 0
     while index < len(lines):
@@ -288,7 +390,11 @@ def markdown_to_typst(markdown: str) -> str:
                 continue  # diagrams are rendered as figures elsewhere
             body = "\n".join(block)
             if body.strip():
-                out.append(f'raw(block: true, dedent: true, "{_typst_string(body)}")')
+                # A Typst string literal cannot contain a raw newline, and a bare `raw(...)` is not valid markup:
+                # the old form printed the source text into the PDF, and a multi-line block failed compilation
+                # outright, dropping the whole document onto the ReportLab fallback (CR-07/CR-14).
+                out.append(f'#raw("{_typst_string(body)}", block: true)')
+                out.append("")
             continue
 
         if _TABLE_ROW_RE.match(line):
@@ -341,16 +447,29 @@ def markdown_to_typst(markdown: str) -> str:
 
 
 def svg_native_size(svg_text: str) -> tuple[float, float] | None:
-    match = re.search(r'<svg[^>]*viewBox="([0-9.]+) ([0-9.]+) ([0-9.]+) ([0-9.]+)"', svg_text)
-    if not match:
-        return None
-    width, height = float(match.group(3)), float(match.group(4))
-    return (width, height) if width > 0 and height > 0 else None
+    """The SVG's intrinsic (width, height), read from its viewBox.
+
+    A `sequenceDiagram` SVG opens `viewBox="-50 -10 1254.5 1055"`; the old `[0-9.]+` pattern matched nothing
+    on such a box, so scaling and banding were skipped entirely and the figure ran off the page (CR-02).
+    """
+    box = _svg_viewbox(svg_text)
+    return (box[2], box[3]) if box else None
 
 
 def _svg_viewbox(svg_text: str) -> tuple[float, float, float, float] | None:
     """The SVG's user-space box: (origin_x, origin_y, width, height)."""
-    match = re.search(r'<svg[^>]*viewBox="([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+)"', svg_text)
+    return _root_viewbox(svg_text)
+
+
+def _root_viewbox(svg_text: str) -> tuple[float, float, float, float] | None:
+    """Only the *root* `<svg>`'s viewBox, so a nested group's own viewBox cannot be read as the page box."""
+    start = svg_text.find("<svg")
+    if start < 0:
+        return None
+    end = svg_text.find(">", start)
+    if end < 0:
+        return None
+    match = re.search(r'viewBox="([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+)"', svg_text[start:end])
     if not match:
         return None
     origin_x, origin_y, width, height = (float(value) for value in match.groups())
@@ -565,27 +684,27 @@ def _crop_svg(svg_text: str, y0: float, y1: float) -> str:
 
     The root element's viewBox *and* its width/height are both rewritten: Typst derives the aspect ratio from
     the viewBox, but a stale height attribute would make the band render at the whole diagram's proportions.
+    `y0`/`y1` are rows measured from the top of the box, so they are offset by the viewBox origin here — a
+    sequenceDiagram's `-10` origin was dropped, which shifted the band and skipped it entirely for the old
+    `[0-9.]+` patterns (CR-02).
     """
-    match = re.search(r'viewBox="([0-9.]+) ([0-9.]+) ([0-9.]+) ([0-9.]+)"', svg_text)
-    if not match:
+    box = _root_viewbox(svg_text)
+    if not box:
         return svg_text
-    x, _y, width, _height = (float(value) for value in match.groups())
+    origin_x, origin_y, width, _height = box
     band_height = y1 - y0
-
-    def new_viewbox(_m: re.Match) -> str:
-        return f'viewBox="{x} {y0} {width} {band_height}"'
-
-    cropped = re.sub(r'viewBox="[0-9.]+ [0-9.]+ [0-9.]+ [0-9.]+"', new_viewbox, svg_text, count=1)
-    root_start = cropped.find("<svg")
-    root_end = cropped.find(">", root_start)
-    if root_start >= 0 and root_end > root_start:
-        root = cropped[root_start:root_end]
-        root = re.sub(r'\bwidth="[^"]*"', f'width="{width}"', root)
-        root = re.sub(r'\bheight="[^"]*"', f'height="{band_height}"', root)
-        if 'width="' not in root:
-            root = root.replace("<svg", f'<svg width="{width}" height="{band_height}"', 1)
-        cropped = cropped[:root_start] + root + cropped[root_end:]
-    return cropped
+    if band_height <= 0:
+        return svg_text
+    top = origin_y + y0
+    replaced = re.sub(
+        r'viewBox="[-\d.]+ [-\d.]+ [-\d.]+ [-\d.]+"',
+        lambda _m: f'viewBox="{origin_x} {top} {width} {band_height}"',
+        svg_text,
+        count=1,
+    )
+    # Explicit `width`/`height` on the root, and no `max-width` style: mmdc writes `width="100%"`, a stale
+    # `max-width` and no height at all, which is what squashed a 648 x 2583 flowchart to ~175 px in HTML.
+    return normalize_svg_root(replaced)
 
 
 @dataclass
@@ -652,6 +771,11 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
         size = svg_native_size(svg)
         path = directory / f"process_diagram_{position}.svg"
         title = diagram.get("title") or f"Process diagram {position}"
+        # A previous run may have banded this diagram into several files. Typst only compiles the paths this
+        # pass returns, but the deliverable folder is not cleaned between runs, and QA/README point a reviewer
+        # at whatever SVGs are sitting there — so stale bands are removed here, not left behind (a nit).
+        for stale in directory.glob(f"process_diagram_{position}_band_*.svg"):
+            stale.unlink(missing_ok=True)
         if not size:
             path.write_text(svg, encoding="utf-8")
             figures.append(DiagramFigure(title=title, files=[path], widths=[100.0], captions=[title], source_svg=svg))
@@ -662,7 +786,7 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
         scale = CONTENT_WIDTH_PT / width
         if height * scale <= MAX_DIAGRAM_HEIGHT_PT:
             path.write_text(svg, encoding="utf-8")
-            figures.append(DiagramFigure(title=title, files=[path], widths=[100.0], captions=[title]))
+            figures.append(DiagramFigure(title=title, files=[path], widths=[100.0], captions=[title], source_svg=svg))
             continue
 
         bands = max(2, math.ceil((height * scale) / MAX_DIAGRAM_HEIGHT_PT))
@@ -811,9 +935,12 @@ def render_pdf(
     typst_path.write_text(source, encoding="utf-8")
 
     command = [binary, "compile", str(typst_path), str(pdf_path)]
-    font_dir = PROJECT_ROOT / "vendor" / "fonts"
-    if font_dir.is_dir():
-        command.insert(1, f"--font-path={font_dir}")
+    font_dir = bundled_font_dir()
+    if font_dir:
+        # `--font-path` belongs to the `compile` subcommand, not to the `typst` root: inserting it at index 1
+        # made Typst 0.15 reject the whole call ("unexpected argument '--font-path'"), which is why the bundled
+        # Inter fonts never took effect and the PDF fell back to Libertinus Serif (CR-10).
+        command.insert(2, f"--font-path={font_dir}")
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=180)
     except Exception as exc:  # noqa: BLE001 - a render failure must not fail the deliverable

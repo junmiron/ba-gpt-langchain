@@ -19,7 +19,7 @@ from typing import Any
 
 from .artifacts import render_spec_pdf
 from .context import render_summary_markdown
-from .schemas import ArtifactRef, SessionState
+from .schemas import ArtifactRef, RunStatus, SessionState
 from .services import Services
 from .spec import assemble_spec, cover_fields, document_status, document_version
 
@@ -84,7 +84,10 @@ def write_deliverables(services: Services, state: SessionState) -> list[WrittenA
         if diagram.get("svg"):
             written.append(_write(directory, f"process_diagram_{position}.svg", diagram["svg"]))
         png_path = diagram.get("png_path") or ""
-        if png_path:
+        # The PNG is written at render time into the deliverable folder. A session restored on another machine,
+        # or a run whose output folder was cleaned, leaves a path with no file behind it, and read_bytes() would
+        # fail the whole bundle (a nit).
+        if png_path and Path(png_path).is_file():
             written.append(_record(directory, Path(png_path)))
 
     written.append(_write(directory, "deliverable.html", build_html(state, spec_markdown, diagrams)))
@@ -95,7 +98,10 @@ def write_deliverables(services: Services, state: SessionState) -> list[WrittenA
     if pdf:
         written.append(pdf)
 
-    metadata = build_metadata(state, gateway=services.gateway)
+    # `write_deliverables` runs inside `_step_deliver`, which only sets `phase = DONE` after the bundle is
+    # written, so the manifest must be told it is delivering or a finished session records
+    # `"phase": "deliver", "status": "running"` (CR-11).
+    metadata = build_metadata(state, gateway=services.gateway, delivering=True)
     # Which renderer produced the PDF, and why it fell back — the README tells users to look here.
     metadata["pdf_engine"] = engine or "none"
     metadata["pdf_available"] = pdf is not None
@@ -111,7 +117,7 @@ def write_deliverables(services: Services, state: SessionState) -> list[WrittenA
     return written
 
 
-def build_metadata(state: SessionState, gateway: Any | None = None) -> dict:
+def build_metadata(state: SessionState, gateway: Any | None = None, *, delivering: bool = False) -> dict:
     from .spec import spec_stats
 
     metadata = {
@@ -120,18 +126,20 @@ def build_metadata(state: SessionState, gateway: Any | None = None) -> dict:
         "project_name": state.plan.project_name if state.plan else state.title,
         "objective": state.plan.objective if state.plan else "",
         "brief": state.seed,
-        "phase": state.phase.value,
-        "status": state.status.value,
+        # `delivering` mirrors export.write_deliverables: the bundle is written before the state machine
+        # flips to DONE, and a shipped manifest reading "deliver/running" looks like an interrupted run.
+        "phase": "done" if delivering else state.phase.value,
+        "status": RunStatus.DONE.value if delivering else state.status.value,
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "subjects": [s.model_dump() for s in state.subjects],
         "questions_asked": len(state.questions),
-        "questions_interview": sum(1 for q in state.questions if q.budget_class == "interview"),
-        "questions_confirmation": sum(1 for q in state.questions if q.budget_class == "confirmation"),
         "requirements": [i.model_dump() for i in state.requirements()],
         "ledger_entries": len(state.ledger),
         "review_rounds": state.review_rounds,
         "gap_rounds": state.gap_round,
-        "confirmation": state.confirmation.model_dump() if state.confirmation else None,
+        # Retired with the unified review loop (design D3A). Sessions saved before the deletion still load
+        # — pydantic ignores the extra key in `state_json` — they just stop carrying it into their next write.
+        # A benchmark comparing a pre-deletion run reads that block out of the stored state, not from here.
         "open_issues": [i.model_dump() for i in state.open_issues],
         "lint_report": state.lint_report,
         "model_overrides": state.model_overrides,
@@ -187,7 +195,7 @@ def build_html(state: SessionState, spec_markdown: str, diagrams: list[dict]) ->
         f"{len(state.questions)} interview questions · {len(state.requirements())} requirements"
     )
     title = state.plan.project_name if state.plan and state.plan.project_name else state.title
-    return _build(title, spec_markdown, diagrams, meta=meta, cover=cover_fields(state))
+    return _build(title, spec_markdown, diagrams, meta=meta, cover=cover_fields(state, delivering=True))
 
 
 # document_status and document_version live in spec.py so the Markdown title page, the HTML cover block and the
@@ -216,18 +224,27 @@ def write_pdf(
         title=state.plan.project_name if state.plan and state.plan.project_name else state.title,
         version=document_version(state),
         date=date.today().isoformat(),
-        status=document_status(state),
+        status=document_status(state, delivering=True),
         diagrams=diagrams,
         working_dir=directory,
-        cover=cover_fields(state),
+        cover=cover_fields(state, delivering=True),
     )
 
     from .artifacts.qa import audit_html, audit_pdf
 
     if result["ok"]:
-        report = audit_pdf(pdf_path, spec_markdown, diagrams)
+        # `engine` lets QA check the font request only the renderer that makes one can satisfy: Typst
+        # substitutes a fallback face silently when the bundled Inter fonts are absent, and the ReportLab
+        # fallback never asks for them.
+        report = audit_pdf(pdf_path, spec_markdown, diagrams, engine=result["engine"])
     else:
-        report = {"ok": True, "checks": {}, "warnings": ["no PDF engine produced a file (Typst or ReportLab required)"]}
+        # A deliverable folder with no PDF is a failed gate, not a passing one with a warning: `ok: True`
+        # here told the reviewer the bundle was audited when nothing had been audited (CR-12).
+        report = {
+            "ok": False,
+            "checks": {},
+            "warnings": ["no PDF engine produced a file (Typst or ReportLab required)"],
+        }
 
     if html_path and html_path.exists():
         html_report = audit_html(html_path)

@@ -347,9 +347,16 @@ def test_banded_diagram_typst_pdf_is_complete(tmp_path: Path):
     """A tall diagram plus a table-heavy spec must compile, band, and pass every QA check."""
     if not find_typst():
         pytest.skip("typst binary not available")
+    # `htmlLabels: false` makes mmdc emit native <text> labels instead of <foreignObject> HTML — that is
+    # what keeps them selectable in the PDF, and what the QA gate now requires (CR-01). The fixture matches
+    # that output rather than the blank-box shape the old gate waved through.
     tall = (
         '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="2600" viewBox="0 0 900 2600">'
-        + "".join(f'<rect x="120" y="{y}" width="340" height="70" fill="#1f2937"/>' for y in range(60, 2500, 210))
+        + "".join(
+            f'<rect x="120" y="{y}" width="340" height="70" fill="white" stroke="#1f2937"/>'
+            f'<text x="140" y="{y + 40}">Stage {index} selectable label</text>'
+            for index, y in enumerate(range(60, 2500, 210))
+        )
         + "</svg>"
     )
     diagrams = [{"title": "Claim intake flow", "code": "flowchart TD\n  A[Submit] --> B[Validate]", "svg": tall}]
@@ -580,10 +587,62 @@ def test_html_figure_sits_under_the_process_diagram_heading():
     html = build_html("Claims Portal", spec, [{"title": "Claim intake", "svg": SHORT_SVG}])
     body = html.split("<main>", 1)[1]  # the sidebar repeats every heading, so measure the body only
     heading_at = body.index("7.2 Process Diagram")
-    figure_at = body.index("<figure>")
+    figure_at = body.index('<figure class="diagram"')
     next_section_at = body.index("8. Use Cases and User Stories")
     assert heading_at < figure_at < next_section_at, html[heading_at : figure_at + 60]
     assert html.count("</article>") == 1
+
+
+def test_two_diagrams_do_not_share_a_style_scope(tmp_path: Path):
+    """CR-04: both SVGs wrote `#my-svg` rules into one page, so diagram 2 restyled diagram 1."""
+    one = '<svg id="diagram-1" viewBox="0 0 10 10"><style>#diagram-1{fill:red}</style><text>one</text></svg>'
+    two = '<svg id="diagram-2" viewBox="0 0 10 10"><style>#diagram-2{fill:blue}</style><text>two</text></svg>'
+    html = build_html(
+        "Portal",
+        "## 7. Process Diagram\n\nbody\n",
+        [
+            {"title": "A", "svg": one, "code": "flowchart TD\n  A[one] --> B[two]"},
+            {"title": "B", "svg": two, "code": "flowchart TD\n  A[two] --> B[three]"},
+        ],
+    )
+    assert html.count("<iframe") == 2, "each diagram needs its own document, not just its own element"
+    assert html.count('class="diagram"') == 2
+    page = tmp_path / "deliverable.html"
+    page.write_text(html, encoding="utf-8")
+    report = audit_html(page)
+    assert report["checks"]["duplicate_svg_ids"] == [], report["checks"]
+    assert report["ok"], report["warnings"]
+
+
+def test_the_qa_gate_rejects_a_foreignobject_diagram_and_a_stale_svg(tmp_path: Path):
+    """CR-01/CR-03: a blank-label SVG and an SVG of a superseded revision both used to ship with `ok: true`.
+
+    The SVG-side evidence is checked against the diagram records the renderer consumed, so it is asserted here
+    without depending on a model: the PDF just has to exist for the report to be computed.
+    """
+    if not find_typst():
+        pytest.skip("typst binary not available")
+    blank = '<svg viewBox="0 0 20 20"><foreignObject>x</foreignObject></svg>'
+    stale = {
+        "title": "Flow",
+        "code": "flowchart TD\n  A[Submit] --> B[Validate]",
+        "svg": TALL_SVG,
+        "code_sha256": "0" * 64,
+    }
+    report = audit_pdf(_render(tmp_path, "blank"), SPEC, [{"title": "Flow", "code": "flowchart TD", "svg": blank}])
+    assert not report["ok"], report["checks"]
+    assert report["checks"]["foreign_object_svgs"] == ["Flow"], report["checks"]
+
+    report = audit_pdf(_render(tmp_path, "stale"), SPEC, [stale])
+    assert not report["ok"], report["checks"]
+    assert report["checks"]["stale_svgs"], report["checks"]
+
+
+def _render(tmp_path: Path, name: str) -> Path:
+    """A real Typst render of SPEC so `audit_pdf` has something to read back."""
+    pdf_path = tmp_path / f"{name}.pdf"
+    assert render_spec_pdf(SPEC, pdf_path, title="Claims Portal", working_dir=tmp_path)["ok"]
+    return pdf_path
 
 
 def test_reportlab_fallback_draws_banded_diagrams_as_vector(tmp_path: Path):

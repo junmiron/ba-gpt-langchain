@@ -460,9 +460,11 @@ def test_r12_prompts_fallback_points_at_repo_prompts_dir(config):
     assert (directory / "chat_agent.md.j2").exists()
 
 
-def test_r11_probe_fail_open_emits_warning(config, services):
+def test_r11_turn_fail_open_emits_warning(config, services):
+    """A turn analysis that cannot structure an answer must fail open: the answer survives, the subject
+    closes, and the failure is a visible WARNING — never a silent "covered" (R11)."""
     from ba_agent.models import StructuredResult
-    from ba_agent.roles import interview
+    from ba_agent.roles import analysis
 
     async def failing(schema, **kwargs):
         return StructuredResult(
@@ -475,11 +477,14 @@ def test_r11_probe_fail_open_emits_warning(config, services):
     async def emit(event_type, payload=None):
         events.append((event_type, payload or {}))
 
-    state = SessionState(session_id="s-r11c", brief="brief")
-    decision = asyncio.run(interview.probe_coverage(services, state, "Scope", "Q?", "A.", emit=emit))
-    assert decision.covered is True
+    state = SessionState(session_id="s-r11c", brief="brief", title="Portal")
+    added, decision = asyncio.run(
+        analysis.analyze_turn(services, state, "Scope", "Q?", "The portal must retain claims for 7 years.", emit=emit)
+    )
+    assert decision.covered is True, "a failed judgement must not spin the interview on one subject"
+    assert added and added[0].body.startswith("The portal must retain"), "the answer must survive the failed call"
     warnings = [p for t, p in events if t == EventType.WARNING]
-    assert warnings, "R11: a fail-open coverage probe must surface a WARNING event"
+    assert warnings, "R11: a fail-open turn analysis must surface a WARNING event"
     assert "degraded" in warnings[0]["message"]
 
 
@@ -527,7 +532,7 @@ def test_r7_repair_is_judged_against_the_auto_fixed_baseline(config, services):
     assert shipped != clean_mermaid(worse)
 
 
-def test_r12_diagram_png_is_stored_as_a_path_not_as_bytes(services, config):
+def test_r12_diagram_png_is_stored_as_a_path_not_as_bytes(services, config, monkeypatch):
     """A rendered PNG must never enter `state_json`.
 
     Raw image bytes are not JSON-serialisable, so putting them in the diagram dict makes every later
@@ -542,10 +547,14 @@ def test_r12_diagram_png_is_stored_as_a_path_not_as_bytes(services, config):
     config.diagram.local_renderer = True
     state = SessionState(session_id="s-r12", brief="brief")
 
-    def fake_local(code, working_dir, *, timeout=120.0, want_png=False):
+    def fake_local(code, working_dir, *, timeout=120.0, want_png=False, svg_id=None):
         return '<svg xmlns="http://www.w3.org/2000/svg"></svg>', b"\x89PNG\r\n\x1a\n" + b"\x00" * 12, None
 
-    diagram.render_svg_local = fake_local  # type: ignore[assignment]
+    # monkeypatch, not assignment: `diagram.render_svg_local` is a module attribute, so a bare assignment
+    # outlives this test and every later test that renders a diagram receives this 46-byte stub SVG. Measured
+    # cost: `test_session_parity` failed in-suite only, with the QA gate reporting a label-free diagram whose
+    # shape was `svg 46 bytes, <tspan>=0, <rect>=0` - a fixture leaking, not the renderer flaking.
+    monkeypatch.setattr(diagram, "render_svg_local", fake_local)
     diagrams = asyncio.run(diagram.generate_diagrams(services, state))
 
     assert diagrams, "the diagram should render"

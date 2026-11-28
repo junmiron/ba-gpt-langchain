@@ -99,6 +99,10 @@ def test_local_cli_failure_is_reported_verbatim(monkeypatch, tmp_path):
     assert error is not None and "Unsupported type: foo" in error
 
 
+#: No labelled node, so a label-less stub SVG is accepted: this test counts invocations, not render quality.
+UNLABELLED = "graph TD\n  A --> B"
+
+
 def test_png_is_only_requested_when_asked_for(monkeypatch, tmp_path):
     monkeypatch.setattr(mermaid_utils, "mermaid_cli", lambda: "mmdc")
     invocations = []
@@ -114,12 +118,55 @@ def test_png_is_only_requested_when_asked_for(monkeypatch, tmp_path):
 
     monkeypatch.setattr(subprocess, "run", recording)
 
-    svg, png, error = mermaid_utils.render_svg_local(VALID, tmp_path, want_png=False)
+    svg, png, error = mermaid_utils.render_svg_local(UNLABELLED, tmp_path, want_png=False)
     assert svg == "<svg></svg>" and png is None and error is None
     assert len(invocations) == 1
 
-    svg, png, error = mermaid_utils.render_svg_local(VALID, tmp_path, want_png=True)
+    svg, png, error = mermaid_utils.render_svg_local(UNLABELLED, tmp_path, want_png=True)
     assert svg == "<svg></svg>" and png is not None and png.startswith(b"\x89PNG") and error is None
     # the second call adds one more invocation: the PNG is a separate run, never a `-b` flag.
     assert len(invocations) == 3
     assert any(str(a[4]).endswith(".png") for a in invocations)
+
+
+def test_a_label_less_svg_is_retried_before_it_is_accepted(monkeypatch, tmp_path):
+    """The blank-box PDF class (CR-01): mmdc exits 0 and draws the boxes but drops the words."""
+    monkeypatch.setattr(mermaid_utils, "mermaid_cli", lambda: "mmdc")
+    shape_only = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9"/></svg>'
+    labelled_svg = '<svg xmlns="http://www.w3.org/2000/svg"><text x="1" y="2">Claim</text></svg>'
+    seen = []
+
+    def second_time_fine(args, **kwargs):
+        out = args[4]
+        seen.append(out)
+        if str(out).endswith(".svg"):
+            body = shape_only if len(seen) == 1 else labelled_svg
+            (tmp_path / "diagram.svg").write_text(body, encoding="utf-8")
+        return _fake_run()
+
+    monkeypatch.setattr(subprocess, "run", second_time_fine)
+
+    svg, _png, error = mermaid_utils.render_svg_local(VALID, tmp_path, timeout=5)
+    assert len(seen) == 2, seen
+    assert error is None, error
+    assert "<text" in (svg or ""), svg
+
+
+def test_a_source_with_no_labels_is_accepted_after_one_call(monkeypatch, tmp_path):
+    """No labelled node in the source means no words were dropped — retrying would only pay for a browser."""
+    monkeypatch.setattr(mermaid_utils, "mermaid_cli", lambda: "mmdc")
+    calls = []
+
+    def always_shape_only(args, **kwargs):
+        calls.append(args[4])
+        (tmp_path / "diagram.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9"/></svg>',
+            encoding="utf-8",
+        )
+        return _fake_run()
+
+    monkeypatch.setattr(subprocess, "run", always_shape_only)
+
+    svg, _png, error = mermaid_utils.render_svg_local(UNLABELLED, tmp_path, timeout=5)
+    assert len(calls) == 1, calls
+    assert error is None and svg is not None
