@@ -187,10 +187,17 @@ Both legs finished with `phase: done` and `pdf_qa.ok=true` while their own `meta
 blockers: `unowned_table_rows` fired **once in each leg**, and its own message counted the rows - 3 in **C**, 5
 in **D** (one message reads
 `NFR-006: Retain claim records for audit and recovery …` - F1's defect, caught by the gate), and **D** also reports
-`drafted_identifiers_invented` for `DAT-027`. Nothing in the delivery path reads those severities. This is the strongest
+`drafted_identifiers_invented` for `DAT-027`. Re-checked against the ledger: leg D's highest `DAT` row is `DAT-022`,
+so `DAT-027` is an id the writer invented and the shipped Markdown really does carry it - the finding is true, not
+an artefact of the id-ownership order (leg C's largest is `DAT-023` and its file has no `DAT-027`). Nothing in the
+delivery path reads those severities. This is the strongest
 form of the F6 complaint: the run already knows the document asserts rows no register row owns, and the manifest next
 to the PDF still says everything passed. Fixing F1 without F7 leaves the same class of defect one prompt from shipping
 again.
+
+Two of the codes a re-lint of these legs prints - `swimlane_actors` (26 unattributed steps in D, 15 in C) and
+`near_duplicate_register_rows` (24 pairs in D, 56 in C) - are `warning`s, and their counts match the lane and duplicate
+censuses printed elsewhere in this document, so they are not new blockers the shipped runs missed.
 
 ### F7b — The manifest's lint report describes a document that is not in the bundle
 
@@ -476,8 +483,12 @@ say what the gate refuses to do (stop the run, or withhold the PDF).
 
 1. **Is "cited id wins" safe when the writer cites the wrong id?** No - reuse a cited id only when the normalized
    requirement text matches the cited row, otherwise keep the mint. 8 of 39 rows fail that test.
-2. **Does the sponsor want a `Control vocabulary` subsection or an extended Acronyms table?** Unresolved; the
-   implementation constraint (term dedupe, renderer registration) is identical either way.
+2. **Does the sponsor want a `Control vocabulary` subsection or an extended Acronyms table?** Settled in code as a
+   third shape: `ensure_notation_rows` appends its own `### Notation` subsection after the writer's three, leaving
+   the Acronyms table's project-specific definitions untouched (measured on the stored legs: 43 content rows in D
+   and 44 in C across four subsection tables, with no term defined twice - the repeated `| Term | Definition |`
+   line is each subsection's own header, not a duplicate). A sponsor who wants the terms inside Acronyms is asking
+   for the model's definitions to be replaced by boilerplate, which the review flagged and this shape avoids.
 3. **May the run offer standard KPI defaults, or must every KPI be stakeholder-sourced?** Unresolved, with a mechanical
    constraint attached: today's confirm question cannot carry a value.
 4. **May the oracle invent facts, and if so must the row be `confirmed` rather than `said`?** Unresolved; no run currently
