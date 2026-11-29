@@ -173,64 +173,124 @@ again.
 
 ### P1 — Resolve cited ids instead of minting (F1)
 
-1. In `_attribute_nfr_rows`, strip a leading `(FR|NFR|DAT|INT|KPI)-\d+` prefix (followed by `:`, `—`, `-` or
-   whitespace) from the requirement cell before lookup, and keep the stripped text as the printed requirement.
-2. If the stripped prefix names an existing ledger row, reuse that row: same id in column 1, no minting. If it
-   names nothing, fall back to the title lookup, then mint — without the prefix in the body.
-3. Lint: a register row whose Requirement cell contains an identifier that is not its own id.
-4. Tests: the 39-row shape reproduced from leg D as a fixture (one cited-and-known, one cited-and-unknown, one
-   plain restatement), and a replay of leg D's stored snapshot asserting the minted count drops to zero and the
-   ledger gains no duplicate title.
+1. Before the mint branch, strip a leading `(FR|NFR|DAT|INT|KPI)-\d+` from the requirement cell and look the rest up in
+   the ledger. Reuse the row **only when the normalized text also matches**; a bare id claim must not bind a printed
+   sentence to an id whose text differs (the reviewers found 8 of 39 rows where the cited row's text is unrelated,
+   including two rows whose titles are themselves lists of ids).
+2. If the cited kind does not match the section, mint the claimed kind in that section's register. Guard-rails to
+   respect: `identifier_section_mismatch` (`spec.py:3964-3992`) rejects `INT`/`KPI` ids inside section 4, and
+   `align_register_rows` (`spec.py:2066-2119`) resolves a reused id by dashing it, which `unowned_table_rows` then
+   blocks - so the mint for a claimed id has to bypass that alignment.
+3. De-pollute the ledger, not just the table: 18 minted rows carry titles like `NFR-007: Maintain winter peak
+   availability` (`subject=brief`, `source_channel=brief`, `provenance=said`, `source_q=None` - the fingerprint of
+   `spec.py:1707-1726`), and `render_traceability` (`spec.py:392-412`) prints those titles. That is where 18 of the 39
+   rows appear - in a code-rendered table, which is why a prompt fix cannot address it. Strip the id prefix on the row,
+   not at render time.
+4. Regression: replay the stored snapshots. The phase-4 store (`scratch/phase4/state/ba_agent.db`, table `sessions`,
+   column `state_json`) is a valid replay input and `scratch/own_probe.py` already performs that replay for legs A/B.
+   Assert zero rows that print a register id outside the ID column, and no new `duplicate_register_ids`.
+
+Tests that move: `test_units.py:2795-2820` (`minted == 2`), `:2823-2840`, `:2843+`,
+`test_register_id_alignment.py:76-113`.
 
 ### P2 — Code-render the notation table (F2)
 
-1. Emit a `### Identifiers and markers` sub-table in §13 from code, covering every prefix the run actually used
-   (derived from the ledger and the registers) plus `may`, `—`, `TBD` and `OPEN-###`.
-2. Keep the model's business/technical acronym tables, and drop acronym rows the code now defines, so `FR` is
-   not defined twice with two different sentences.
+There is no injection point today: `glossary` is absent from `STATIC_RENDERERS` (`spec.py:1999-2008`) and `assemble_spec`
+has no glossary branch, so this adds a renderer plus its registration rather than inserting rows into an existing table.
+Two consequences the first draft missed:
+
+1. The model already emits `REST, KPI, FR, INT, NFR, DAT` in these legs, so the renderer must **dedupe by term** - no
+   such helper exists - or section 13 defines `NFR` twice.
+2. Added rows inflate `glossary_term_count`, which today lets `thin_glossary` (`spec.py:3896-3899`) pass on an empty
+   glossary; pin the new count. Section 13's subsections stay unnumbered (`test_units.py:506`).
 
 ### P3 — Infer swimlane actors and generate missing stories (F3)
 
-1. Actor inference order: role named in the node label → role of the ledger row that produced the step
-   (`source_q` → `subject` → §5 personas) → action present in the §5.3 permission matrix → `Unattributed`.
-   Report the count per source so a reader can see how much of the lane was inferred rather than stated.
-2. Story generation: for each §3 requirement with no story, the use-case writer produces a story in
-   `**US-##** As a <role>, I want <capability>, so that <outcome>` form attributed to the requirement's role,
-   and §9 groups them as it already does. Requirements without an evidenced role go to `Unassigned`, not to a
-   per-role TBD.
+As written this item queries data the codebase does not hold. Two prerequisites come first:
+
+1. **A node-to-row link.** Diagram records store `code`, `svg`, `title`, `sha` only (`roles/diagram.py:74-77`,
+   `:141-149`); there is no node-to-ledger mapping and the Mermaid text carries no requirement ids. "The ledger row that
+   produced the step" requires that mapping to be designed and stored before it can be used.
+2. **A readable matrix.** Permission-matrix actions are whole requirement sentences, casefolded (`spec.py:742`), labels
+   truncated to 60 chars (`:759`), and `per_role` is never persisted; `_role_capabilities` matches functional rows by a
+   role substring - the same test `_lane_actor` already applies, so it adds no information. The matrix is section 5.6 in
+   leg D, not 5.3.
+3. `swimlane_actor_sources` has nowhere to be counted: `_swimlane_rows` returns 2-tuples, neither `spec_stats` nor
+   `metadata.json` has the key, and the summary truncates at 25 rows - fix the truncation report (P8) in the same change.
+4. Story generation needs an id allocator. `write_use_cases` caps output at `min(8, max(3, len(requirements)))`
+   (`roles/writing.py:120`) against 39 functional requirements in leg D; requirements have no role field (`subject` is the
+   interview subject); `_STORY_ROLE_RE` (`spec.py:1118`) already files `As Portal developers` under `Unassigned`
+   (measured on US-13); there is no `US` prefix in `ID_PREFIX_BY_KIND` (`schemas.py:427-434`), and
+   `render_user_stories_by_role` dedupes by id (`spec.py:1186-1192`) - a colliding id silently deletes a story.
+
+Every generated story carries `provenance="standard"`, is counted separately from stakeholder rows, and an inferred actor
+prints as `Unattributed (inferred from <source>)`, never as a role the stakeholder named.
+
+Tests that move: `test_units.py:1083-1124`, `:1158`, `:1188`, `:1076`, `:1603-1621`, `:2876`.
 
 ### P4 — Give the KPI fields somewhere to live, then ask for them (F4)
 
-1. Add `baseline`, `owner` and `cadence` to the metric payload and store them on the row instead of re-guessing them
-   from prose at render time; drop the regex-only cadence fallback or keep it strictly as a labelled second choice.
-2. Add the three fields to the extraction prompt so an answer containing them is captured rather than dropped, then put
-   the ask in the gap lane - one ask per KPI cluster - and let the propose-and-confirm loop offer defaults
-   (`cadence: monthly`, `owner: claims desk lead`) as a `kind="confirm"` question.
-3. Where no answer exists, print `**Not stated**` and keep `metric_row_incomplete` in the manifest; with F7 in place it
-   can be made a blocker rather than a footnote.
+Four edit sites, none named by the first draft, plus a stored-state check: `RequirementDraft` (`schemas.py:684-693`) and
+`LedgerItem` (`:993-1031`) have no `baseline`/`owner`/`cadence`; the KPI extract prompt has to produce them; `_kpi_fills`
+hard-codes `Baseline: TBD` and `Owner: TBD` (`spec.py:2329`, `:2332`) and derives cadence only by regex; and
+`LedgerItem.absorb` has to merge restatements of the new fields. `test_state_load_compat.py` pins old state loading.
 
-Correction to the first draft: step 1 is not optional. Asking without fields reproduces leg C, where the stakeholder
-answered and the deliverable still printed 24 TBD cells.
+Three hazards the first draft did not see:
+
+1. **The confirm loop cannot carry a value.** `_propose_confirm` returns `None` as soon as any confirm question exists in
+   the session (`workflow.py:931`, pinned by `test_interview_latency.py:157` "one per run"), and an accepted answer
+   discards its text (`usable_for_triage = ""`, `workflow.py:438-446`) - it only flips provenance. Offering
+   `cadence: monthly` through that question would answer nothing: either extend confirm answers to land values, or ask
+   the KPI fields as ordinary gap questions.
+2. **`**Not stated**` blinds the checkers.** `metric_row_gaps` counts a cell as missing only when it is empty or exactly
+   `TBD` (`spec.py:3428`), so renaming the marker silences both `metric_row_incomplete` and `too_many_tbd`
+   (`spec.py:3901-3904`). The checker changes in the same commit as the marker.
+3. **There is no "blocker" severity to keep.** `target_severity` (`spec.py:3742-3744`) yields warning unless
+   `coverage.enforce_targets` is on (`config.yaml:107`, false), and switching it on also promotes every coverage
+   shortfall. Decide the severity explicitly instead of assuming a blocker state exists.
+
+Tests that move: `test_units.py:1230-1233`, `:1664-1811`, `test_coverage_floors.py:224-234`,
+`test_interview_latency.py:110-157`.
 
 ### P5 — Add an oracle persona for happy-path E2E (F5)
 
-1. A `simulator.persona: oracle` profile: answer every question with a named, consistent default; no
-   "not decided" except when the question contradicts the brief. Answers keep `answer_source: simulated` and
-   `provenance: confirmed`/`standard` as today, so nothing about the register's honesty changes.
-2. The default persona stays as shipped for real sessions. The benchmark script gets `--persona oracle`, and
-   the design's Phase-4 comparison runs both.
-3. Acceptance for the oracle run: **zero `_TBD_` in the deliverable**, with the question ceiling reported in
-   `metadata.json` so a TBD can never again be explained by "the budget ran out" without evidence.
+1. There is no `simulator` section in `config.yaml` and no matching `AppConfig` field, so a new key fails the config audit
+   (`test_config_audit_rules.py:51`, `:61`, `:89`); a settable field also needs `SessionManager.SETTABLE` and a UI label
+   (`test_settings_ui_parity.py:29-45`).
+2. Record which persona ran. `build_metadata` carries `model_overrides` only, so two runs with different personas are
+   indistinguishable afterwards - that is a `SessionState` field, not a CLI flag.
+3. "Zero `_TBD_` in the deliverable" is not an oracle-only target. Most of the 101 (leg D) / 141 (leg C) placeholders
+   counted by `spec_stats.tbd_placeholders` are code-rendered notes (KPI cells, `_source_label`, section 5/7 notes) that no
+   answer can fill, so acceptance depends on P3 and P4 - and P4's `Not stated` marker could satisfy the count simply by
+   renaming the placeholder. The gate must count markers, not the word.
+4. The honesty claim is currently unverifiable in the artifact: 226 of 228 ledger rows in leg D are `provenance="said"`,
+   section 15 prints only `_provenance_suffix` (empty for `said`), and `source_channel: simulated` never reaches a signed
+   table.
 
 ### P6 — Choose band boundaries from the diagram's gaps (F6)
 
-1. Derive legal cut positions from the SVG: cluster node bounding boxes (`_shape_bboxes`) into rows by y-extent and use
-   the zero-ink intervals between rows as the only legal boundaries.
-2. Band over those candidates rather than dividing the height: pick boundaries so every band fits the page box,
-   preferring the fewest bands; if none fit, use fewer bands, then render the diagram at reduced scale on its own page.
-   Never emit a cut that crosses ink.
-3. QA: report `cuts_on_zero_ink: n/bands` plus the per-cut weight list, and fail (not warn) when a cut is not on a
-   zero-ink row. The single maximum stays as a diagnostic only.
+Data check first: the geometry the plan needs **is** in the SVGs (`<g class="node default" transform="translate(184,
+40.2)">` with a child `<rect>`; 26 node groups in the leg-D diagram, plus base64 `data-points` on every edge). But
+`_shape_bboxes` keeps only `(ymin, ymax, weight)` - `test_svg_geometry.py:90` unpacks exactly three fields - so keeping
+x-extents is a change of its own, and "cluster by y-extent" must not mean Mermaid subgraph boxes: a cluster rectangle
+spans several ranks and would erase every gap.
+
+The decisive measurement, on leg D's 2965.6 px diagram: rows whose window has literally zero ink form **four** intervals,
+three of them usable (px 203-252, 702-746, 1065-1110), while the page box allows 1172 px per band. The best candidate
+split still leaves an 1878 px band at k=2, 3 and 4, because every rank gap is crossed by its own edge
+(`M184,68.4L184,104.4`), which scores weight 1 - exactly the `band_cut_weight: 1` leg D reports (leg C: 4). Strict zero
+ink therefore fires the fallback on every real diagram.
+
+The decision the plan must make before coding: a cut must clear **node boxes and labels** and may cross a connecting
+edge, because a slice through a line is recoverable to a reader and a slice through a box is not. So: score candidates by
+shape and label ink only, discount edge ink, prefer the widest zero-shape interval that keeps every band inside the page
+box, and only then fall back to fewer bands or a reduced-scale page.
+
+Also required: `cuts_on_zero_ink` needs a field on `DiagramFigure` (`typst.py:710-721`); re-rendering at larger
+`rankSpacing` is not an available fallback here (`render_svg_local` returns "mmdc not installed" as the normal case, and
+`code_sha256` at `qa.py:311-315` fingerprints the code, not the render config); and making the gate hard flips
+`ok=false` on leg-C-class bundles, moving `test_pdf_export.py:154`, `:205-214`, `:217-243`, `:292-302`, `:322-333`,
+`:368-372`, `:510-515`, `:614`, `:671`. Pin leg D (63 pages, 4 bands, weight 1) as the regression baseline first.
 
 ### P7 — Make the delivery path honour its own blockers (F7)
 
@@ -247,14 +307,30 @@ answered and the deliverable still printed 24 TBD cells.
 3. Add a `near_duplicate_register_rows` finding with the measure written down - token containment is too loose, it
    flags `FR-001` against `DAT-001` - requiring the same category and a Jaccard threshold, and reporting the pairs.
 
-### Open questions for the reviewers
+### Open questions, answered where the reviews settled them
 
-1. P1: is reusing the cited id ever wrong — a case where the writer cited an id that means something else, and
-   the row is genuinely new? What should the tie-break be?
-2. P3: is generating stories from requirements a deliverable the sponsor signs, or must generated stories be
-   marked as proposed (`provenance="standard"`) so §14 can list them?
-3. P5: an oracle that answers everything destroys the "TBD means the sponsor did not answer" signal in the
-   *document*. Which run is the source of truth for the signed deliverable, and does the answer change how the
-   confirm loop's `confirmed` census should be read?
-4. P6: does a zero-ink cut requirement make some diagrams impossible to band at `rankSpacing: 20`, and is
-   re-rendering with larger rank spacing the right fallback?
+1. **Is "cited id wins" safe when the writer cites the wrong id?** No - reuse a cited id only when the normalized
+   requirement text matches the cited row, otherwise keep the mint. 8 of 39 rows fail that test.
+2. **Does the sponsor want a `Control vocabulary` subsection or an extended Acronyms table?** Unresolved; the
+   implementation constraint (term dedupe, renderer registration) is identical either way.
+3. **May the run offer standard KPI defaults, or must every KPI be stakeholder-sourced?** Unresolved, with a mechanical
+   constraint attached: today's confirm question cannot carry a value.
+4. **May the oracle invent facts, and if so must the row be `confirmed` rather than `said`?** Unresolved; no run currently
+   distinguishes the two personas in the artifact.
+
+## Build order the reviews changed
+
+The section order above is not the build order. P6's QA change invalidates the pass/fail baseline the other items measure
+against, P5's acceptance depends on P3 and P4, and P4's severity claim needs a decision before it can be tested. Suggested
+sequence: **P1 → P4 → P2 → P3 (after the node-to-row structure is designed) → P5 → P6**, with P7 (delivery honours its
+blockers) landed early because it makes every other fix visible in the manifest, and P8 folded into P3.
+
+## Review log
+
+* Design-critic review of findings F1-F6 (`scratch/egm/critic_report.md`): F2's central claim false, F4's cause false for
+  leg C, F1's counts loose, F6 understated. Applied; the corrections are in the findings above.
+* Implementation-readiness review of P1-P6 (`scratch/egm/implementation_readiness_report.md`): P3 not codeable as written,
+  P4/P5/P6 each hide a schema/config/QA decision, two evidence claims wrong for the leg cited. Applied; the missing edit
+  sites, hazards and moving tests are listed under each item.
+* One correction to that review: the stored-snapshot replay in P1 step 4 **is** available - the phase-4 store holds four
+  sessions with full `state_json`, which is what `scratch/own_probe.py` already replays.
