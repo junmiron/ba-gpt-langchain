@@ -2,7 +2,7 @@
 
 **Author:** EGM Architecture Review  
 **Date:** 2026-11-28  
-**Status:** Approved (2026-11-28) — all 6 architectural decisions locked in (`D1A`, `D2A`, `D3A`, `D4B`, `D5A`, `D6A` + trigger-gated Phase 5 LangGraph option). Phases 1-3 are delivered (see section 7); Phase 4 is unspent, Phase 5 is not due.  
+**Status:** Approved (2026-11-28) — all 6 architectural decisions locked in (`D1A`, `D2A`, `D3A`, `D4B`, `D5A`, `D6A` + trigger-gated Phase 5 LangGraph option). Phases 1-3 are delivered **except two named items** (Phase 2's two concurrency items, Phase 3's propose-and-confirm producer); Phase 4 is unspent, Phase 5 is not due. Section 7 is the ground truth for what is in the tree.  
 **Evidence:** [`docs/baseline/12-egm-code-review-report.md`](../baseline/12-egm-code-review-report.md), [`docs/baseline/11-confirmation-loop-benchmark.md`](../baseline/11-confirmation-loop-benchmark.md)  
 **Scope:** `Ba_langchain` (informed by `TFM_BA_GPT` and `TFM_BA_GPT/examples/sample_session`)
 
@@ -240,9 +240,9 @@ All six architectural decisions below were reviewed and locked in on **2026-11-2
 
 ---
 
-## 7. Implementation status as delivered (2026-11-28, `dbeaddf`)
+## 7. Implementation status as delivered
 
-Recorded so the brief matches the tree instead of aspirating it. Suite at that commit: 813 passed, 1 deselected.
+Recorded so the brief matches the tree instead of aspirating it. The table is refreshed as of the id-ownership work (suite: see the note under section 7); an item stays listed as open until its producer, not only its consumer, exists in `src/`.
 
 | Item | Status | Where |
 |---|---|---|
@@ -250,7 +250,8 @@ Recorded so the brief matches the tree instead of aspirating it. Suite at that c
 | `diagram_split.py` + negative `viewBox` handling | covered **inside** `mermaid_utils.py` (band-cut weights, `normalize_svg_root`) and `artifacts/{html,qa,typst}.py`; no separate module was created | — |
 | Phase 2 workflow correctness | done: one `REVIEW` loop, `ALLOWED_TRANSITIONS`/`assert_transition` at every phase write (`workflow._goto`), `runtime.lock` on `edit_ledger`/`rename_session`, `Issue.section_id` + `_WRITABLE_SECTIONS`, `resolved` queue selection, `source_q`, probe+triage coalesced into `turn` | `workflow.py`, `schemas.py`, `runtime.py`, `roles/analysis.py` |
 | Phase 2 concurrency-gated fan-out and per-lane simulator concurrency | **open** | `config.yaml:26 max_concurrency: 1` |
-| Phase 3 persona, last-8 history, `source_channel`, zero-body-TBD, RBAC matrix, §7 status model + swimlane repair, `spec_excerpt` §§5/8/11, `DAT-` in §4, `origin` on five drafts, Won't-Have table | done | `spec.py`, `schemas.py`, `prompts/*` |
+| Phase 3 persona, last-8 history, `source_channel`, zero-body-TBD, RBAC matrix, §7.4 canonical status model + swimlane status repair, `spec_excerpt` §§5/8/11, `DAT-` in §4, `origin` on five drafts, Won't-Have table | done | `spec.py`, `schemas.py`, `prompts/*` |
+| Register id ownership (`| — |` rows in section 4 and in a stray table under 10.3; measured 15 and 28 rows across the two legs) | done — `spec.own_table_ids` re-owns the stored writer snapshot inside `export.write_deliverables`, and the `unowned_table_rows` blocker fails a document that still ships one | `spec.py`, `export.py` |
 | Phase 3 propose-and-confirm elicitation | **partial** — the receiving end exists, the producing end does not (section 7 note below) | `schemas.QuestionKind`, `RequirementOrigin`, `workflow._landed` |
 | Phase 4 end-to-end benchmark | **unspent** (needs a loaded model id; ~75 min per leg) | `scripts/e2e_live.py`, `scripts/e2e_lmstudio.py` |
 | Phase 5 LangGraph migration | **not due** — none of the three triggers has fired | decision 6, option B |
@@ -261,8 +262,7 @@ Recorded so the brief matches the tree instead of aspirating it. Suite at that c
 calls contend for the same model instance. The measured latency problem was calls *per answer*, which the merged `turn`
 call halved (2 → 1, pinned in `tests/test_interview_latency.py`), so the cheap win is already spent and the remaining
 win has never been measured. The second cost is determinism: `scripts/e2e_offline.py`'s spine gate compares each run's recorded
-call and phase sequence (`interview.jsonl`, `metadata.json`) and register ids ride a shared `requirement_seq`, so concurrent lanes, so concurrent lanes
-need a collect-then-merge-in-fixed-order barrier before that gate keeps its teeth. The plain-Python form (~150 LOC:
+call and phase sequence (`interview.jsonl`, `metadata.json`) and register ids ride a shared `requirement_seq`, so concurrent lanes need a collect-then-merge-in-fixed-order barrier before that gate keeps its teeth. The plain-Python form (~150 LOC:
 `asyncio.TaskGroup` + semaphore on `max_concurrency`) is independent of Phase 5 and would ship with that barrier; the
 measurement that would justify it is the same run as Phase 4.
 

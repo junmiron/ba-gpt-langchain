@@ -280,9 +280,24 @@ def main() -> int:
             log("FAIL: server did not come up")
             return 1
 
-        health = client.get("/api/health").json()
+        # The health payload's reachability test is the gateway's own model list (`reachable = bool(models)`),
+        # so a cold gateway reads as `backend_unreachable` for the first second or two even though the HTTP probe
+        # above already returned 200 - that check proves only that the app is listening. Poll for the payload and
+        # keep the cap short, so a genuinely unloaded backend still fails fast, and name what was probed in the
+        # failure so "wrong port" and "no models served" are distinguishable from the log line alone.
+        startup_cap = time.time() + 90
+        while True:
+            health = client.get("/api/health").json()
+            if health["status"] == "ok" or time.time() > startup_cap:
+                break
+            time.sleep(1.0)
         if health["status"] != "ok":
-            log(f"FAIL: the model backend is unreachable ({health['status']})")
+            probed = health.get("gateway") or {}
+            log(
+                f"FAIL: the model backend is unreachable ({health['status']}) after 90s: "
+                f"provider={probed.get('provider')} base_url={probed.get('base_url')} "
+                f"chat_models={len(probed.get('chat_models') or [])} loaded={probed.get('loaded')}"
+            )
             return 1
 
         # -- pick the model ------------------------------------------------------
