@@ -22,7 +22,7 @@ from ..events import Emitter, EventType, null_emitter
 from ..prompts import render
 from ..schemas import SessionState, clean_markdown
 from ..services import Services, session_model
-from ..spec import SectionSpec, glossary_to_table, outline_text
+from ..spec import SectionSpec, ensure_notation_rows, glossary_to_table, outline_text
 
 
 def _summary_block(state: SessionState) -> str:
@@ -146,7 +146,9 @@ async def write_glossary(services: Services, state: SessionState, corpus: str, *
     )
     # The reference deliverable keeps its glossary as a `| Term | Definition |` table. Bullets, plain lists and
     # whatever table the writer produced all normalise to that shape, group headings preserved.
-    return glossary_to_table(clean_markdown(result.text))
+    #: The glossary is the one section where the code knows the document's own vocabulary better than the writer
+    #: does: every id family in it comes from the ledger, and the control words decide whether a row is a commitment.
+    return ensure_notation_rows(glossary_to_table(clean_markdown(result.text)), state)
 
 
 def glossary_corpus(state: SessionState) -> str:

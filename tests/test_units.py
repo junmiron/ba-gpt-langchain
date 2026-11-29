@@ -2196,6 +2196,33 @@ def test_glossary_is_a_term_definition_table_and_the_lint_counts_rows():
     assert glossary_term_count(state.sections["glossary"]) == 6
 
 
+def test_the_glossary_defines_the_words_that_decide_whether_a_row_is_a_commitment():
+    """The delivered glossaries defined `FR` and left `may`, `should` and the matrix `—` undefined.
+
+    A sponsor signing a document that says the system `may` log a claim is signing a different obligation than one that
+    says it `must`, and neither leg said which. The notation block is generated from the id families the ledger actually
+    uses - a legend for a family this project never used is noise - and skips terms the writer already defined, which is
+    what the delivered Acronyms tables do for FR/NFR/DAT/INT/KPI.
+    """
+    from ba_agent.spec import ensure_notation_rows
+
+    state = SessionState(session_id="s-notation", brief="Claims portal")
+    state.ledger.extend(
+        [
+            LedgerItem(id="FR-001", kind="requirement", title="Intake form", body="The system shall accept claims."),
+            LedgerItem(id="RISK-001", kind="risk", title="Broker adoption", body="Brokers may not adopt the portal."),
+        ]
+    )
+    drafted = "### Acronyms\n\n| Term | Definition |\n| --- | --- |\n| FR | Functional requirement |\n"
+
+    body = ensure_notation_rows(drafted, state)
+    for term in ("| may |", "| should |", "| must |", "| — |", "| RISK-### |"):
+        assert term in body, body
+    assert "| FR-### |" not in body and body.count("| FR |") == 1, body  # the writer defined it already
+    assert "| INT-### |" not in body and "| KPI-### |" not in body, body  # families this ledger never used
+    assert ensure_notation_rows(body, state) == body  # a second pass adds nothing
+
+
 def test_nfr_topics_detect_usability_and_maintainability():
     from ba_agent.spec import nfr_topics_mentioned
 

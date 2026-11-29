@@ -2101,6 +2101,81 @@ def glossary_to_table(markdown: str) -> str:
     return "\n".join(out).strip()
 
 
+#: What each id family in this document means, in the reader's language rather than the engine's.
+#: A sponsor who sees `DAT-027` in a scope paragraph and `NFR-004` in a table has to know which register to go argue
+#: with, and the delivered legs defined FR/NFR/DAT/INT/KPI in their Acronyms table but never `must`/`should`/`may` or
+#: the `—` of the role matrix - the words that decide whether a sentence is a commitment at all.
+_NOTATION_GLOSS: dict[str, str] = {
+    "FR": "Functional requirement: something the system must do. Owned by section 3.",
+    "NFR": "Non-functional requirement: a quality the system must have - speed, security, availability. Owned by section 4.",
+    "UC": "Use case: one actor doing one thing with the system. Owned by section 5.",
+    "US": "User story: a requirement written in a stakeholder's words, grouped by role in section 9.",
+    "INT": "Integration: a system this one sends data to or receives it from. Owned by section 8.",
+    "KPI": "Key performance indicator: a number that says whether the project worked. Owned by section 10.1.",
+    "REP": "Reporting requirement: a report or screen the system must produce. Owned by section 10.",
+    "DAT": "Data requirement: what the system must record, retain or exchange. Owned by section 11.",
+    "ASSUMPTION": "Assumption: taken to be true without evidence yet. If it is wrong, the plan changes.",
+    "CONSTRAINT": "Constraint: a limit somebody outside the project has already set.",
+    "DECISION": "Decision: a choice already made, with who made it and when.",
+    "RISK": "Risk: something that could go wrong, with what is being done about it.",
+    "OPEN": "Open question: still unanswered, and somebody owns finding the answer.",
+    "FACT": "Fact: stated by a named source, used as the basis for the rows above.",
+}
+
+#: The control vocabulary, plus the one symbol in the role matrix that reads like a gap and is not one.
+_NOTATION_WORDS: tuple[tuple[str, str], ...] = (
+    ("must", "The system has to do this. A missed `must` fails acceptance."),
+    ("should", "Expected, and a documented exception is acceptable - the exception has to be written down somewhere."),
+    ("may", "Permitted, not required. Nothing is owed if the system never does it."),
+    (
+        "—",
+        "In the role permission matrix: no evidence that this role performs this action. "
+        "It is not a prohibition, and it is not a gap in the system.",
+    ),
+)
+
+
+def ensure_notation_rows(body: str, state: SessionState) -> str:
+    """Append the notation the document uses but never defines, skipping terms its own tables already define.
+
+    The first draft of this fix would have printed `FR`, `NFR` and `DAT` a second time: the delivered legs' Acronyms
+    tables already carry them. So every candidate is matched case-insensitively against the terms already in the
+    section, with the id suffix stripped on both sides, and only the genuinely missing rows are appended. Families are
+    listed only if an id of that family actually appears in the ledger - a legend for a family this project never used
+    is noise that teaches the reader to skip the section.
+    """
+    existing = {
+        re.sub(r"[-_ ]?(\d+|#+)$", "", cell.strip()).casefold()
+        for cell in re.findall(r"^\|([^|]+)\|", body, re.M)
+        if cell.strip() and not set(cell.strip()) <= set("-: ") and cell.strip().lower() != "term"
+    }
+
+    used = {match.group(1) for item in state.ledger if (match := re.match(r"^([A-Z]+)-\d+$", item.id or ""))}
+    rows: list[tuple[str, str]] = []
+    for prefix in sorted(used):
+        if prefix.casefold() in existing:
+            continue
+        gloss = _NOTATION_GLOSS.get(prefix)
+        if gloss is None:  # a family this function has never heard of: say so rather than invent a meaning
+            gloss = f"{prefix} identifier used in this document. Appendix A lists every one and where it is owned."
+        rows.append((f"{prefix}-###", gloss))
+    for term, gloss in _NOTATION_WORDS:
+        if term.casefold() in existing:
+            continue
+        rows.append((term, gloss))
+    if not rows:
+        return body
+
+    table = "\n".join(
+        ["### Notation", "", "| Term | Definition |", "| --- | --- |"]
+        + [f"| {term} | {gloss} |" for term, gloss in rows]
+    )
+    text = body.rstrip()
+    if text and not text.endswith("\n"):
+        text += "\n"
+    return f"{text}\n{table}\n"
+
+
 def glossary_term_count(text: str) -> int:
     """Defined terms in a glossary: table rows (headers and separators excluded), plus legacy bullets."""
     count, after_header = 0, False
@@ -2168,6 +2243,10 @@ def assemble_spec(state: SessionState, version: str | None = None) -> str:
             body = ensure_use_case_acceptance(body, state)
         if section.id == "non_functional_requirements":
             body = ensure_nfr_subsections(body, state)
+        if section.id == "glossary":
+            # Also applied by the glossary writer, so a re-assembly of a stored session is not the only way to get it;
+            # `ensure_notation_rows` is idempotent, so the two sites cannot print the legend twice.
+            body = ensure_notation_rows(body, state)
         number_match = re.match(r"^(\d+)\.\s", section.title)
         if number_match and section.numbered:
             body = number_subsections(body, int(number_match.group(1)))

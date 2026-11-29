@@ -220,7 +220,8 @@ def main() -> int:
         metavar="PATH",
         help=(
             "staged as <root>/prompts/human.md.j2 for this run (the arm's simulated-stakeholder "
-            "persona); its sha256 is logged and written to the bundle as persona_hash.txt"
+            "persona); its sha256 is logged, written to the bundle as persona_hash.txt and recorded in "
+            "metadata.json as simulator_persona. A bare name resolves under prompts/personas/ (e.g. `oracle`)",
         ),
     )
     parser.add_argument("--deadline-minutes", type=float, default=45.0)
@@ -247,7 +248,15 @@ def main() -> int:
     if args.persona_file:
         persona_path = Path(args.persona_file)
         if not persona_path.exists():
-            parser.error(f"--persona-file not found: {persona_path}")
+            #: A bare name is a persona shipped in the repo, so the happy-path oracle is `--persona oracle`
+            #: rather than a path the operator has to remember. `human_oracle.md.j2` answers every question with
+            #: its baseline, target, owner and cadence, which is the only way to measure whether the deliverable
+            #: can reach zero `TBD` when nothing is actually missing from the interview.
+            shipped = ROOT / "prompts" / "personas" / f"{args.persona_file}.md.j2"
+            if shipped.exists():
+                persona_path = shipped
+            else:
+                parser.error(f"--persona-file not found: {persona_path} (nor {shipped})")
         # ba_agent.prompts resolves paths.prompts_dir against config.root and only falls
         # back to the repo when the directory itself is missing — so an arm persona must
         # stage the WHOLE template set into the arm root first, then swap human.md.j2.

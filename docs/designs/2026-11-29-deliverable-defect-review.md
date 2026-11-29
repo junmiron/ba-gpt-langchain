@@ -268,6 +268,18 @@ Two consequences the first draft missed:
 2. Added rows inflate `glossary_term_count`, which today lets `thin_glossary` (`spec.py:3948`) pass on an empty
    glossary; pin the new count. Section 13's subsections stay unnumbered (`test_units.py:506`).
 
+**Implemented.** `ensure_notation_rows(body, state)` runs in the glossary writer (`roles/writing.py:149`) **and** in
+`assemble_spec`, and it is idempotent, so the two sites cannot print the legend twice - which is also how the stored legs
+get it on re-assembly, the writer output there being already stored. Consequence 1 is handled by matching every candidate
+case-insensitively against the terms already in the section, with the id suffix stripped on both sides: the delivered
+Acronyms rows for `FR`, `NFR`, `DAT`, `INT` and `KPI` are not reprinted. Consequence 2 is measured rather than tuned:
+**C** 30 → 40 terms, **D** 29 → 39, zero duplicate terms in either, second pass a no-op. `thin_glossary`'s floor is
+untouched - raising the count makes that check easier to pass, so the definitions stay substantive instead of the bar
+moving. Families are listed only when the ledger actually uses them: **C** and **D** carry `FR, NFR, DAT, INT, KPI,
+ASSUMPTION, CONSTRAINT, DECISION, FACT, OPEN, RISK` and **no `REP`, `UC` or `US` ids exist in either ledger**, so the
+renderer invents none. What lands is the six register families the glossaries never defined plus `must`, `should`, `may`
+and the role matrix's `—` - the words that decide whether a sentence is a commitment at all.
+
 ### P3 — Put swimlane actors on a real footing (F3)
 
 **Done in this change, and it was a bug not a feature:** the story-role pattern required an article

@@ -6,6 +6,7 @@ This fixes the v1 duplication problem: prompts existed both in ``agents_config.y
 
 from __future__ import annotations
 
+import hashlib
 from functools import lru_cache
 from pathlib import Path
 
@@ -40,6 +41,20 @@ def _prompts_dir() -> Path:
     if not directory.exists():  # dev checkout: templates live in the repo-root ``prompts/`` folder
         directory = Path(__file__).resolve().parents[2] / "prompts"
     return directory
+
+
+def template_identity(name: str) -> dict[str, str]:
+    """Which template file a role actually ran on, and its hash.
+
+    The E2E harness can stage an alternative stakeholder persona over `human.md.j2`, and until now the only trace of
+    that was a sidecar `persona_hash.txt` written by the script. Two legs that answered differently were otherwise
+    indistinguishable in `metadata.json`, which is where every comparison starts. Recording the resolved path and the
+    hash of the file that was in force makes the persona a measured property of the run instead of a claim about it.
+    """
+    path = _prompts_dir() / f"{name}.md.j2"
+    if not path.exists():
+        return {"name": name, "path": "", "sha256": ""}
+    return {"name": name, "path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()[:16]}
 
 
 def render(name: str, **context) -> tuple[str, str]:

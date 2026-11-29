@@ -128,6 +128,56 @@ async def test_the_block_is_labelled_reference_material_in_every_answer_side_pro
     assert "reference library" not in (bare_system + bare_user).lower()
 
 
+def test_the_shipped_oracle_persona_speaks_the_stakeholder_contract():
+    """`prompts/personas/human_oracle.md.j2` is copied over `human.md.j2`, so it must ask for exactly what is passed.
+
+    The template environment uses StrictUndefined: a persona file that reaches for a variable the workflow never sends
+    fails in the middle of an interview run, not when it is written. Checking the undeclared variables against the
+    `human` contract catches that offline, and it keeps the oracle honest about its own data - it still labels its
+    answers simulated, because an oracle that reads like a signed stakeholder is worse than no oracle.
+    """
+    import hashlib
+    from pathlib import Path
+
+    from jinja2 import Environment, FileSystemLoader, meta, select_autoescape
+
+    from ba_agent.prompt_context import PROMPT_CONTRACTS
+
+    path = Path(__file__).resolve().parents[1] / "prompts" / "personas" / "human_oracle.md.j2"
+    assert path.exists(), path
+    env = Environment(
+        loader=FileSystemLoader(str(path.parent)), autoescape=select_autoescape(default_for_string=False, default=False)
+    )
+    referenced = meta.find_undeclared_variables(env.parse(path.read_text(encoding="utf-8")))
+    contract = PROMPT_CONTRACTS["human"]
+    fields = set(contract.model_fields)
+    assert referenced <= fields, f"oracle persona asks for undeclared context: {sorted(referenced - fields)}"
+    assert {"brief", "question", "subject"} <= referenced, referenced
+
+    text = path.read_text(encoding="utf-8")
+    for phrase in ("answer_source: simulated", "who is accountable", "how often it is reported"):
+        assert phrase in text, phrase
+    assert len(hashlib.sha256(path.read_bytes()).hexdigest()) == 64
+
+
+def test_the_baseline_stakeholder_persona_is_the_one_recorded_when_no_persona_is_staged():
+    """`metadata.json.simulator_persona` has to distinguish legs, or two runs that answered differently stay identical."""
+    import hashlib
+    from pathlib import Path
+
+    from ba_agent.export import build_metadata
+    from ba_agent.prompts import template_identity
+    from ba_agent.schemas import SessionState
+
+    identity = template_identity("human")
+    assert identity["path"].endswith("human.md.j2"), identity
+    assert identity["sha256"] == hashlib.sha256(Path(identity["path"]).read_bytes()).hexdigest()[:16]
+
+    state = SessionState(session_id="s-persona-meta", brief="Portal")
+    metadata = build_metadata(state)
+    assert metadata["simulator_persona"] == identity, metadata.keys()
+
+
 def test_a_not_decided_answer_still_becomes_a_ledger_row() -> None:
     """The third answer shape is a fact about the project, so triage must keep it.
 

@@ -19,6 +19,7 @@ from typing import Any
 
 from .artifacts import render_spec_pdf
 from .context import render_summary_markdown
+from .prompts import template_identity
 from .schemas import ArtifactRef, RunStatus, SessionState
 from .services import Services
 from .spec import assemble_spec, cover_fields, document_status, document_version, own_table_ids
@@ -148,6 +149,9 @@ def build_metadata(state: SessionState, gateway: Any | None = None, *, deliverin
         "open_issues": [i.model_dump() for i in state.open_issues],
         "lint_report": state.lint_report,
         "model_overrides": state.model_overrides,
+        # Which stakeholder persona was in force for the simulated lane, as a hash of the template that ran. The
+        # harness swaps personas by copying a file, so this is the only place a reader can tell two legs apart.
+        "simulator_persona": template_identity("human"),
         "metrics": state.metrics,
         # Which phase ate the run. A 30-minute session is only diagnosable if you can see that the
         # interview was 19 of those minutes and the writer was 2.
