@@ -517,7 +517,7 @@ and P3's regex fix have already been taken.
 
 ## What has shipped, and what is still a decision
 
-Measured against the stored legs and the suite (`836 passed, 1 deselected`; `ruff`, `ruff format --check`, `mypy src`,
+Measured against the stored legs and the suite (`835 passed, 1 deselected` in 209 s at `13a7291`; `ruff`, `ruff format --check`, `mypy src`,
 `node --check app.js` clean). A row says what was built, the number that shows it, and what stays open - it is not a
 completion claim for the item as a whole.
 
@@ -528,11 +528,36 @@ completion claim for the item as a whole.
 | P1b/F1b dashed rows | 10.3 cross-references metrics instead of reprinting rows; a restatement leaves the table for a note under it | dashed rows **C 10 → 1, D 8 → 0**; survivor is 7.4's `— (entry point)` | - |
 | P8 duplicates | `near_duplicate_rows` (0.8 overlap, ≥8 content words, stop+domain words dropped), reported never merged | **56 pairs of 239** rows (C), **24 of 141** (D); distribution published with the basis | merging duplicates is a sponsor decision |
 | P2 notation | `ensure_notation_rows` in the glossary writer **and** the assembler, deduped, idempotent, families only if used | C 30 → 40 terms, D 29 → 39, zero duplicates, second pass a no-op | - |
-| P5 harness | `prompts/personas/human_oracle.md.j2`, `--persona oracle` shorthand, `metadata.json.simulator_persona` (path + hash) | persona identity now in the manifest, not only the sidecar | an oracle leg has not been run yet, so "zero `_TBD_`" is unmeasured |
+| P5 harness | `prompts/personas/human_oracle.md.j2`, `--persona` shorthand, `metadata.json.simulator_persona` (path + hash) | first oracle leg read offline: 24 questions, **0 refusals**, answers 821-2,200 chars, `metric_row_incomplete` **5** (D 12, C 24) | no completed oracle bundle yet, so `simulator_persona` in a manifest and the page/QA counters are unmeasured |
 | P7 count | `too_many_tbd` names its two classes in its own text | pinned by a test | the four hand-written greps in this document are labelled, not deleted |
 | F7b manifest | `lint_report` recomputed on the shipped document, `lint_report_at_review`, `register_id_repair` counters; minted rows stamped `source_channel="engine"` | delivered legs quoted a blocker for **5** (D) / **3** (C) unowned rows their own Markdown did not contain; test pins both views | the review loop still sees the pre-repair findings |
 | P3 | - | - | node→ledger data does not exist; a `US` id family and a role source do not exist; the matrix is prose. Design work, not a patch |
 | P6 | - | - | the cut rule needs deciding: strict zero ink is unsatisfiable (leg D's fallback scores **1**, ~39% scale), and making it a hard QA check breaks nine named `test_pdf_export.py` ranges |
+
+### What the oracle leg measured, and the four `TBD` counters
+
+The first oracle leg (`ba-20261129-140748-c30ab6`, 90-minute deadline) was cut inside review, so it produced a
+Markdown file and no manifest, PDF or `pdf_qa.json`. Read offline from its state database: 24 questions, 21 answered,
+**zero refusals**, answer lengths 821-2,200 characters (leg D's persona answered in 577-887), 847 ledger rows stamped
+`said 835 / confirmed 4 / standard 8` and `brief 16 / simulated 828 / engine 3`. Its `metric_row_incomplete` count fell
+to **5** with 5 metric questions available - against 12 (D) and 24 (C) - so the schema-plus-question half of P4 is what
+did that, and the oracle is what let it be asked.
+
+It did **not** empty the document. Assembled from that leg's state: 130 `TBD` occurrences, 110 of them `| TBD |` table
+cells, 20 `_TBD:` assembler gap notes, 0 in drafted prose. Against that, the counters this document has quoted in four
+places are these, per leg, with the class each one counted:
+
+| Leg | assembled `TBD` | of which `\| TBD \|` cells | `_TBD:` notes | drafted prose | `spec_stats.tbd_placeholders` | shipped file |
+|---|---|---|---|---|---|---|
+| E2 oracle, cut in review | 130 | 110 | 20 | 0 | 128 | none (no bundle) |
+| D, delivered | 74 | 46 | 10 | 0 | 101 | 101 |
+| C, delivered | 125 | 82 | 13 | 0 | 141 | 141 |
+
+Two things follow. A re-assembly of a delivered leg prints fewer placeholders than the file that shipped (74 vs 101 for
+D) because the assembler has changed since - the section 14 recount, the 10.3 cross-references and the notation rows all
+remove text - so any comparison has to say whether it is the shipped artifact or today's code over stored state. And the
+placeholders that survive on an all-knowing stakeholder are assembler notes about ledger rows that were never created,
+not prose the writer left blank; a persona cannot fix that class, only an ask can.
 
 ## Review log
 
