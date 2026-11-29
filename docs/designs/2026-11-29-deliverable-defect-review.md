@@ -517,7 +517,7 @@ and P3's regex fix have already been taken.
 
 ## What has shipped, and what is still a decision
 
-Measured against the stored legs and the suite (`835 passed, 1 deselected` in 209 s at `13a7291`; `ruff`, `ruff format --check`, `mypy src`,
+Measured against the stored legs and the suite (`839 passed, 1 deselected` in 239 s at `13a7291`, collection agrees at 839/840; `ruff`, `ruff format --check`, `mypy src`,
 `node --check app.js` clean). A row says what was built, the number that shows it, and what stays open - it is not a
 completion claim for the item as a whole.
 
