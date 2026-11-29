@@ -215,6 +215,58 @@ def test_open_questions_are_numbered_without_repeating_a_gap():
     assert "monthly claim volume" in rendered, rendered
 
 
+def test_a_stored_shortfall_row_is_recounted_against_the_ledger_that_ships():
+    """Section 14 is written mid-run and printed at delivery, and the register keeps growing in between.
+
+    A live leg shipped "We captured 22 functional requirements; the target is 25" in the same document that printed
+    39 functional ids, and "1 reporting (KPI) requirements; the target is 5" beside 12 KPI rows. The floor in the
+    sentence is trusted; the captured count is re-derived from the ledger the deliverable is built from.
+    """
+    state = _state_with_sections()
+    state.ledger.append(
+        LedgerItem(
+            id="OPEN-001",
+            kind="open_question",
+            title="functional shortfall",
+            body="We captured 22 functional requirements; the target is 25. Which functional requirements are still missing?",
+        )
+    )
+    state.ledger.append(
+        LedgerItem(
+            id="OPEN-002",
+            kind="open_question",
+            title="kpi shortfall",
+            body="We captured 1 reporting (KPI) requirements; the target is 5. Which reporting (KPI) requirements are still missing?",
+        )
+    )
+    for index in range(1, 9):
+        state.ledger.append(
+            LedgerItem(
+                id=f"FR-{index:03d}",
+                kind="requirement",
+                title=f"Requirement {index}",
+                body="The system shall do the agreed thing.",
+                category=RequirementCategory.FUNCTIONAL,
+            )
+        )
+    for index in range(1, 7):
+        state.ledger.append(
+            LedgerItem(
+                id=f"KPI-{index:03d}",
+                kind="requirement",
+                title=f"Metric {index}",
+                body="The system shall report the agreed number.",
+                category=RequirementCategory.REPORTING,
+            )
+        )
+
+    body = render_open_questions(state)
+    assert "captured 22" not in body, body
+    assert "We captured 8 functional requirements; the target is 25." in body, body
+    #: Six metric rows against a floor of five is not a gap the sponsor should be told about.
+    assert "reporting (KPI)" not in body, body
+
+
 def _state_with_sections(**sections) -> SessionState:
     state = SessionState(session_id="s-1", brief="brief text here")
     for section_id, body in sections.items():
@@ -1105,8 +1157,29 @@ def test_section_7_reads_the_swimlane_lanes_off_its_own_diagram():
     assert "| Broker submits claim | Broker | Claim valid? (decision) |" in out, out
     # A decision is not an actor's step: it stays TBD rather than guessing whose call it is.
     assert "| Claim valid? — yes | Unattributed | Claim registered |" in out, out
-    assert "2 step(s) show TBD in the Actor column" in out, out
+    assert "2 step(s) sit in the `Unattributed` lane" in out, out
     assert swimlane_unattributed_steps(state) == 2
+
+
+def test_a_truncated_swimlane_table_says_how_much_it_dropped():
+    """A generated table that stops early owes the reader the total, or the gap is invisible.
+
+    The live leg's section 7 printed "_truncated at 25 steps_" over a process whose steps ran past that, and the
+    dropped steps are precisely the ones nobody has an owner for: a reader cannot tell two dropped steps from
+    sixteen.
+    """
+    state = _state_with_sections()
+    chain = "\n".join(
+        f'    N{index}["Step {index} by the claims clerk"] --> N{index + 1}["Step {index + 1}"]'
+        for index in range(1, 32)
+    )
+    state.diagrams = [{"id": "DIAG-1", "type": "mermaid", "title": "Long flow", "code": f"flowchart TD\n{chain}\n"}]
+
+    out = render_process_flow(state)
+    match = re.search(r"_truncated at 25 of (\d+) steps", out)
+    assert match, out[:600]
+    assert int(match.group(1)) > 25, out
+    assert out.count("| Step ") >= 25, out
 
 
 def test_a_state_diagram_fills_the_status_column_from_its_transitions():
@@ -1623,10 +1696,63 @@ def test_a_story_role_outside_the_approved_personas_gets_one_unassigned_table():
     # The live run promoted its own story roles to personas; a claim about a role is not an approved persona.
     assert "### Unassigned" in body and "System owner" in body, body
     assert "### System owner" not in body and "### User" not in body, body
+    #: The stories that name an approved persona must land under it, so the persona count is the story count.
 
     personas, groups = _persona_and_story_groups(assemble_spec(state))
     assert groups == personas | {"unassigned"}, (groups, personas)
     assert personas == {"broker", "admin"}, personas
+
+
+def test_a_story_naming_a_seeded_role_without_an_article_lands_under_that_role():
+    """A live leg filed five of thirteen stories under the wrong heading because the role pattern needed an article.
+
+    `US-09`/`US-10` read "As Claims desk staff, I want ..." and printed in the `Unassigned` table, while
+    `### Claims desk staff` printed "no user story has been captured" - three of that section's four gap notes were
+    produced by the pattern, not by missing evidence.
+    """
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        use_cases=(
+            "### UC-01 · Submit claim\n**Main flow:**\n1. The claims desk reviews the claim\n\n"
+            "- **US-01** As Claims desk staff, I want to view portal status only.\n"
+            "- **US-02** As Portal developers, I want each claim linked to a policy reference.\n"
+            "- **US-03** As a broker, I want to upload attachments.\n"
+        )
+    )
+    state.summary = SummaryDoc(
+        project_name="Claims Portal", stakeholders=["Broker", "Claims desk staff", "Portal developers"]
+    )
+
+    body = render_user_stories_by_role(state)
+    assert "no user story has been captured" not in body, body
+    assert "### Unassigned" not in body, body
+    for heading, story_id in (
+        ("Claims desk staff", "US-01"),
+        ("Portal developers", "US-02"),
+        ("Broker", "US-03"),
+    ):
+        block = re.search(rf"(?ms)^### {re.escape(heading)}\s*$.*?(?=^### |\Z)", body)
+        assert block and story_id in block.group(0), (heading, body[:400])
+
+
+def test_a_line_that_is_not_a_story_does_not_invent_a_role():
+    """ "As discussed, ..." must not become a persona. The pattern is anchored on the story form for this reason."""
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        use_cases=(
+            "### UC-01 · Submit claim\n**Main flow:**\n1. The broker uploads the files\n\n"
+            "- **US-01** As discussed with the sponsor, the portal validates mandatory fields.\n"
+            "- **US-02** As a broker, I want to upload attachments.\n"
+        )
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker"])
+
+    body = render_user_stories_by_role(state)
+    assert "### Broker" in body, body
+    assert "### Discussed with the sponsor" not in body, body
+    assert "### Unassigned" in body, body
 
 
 def test_section_9_cannot_group_a_story_under_a_persona_section_5_never_defined():

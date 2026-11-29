@@ -357,6 +357,49 @@ def render_title(state: SessionState, version: str | None = None) -> str:
     return "\n".join(rows)
 
 
+#: A coverage-shortfall row is written mid-run and printed at delivery, and the register it counts keeps growing in
+#: between. A live leg's section 14 stated "We captured 22 functional requirements; the target is 25" and "1
+#: reporting (KPI) requirements; the target is 5" while the same document printed 39 functional ids and 12 KPI rows:
+#: the deliverable a sponsor signs claimed to be short of targets it met. The floor rides inside the sentence, so the
+#: count is re-derived here instead of trusted from the moment the row was written.
+_FULL_SHORTFALL_RE = re.compile(
+    r"^We captured \d+ (?P<label>.+?); the target is (?P<floor>\d+)\. Which (?P=label) are still missing\?$"
+)
+_CATEGORY_CENSUS_RE = re.compile(
+    r"^Quality-attribute categories still untouched: (?P<names>.+) — the target is (?P<floor>\d+) "
+    r"categories and the ledger touches (?P<have>\d+)\.$"
+)
+
+
+def _recount_gap_line(state: SessionState, text: str) -> str:
+    """Rewrite a stored coverage-gap sentence against the ledger as it now stands; empty when the gap has closed.
+
+    The category row keeps the names the run wrote - the checklist it was measured against is not stored on the
+    session, and a stand-in taxonomy would name a different set - and updates only its count.
+    """
+    shortfall = _FULL_SHORTFALL_RE.match(text)
+    if shortfall:
+        label = shortfall.group("label")
+        kind = next((key for key, value in COVERAGE_LABELS.items() if value == label), "")
+        if kind:
+            have = coverage_counts(state).get(kind, -1)
+            floor = int(shortfall.group("floor"))
+            if have < 0 or have >= floor:
+                return ""
+            return f"We captured {have} {label}; the target is {floor}. Which {label} are still missing?"
+    census = _CATEGORY_CENSUS_RE.match(text)
+    if census:
+        touched, _untouched = nfr_category_census(state)
+        floor = int(census.group("floor"))
+        if len(touched) >= floor:
+            return ""
+        return (
+            f"Quality-attribute categories still untouched: {census.group('names')} — the target is {floor} "
+            f"categories and the ledger touches {len(touched)}."
+        )
+    return text
+
+
 def render_open_questions(state: SessionState) -> str:
     items: list[str] = []
     for entry in state.ledger:
@@ -364,6 +407,7 @@ def render_open_questions(state: SessionState) -> str:
             body = (entry.body or entry.title or "").strip()
             # The register id rides into the document so an item is traceable to the row (and the
             # question about it) — openspec: confirmation-session, FSD lifecycle delta.
+            body = _recount_gap_line(state, body)
             if body:
                 items.append(f"{entry.id}: {body}")
     for issue in state.open_issues:
@@ -958,8 +1002,8 @@ def render_swimlane_summary(state: SessionState) -> str:
     """Section 7's closing subsection: the lanes the diagram actually draws.
 
     Generated from the Mermaid source rather than written by a model, so the table cannot disagree with the picture
-    above it. A step whose lane the diagram does not name shows TBD — that is a gap in the flow, reported rather
-    than a lane quietly guessed.
+    above it. A step whose lane the diagram does not name is shown in an `Unattributed` lane — that is a gap in the
+    flow, reported rather than a lane quietly guessed.
     """
     diagrams = [d for d in (state.diagrams or []) if isinstance(d, dict) and (d.get("code") or "").strip()]
     if not diagrams:
@@ -977,13 +1021,15 @@ def render_swimlane_summary(state: SessionState) -> str:
     lines = ["| Stage | Actor | System Action | Status |", "|---|---|---|---|"]
     for stage, actor, action, status in rows[:25]:
         lines.append(f"| {_cell(stage)} | {_cell(actor)} | {_cell(action)} | {_cell(status)} |")
-    if len(rows) > 25:  # a swimlane table longer than this stops being a summary
-        lines.append("| … | | | _truncated at 25 steps — see the diagram in section 7.2._ |")
+    if len(rows) > 25:
+        # A swimlane table longer than this stops being a summary. The reader is owed how much was dropped: a note
+        # that says only "truncated at 25" cannot tell a process of 27 steps from one of 200.
+        lines.append(f"| … | | | _truncated at 25 of {len(rows)} steps — see the diagram in section 7.2._ |")
     table = "\n".join(lines)
     if unattributed:
         table += (
-            f"\n\n_{unattributed} step(s) show TBD in the Actor column: the diagram does not name who performs them. "
-            "Each one needs a lane owner before delivery._"
+            f"\n\n_{unattributed} step(s) sit in the `{_UNATTRIBUTED_LANE}` lane: the diagram does not name who performs "
+            "them. Each one needs a lane owner before delivery._"
         )
     return table
 
@@ -1115,7 +1161,11 @@ def render_process_flow(state: SessionState) -> str:
 
 
 _USER_STORY_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*)?\b(US-[A-Za-z0-9-]+)\b[*)\]\s:.|-]*\s*(.*)$")
-_STORY_ROLE_RE = re.compile(r"\bas\s+(?:a|an|the)\s+([^,;]+)", re.I)
+#: The article is optional, and the phrase has to be the story form (`, I want`). A live leg lost five of its
+#: thirteen stories to the article-only pattern: "As Claims desk staff, I want …" matched nothing, so the story
+#: printed under `Unassigned` while the same role's own heading claimed no story had been captured - three of that
+#: section's four gap notes were an artifact of this regex rather than a gap in the evidence.
+_STORY_ROLE_RE = re.compile(r"\bas\s+(?:(?:a|an|the)\s+)?([^,;]+?),\s*i want\b", re.I)
 _ACCEPTANCE_RE = re.compile(r"accept(?:ance|ed)\s*[:\-–]\s*(.+)", re.I)
 #: A stakeholder line is "Role — short need"; the role is the part before the need.
 _STAKEHOLDER_ROLE_RE = re.compile(r"^(.{2,40}?)(?:\s*[—–]\s*|\s*[:|]\s*|\s*\().*$")
