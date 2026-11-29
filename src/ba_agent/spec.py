@@ -18,7 +18,15 @@ from datetime import date
 from typing import Any, Literal, Protocol, TypedDict
 
 from .sanitize import ensure_table_separators, table_headers_without_separator
-from .schemas import OPEN_GAP_MARKER, LedgerItem, Phase, SessionState, question_is_duplicate
+from .schemas import (
+    OPEN_GAP_MARKER,
+    LedgerItem,
+    Phase,
+    Priority,
+    RequirementCategory,
+    SessionState,
+    question_is_duplicate,
+)
 
 SectionKind = Literal["llm", "use_cases", "glossary", "static"]
 
@@ -74,8 +82,11 @@ SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
         title="4. Non-Functional Requirements",
         guidance="Write the five subsections — Availability and Reliability, Security and Compliance, Performance "
         "and Capacity, Usability, Maintainability and Integration Lifecycle. One table per subsection "
-        "(| ID | Requirement | Target |) whose Target column states a measurable threshold and how it will be "
-        "verified. Where a target is not yet verified, state the requirement only as far as the ledger supports it and leave the gap to section 14 — never write the word TBD here.",
+        "(| Requirement | Target |) whose Target column states a measurable threshold and how it will be "
+        "verified; do not write an ID column, because the assembler gives each row its register id (section 10 "
+        "states the same rule for KPIs, and a row with no id reads to a sponsor as a commitment nobody owns). "
+        "Where a target is not yet verified, state the requirement only as far as the ledger supports it and leave "
+        "the gap to section 14 — never write the word TBD here.",
         target_words=260,
         min_chars=220,
     ),
@@ -1578,6 +1589,206 @@ def ensure_boundary_blocks(body: str, state: SessionState) -> str:
     return "\n".join(out).strip()
 
 
+#: A drafted §4 table row whose ID cell the model left blank. The live legs put 80 of these in the deliverable
+#: (`| — | The system shall create daily backups … |`), which reads as a commitment nobody in the register owns -
+#: the table-form twin of CR-33. `SPEC_TEMPLATE` guidance at section 10 already forbids a model-written ID column
+#: because the assembler owns ids; §4 said the opposite by omission, so the model kept inventing ids and dashes.
+#: A cell that is a table separator or an empty placeholder rather than content (`---`, `:---`, `—`, blank). A
+#: drafted section 4 row built only from these is a stray separator inside the table body, not an ownerless
+#: obligation, so it is dropped and counted rather than rendered.
+_PLACEHOLDER_CELL_RE = re.compile(r"^(?:-+|:?-+:?|—|–)$")
+_ID_CITED_RE = re.compile(r"^(?:FR|NFR|INT|DAT|KPI)-\d+$")
+_NFR_TABLE_HEADER = ("ID", "Requirement", "Target")
+
+
+def _split_table_row(line: str) -> list[str]:
+    return [" ".join(cell.split()) for cell in line.strip().strip("|").split("|")]
+
+
+_PRIORITY_BY_LABEL = {label.casefold(): value for value, label in _MOSCOW_LABEL.items()}
+
+
+def _register_table_header(cells: list[str]) -> str | None:
+    """Recognize a register-shaped table header and report what its last column holds.
+
+    Both shapes the writer produced are accepted: `Requirement | Target` (no ID column, the rule section 10 states
+    for KPIs) and any `ID | Requirement | <column>` table - the live legs used `Target` in section 4 and `Priority`
+    in a register table parked under `### 10.3 Dashboard Requirements`, and keying on one literal header would
+    walk past the other.
+    """
+    header = [cell for cell in cells if cell]
+    if header == ["Requirement", "Target"]:
+        return "Target"
+    if len(header) >= 3 and header[0] == "ID" and header[1] == "Requirement":
+        return header[-1]
+    return None
+
+
+def _attribute_nfr_rows(block: str, state: SessionState) -> tuple[str, list[str], int, int]:
+    """Give every table row in one drafted block its register id, minting a row for an uncaptured obligation.
+
+    A row whose ID cell is a dash and whose content cells are also placeholders (`| — | --- | --- |`) is a stray
+    separator inside the table body: it asserts nothing, so it is dropped and counted rather than rendered as an
+    empty obligation with no owner - the same reading the id column exists to prevent.
+    """
+    pool = [
+        item
+        for item in state.requirements()
+        if item.category and item.category.value in {"functional", "non_functional", "data"}
+    ]
+    lookup = {_normalize_title(item.title or item.body): item for item in pool if (item.title or item.body).strip()}
+    lines = block.split("\n")
+    out: list[str] = []
+    minted: list[str] = []
+    filled = dropped = 0
+    last_column = ""
+    id_less = False
+    seen_content_row = False
+    for line in lines:
+        if not line.lstrip().startswith("|"):
+            id_less = False
+            seen_content_row = False
+            out.append(line)
+            continue
+        cells = _split_table_row(line)
+        recognized = _register_table_header(cells)
+        if recognized:
+            id_less = cells[0] == "Requirement"
+            last_column = recognized
+            seen_content_row = False
+            if id_less:  # the assembler owns the ID column, so it adds the header back
+                out.append("| ID | Requirement | Target |")
+                out.append("|---|---|---|")
+            else:
+                out.append(line)
+            continue
+        if len(cells) < 2 or (len(cells) < 3 and not id_less):
+            # A two-cell row that no `Requirement | Target` header authorised is somebody else's table - the
+            # glossary's `| Term | Definition |` - and minting a register id onto it leaked markdown into the
+            # HTML deliverable.
+            out.append(line)
+            continue
+        if all(_PLACEHOLDER_CELL_RE.fullmatch(cell) for cell in cells):
+            if not seen_content_row:
+                out.append(line)  # the separator belongs directly under a header
+                continue
+            # The same dash row mid-body renders as an empty obligation with no owner; leg B's section-4 tables
+            # carried 10 of these after their first authored rows, and an earlier cut of this pass kept them all.
+            dropped += 1
+            continue
+        if id_less:
+            # Only a table whose header said `Requirement | Target` counts as id-less. A two-cell row on its own is
+            # indistinguishable from the glossary's `| Term | Definition |`, and stamping register ids onto glossary
+            # rows leaked raw markdown into the HTML deliverable's text.
+            requirement, target = cells[0], cells[-1]
+        else:
+            requirement, target = cells[1], cells[-1]
+        if _ID_CITED_RE.match(cells[0]) and not id_less:
+            seen_content_row = True
+            out.append(line)
+            continue
+        item = lookup.get(_normalize_title(requirement))
+        if item is None:
+            wanted = _normalize_title(requirement)
+            item = next(
+                (candidate for candidate in pool if wanted and wanted in _normalize_title(candidate.body)),
+                None,
+            )
+        if item is None:
+            if not requirement or _PLACEHOLDER_CELL_RE.fullmatch(requirement) or _PLACEHOLDER_CELL_RE.fullmatch(target):
+                dropped += 1
+                continue
+            priority: Priority | None = None
+            if last_column.casefold().startswith("priority"):
+                key = _PRIORITY_BY_LABEL.get(" ".join(target.split()).casefold())
+                priority = Priority(key) if key else None
+            item = LedgerItem(
+                id=state.new_requirement_id(RequirementCategory.NON_FUNCTIONAL),
+                kind="requirement",
+                title=requirement[:120],
+                body=requirement,
+                category=RequirementCategory.NON_FUNCTIONAL,
+                acceptance=[target] if target and priority is None else [],
+                priority=priority,
+                subject="brief",
+                source_channel="brief",
+                provenance="said",
+            )
+            state.ledger.append(item)
+            pool.append(item)
+            lookup[_normalize_title(requirement)] = item
+            minted.append(item.id)
+        filled += 1
+        seen_content_row = True
+        rest = cells if id_less else cells[1:]
+        out.append("| " + " | ".join([item.id, *rest]) + " |")
+    return "\n".join(out), minted, filled, dropped
+
+
+def own_table_ids(state: SessionState, markdown: str) -> tuple[str, list[str], int, int]:
+    """Give the drafted document's section-4 table rows their register ids, minting rows for uncaptured obligations.
+
+    `export.write_deliverables` ships ``state.spec_markdown`` when the writer batch produced one, and that snapshot
+    carries the model's own tables: measured on the two Phase-4 legs, leg A's stored document held 15 rows whose
+    ID cell was a dash and leg B's held 28, none of them visible to the assembler's subsection rules because the
+    snapshot is the path that runs. Design decision D5A says register tables are code-rendered and the writer is
+    prose-only, so re-owning the ids in whatever document arrives is what makes that decision hold.
+
+    Blocks are delimited by **any** `###` heading and processed only when they hold a register-shaped table
+    (`| ID | Requirement | Target |`). An earlier cut keyed on the five quality-attribute titles, so the last
+    subsection's block ran to the end of the document and the pass minted 54 rows and dropped 67 - the permission
+    matrix's `—` cells are deliberate no-evidence markers, not defects. Keying on the table shape instead also
+    catches leg B's register table parked under `### 10.3 Dashboard Requirements`, where 22 dash-ID rows waited.
+    """
+    headings = list(re.finditer(r"(?m)^###\s", markdown))
+    if not headings:
+        return markdown, [], 0, 0
+
+    # The trigger is the table shape, not the heading: leg B put a register-shaped table (`| ID | Requirement |
+    # Target |`) under `### 10.3 Dashboard Requirements`, where 22 dash-ID rows waited, and keying on the five
+    # quality-attribute titles would have walked straight past them. Section placement is a separate question that
+    # `identifier_section_mismatch` already answers; owning the ids is unconditional.
+    def _is_header_line(line: str) -> bool:
+        return _register_table_header(_split_table_row(line)) is not None
+
+    def _needs_ownership(block: str) -> bool:
+        """A block is register-owned when its tables are register-shaped, or when a row opens with a placeholder.
+
+        Leg B also wrote tables with the header line dropped, where `| — | requirement | target |` rows sat under
+        a bare separator; matching on headers alone left 10 dash rows in the document. The first cell is the only
+        one examined, so section 5.3's `—` no-evidence markers - which sit in the role columns - stay untouched.
+        """
+        for line in block.splitlines():
+            if not line.lstrip().startswith("|"):
+                continue
+            cells = _split_table_row(line)
+            if _is_header_line(line) or (
+                len(cells) >= 3
+                and _PLACEHOLDER_CELL_RE.fullmatch(cells[0])
+                and not all(_PLACEHOLDER_CELL_RE.fullmatch(cell) for cell in cells)
+            ):
+                return True
+        return False
+
+    parts: list[str] = []
+    minted: list[str] = []
+    filled = dropped = 0
+    for index, match in enumerate(headings):
+        end_of_block = headings[index + 1].start() if index + 1 < len(headings) else len(markdown)
+        block = markdown[match.start() : end_of_block]
+        if index == 0:
+            parts.append(markdown[: headings[0].start()])
+        if _needs_ownership(block):
+            owned, block_minted, block_filled, block_dropped = _attribute_nfr_rows(block, state)
+            minted += block_minted
+            filled += block_filled
+            dropped += block_dropped
+            parts.append(owned)
+        else:
+            parts.append(block)
+    return "".join(parts), minted, filled, dropped
+
+
 def ensure_nfr_subsections(body: str, state: SessionState) -> str:
     """Give section 4 its five canonical subsections, in the reference document's order.
 
@@ -1607,7 +1818,15 @@ def ensure_nfr_subsections(body: str, state: SessionState) -> str:
         # quality-attribute subsections and never mentioned `NFR-034`, `NFR-036` or `DAT-035`, which then appeared
         # in the deliverable only in the acceptance summary and the appendix. The rows its own topic covers are
         # registered underneath, with their ids.
-        unwritten = [item for item in _nfr_rows_for_topic(state, topic) if item.id not in text]
+        text, minted, _filled, _dropped = _attribute_nfr_rows(text, state)
+        if minted:
+            # The drafted table already carries these obligations; minting keeps the register and the document
+            # agreeing rather than adding a second copy of the row underneath.
+            unwritten = [
+                item for item in _nfr_rows_for_topic(state, topic) if item.id not in text and item.id not in minted
+            ]
+        else:
+            unwritten = [item for item in _nfr_rows_for_topic(state, topic) if item.id not in text]
         if text.strip() and unwritten:
             text = f"{text}\n\n{_nfr_table(unwritten)}"
         out += [text, ""]
@@ -3764,6 +3983,35 @@ def lint_spec(
                 "blocker",
                 "internal",
                 next((sid for sid in expected_prefix if f"({sid})" in ", ".join(misplaced)), "kpis"),
+            )
+        )
+
+    # A row that cites no register id is a commitment nobody owns. `export.write_deliverables` re-owns drafted
+    # table ids (and mints a row for an obligation the register never captured), so this check is the guard that
+    # keeps that repair from silently regressing: the measured legs shipped 15 and 28 such rows across sections 4 and 10.
+    unowned: list[str] = []
+    for line in document.splitlines():
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = _split_table_row(line)
+        if (
+            len(cells) >= 3
+            and _PLACEHOLDER_CELL_RE.fullmatch(cells[0])
+            and not all(_PLACEHOLDER_CELL_RE.fullmatch(cell) for cell in cells)
+        ):
+            # A row of nothing but dashes is a table separator, not an unowned obligation: counting it made the
+            # gate fire on clean documents and taught nothing.
+            unowned.append(_cell(" ".join(c for c in cells[1:] if c)[:80]) or "(empty row)")
+    if unowned:
+        findings.append(
+            LintFinding(
+                "unowned_table_rows",
+                f"{len(unowned)} table row(s) cite no register id, so the document asserts obligations no "
+                f"ledger row owns: {unowned[:6]}. Re-run the deliverable through the assembler, which stamps "
+                "the id or files the missing row.",
+                "blocker",
+                "internal",
+                "non_functional_requirements",
             )
         )
 

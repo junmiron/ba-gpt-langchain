@@ -21,7 +21,7 @@ from .artifacts import render_spec_pdf
 from .context import render_summary_markdown
 from .schemas import ArtifactRef, RunStatus, SessionState
 from .services import Services
-from .spec import assemble_spec, cover_fields, document_status, document_version
+from .spec import assemble_spec, cover_fields, document_status, document_version, own_table_ids
 
 
 @dataclass
@@ -62,6 +62,11 @@ def write_deliverables(services: Services, state: SessionState) -> list[WrittenA
     written: list[WrittenArtifact] = []
 
     spec_markdown = state.spec_markdown or assemble_spec(state)
+    # Register-table ids belong to the ledger, and design D5A says the writer's contribution is prose: a stored
+    # writer snapshot therefore gets re-owned on the way out rather than shipped as authored. Measured: leg A's
+    # `spec_markdown` held 15 rows whose ID cell was a dash, leg B's 28 - none of them visible to the assembler's
+    # subsection rules, because the snapshot is the path that runs when the writer batch completed.
+    spec_markdown, _minted, _attributed, _dropped = own_table_ids(state, spec_markdown)
     written.append(_write(directory, "functional_specification.md", spec_markdown))
 
     if state.summary:

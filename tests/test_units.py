@@ -25,6 +25,7 @@ from ba_agent.spec import (
     kpi_subsections_filled,
     lint_spec,
     number_subsections,
+    own_table_ids,
     render_open_questions,
     render_process_flow,
     render_traceability,
@@ -2789,3 +2790,71 @@ def test_evidence_documents_cite_paths_that_exist():
 
     problems = module.main([str(root / "docs"), "--baseline-root", str(baseline)])
     assert problems == 0, "broken citations in docs/ — see the printed list"
+
+
+def test_a_stored_writer_snapshot_gets_its_register_rows_owned():
+    """A dash where an id belongs reads to a sponsor as a commitment nobody owns.
+
+    Both Phase-4 legs shipped such rows - 15 and 28 of them, in sections 4.2 to 4.5 and in a register table that
+    landed under 10.3 - and the assembler's subsection rules never saw them because the stored snapshot is the
+    path that runs, with `assemble_spec` only the fallback.
+    """
+    state = SessionState(session_id="s-own", brief="brief")
+    snapshot = (
+        "## 4. Non-Functional Requirements\n\n"
+        "### 4.2 Security and Compliance\n\n"
+        "| ID | Requirement | Target |\n|---|---|---|\n"
+        "| — | The system shall create daily backups for claims and attachments. | Restore verified in staging |\n"
+        "| — | — | — |\n"
+        "| NFR-009 | Existing row keeps its id | Already owned |\n"
+        "\n### 10.3 Dashboard Requirements\n\n"
+        "| ID | Requirement | Priority |\n|---|---|---|\n"
+        "| — | Portal view follows the claim status. | Should Have |\n"
+    )
+    owned, minted, filled, dropped = own_table_ids(state, snapshot)
+    assert not [line for line in owned.splitlines() if line.startswith("| —")], owned
+    assert len(minted) == 2 and filled == 2 and dropped == 1
+    assert "| NFR-009 | Existing row keeps its id | Already owned |" in owned
+    rows = {item.id: item for item in state.requirements()}
+    assert rows[minted[0]].acceptance == ["Restore verified in staging"]
+    assert rows[minted[1]].priority is not None and rows[minted[1]].priority.value == "should"
+
+
+def test_a_row_that_cites_no_register_id_is_a_blocker():
+    """The gate and the repair have to agree, or the shipped document can regress silently.
+
+    The finding counts table rows that open with a dash - an obligation printed with nobody's id - and the
+    ownership pass is what removes them, so the pair is asserted as a round trip rather than in isolation.
+    """
+    state = SessionState(session_id="s-orphan", brief="brief")
+    document = (
+        "## 4. Non-Functional Requirements\n\n"
+        "### 4.2 Security and Compliance\n\n"
+        "| ID | Requirement | Target |\n|---|---|---|\n"
+        "| — | The system shall create daily backups. | Daily |\n"
+    )
+    codes = [finding.code for finding in lint_spec(state, document=document)]
+    assert "unowned_table_rows" in codes
+    owned, minted, _filled, _dropped = own_table_ids(state, document)
+    assert "unowned_table_rows" not in [finding.code for finding in lint_spec(state, document=owned)]
+    assert len(minted) == 1
+
+
+def test_delivery_re_owns_ids_before_it_writes_the_document(services):
+    """The fix has to be on the shipping path, not only in the assembler: `write_deliverables` re-owns the
+    snapshot it is about to print, so an id-less table cannot reach the sponsor."""
+    from ba_agent import export
+
+    state = SessionState(session_id="s-ship", title="Portal")
+    state.spec_markdown = (
+        "## 4. Non-Functional Requirements\n\n"
+        "### 4.2 Security and Compliance\n\n"
+        "| Requirement | Target |\n|---|---|\n"
+        "| The system shall support 30-day point-in-time recovery. | Backups verified in staging |\n"
+    )
+    export.write_deliverables(services, state)
+    directory = services.config.out_dir("s-ship")
+    document = (directory / "functional_specification.md").read_text(encoding="utf-8")
+    assert not [line for line in document.splitlines() if line.startswith("| —")]
+    assert re.search(r"^\| NFR-\d+ \| The system shall support 30-day", document, re.M)
+    assert len(state.requirements()) == 1
