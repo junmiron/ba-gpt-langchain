@@ -24,6 +24,7 @@ from ba_agent.spec import (
     integration_subsections_filled,
     kpi_subsections_filled,
     lint_spec,
+    near_duplicate_rows,
     number_subsections,
     own_table_ids,
     render_open_questions,
@@ -2944,6 +2945,112 @@ def test_a_stored_writer_snapshot_gets_its_register_rows_owned():
     rows = {item.id: item for item in state.requirements()}
     assert rows[minted[0]].acceptance == ["Restore verified in staging"]
     assert rows[minted[1]].priority is not None and rows[minted[1]].priority.value == "should"
+
+
+def test_a_row_that_quotes_an_existing_id_binds_to_it_instead_of_minting():
+    """The writer restates register rows with their id inside the text; that is a quote, not a new obligation.
+
+    A live leg printed 39 rows shaped `NFR-007: Maintain winter peak availability` in the Requirement column. Both
+    lookups in the ownership pass are defeated by the leading id, so every one of them minted a twin - 18 distinct
+    new ledger rows - and the document ended up citing one commitment under two ids.
+    """
+    state = SessionState(session_id="s-cite", brief="brief")
+    state.ledger.append(
+        LedgerItem(
+            id="NFR-007",
+            kind="requirement",
+            title="Maintain winter peak availability",
+            body="The system shall maintain availability through the winter peak.",
+            category=RequirementCategory.NON_FUNCTIONAL,
+        )
+    )
+    snapshot = (
+        "## 4. Non-Functional Requirements\n\n"
+        "### 4.3 Availability\n\n"
+        "| ID | Requirement | Target |\n|---|---|---|\n"
+        "| — | NFR-007: Maintain winter peak availability | 99.5% during peak |\n"
+    )
+
+    owned, minted, filled, _dropped = own_table_ids(state, snapshot)
+    assert minted == [], owned
+    assert filled == 1
+    assert "| NFR-007 | Maintain winter peak availability | 99.5% during peak |" in owned, owned
+    assert "NFR-007: Maintain" not in owned, "the register prints the id once, in the ID column"
+
+
+def test_a_row_that_cites_an_id_but_says_something_else_gets_its_own_row():
+    """Six of those 39 rows cite an id while stating different content; binding them would be worse than duplicating.
+
+    The measured pair: a row citing `NFR-006` (retention after 12 months) that prints a 90-day rule. The conflict is
+    real and belongs in the register as two rows the sponsor can compare, not as one row silently re-attributed.
+    """
+    state = SessionState(session_id="s-clash", brief="brief")
+    state.ledger.append(
+        LedgerItem(
+            id="NFR-006",
+            kind="requirement",
+            title="Retain claim records for audit and recovery",
+            body="Archive portal claim records after 12 months.",
+            category=RequirementCategory.NON_FUNCTIONAL,
+        )
+    )
+    snapshot = (
+        "## 4. Non-Functional Requirements\n\n"
+        "### 4.2 Security and Compliance\n\n"
+        "| ID | Requirement | Target |\n|---|---|---|\n"
+        "| — | NFR-006: Retain claim records for 90 days in the portal | 90 days |\n"
+    )
+
+    owned, minted, _filled, _dropped = own_table_ids(state, snapshot)
+    assert len(minted) == 1 and minted[0] != "NFR-006", owned
+    assert "| Retain claim records for 90 days in the portal |" in owned, owned
+    row = next(item for item in state.requirements() if item.id == minted[0])
+    #: A row born in the drafted table is the agent's, not the stakeholder's; `said` was the old stamp and it lied.
+    assert row.provenance == "standard", row
+    assert not row.title.startswith("NFR-"), row.title
+
+
+def test_one_commitment_written_twice_is_reported_not_merged():
+    """Two ids for one obligation survive into a signed register unless something counts them.
+
+    The basis ships with the finding because a pair count means nothing without it: content words only, overlap
+    measured against the shorter row, both rows at least 8 content words. At 0.80 that is 56 pairs in leg C's 239 rows
+    and 24 in leg D's 141, and the top of each list is visibly one commitment written twice (FR-026 ~ FR-045 in C,
+    KPI-007 ~ KPI-010 in D, both at 1.00).
+    """
+    same = "The portal shall export the monthly claims register to the finance system each month"
+    rows = [
+        LedgerItem(id="FR-001", kind="requirement", title=same, body=same, category=RequirementCategory.FUNCTIONAL),
+        LedgerItem(
+            id="INT-001",
+            kind="requirement",
+            title="Monthly export of the claims register to finance",
+            body="The claims register is exported monthly to the finance system through the portal.",
+            category=RequirementCategory.INTEGRATION,
+        ),
+        LedgerItem(
+            id="NFR-001",
+            kind="requirement",
+            title="Backups run nightly and restores are drilled every quarter",
+            body="Nightly backups with restore drills every quarter, verified against staging.",
+            category=RequirementCategory.NON_FUNCTIONAL,
+        ),
+        LedgerItem(
+            id="NFR-002",
+            kind="requirement",
+            title="Retain records",
+            body="Retain records.",
+            category=RequirementCategory.NON_FUNCTIONAL,
+        ),
+    ]
+
+    pairs = near_duplicate_rows(rows)
+    assert [(first, second) for first, second, _ in pairs] == [("FR-001", "INT-001")], pairs
+    #: A row too short to carry a claim about duplication must not pair with anything.
+    assert all("NFR-002" not in (first, second) for first, second, _ in pairs), pairs
+    state = SessionState(session_id="s-dup", brief="brief", ledger=rows)
+    codes = [finding.code for finding in lint_spec(state, document="x")]
+    assert "near_duplicate_register_rows" in codes
 
 
 def test_a_row_that_cites_no_register_id_is_a_blocker():

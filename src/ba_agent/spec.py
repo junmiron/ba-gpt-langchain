@@ -449,11 +449,25 @@ def render_traceability(state: SessionState) -> str:
         #  actually lives — printed `Q7` for a standard practice and for the stakeholder's own words alike.
         source += _provenance_suffix(item)
         rows.append(
-            f"| {item.id} | {_cell(item.title or item.body)} | "
+            f"| {item.id} | {_cell(_register_row_text(item))} | "
             f"{item.category.value if item.category else '—'} | "
             f"{item.priority.value if item.priority else '—'} | {_cell(acceptance)} | {source} |"
         )
     return "\n".join(rows)
+
+
+def _register_row_text(item: LedgerItem) -> str:
+    """A register row's own words, without the id the ID column already prints.
+
+    The mint used to save `NFR-006: Retain claim records...` as the row's title, so the traceability table printed the
+    id twice and the register read like prose riddled with identifiers. New rows are saved clean; this unwraps the
+    ones recorded before, without rewriting a signed session's history.
+    """
+    text = item.title or item.body or ""
+    cited = _CITED_ID_IN_TEXT_RE.match(text.strip())
+    if cited and cited.group(1) == item.id:
+        return cited.group(2).strip() or text
+    return text
 
 
 def _cell(text: str, limit: int = 160) -> str:
@@ -1330,6 +1344,29 @@ STATIC_RENDERERS = {
 }
 
 
+def _by_id(state: SessionState) -> dict[str, LedgerItem]:
+    """Every register row by id, across categories."""
+    return {item.id: item for item in state.requirements()}
+
+
+def _text_agrees(cited_text: str, item: LedgerItem) -> bool:
+    """Does a cited row's wording actually describe the row it cites?
+
+    Containment either way, or a token overlap of 60% of the shorter side. Loose enough for the writer to shorten a
+    sentence, strict enough to refuse the measured cases where a row cites `NFR-006` (12-month retention) while
+    printing a 90-day rule.
+    """
+    want = _normalize_title(cited_text)
+    if not want:
+        return False
+    held = _normalize_title(item.title or "") + _normalize_title(item.body or "")
+    if want in held or (held and held in want):
+        return True
+    want_words = set(re.findall(r"[a-z0-9]+", cited_text.casefold()))
+    held_words = set(re.findall(r"[a-z0-9]+", f"{item.title or ''} {item.body or ''}"))
+    return bool(want_words) and len(want_words & held_words) / len(want_words) >= 0.6
+
+
 def _normalize_title(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
 
@@ -1654,6 +1691,10 @@ def ensure_boundary_blocks(body: str, state: SessionState) -> str:
 #: obligation, so it is dropped and counted rather than rendered.
 _PLACEHOLDER_CELL_RE = re.compile(r"^(?:-+|:?-+:?|—|–)$")
 _ID_CITED_RE = re.compile(r"^(?:FR|NFR|INT|DAT|KPI)-\d+$")
+#: A requirement cell that opens with a register id: the writer restating a row the ledger already has. A live leg
+#: printed 39 rows this way; the old reading minted a twin for each, because the leading id defeats both the
+#: title lookup and the substring lookup.
+_CITED_ID_IN_TEXT_RE = re.compile(r"^((?:FR|NFR|DAT|INT|KPI)-\d{3})\s*[:\-–—]\s*(.+)$")
 _NFR_TABLE_HEADER = ("ID", "Requirement", "Target")
 
 
@@ -1743,13 +1784,44 @@ def _attribute_nfr_rows(block: str, state: SessionState) -> tuple[str, list[str]
             seen_content_row = True
             out.append(line)
             continue
-        item = lookup.get(_normalize_title(requirement))
+        #: Resolve a cited id before minting. `NFR-007: Maintain winter peak availability` is the writer quoting
+        #: NFR-007, not a new obligation - but the citation is only trusted when the wording agrees, because the same
+        #: leg printed 6 rows that cite an id while stating different content, and binding those would attach a
+        #: printed commitment to an id that says something else.
+        cited = _CITED_ID_IN_TEXT_RE.match(requirement)
+        #: A cited id is looked up across every register family: `NFR-006` quoted in a quality table is that ledger
+        #: row. A row with **no** cited id is matched only inside the families this table mints into, and that is
+        #: deliberate - a quality table sentence that happens to share words with a metric states an obligation, not
+        #: a measurement, and binding the two would delete a commitment the sponsor has to sign.
+        claimed = _by_id(state).get(cited.group(1)) if cited is not None else None
+        item: LedgerItem | None = None
+        if cited is not None and claimed is not None and _text_agrees(cited.group(2), claimed):
+            item = claimed
+            requirement = cited.group(2).strip()
+        if item is None:
+            item = lookup.get(_normalize_title(requirement))
+        if item is None and cited is not None:
+            item = next(
+                (
+                    candidate
+                    for candidate in pool
+                    if cited.group(2) and _normalize_title(cited.group(2)) in _normalize_title(candidate.body)
+                ),
+                None,
+            )
         if item is None:
             wanted = _normalize_title(requirement)
             item = next(
                 (candidate for candidate in pool if wanted and wanted in _normalize_title(candidate.body)),
                 None,
             )
+        if cited is not None:
+            #: Whatever row this row lands on, the register prints the id once: in the ID column. The rebuilt cell has
+            #: to reach the printed row too, not only the minted ledger entry, or the document keeps reading
+            #: `| NFR-007 | NFR-006: Retain claim records ... |` at the sponsor.
+            requirement = cited.group(2).strip() or requirement
+            if not id_less:
+                cells = [cells[0], requirement, *cells[2:]]
         if item is None:
             if not requirement or _PLACEHOLDER_CELL_RE.fullmatch(requirement) or _PLACEHOLDER_CELL_RE.fullmatch(target):
                 dropped += 1
@@ -1768,7 +1840,10 @@ def _attribute_nfr_rows(block: str, state: SessionState) -> tuple[str, list[str]
                 priority=priority,
                 subject="brief",
                 source_channel="brief",
-                provenance="said",
+                #: These rows come out of the drafted table, not out of a stakeholder answer, and the previous stamp
+                #: said otherwise: an export-time mint entered the register as `said`, which is the bucket reserved
+                #: for what the stakeholder actually stated. `standard` is what the artifact's own marker prints.
+                provenance="standard",
             )
             state.ledger.append(item)
             pool.append(item)
@@ -3529,6 +3604,44 @@ def _narrative_of_document(doc: str) -> str:
     return "\n".join(kept)
 
 
+#: The near-duplicate basis lives in one place so the finding can name it and a test can pin it. Overlap is measured
+#: against the SHORTER row's content words, because a restatement buried inside a longer sentence is the usual shape;
+#: stop words and domain words (`system`, `portal`, `claim`) are dropped, since they are shared by nearly every row in
+#: this corpus and would match everything. Both rows need 8 content words so a short title cannot pair with the world.
+_NEAR_DUPLICATE_OVERLAP = 0.8
+_NEAR_DUPLICATE_MIN_WORDS = 8
+_WORD_STOP = frozenset(
+    """
+    the and for are but not you all any with that this from they their its our have has was were been will shall
+    should must can when what which who how after before under into over than then them each other same such only
+    also may does did via per use used using system systems portal portals claim claims policy user users data
+    """
+)
+
+
+def _content_words(text: str) -> set[str]:
+    return {
+        word for word in re.findall(r"[a-z0-9]+", (text or "").casefold()) if len(word) > 2 and word not in _WORD_STOP
+    }
+
+
+def near_duplicate_rows(rows: Sequence[LedgerItem]) -> list[tuple[str, str, float]]:
+    """Register pairs that state one commitment twice, strongest first."""
+    prepared = [
+        (item.id, _content_words(f"{item.title or ''} {item.body or ''}"))
+        for item in rows
+        if item.id and item.kind == "requirement"
+    ]
+    prepared = [pair for pair in prepared if len(pair[1]) >= _NEAR_DUPLICATE_MIN_WORDS]
+    scored: list[tuple[str, str, float]] = []
+    for index, (first_id, first_words) in enumerate(prepared):
+        for second_id, second_words in prepared[index + 1 :]:
+            overlap = len(first_words & second_words) / min(len(first_words), len(second_words))
+            if overlap >= _NEAR_DUPLICATE_OVERLAP:
+                scored.append((first_id, second_id, overlap))
+    return sorted(scored, key=lambda entry: -entry[2])
+
+
 def lint_spec(
     state: SessionState,
     *,
@@ -4068,6 +4181,23 @@ def lint_spec(
                 "blocker",
                 "internal",
                 "non_functional_requirements",
+            )
+        )
+
+    # Two ids for one commitment is how a signed register turns contradictory: the same obligation committed under
+    # NFR-030 and measured under KPI-002, with nothing telling the sponsor which one governs. The count depends on the
+    # basis above, so the message states it.
+    duplicates = near_duplicate_rows(state.requirements())
+    if duplicates:
+        listed = ", ".join(f"{first}~{second} ({score:.2f})" for first, second, score in duplicates[:8])
+        findings.append(
+            LintFinding(
+                "near_duplicate_register_rows",
+                f"{len(duplicates)} pair(s) of register rows state the same commitment under different ids "
+                f"(content-word overlap >= {_NEAR_DUPLICATE_OVERLAP:.2f} against the shorter row): {listed}. "
+                "Merge them or write down how they differ.",
+                "warning",
+                "user",
             )
         )
 
