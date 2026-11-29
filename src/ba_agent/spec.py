@@ -890,6 +890,10 @@ def _mermaid_graph(
     return labels, decisions, edges, triggers
 
 
+#: A step whose node label names no actor still gets a lane; the name is the finding.
+_UNATTRIBUTED_LANE = "Unattributed"
+
+
 def _lane_actor(label: str, roles: list[str]) -> str:
     """Who performs a step: a known role named in the label, else the phrase before its verb, else nothing."""
     lowered = label.lower()
@@ -900,7 +904,9 @@ def _lane_actor(label: str, roles: list[str]) -> str:
     if match:
         actor = " ".join(match.group(1).split())
         return actor[:1].upper() + actor[1:]
-    return TBD
+    # A named lane that says "we do not know" is more useful in a printed table than a `_TBD_` placeholder, and
+    # `swimlane_actors` still counts the row: the gate keys on this constant, not on the placeholder.
+    return _UNATTRIBUTED_LANE
 
 
 def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]], int]:
@@ -931,7 +937,7 @@ def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]]
                 continue
             seen.add((stage, action))
             actor = _lane_actor(labels.get(source, ""), roles)
-            if actor == TBD:
+            if actor == _UNATTRIBUTED_LANE:
                 unattributed += 1
             # Design line 109's swimlane repair: in a flowchart the target node is the state the system is in
             # after this action, exactly as in a state diagram, so the Status column reads from it too. It used

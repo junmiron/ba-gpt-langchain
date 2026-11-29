@@ -1104,7 +1104,7 @@ def test_section_7_reads_the_swimlane_lanes_off_its_own_diagram():
     # The lane comes from the role named in the step, the action from the edge it leads to.
     assert "| Broker submits claim | Broker | Claim valid? (decision) |" in out, out
     # A decision is not an actor's step: it stays TBD rather than guessing whose call it is.
-    assert "| Claim valid? — yes | TBD | Claim registered |" in out, out
+    assert "| Claim valid? — yes | Unattributed | Claim registered |" in out, out
     assert "2 step(s) show TBD in the Actor column" in out, out
     assert swimlane_unattributed_steps(state) == 2
 
@@ -1121,7 +1121,7 @@ def test_a_state_diagram_fills_the_status_column_from_its_transitions():
     ]
     out = render_process_flow(state)
     # In a state diagram the target node *is* the status, and the label on the arrow is the action.
-    assert "| Booked | TBD | staff checks items in | CheckedIn |" in out, out
+    assert "| Booked | Unattributed | staff checks items in | CheckedIn |" in out, out
 
 
 def test_a_flow_diagram_declares_the_canonical_status_set_and_excludes_its_gates():
