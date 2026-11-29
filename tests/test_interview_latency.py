@@ -155,3 +155,33 @@ async def test_a_gap_round_proposal_reaches_the_confirm_question(config, service
     assert asked.kind == "confirm" and asked.purpose == "gap"
     assert asked.confirm_ids == ["NFR-001"]
     assert await engine._propose_confirm(state, question, [proposed], emit=null_emitter) is None  # one per run
+
+
+@pytest.mark.asyncio
+async def test_every_subject_with_a_proposal_gets_its_own_confirm_question(config, services):
+    """The confirm cap is per subject; a session-wide cap made `confirmed` unreachable for every subject but one.
+
+    Measured on a delivered leg: 18 questions, 572 ledger rows, 2 `confirmed` rows, and zero refusals by the
+    stakeholder. The bucket was empty by construction, not by answer.
+    """
+    from ba_agent.events import null_emitter
+    from ba_agent.schemas import LedgerItem, QuestionState, SubjectState
+
+    state = services.store.create_session(brief="A claims portal for insurance brokers.")
+    first_subject = SubjectState(name="Recovery after portal failure", status="asking", asked=1)
+    second_subject = SubjectState(name="Claim retention", status="asking", asked=1)
+    state.subjects = [first_subject, second_subject]
+    q1 = QuestionState(id=1, subject=first_subject.name, text="What must be recoverable?", purpose="gap", emitted=True)
+    q2 = QuestionState(id=2, subject=second_subject.name, text="How long are claims kept?", purpose="gap", emitted=True)
+    state.questions = [q1, q2]
+    proposal_a = LedgerItem(id="NFR-001", kind="requirement", body="Nightly batch backup.", provenance="standard")
+    proposal_b = LedgerItem(id="NFR-002", kind="requirement", body="Retention mirrors the policy system.", provenance="standard")
+    state.ledger = [proposal_a, proposal_b]
+
+    engine = WorkflowEngine(services)
+    first = await engine._propose_confirm(state, q1, [proposal_a], emit=null_emitter)
+    second = await engine._propose_confirm(state, q2, [proposal_b], emit=null_emitter)
+    assert first is not None and second is not None, "two subjects, two confirm questions"
+    assert second.confirm_ids == ["NFR-002"]
+    #: A subject is still asked about its own defaults once, not repeatedly.
+    assert await engine._propose_confirm(state, q1, [proposal_a], emit=null_emitter) is None

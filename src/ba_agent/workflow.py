@@ -928,7 +928,11 @@ class WorkflowEngine:
             return None
         subject = next((s for s in state.subjects if s.name == question.subject), None)
         budget_left = subject is None or subject.asked < self.config.interview.max_questions_per_subject
-        if not budget_left or any(item.kind == "confirm" for item in state.questions):
+        #: One confirm per subject, not one per run. A session-wide cap left a delivered leg with 572 ledger rows and 2
+        #: `confirmed` ones - not because the stakeholder refused, but because only one subject in the whole run was ever
+        #: asked about the defaults the agent had proposed. The per-subject budget above is what bounds the total.
+        already_asked = any(item.kind == "confirm" and item.subject == question.subject for item in state.questions)
+        if not budget_left or already_asked:
             return None
         names = [" ".join((item.title or item.body).split())[:90] for item in proposals[:3]]
         asked = await self._ask(
