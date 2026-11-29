@@ -952,23 +952,34 @@ def _mermaid_graph(
 _UNATTRIBUTED_LANE = "Unattributed"
 
 
-def _lane_actor(label: str, roles: list[str]) -> str:
-    """Who performs a step: a known role named in the label, else the phrase before its verb, else nothing."""
+def _lane_actor_source(label: str, roles: list[str]) -> tuple[str, str]:
+    """Who performs a step, and how strongly that is known: `role`, `label` or `unnamed`.
+
+    The sponsor's question was never "why is this lane blank" but "who does this, and how do you know". A real actor can
+    come from two places only - a stakeholder role captured in section 6, or the wording of the node itself - and the two
+    are not equally trustworthy. The data for a third, a link from a diagram node to the ledger row that authorised it,
+    does not exist: diagram records carry code, svg, title and hashes. So the derivation is reported instead of being
+    dressed up as knowledge.
+    """
     lowered = label.lower()
     for role in roles:
         if role.lower() in lowered:
-            return role
+            return role, "role"
     match = _MMD_ACTOR_RE.match(label)
     if match:
         actor = " ".join(match.group(1).split())
-        return actor[:1].upper() + actor[1:]
+        return actor[:1].upper() + actor[1:], "label"
     # A named lane that says "we do not know" is more useful in a printed table than a `_TBD_` placeholder, and
     # `swimlane_actors` still counts the row: the gate keys on this constant, not on the placeholder.
-    return _UNATTRIBUTED_LANE
+    return _UNATTRIBUTED_LANE, "unnamed"
 
 
-def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]], int]:
-    """The swimlane as ``(stage, actor, system action, status)`` rows, plus how many rows name no actor.
+def _lane_actor(label: str, roles: list[str]) -> str:
+    return _lane_actor_source(label, roles)[0]
+
+
+def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]], int, dict[str, int]]:
+    """``(stage, actor, system action, status)`` rows, the count naming no actor, and a tally of how each actor is known.
 
     Deliberately shallow: it reads whatever node labels and edges the Mermaid source carries. A flow it cannot read
     yields no rows, and the renderer says so rather than inventing a lane.
@@ -976,6 +987,7 @@ def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]]
     roles = _stakeholder_roles(state) or _story_roles(state)
     rows: list[tuple[str, str, str, str]] = []
     unattributed = 0
+    sources = {"role": 0, "label": 0, "unnamed": 0}
     seen: set[tuple[str, str]] = set()
     for diagram in state.diagrams or []:
         if not isinstance(diagram, dict) or not (diagram.get("code") or "").strip():
@@ -994,7 +1006,8 @@ def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]]
             if (stage, action) in seen:
                 continue
             seen.add((stage, action))
-            actor = _lane_actor(labels.get(source, ""), roles)
+            actor, origin = _lane_actor_source(labels.get(source, ""), roles)
+            sources[origin] += 1
             if actor == _UNATTRIBUTED_LANE:
                 unattributed += 1
             # Design line 109's swimlane repair: in a flowchart the target node is the state the system is in
@@ -1003,12 +1016,12 @@ def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]]
             # on the diagram shape the writer actually produces. A decision node is not a status: it stays
             # marked as the gate it is.
             rows.append((stage, actor, action, outcome))
-    return rows, unattributed
+    return rows, unattributed, sources
 
 
 def swimlane_unattributed_steps(state: SessionState) -> int:
     """How many process steps the diagram leaves without a lane owner (0 when there is no diagram)."""
-    rows, unattributed = _swimlane_rows(state)
+    rows, unattributed, _sources = _swimlane_rows(state)
     return unattributed if rows else 0
 
 
@@ -1026,7 +1039,7 @@ def render_swimlane_summary(state: SessionState) -> str:
             "Confirm the steps from trigger to outcome and who owns each._"
         )
 
-    rows, unattributed = _swimlane_rows(state)
+    rows, unattributed, sources = _swimlane_rows(state)
     if not rows:
         return (
             f"_{TBD}: the process diagram for this run could not be read as steps — it names no labelled nodes and "
@@ -1044,6 +1057,15 @@ def render_swimlane_summary(state: SessionState) -> str:
         table += (
             f"\n\n_{unattributed} step(s) sit in the `{_UNATTRIBUTED_LANE}` lane: the diagram does not name who performs "
             "them. Each one needs a lane owner before delivery._"
+        )
+    if sources["label"]:
+        # The actors that *are* named are not all equally known: one came from a role the sponsor named in section 6,
+        # the other is a phrase the diagram happened to start with. Saying which is which is what makes the column
+        # usable as a checklist instead of as decoration.
+        table += (
+            f"\n\n_{sources['role']} of {len(rows)} actor(s) name a stakeholder role captured in section 6; "
+            f"{sources['label']} {'' if sources['label'] == 1 else 'are'} the wording of the node "
+            f"{'' if sources['label'] == 1 else 'themselves'}, which is weaker evidence and worth a glance._"
         )
     return table
 
@@ -4206,8 +4228,21 @@ def lint_spec(
 
     tbd_count = len(_TBD_RE.findall(doc))
     if tbd_count > 8:
+        # One number, two classes. The assembler's `_TBD: …_` notes are the *report* of a gap the ledger could not
+        # fill; a placeholder the writer left in prose is a drafting failure the review loop can re-draft. This finding
+        # counts both, because it is read by the sponsor, and says so - the delivered legs were compared on a single
+        # "127 TBD" figure that meant something different in every conversation about it.
+        #: `drafted` is a str elsewhere in this function, so shadowing it here would be a silent trap.
+        drafted_prose = len(drafted_tbd_gaps(state))
         findings.append(
-            LintFinding("too_many_tbd", f"{tbd_count} 'TBD' placeholders remain in the document.", "warning", "user")
+            LintFinding(
+                "too_many_tbd",
+                f"{tbd_count} 'TBD' placeholders remain in the document: {drafted_prose} left in drafted prose "
+                f"(re-draftable) and {tbd_count - drafted_prose} gap notes the assembler printed because the ledger "
+                "could not fill the section (answerable by interview).",
+                "warning",
+                "user",
+            )
         )
     # The zero-TBD-in-body policy, enforced where it is actionable. A placeholder the *writer* left in prose
     # names neither the missing value nor the section that could supply it, so the sponsor reads an unfinished

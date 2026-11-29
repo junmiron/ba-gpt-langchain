@@ -81,7 +81,8 @@ Counted in **D** with the pattern `_TBD|\| TBD \|`: section 7 = 23, section 10 =
 section 5 = 3, cover block = 1. That pattern finds 58 of the placeholders the code itself counts
 (`spec_stats.tbd_placeholders`: 101 in **D**, 141 in **C**), and section 7's table ships truncated, so its 23 describe a
 partial table. Use `spec_stats` for any future count claim - and note that four different TBD counters are live in these
-artifacts (101 / 79 / 86 / 57 depending on the pattern), which is its own defect.
+artifacts (101 / 79 / 86 / 57 depending on the pattern), which is its own defect - resolved in P7 item 3: one code-owned
+count, and the finding that a person reads now names which class it counted.
 
 * **Swimlane actors.** A step with no role named in its node label printed `_TBD_`; `65e1a0f` replaced that with a named
   `Unattributed` lane. Measured on the stored legs: **26 of 28 steps in D** and 15 in C name no actor. The sponsor's point
@@ -413,8 +414,33 @@ Also required: `cuts_on_zero_ink` needs a field on `DiagramFigure` (`typst.py:71
 2. Section 4 needs a residual subsection (appended, not inserted - the reference pins 4.1-4.5) for NFR/DAT rows that match
    no quality needle, so a signed quality register cannot silently hold 20 of 63 rows. Pair it with a finding that reports
    `section4_unfiled_register_rows: n` - a count the sponsor can act on, not a re-labelled placeholder.
-3. Make one TBD counter authoritative (`spec_stats.tbd_placeholders`) and have the QA report quote it, so the four numbers
-   now in circulation (101 / 79 / 86 / 57) stop being different answers to the same question.
+3. **Done, differently.** `spec_stats.tbd_placeholders` was already the only count the code owns, and it reaches every
+   bundle through `metadata.json` - so the QA report was never a fifth source: `qa.py` carries no TBD count at all (the
+   plan's premise). The four numbers in circulation (101 / 79 / 86 / 57) came from four *patterns*, three of them
+   hand-written greps in this document. The fix is therefore at the point where a number is read by a person:
+   `too_many_tbd` now states its split - `N left in drafted prose (re-draftable)` and `M gap notes the assembler printed
+   because the ledger could not fill the section (answerable by interview)` - and
+   `test_the_tbd_count_says_which_kind_of_placeholder_it_is` pins it. Any future count claim cites `spec_stats`; this
+   document's own per-code census in F7 is the only place its greps are still quoted, labelled as such.
+
+**Two decisions the plan left implicit, taken here because the reviews showed the code cannot answer them.**
+
+1. **P6's cut rule is "no box or label in the window", not "no ink".** Strict zero ink is unsatisfiable on the artifact
+   that motivated the item: every rank gap in leg D's diagram is crossed by its own connector (`M184,68.4L184,104.4`),
+   so a window with literally no ink exists only where the layout has already failed - and the fallback that scores
+   `band_cut_weight: 1` is that case, measured on the shipped 63-page bundle. Cutting between node boxes while an edge
+   crosses the gap is not a defect; a cut through a box or a label is. So the check must be shape-based (node groups,
+   label text) and the QA gate should fail a cut that lands inside a shape, not one that crosses a line. The alternative -
+   re-rendering at a larger `rankSpacing` to manufacture gaps - was rejected: `render_svg_local` reports "mmdc not
+   installed" as the normal case here, `prepare_diagrams` re-runs inside each QA check, and `code_sha256` fingerprints
+   code rather than render configuration, so a re-render cannot be pinned to the bundle that ships.
+2. **P3's actor inference stays inference, and prints as such.** The data a real answer needs - a node→ledger link - does
+   not exist: diagram records carry `code`, `svg`, `title` and hashes only. Rather than invent a mapping, the lane label
+   carries its derivation (role match, phrase-before-the-verb, or unnamed) and the table says how many rows came from
+   each, which is the part a sponsor can act on. Generating user stories is **declined** for now: it needs a `US` id
+   family and a role source that do not exist, and a story written from a ledger row is trivially `claims_grounded`
+   (228/0) while still inventing intent - the honest alternative already shipped, naming the requirement that has no
+   story.
 
 ### Open questions, answered where the reviews settled them
 
@@ -447,6 +473,24 @@ against, P5's acceptance depends on P3 and P4, and P4's severity claim needs a d
 sequence: **P1 → P9 → P4 → P2 → P3 (after the node-to-row structure is designed) → P5 → P6**, with P7 (delivery honours
 its blockers) landed early because it makes every other fix visible in the manifest, and P8 folded into P3. P9's first item
 and P3's regex fix have already been taken.
+
+## What has shipped, and what is still a decision
+
+Measured against the stored legs and the suite (`836 passed, 1 deselected`; `ruff`, `ruff format --check`, `mypy src`,
+`node --check app.js` clean). A row says what was built, the number that shows it, and what stays open - it is not a
+completion claim for the item as a whole.
+
+| Item | Shipped | Measured | Still open |
+|---|---|---|---|
+| P1 cited ids | `79ba77b`: a cited id binds to its row across families; text must agree to bind; `_register_row_text` unwraps polluted titles at print time | minted twins 3 (A) / 14 (B) → **0**; dash-id rows after the ownership pass **0 on all four legs** | the 18 polluted titles in stored sessions stay stored (print-time repair only) |
+| P4 KPI fields | fields on `RequirementDraft` + `LedgerItem`, `absorb` fills-empty-never-overwrites, prompts ask, `_kpi_fills` reads, `metric_field_questions` asks | `metric_row_gaps` empty for a fully answered metric; **24 / 12** questions available on C / D, matching `metric_row_incomplete` | the delivered legs' section 10 still prints `TBD` - their rows carry no values |
+| P1b/F1b dashed rows | 10.3 cross-references metrics instead of reprinting rows; a restatement leaves the table for a note under it | dashed rows **C 10 → 1, D 8 → 0**; survivor is 7.4's `— (entry point)` | - |
+| P8 duplicates | `near_duplicate_rows` (0.8 overlap, ≥8 content words, stop+domain words dropped), reported never merged | **56 pairs of 239** rows (C), **24 of 141** (D); distribution published with the basis | merging duplicates is a sponsor decision |
+| P2 notation | `ensure_notation_rows` in the glossary writer **and** the assembler, deduped, idempotent, families only if used | C 30 → 40 terms, D 29 → 39, zero duplicates, second pass a no-op | - |
+| P5 harness | `prompts/personas/human_oracle.md.j2`, `--persona oracle` shorthand, `metadata.json.simulator_persona` (path + hash) | persona identity now in the manifest, not only the sidecar | an oracle leg has not been run yet, so "zero `_TBD_`" is unmeasured |
+| P7 count | `too_many_tbd` names its two classes in its own text | pinned by a test | the four hand-written greps in this document are labelled, not deleted |
+| P3 | - | - | node→ledger data does not exist; a `US` id family and a role source do not exist; the matrix is prose. Design work, not a patch |
+| P6 | - | - | the cut rule needs deciding: strict zero ink is unsatisfiable (leg D's fallback scores **1**, ~39% scale), and making it a hard QA check breaks nine named `test_pdf_export.py` ranges |
 
 ## Review log
 

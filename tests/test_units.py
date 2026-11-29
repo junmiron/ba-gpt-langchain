@@ -34,6 +34,7 @@ from ba_agent.spec import (
     render_user_stories_by_role,
     resolved_section_body,
     role_personas_filled,
+    spec_stats,
 )
 from ba_agent.tools.sandbox import Sandbox, SandboxError
 
@@ -2194,6 +2195,77 @@ def test_glossary_is_a_term_definition_table_and_the_lint_counts_rows():
     codes = {finding.code for finding in lint_spec(state, min_functional_requirements=1)}
     assert "thin_glossary" not in codes, codes
     assert glossary_term_count(state.sections["glossary"]) == 6
+
+
+def test_a_swimlane_actor_says_how_it_became_known():
+    """Of 21 steps in leg C, 3 actors come from a captured role, 3 from the node's wording, 15 from nowhere.
+
+    The sponsor read the `Unattributed` lane and asked why the actor was missing when it is usually derivable. It is
+    derivable two ways here - a role captured in section 6, or the wording of the node - and those are not equally
+    trustworthy. The strong third option, a link from the diagram node to the ledger row that authorised the step, is
+    data this codebase does not carry: diagram records hold code, svg, title and hashes. So the table reports how each
+    name was arrived at, and its numbers are the tally's own rather than a hand-written count.
+    """
+    from ba_agent.schemas import SummaryDoc
+    from ba_agent.spec import _swimlane_rows, render_swimlane_summary
+
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": (
+                "flowchart TD\n"
+                '    A["Broker submits claim"] --> B{"Claim valid?"}\n'
+                '    B -- "yes" --> C["Claim registered"]\n'
+                '    B -- "no" --> D["Rejection notice"]\n'
+            ),
+        }
+    ]
+    _rows, _unattributed, sources = _swimlane_rows(state)
+    body = render_swimlane_summary(state)
+    assert sources["role"] + sources["label"] + sources["unnamed"] == len(_rows), sources
+    # No stakeholder role is captured in this fixture, so the one named lane is the node's own words.
+    assert sources == {"role": 0, "label": 1, "unnamed": 2}, sources
+    assert f"{sources['role']} of {len(_rows)} actor(s) name a stakeholder role captured in section 6" in body, body
+
+    # A lane where every actor is a captured role needs no caveat, and printing one anyway is how notes get ignored.
+    state.diagrams = [
+        {
+            "id": "DIAG-2",
+            "type": "mermaid",
+            "title": "Broker only",
+            "code": 'flowchart TD\n    A["Broker submits claim"] --> B["Broker gets receipt"]\n',
+        }
+    ]
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker — submits claims"])
+    _rows2, _un2, sources2 = _swimlane_rows(state)
+    assert sources2["label"] == 0, sources2
+    assert "wording of the node" not in render_swimlane_summary(state), render_swimlane_summary(state)
+
+
+def test_the_tbd_count_says_which_kind_of_placeholder_it_is():
+    """A bare "127 TBD" was quoted four different ways in one review; the finding now says what it counted.
+
+    The assembler prints `_TBD: …_` notes where the ledger could not fill a section - that is the report of a gap, and
+    blanking it would hide it. A `TBD` the writer leaves in prose is a drafting failure. Both are counted, one number
+    is never presented as if it meant one thing.
+    """
+    state = _state_with_sections(
+        scope="We will not build a mobile app. _TBD: the retention period is not stated._",
+        risks_and_assumptions="- _TBD: no assumption captured for broker adoption._",
+    )
+    document = assemble_spec(state)
+    state.spec_markdown = document  # what the shipped bundle carries, so the counts are the shipped ones
+    stats = spec_stats(state)
+    total = stats["tbd_placeholders"]
+    drafted = stats["tbd_placeholders_in_drafted_prose"]
+    assert total >= 2 and drafted <= total, stats
+
+    finding = next(f for f in lint_spec(state, document=document) if f.code == "too_many_tbd")
+    assert "drafted prose" in finding.message and "gap notes" in finding.message, finding.message
+    assert f"{drafted} left in drafted prose" in finding.message, finding.message
 
 
 def test_the_glossary_defines_the_words_that_decide_whether_a_row_is_a_commitment():
