@@ -2858,3 +2858,21 @@ def test_delivery_re_owns_ids_before_it_writes_the_document(services):
     assert not [line for line in document.splitlines() if line.startswith("| —")]
     assert re.search(r"^\| NFR-\d+ \| The system shall support 30-day", document, re.M)
     assert len(state.requirements()) == 1
+
+
+def test_a_bold_story_line_without_a_bullet_is_still_a_story():
+    """`prompts/use_cases.md.j2:20` asks the writer for `**US-01** As a <role>, I want <capability>`.
+
+    An earlier parser required a leading bullet, so exactly that format fell through: section 8 carried the
+    stories and section 9 printed one TBD per role, which is what the live legs' deliverables looked like.
+    """
+    state = _state_with_sections(
+        use_cases=(
+            "### UC-01 · Intake a claim\n"
+            "**US-01** As a broker, I want intake to return a claim within two seconds. Acceptance: NFR-001\n"
+            "**US-02** As the claim team, I want the audit trail visible before review.\n"
+        )
+    )
+    body = render_user_stories_by_role(state)
+    assert "US-01" in body and "US-02" in body, body
+    assert "no user story has been captured" not in body, body

@@ -1108,7 +1108,7 @@ def render_process_flow(state: SessionState) -> str:
     return "\n".join(blocks).strip()
 
 
-_USER_STORY_RE = re.compile(r"^\s*[-*]\s*(?:\*\*)?\b(US-[A-Za-z0-9-]+)\b[*)\]\s:.|-]*\s*(.*)$")
+_USER_STORY_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*)?\b(US-[A-Za-z0-9-]+)\b[*)\]\s:.|-]*\s*(.*)$")
 _STORY_ROLE_RE = re.compile(r"\bas\s+(?:a|an|the)\s+([^,;]+)", re.I)
 _ACCEPTANCE_RE = re.compile(r"accept(?:ance|ed)\s*[:\-–]\s*(.+)", re.I)
 #: A stakeholder line is "Role — short need"; the role is the part before the need.
