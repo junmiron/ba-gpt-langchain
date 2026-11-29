@@ -1861,7 +1861,11 @@ def _attribute_nfr_rows(block: str, state: SessionState) -> tuple[str, list[str]
                 acceptance=[target] if target and priority is None else [],
                 priority=priority,
                 subject="brief",
-                source_channel="brief",
+                #: `engine`, not `brief`: the brief never contained this obligation - the writer's table did,
+                #: and the code is what gave it a register id. Measured on the delivered legs the channel census
+                #: reads `brief 40 / simulated 842 / engine 5` (leg C) and `34 / 532 / 6` (leg D), so stamping
+                #: assembler-minted rows `brief` inflates what the sponsor is told came from their own brief.
+                source_channel="engine",
                 #: These rows come out of the drafted table, not out of a stakeholder answer, and the previous stamp
                 #: said otherwise: an export-time mint entered the register as `said`, which is the bucket reserved
                 #: for what the stakeholder actually stated. `standard` is what the artifact's own marker prints.

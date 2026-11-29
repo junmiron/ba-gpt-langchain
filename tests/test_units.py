@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -3363,6 +3364,41 @@ def test_delivery_re_owns_ids_before_it_writes_the_document(services):
     assert not [line for line in document.splitlines() if line.startswith("| —")]
     assert re.search(r"^\| NFR-\d+ \| The system shall support 30-day", document, re.M)
     assert len(state.requirements()) == 1
+
+
+def test_the_manifest_describes_the_document_that_ships(services):
+    """A bundle must not quote a blocker about rows its own Markdown no longer contains.
+
+    Measured on the delivered Phase-4 legs: leg D's `metadata.json` carries `qa.ok: true` next to a
+    `lint_report` whose blocker says "5 table row(s) cite no register id" (leg C: 3 rows), while the
+    `functional_specification.md` in the same bundle has no such row - the review loop linted the document
+    before `write_deliverables` re-owned the ids. Both views stay in the manifest, named.
+    """
+    from ba_agent import export
+    from ba_agent.spec import lint_spec
+
+    snapshot = (
+        "## 4. Non-Functional Requirements\n\n"
+        "### 4.2 Security and Compliance\n\n"
+        "| ID | Requirement | Target |\n|---|---|---|\n"
+        "| — | The system shall create daily backups. | Daily |\n"
+    )
+    state = SessionState(session_id="s-manifest", title="Portal")
+    state.spec_markdown = snapshot
+    #: what the review loop records (`workflow._step_review`), against the document before delivery repairs it
+    state.lint_report = [finding.line() for finding in lint_spec(state, document=snapshot)]
+    assert any("unowned_table_rows" in line for line in state.lint_report), state.lint_report
+
+    export.write_deliverables(services, state)
+    metadata = json.loads((services.config.out_dir("s-manifest") / "metadata.json").read_text(encoding="utf-8"))
+    assert metadata["lint_report_at_review"] == state.lint_report, metadata["lint_report_at_review"]
+    assert not [line for line in metadata["lint_report"] if "unowned_table_rows" in line], metadata["lint_report"]
+    repair = metadata["register_id_repair"]
+    assert repair["rows_minted"] == 1 and repair["minted_ids"], repair
+    assert repair["minted_ids"][0].startswith("NFR-"), repair
+    assert repair["duplicate_rows_dropped"] == 0, repair
+    row = next(item for item in state.ledger if item.id == repair["minted_ids"][0])
+    assert row.provenance == "standard" and row.source_channel == "engine", row
 
 
 def test_a_bold_story_line_without_a_bullet_is_still_a_story():

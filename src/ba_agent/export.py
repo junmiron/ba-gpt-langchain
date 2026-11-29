@@ -22,7 +22,7 @@ from .context import render_summary_markdown
 from .prompts import template_identity
 from .schemas import ArtifactRef, RunStatus, SessionState
 from .services import Services
-from .spec import assemble_spec, cover_fields, document_status, document_version, own_table_ids
+from .spec import assemble_spec, cover_fields, document_status, document_version, lint_spec, own_table_ids
 
 
 @dataclass
@@ -67,7 +67,7 @@ def write_deliverables(services: Services, state: SessionState) -> list[WrittenA
     # writer snapshot therefore gets re-owned on the way out rather than shipped as authored. Measured: leg A's
     # `spec_markdown` held 15 rows whose ID cell was a dash, leg B's 28 - none of them visible to the assembler's
     # subsection rules, because the snapshot is the path that runs when the writer batch completed.
-    spec_markdown, _minted, _attributed, _dropped = own_table_ids(state, spec_markdown)
+    spec_markdown, minted, filled, dropped = own_table_ids(state, spec_markdown)
     written.append(_write(directory, "functional_specification.md", spec_markdown))
 
     if state.summary:
@@ -118,6 +118,21 @@ def write_deliverables(services: Services, state: SessionState) -> list[WrittenA
         "warnings": qa_report.get("warnings", []),
         "checks": qa_report.get("checks", {}),
     }
+    #: `state.lint_report` was written by the review loop, against the document as it stood before the
+    #: register-id repair above - and that repair changes exactly the rows two of the loop's blockers
+    #: count. Measured on the delivered Phase-4 legs: leg D's manifest carries `qa.ok: true` next to a
+    #: `lint_report` that still claims 5 table rows cite no register id (leg C: 3), while the Markdown
+    #: shipped in the same bundle carries none. So the manifest reports the findings for the document it
+    #: actually ships with, keeps the review loop's older view under its own key, and prints the repair
+    #: counters next to them so a reader can see what changed rather than wondering why the numbers moved.
+    metadata["lint_report_at_review"] = list(state.lint_report)
+    metadata["register_id_repair"] = {
+        "rows_minted": len(minted),
+        "minted_ids": minted,
+        "rows_given_an_existing_id": filled,
+        "duplicate_rows_dropped": dropped,
+    }
+    metadata["lint_report"] = [finding.line() for finding in lint_spec(state, document=spec_markdown)]
     written.append(_write(directory, "metadata.json", json.dumps(metadata, ensure_ascii=False, indent=2)))
 
     return written

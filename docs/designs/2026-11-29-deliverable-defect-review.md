@@ -184,12 +184,33 @@ under a threshold that only warns above 6. "QA ok" and "the cut is in the wrong 
 ### F7 — A `[blocker]` lint finding does not stop delivery
 
 Both legs finished with `phase: done` and `pdf_qa.ok=true` while their own `metadata.json:lint_report` carried
-blockers: `unowned_table_rows` fired 3 times in **C** and 5 in **D** (one message reads
+blockers: `unowned_table_rows` fired **once in each leg**, and its own message counted the rows - 3 in **C**, 5
+in **D** (one message reads
 `NFR-006: Retain claim records for audit and recovery …` - F1's defect, caught by the gate), and **D** also reports
 `drafted_identifiers_invented` for `DAT-027`. Nothing in the delivery path reads those severities. This is the strongest
 form of the F6 complaint: the run already knows the document asserts rows no register row owns, and the manifest next
 to the PDF still says everything passed. Fixing F1 without F7 leaves the same class of defect one prompt from shipping
 again.
+
+### F7b — The manifest's lint report describes a document that is not in the bundle
+
+The review loop writes `state.lint_report` from the findings it saw (`workflow._step_review`), and
+`export.write_deliverables` re-owns the register ids **after** that, on its way out. The manifest then prints the older
+list next to the repaired Markdown: leg **D**'s bundle carries `qa.ok: true`, a `lint_report` blocker reading
+`5 table row(s) cite no register id`, and a `functional_specification.md` with no such row; leg **C** the same with 3.
+Two numbers about the same bundle disagree, and the reader cannot tell which one describes the file they are signing.
+The same seam carries a quieter stamping error: a row the code mints to own a table row was written with
+`source_channel="brief"`, which claims the project description contained an obligation only the writer's table did
+(channel census on the delivered legs: `brief 40 / simulated 842 / engine 5` in C, `34 / 532 / 6` in D).
+
+**Implemented** (`write_deliverables`): the manifest now reports `lint_report` recomputed against the document that
+ships, keeps the loop's view as `lint_report_at_review`, and prints what the repair did as `register_id_repair`
+(`rows_minted`, `minted_ids`, `rows_given_an_existing_id`, `duplicate_rows_dropped`). Minted rows are stamped
+`source_channel="engine"`, and `provenance="standard"` has been their stamp since `79ba77b` - the delivered legs' 18
+polluted `NFR-###` rows predate that and read `said`. Pinned by
+`tests/test_units.py::test_the_manifest_describes_the_document_that_ships`: the review view must contain
+`unowned_table_rows`, the shipped view must not, and the minted row's stamp is checked field by field.
+What stays open: the review loop still acts on the pre-repair findings, so a blocker the repair clears is never re-asked.
 
 ### F8 — Tables hide how much they drop, and nothing deduplicates the register
 
@@ -398,6 +419,15 @@ Also required: `cuts_on_zero_ink` needs a field on `DiagramFigure` (`typst.py:71
 2. Run the register alignment pass (`align_register_rows`, `spec.py:2116`) on the stored writer snapshot at delivery
    instead of shipping `own_table_ids`'s minted rows unchecked - that is where `duplicate_register_ids` gets its teeth.
 
+**Implemented / open.** The second half shipped first and differently: `own_table_ids` already runs at
+`export.write_deliverables` on whatever document arrives (measured: 39 rows re-owned, 0 minted twins on the replay of
+legs A-D), and step 2's premise that the pass does not run on the stored snapshot is false - the snapshot *is* the path
+that runs. The first half is now closed for the manifest (F7b): the bundle reports the findings for the document it
+ships, the older view under its own key, and the repair counters. `phase: done` still does not gate on a blocker, which
+is a product decision about what makes a document signable, not a code gap: today the cover prints
+`Sponsor | TBD` and `Status | Approved - drafting` on a leg with an open blocker, and a reader who wants a gate has to
+say what the gate refuses to do (stop the run, or withhold the PDF).
+
 ### P8 — Report what the tables drop, and count near-duplicates (F8)
 
 1. Print the total step count wherever the swimlane truncates (`_truncated at 25 of 41 steps`).
@@ -489,6 +519,7 @@ completion claim for the item as a whole.
 | P2 notation | `ensure_notation_rows` in the glossary writer **and** the assembler, deduped, idempotent, families only if used | C 30 → 40 terms, D 29 → 39, zero duplicates, second pass a no-op | - |
 | P5 harness | `prompts/personas/human_oracle.md.j2`, `--persona oracle` shorthand, `metadata.json.simulator_persona` (path + hash) | persona identity now in the manifest, not only the sidecar | an oracle leg has not been run yet, so "zero `_TBD_`" is unmeasured |
 | P7 count | `too_many_tbd` names its two classes in its own text | pinned by a test | the four hand-written greps in this document are labelled, not deleted |
+| F7b manifest | `lint_report` recomputed on the shipped document, `lint_report_at_review`, `register_id_repair` counters; minted rows stamped `source_channel="engine"` | delivered legs quoted a blocker for **5** (D) / **3** (C) unowned rows their own Markdown did not contain; test pins both views | the review loop still sees the pre-repair findings |
 | P3 | - | - | node→ledger data does not exist; a `US` id family and a role source do not exist; the matrix is prose. Design work, not a patch |
 | P6 | - | - | the cut rule needs deciding: strict zero ink is unsatisfiable (leg D's fallback scores **1**, ~39% scale), and making it a hard QA check breaks nine named `test_pdf_export.py` ranges |
 
@@ -515,3 +546,12 @@ completion claim for the item as a whole.
   in D, the `Unassigned` table emptied), the section 14 recount (two false shortfall rows disappear from both legs), the
   swimlane truncation total (`25 of 28 steps` in D), and the confirm question cap moved from one per run to one per subject
   (`confirmed` was unreachable for every subject but one).
+* Re-measured the zoom-out report's claim that export-time minting forges provenance. Half true: the mint branch in
+  `_attribute_nfr_rows` stamps `provenance="standard"` since `79ba77b`, so no current code writes `said` for a row it
+  invented - but it stamped `source_channel="brief"`, and that is now `engine` (F7b). Its claim that a leg ships with
+  open blockers is confirmed from the bundles themselves: leg D's `metadata.json` carries 2 `[blocker/…]` lines, leg C 1,
+  both with `qa.ok: true`. Its claim that `spec_stats.open_gaps` is a dead counter is not a defect: `subject_open_gaps`
+  counts agenda subjects left unanswered (a producer exists at `workflow._after_agenda_answer`, a test pins it), which is
+  a different thing from the printed open-question list. The two requirement totals a reader finds - `requirements_total`
+  141 in `spec_stats`, `requirements_expected` 149 in `pdf_qa.json` - do differ, because the QA check counts distinct ids
+  scraped out of the Markdown and the register counts rows.
