@@ -2,7 +2,7 @@
 
 **Author:** EGM Architecture Review  
 **Date:** 2026-11-28  
-**Status:** Approved (2026-11-28) — all 6 architectural decisions locked in (`D1A`, `D2A`, `D3A`, `D4B`, `D5A`, `D6A` + trigger-gated Phase 5 LangGraph option). Phases 1-3 are delivered **except two named items** (Phase 2's two concurrency items, Phase 3's propose-and-confirm producer); Phase 4 is unspent, Phase 5 is not due. Section 7 is the ground truth for what is in the tree.  
+**Status:** Approved (2026-11-28) — all 6 architectural decisions locked in (`D1A`, `D2A`, `D3A`, `D4B`, `D5A`, `D6A` + trigger-gated Phase 5 LangGraph option). Phases 1-4 are delivered **except Phase 2's two concurrency items**; Phase 5 is not due. Section 7 is the ground truth for what is in the tree.  
 **Evidence:** [`docs/baseline/12-egm-code-review-report.md`](../baseline/12-egm-code-review-report.md), [`docs/baseline/11-confirmation-loop-benchmark.md`](../baseline/11-confirmation-loop-benchmark.md)  
 **Scope:** `Ba_langchain` (informed by `TFM_BA_GPT` and `TFM_BA_GPT/examples/sample_session`)
 
@@ -252,8 +252,8 @@ Recorded so the brief matches the tree instead of aspirating it. The table is re
 | Phase 2 concurrency-gated fan-out and per-lane simulator concurrency | **open** | `config.yaml:26 max_concurrency: 1` |
 | Phase 3 persona, last-8 history, `source_channel`, zero-body-TBD, RBAC matrix, §7.4 canonical status model + swimlane status repair, `spec_excerpt` §§5/8/11, `DAT-` in §4, `origin` on five drafts, Won't-Have table | done | `spec.py`, `schemas.py`, `prompts/*` |
 | Register id ownership (`| — |` rows in section 4 and in a stray table under 10.3; measured 15 and 28 rows across the two legs) | done — `spec.own_table_ids` re-owns the stored writer snapshot inside `export.write_deliverables`, and the `unowned_table_rows` blocker fails a document that still ships one | `spec.py`, `export.py` |
-| Phase 3 propose-and-confirm elicitation | **partial** — the receiving end exists, the producing end does not (section 7 note below) | `schemas.QuestionKind`, `RequirementOrigin`, `workflow._landed` |
-| Phase 4 end-to-end benchmark | **unspent** (needs a loaded model id; ~75 min per leg) | `scripts/e2e_live.py`, `scripts/e2e_lmstudio.py` |
+| Phase 3 propose-and-confirm elicitation | **done** — `workflow._propose_confirm` puts the turn's own `provenance="standard"` rows to the stakeholder on both the agenda and the gap path at no model cost; the delivered live leg censused `confirmed: 1` where the earlier legs censused 0 | `workflow.py`, `schemas.QuestionState.confirm_ids` |
+| Phase 4 end-to-end benchmark | **spent** — two legs delivered with the current code (`ba-20261129-011059-79e3ea`, 96 pages; `ba-20261129-020543-e3169f`, 63 pages): `pdf_qa.ok=true`, zero markdown leaks, zero diagram render failures, zero label-free SVGs, Inter embedded, 0 rows with a placeholder ID. The 45-minute deadline was the limiter on the first two legs, not the model: `draft` alone needs ~8 minutes and the review loop cycles draft↔review up to `max_review_rounds` | `scripts/e2e_lmstudio.py --deadline-minutes 90` |
 | Phase 5 LangGraph migration | **not due** — none of the three triggers has fired | decision 6, option B |
 
 ### Why the two Phase-2 concurrency items are still open
@@ -266,7 +266,7 @@ call and phase sequence (`interview.jsonl`, `metadata.json`) and register ids ri
 `asyncio.TaskGroup` + semaphore on `max_concurrency`) is independent of Phase 5 and would ship with that barrier; the
 measurement that would justify it is the same run as Phase 4.
 
-### What "propose-and-confirm elicitation" still means here
+### How propose-and-confirm elicitation works now
 
 The brief asks for four things; three are in and one is not.
 
@@ -274,11 +274,10 @@ The brief asks for four things; three are in and one is not.
   characters that does not match `_UNDECIDED_RE`), so "X is undecided" no longer spends a subject's budget.
   `coverage_note` writes no register row at all (design Pillar 4: §14 lists what the *checkers* could not close).
   `probe_coverage` is gone, so a question is generated on one path rather than a RAG-bypassing second one.
-* **Not in:** nothing in the engine ever emits `kind="confirm"`. `QuestionKind = Literal["open", "closed", "confirm"]`
-  and `RequirementOrigin = Literal["said", "confirmed", "standard"]` both exist, and the validators map a model's prose
-  onto them - but there is no producer, so a live run censuses 0 `confirmed` rows. What is missing is the turn
-  *after* a stakeholder says "not decided": ask the gap analyst to propose named industry-standard defaults as a
-  `kind="confirm"` question, put each one to the stakeholder, record an accepted default as
-  `provenance="confirmed"` and a deferred convention as `standard`. This is the same failure class CR-33 diagnosed
-  (a field the consumers read and no producer writes), so the fix belongs on the question producer
-  (`roles/analysis.gap_analysis` + `roles/interview.gap_candidate_questions`), not in the schema.
+* **Now in:** `workflow._propose_confirm` reads the proposals off the rows the turn already wrote
+  (`provenance="standard"`, stamped by `merge_triage` from the draft's `origin`) and asks one
+  `kind="confirm"` question per run listing up to three of them; `QuestionState.confirm_ids` carries the row ids
+  into the answer, which is treated as a judgement rather than new material - no model call. Accepting restamps
+  `provenance="confirmed"`, deferring leaves it `standard` so section 14 can still list it. The producer had to
+  sit on the **gap** path as well as the agenda path: measured on the delivered leg, all three `standard` rows
+  came from one gap question, and an agenda-only producer censused 0 `confirmed` rows forever.
