@@ -73,32 +73,39 @@ def _state() -> SessionState:
     )
 
 
-def test_a_restated_id_keeps_the_first_row_and_loses_its_id() -> None:
-    aligned, stripped = align_register_rows(DOC, _state())
+def test_a_restated_id_keeps_the_first_row_and_moves_the_repeat_out_of_the_table() -> None:
+    """The sentence stays; the ID column stops showing a dash the sponsor cannot look anything up by.
+
+    This test used to pin `| — |` in the table, from the arm-D decision that deleting content is worse than an
+    unlabelled row. Both halves of that decision survive - nothing is deleted, and the register table now carries only
+    real ids - but the unlabelled row was the defect the sponsor reported, so the restatement moved below the table.
+    """
+    aligned, stripped, folded = align_register_rows(DOC, _state())
     section_10 = aligned.split("\n## 10.")[1].split("\n## 12.")[0]
-    assert section_10.count("KPI-001") == 1  # the register table owns the id
-    assert "| — |" in section_10  # the restatement survives as an unlabelled row
+    assert section_10.count("| KPI-001 |") == 1  # exactly one table row owns the id
+    assert "| — |" not in section_10  # no obligation printed without an id to find it by
     assert KPI_BODY in aligned  # nothing is deleted
-    assert stripped == 1
+    assert "- " + KPI_BODY + " (stated under KPI-001 above)" in section_10
+    assert stripped == 0 and folded == 1
 
 
 def test_sections_outside_the_register_tables_are_untouched() -> None:
-    aligned, stripped = align_register_rows(DOC, _state())
+    aligned, stripped, folded = align_register_rows(DOC, _state())
     section_12 = aligned.split("\n## 12.")[1]
     assert section_12.count("KPI-001") == 2  # cross-references stay legal
-    assert stripped == 1  # only the section-10 duplicate counted
+    assert stripped == 0 and folded == 1  # the only fold is the section-10 restatement
 
 
 def test_a_misstated_id_is_rewritten_to_the_entry_its_text_matches() -> None:
     doc = "## 10. Measuring success\n\n| KPI-002 | " + KPI_TITLE + " | daily |\n| --- | --- | --- |\n"
-    aligned, stripped = align_register_rows(doc, _state())
+    aligned, stripped, _folded = align_register_rows(doc, _state())
     assert "| KPI-001 |" in aligned and "KPI-002" not in aligned
     assert stripped == 0
 
 
 def test_an_id_with_no_ledger_entry_is_stripped() -> None:
     doc = "## 10. Measuring success\n\n| KPI-042 | Invented metric entirely | daily |\n| --- | --- | --- |\n"
-    aligned, stripped = align_register_rows(doc, _state())
+    aligned, stripped, _folded = align_register_rows(doc, _state())
     assert "KPI-042" not in aligned and "| — |" in aligned and stripped == 1
 
 
@@ -108,7 +115,7 @@ def test_the_linter_reports_collisions_when_alignment_is_bypassed() -> None:
 
 
 def test_the_aligned_document_lints_clean_of_collisions() -> None:
-    aligned, _ = align_register_rows(DOC, _state())
+    aligned, _stripped, _folded = align_register_rows(DOC, _state())
     codes = {finding.code for finding in lint_spec(_state(), document=aligned)}
     assert "duplicate_register_ids" not in codes
 

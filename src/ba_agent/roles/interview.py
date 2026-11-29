@@ -188,6 +188,41 @@ def corpus_question_lines(text: str, *, limit: int = 8) -> list[str]:
     return out
 
 
+#: The three columns section 10 cannot check a metric without, in the order a stakeholder answers them.
+#: Finite clauses, because this text is read out as an interview question: a stakeholder handed
+#: "what starting value it improves on" has to rebuild the sentence before they can answer it.
+_METRIC_FIELDS = (
+    ("baseline", "what starting value does it improve on"),
+    ("owner", "who is accountable for reporting it"),
+    ("cadence", "how often is it reported to the sponsor"),
+)
+
+
+def metric_field_questions(state: SessionState, limit: int = GAP_CANDIDATE_LIMIT) -> list[str]:
+    """One ask per metric that cannot be checked after go-live, naming the metric and what is missing.
+
+    The delivered legs captured a metric, left its baseline, owner and cadence unstated, printed `TBD` in all three
+    columns and then fired `metric_row_incomplete` on every row - 24 times in leg C, 12 in leg D - without ever asking.
+    A gate that reports a gap the interview could still close is only half a gate: this turns the finding back into a
+    question, which is the other half. A metric that already states all three earns nothing.
+    """
+    out: list[str] = []
+    for item in state.requirements():
+        if not item.category or item.category.value != "reporting":
+            continue
+        missing = [phrasing for field, phrasing in _METRIC_FIELDS if not getattr(item, field, "")]
+        if not missing:
+            continue
+        out.append(
+            f"For {item.id} ({item.title or item.body}): " + ", ".join(missing) + ". "
+            "Answer in the stakeholder's own terms, or say the metric has never been measured - an "
+            "unmeasured metric is a decision the sponsor has not made yet."
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
 def gap_candidate_questions(
     state: SessionState,
     *,
@@ -208,9 +243,13 @@ def gap_candidate_questions(
     touched, untouched = nfr_category_census(state, checklist=checklist)
     #: The names the duplicate guard is allowed to treat as different asks (see `question_is_duplicate`).
     universe = touched + untouched
-    candidates = [category_question(category) for category in untouched] + [
-        line.strip() for line in corpus_lines if line.strip()
-    ]
+    #: A metric's missing columns go first: they are the cheapest gap on the list to close - one answer fills three
+    #: printed cells - and unlike a category question they name the exact row the deliverable cannot sign.
+    candidates = (
+        metric_field_questions(state)
+        + [category_question(category) for category in untouched]
+        + [line.strip() for line in corpus_lines if line.strip()]
+    )
 
     out: list[str] = []
     for text in candidates:

@@ -10,6 +10,11 @@ Requirement writing rules
 - `category`: functional | non_functional (performance, security, compliance, availability) | integration | data | reporting.
 - `priority`: must | should | could | wont — use `must` only when the stakeholder made it non-negotiable.
 - `acceptance_criteria`: testable statements ("... within 2 seconds for 10k records"). Leave empty if not derivable.
+- A requirement whose `category` is `reporting` is a metric, and the deliverable has three columns for it beyond the
+  target: `baseline` (the value or state it improves on), `owner` (who is accountable for reporting it) and
+  `cadence` (how often it is reported). Fill them **only from what the answer says**. An empty string is the correct
+  output when the answer did not say: the document then prints the gap and the review loop can ask for it, while an
+  invented baseline turns an unagreed metric into a commitment the sponsor signs without noticing.
 Where each entry came from — set `origin` on every requirement, risk, constraint, assumption and decision
 - `said` (the default): the stakeholder's own words.
 - `confirmed`: the interviewer's question stated the requirement and the stakeholder agreed to it. The question is
@@ -72,7 +77,7 @@ Next subject, if this one is covered: {{ next_subject or "(none)" }}
 
 Return JSON with:
 - facts: plain statements of fact the answer establishes
-- requirements: [{title, description, category, priority, acceptance_criteria, origin}]
+- requirements: [{title, description, category, priority, acceptance_criteria, baseline, owner, cadence, origin}]
 - risks: [{risk, impact, severity, origin}] — `impact` is what goes wrong if the risk materialises, `severity` is High, Medium or Low
 - constraints: [{constraint, type, impact, origin}] — a boundary the solution must respect (money, deadline, mandate, technology,
   staff). `type` is one of Budget, Timeline, Regulatory, Technical, Resource, Operational; `impact` is what it forces or

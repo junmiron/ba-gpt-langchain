@@ -687,6 +687,23 @@ class RequirementDraft(_Strict):
     category: RequirementCategory = RequirementCategory.FUNCTIONAL
     priority: Priority = Priority.SHOULD
     acceptance_criteria: list[str] = Field(default_factory=list, description="Testable acceptance statements.")
+    #: A metric the deliverable cannot check after go-live is one with no baseline to compare against, no
+    #: name accountable for reporting it, and no rhythm for reporting it. Section 10 has a column for each,
+    #: and until now nothing in the schema could carry a value into those columns, so the renderer printed
+    #: `TBD` in all three even when the stakeholder had answered (leg C asked and captured "baseline 0 portal
+    #: submissions; owner: claims-desk manager; cadence: daily portal intake" and shipped 24 `TBD`s).
+    #: Empty means the answer did not say - which is what the gap gate then reports.
+    baseline: str = Field(
+        default="",
+        description='For a metric: the current value or state it improves on ("0 portal submissions today"). Empty if not stated.',
+    )
+    owner: str = Field(
+        default="",
+        description='For a metric: who is accountable for reporting it ("claims-desk manager"). Empty if not stated.',
+    )
+    cadence: str = Field(
+        default="", description='For a metric: how often it is reported ("daily", "monthly"). Empty if not stated.'
+    )
     #: Where the requirement came from. Declared on the item schema — not inferred afterwards from string similarity
     #: against the corpus, which would be unfalsifiable padding (design decision 3) — because triage is the moment
     #: the answer is in front of us and the only moment that can tell whose words these are.
@@ -1000,6 +1017,12 @@ class LedgerItem(BaseModel):
     category: RequirementCategory | None = None
     priority: Priority | None = None
     acceptance: list[str] = Field(default_factory=list)
+    #: A metric's three checkable columns (baseline / accountable owner / reporting cadence), captured at
+    #: triage. `""` is the honest value for an answer that never said, and the lint gate counts those. Old
+    #: ledgers written before the fields load unchanged.
+    baseline: str = ""
+    owner: str = ""
+    cadence: str = ""
     subject: str = ""
     #: Which channel put this row in the ledger. Stamped in code from the question that produced it
     #: (`QuestionState.answer_source`), not asked of a model: `provenance` says *whose words* a row is
@@ -1030,7 +1053,15 @@ class LedgerItem(BaseModel):
     target: str = ""
     created_at: str = Field(default_factory=utcnow)
 
-    def absorb(self, *, title: str = "", acceptance: Sequence[str] = ()) -> None:
+    def absorb(
+        self,
+        *,
+        title: str = "",
+        acceptance: Sequence[str] = (),
+        baseline: str = "",
+        owner: str = "",
+        cadence: str = "",
+    ) -> None:
         """Fold a restatement of this row into it, instead of letting the ledger grow a second row.
 
         A later interview subject re-states a requirement it has already covered — `Policy number validation on
@@ -1050,6 +1081,14 @@ class LedgerItem(BaseModel):
             if any(_is_near_duplicate(needle, _normalise(existing)) for existing in self.acceptance):
                 continue
             self.acceptance.append(clean)
+        #: A restatement that names a baseline, an owner or a cadence the first capture missed is the second
+        #: chance to fill a metric column - the usual shape, since the metric is agreed first and its numbers
+        #: and ownership surface a subject later. Only an empty column is filled: nobody restates a value to
+        #: contradict it, and a silent overwrite of a stated number would be worse than a stale one.
+        for field_name, incoming_value in (("baseline", baseline), ("owner", owner), ("cadence", cadence)):
+            clean_value = " ".join((incoming_value or "").split())
+            if clean_value and not getattr(self, field_name):
+                setattr(self, field_name, clean_value)
 
     def as_line(self) -> str:
         prefix = {

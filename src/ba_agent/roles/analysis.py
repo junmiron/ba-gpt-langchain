@@ -75,7 +75,13 @@ def merge_triage(
             # Not a second ledger row, and not a discard either: the restatement refines the row it repeats.
             # `Broker claim submission` and `Broker claim submission with attachments` arrived as FR-004 and FR-011
             # from two subjects, and dropping the later one would have dropped the attachment criteria with it.
-            restated.absorb(title=title or body[:60], acceptance=criteria)
+            restated.absorb(
+                title=title or body[:60],
+                acceptance=criteria,
+                baseline=draft.baseline,
+                owner=draft.owner,
+                cadence=draft.cadence,
+            )
             continue
         item = LedgerItem(
             id=state.new_requirement_id(draft.category),
@@ -85,6 +91,9 @@ def merge_triage(
             category=draft.category,
             priority=draft.priority,
             acceptance=criteria,
+            baseline=" ".join((draft.baseline or "").split()),
+            owner=" ".join((draft.owner or "").split()),
+            cadence=" ".join((draft.cadence or "").split()),
             subject=subject_name,
             source_q=q_index,
             source_channel=source_channel,

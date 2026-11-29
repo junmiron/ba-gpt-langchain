@@ -175,7 +175,9 @@ async def test_every_subject_with_a_proposal_gets_its_own_confirm_question(confi
     q2 = QuestionState(id=2, subject=second_subject.name, text="How long are claims kept?", purpose="gap", emitted=True)
     state.questions = [q1, q2]
     proposal_a = LedgerItem(id="NFR-001", kind="requirement", body="Nightly batch backup.", provenance="standard")
-    proposal_b = LedgerItem(id="NFR-002", kind="requirement", body="Retention mirrors the policy system.", provenance="standard")
+    proposal_b = LedgerItem(
+        id="NFR-002", kind="requirement", body="Retention mirrors the policy system.", provenance="standard"
+    )
     state.ledger = [proposal_a, proposal_b]
 
     engine = WorkflowEngine(services)

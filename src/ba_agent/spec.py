@@ -2188,7 +2188,7 @@ def _norm_reg(text: str) -> str:
     return re.sub(r"\W+", "", text or "").casefold()
 
 
-def align_register_rows(document: str, state: SessionState) -> tuple[str, int]:
+def align_register_rows(document: str, state: SessionState) -> tuple[str, int, int]:
     """Make the ledger the only source of body-table ids inside the register sections.
 
     The writer models restated the same requirement in a second table under the same id (measured on
@@ -2197,8 +2197,18 @@ def align_register_rows(document: str, state: SessionState) -> tuple[str, int]:
     assembly: rewrite an id cell to the ledger entry its requirement text actually matches
     (exact normalized title, else exact normalized body); keep the first occurrence of any id;
     strip the id cell of every later row that re-states it; strip ids that reference no ledger entry
-    at all. Stripped rows keep their text as untracked prose — silently deleting content is worse
-    than an unlabelled row. Returns ``(document, stripped_count)``; the count is also linted.
+    at all. Returns ``(document, stripped_count, dropped_count)``; both counts are linted.
+
+    A repeat that restates the row kept above it - its text is that ledger entry's own title or body,
+    which is arm D's shape (10.1 printing a metric's title, 10.3 printing its body) - is no longer left
+    in the table with a dashed id. Dashing was chosen because silently deleting content is worse than an
+    unlabelled row, and that reasoning still holds; what was missed is that the dashed row *is* the
+    defect the sponsor reports. On the assembled legs it produced 10 such rows in leg C and 8 in leg D,
+    section-4 subsections reading `| — | NFR-004: Broker response latency | ...` where NFR-004 was
+    printed two subsections earlier. So the sentence moves out of the register table and into a note
+    under it: nothing is deleted, the register's ID column carries only ids, and the count is returned
+    and reported. A repeat that says something genuinely different under a borrowed id stays dashed:
+    that is a conflict a reviewer has to see, not a duplicate.
     """
     index: dict[str, str] = {}
     texts: dict[str, tuple[str, str]] = {}
@@ -2216,12 +2226,22 @@ def align_register_rows(document: str, state: SessionState) -> tuple[str, int]:
     out: list[str] = []
     current_is_register = False
     seen: set[str] = set()
-    stripped = 0
+    #: What the kept row for each id actually says, so a repeat can be recognised as a restatement.
+    kept_text: dict[str, str] = {}
+    #: Restatements waiting to be written back as a note under the table they came from.
+    pending_notes: list[str] = []
+    stripped = dropped = 0
     for line in document.splitlines():
         head = re.match(r"^## (\d+)\.\s", line)
         if head:
             current_is_register = f"{head.group(1)}." in _REGISTER_TABLE_SECTIONS
             seen = set()
+        if pending_notes and not line.lstrip().startswith("|"):
+            #: The table ended; the folded sentences reappear under it where a reader still finds them.
+            out.append("_Restated above, kept here rather than deleted:_")
+            out.extend(pending_notes)
+            out.append("")
+            pending_notes = []
         match = _REGISTER_ID_ROW_RE.match(line) if current_is_register else None
         if match:
             cells = line.split("|")
@@ -2235,13 +2255,28 @@ def align_register_rows(document: str, state: SessionState) -> tuple[str, int]:
                     cells[1] = f" {rid} "
                     stated = rid
             if stated not in known or stated in seen:
+                kept = kept_text.get(stated, "")
+                # An empty kept text must not match everything, so each side is guarded before containment.
+                same_as_kept = bool(kept) and (norm_text in kept or kept in norm_text)
+                same_as_ledger_row = any(entry and (norm_text in entry or entry in norm_text) for entry in own)
+                restates = bool(norm_text) and (same_as_kept or same_as_ledger_row)
+                if stated in seen and restates:
+                    #: Out of the table, into the note under it: the words stay, the id column stops lying.
+                    dropped += 1
+                    pending_notes.append(f"- {text.strip()} (stated under {stated} above)")
+                    continue
                 cells[1] = " — "
                 stripped += 1
             else:
                 seen.add(stated)
+                if norm_text:
+                    kept_text[stated] = norm_text
             line = "|".join(cells)
         out.append(line)
-    return "\n".join(out), stripped
+    if pending_notes:  # a document that ends inside a table still gets its note
+        out.append("_Restated above, kept here rather than deleted:_")
+        out.extend(pending_notes)
+    return "\n".join(out), stripped, dropped
 
 
 _NUMBER_PREFIX_RE = re.compile(r"^\s*\d+(?:\.\d+)*[.\)]?\s+")
@@ -2451,11 +2486,15 @@ def _kpi_fills(state: SessionState, drafted_core: str = "") -> dict[str, str]:
         row = {
             "ID": item.id,
             "Metric": item.title or item.body,
-            "Baseline": TBD,
+            #: The three columns used to be constants. A stakeholder who named the baseline, the owner and the
+            #: reporting rhythm in the same answer that agreed the metric still read `TBD` in all three, on
+            #: every row: 24 of them in leg C, 12 in leg D. The stored field wins; `TBD` now means the answer
+            #: genuinely never said, which is what the gate below reports.
+            "Baseline": item.baseline or TBD,
             "Target": item.acceptance[0] if item.acceptance else TBD,
             "How measured": "; ".join(item.acceptance[1:]) if len(item.acceptance) > 1 else TBD,
-            "Owner": TBD,
-            "Cadence": ", ".join(cadences) if cadences else TBD,
+            "Owner": item.owner or TBD,
+            "Cadence": item.cadence or (", ".join(cadences) if cadences else TBD),
             "Traces to": _metric_traces(item),
         }
         for candidate in drafted:
@@ -2498,7 +2537,9 @@ def _kpi_fills(state: SessionState, drafted_core: str = "") -> dict[str, str]:
     groups: dict[str, list[str]] = {}
     silent: list[str] = []
     for item in items:
-        named = _cadences_mentioned(f"{item.title} {item.body}")
+        #: A row that carries a stated cadence is not cadence-less because the word order in its title defeated a
+        #: phrase list: the field is the answer, the regex is the fallback for rows captured before it existed.
+        named = [item.cadence] if item.cadence else _cadences_mentioned(f"{item.title} {item.body}")
         if not named:
             silent.append(item.id)
         label = ", ".join(named) if named else _UNSTATED_CADENCE
@@ -2515,12 +2556,35 @@ def _kpi_fills(state: SessionState, drafted_core: str = "") -> dict[str, str]:
             f"\n\n_{TBD}: {', '.join(silent)} have no stated review rhythm — name who looks at them and how often._"
         )
 
-    dash = [item for item in items if any(word in f"{item.title} {item.body}".lower() for word in _DASHBOARD_WORDS)]
+    #: 10.3 used to select from the same reporting rows 10.1 already printed, so every dashboard row duplicated a
+    #: metric row - and `align_register_rows`, which keeps the first occurrence of an id, dashed the second one out.
+    #: That is where a delivered leg's `| — |` rows came from: an obligation printed with no id because the id was
+    #: already used three subsections earlier. What belongs here is a *display* commitment from any register family.
+    def _states_a_display(item: LedgerItem) -> bool:
+        return any(word in f"{item.title} {item.body}".lower() for word in _DASHBOARD_WORDS)
+
+    metric_ids = {item.id for item in items}
+    # Display commitments from the families that are not the metrics register get their own rows here, with their ids.
+    dash = [item for item in state.requirements() if item.id not in metric_ids and _states_a_display(item)]
+    # A metric whose own sentence says what a screen must show ("the admin portal must show the share of orders marked
+    # Ready") is a display commitment too. It is already printed, with its id, in 10.1; pointing at it here keeps the
+    # commitment visible without printing the same id twice - which is what made `align_register_rows` dash the second
+    # occurrence out, and a dashed id column is an obligation the reader cannot look up.
+    cross = [item for item in items if _states_a_display(item)]
+    blocks = [_requirement_table(dash)] if dash else []
+    if cross:
+        blocks.append(
+            "Stated as a metric in 10.1, and a display obligation as well: "
+            + ", ".join(f"**{item.id}** — {_cell(item.title or item.body, 70)}" for item in cross)
+            + "."
+        )
     dashboards = (
-        _requirement_table(dash)
-        if dash
-        else f"_{TBD}: {len(items)} metric(s) were captured but none says what a report or dashboard must show — "
-        "confirm what the reporting interface has to display._"
+        "\n\n".join(blocks)
+        if blocks
+        else (
+            f"_{TBD}: {len(items)} metric(s) were captured but none says what a report or dashboard must show — "
+            "confirm what the reporting interface has to display._"
+        )
     )
     return {"core_kpis": core, "cadence": cadence, "dashboards": dashboards}
 

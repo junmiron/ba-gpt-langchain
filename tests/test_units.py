@@ -24,6 +24,7 @@ from ba_agent.spec import (
     integration_subsections_filled,
     kpi_subsections_filled,
     lint_spec,
+    metric_row_gaps,
     near_duplicate_rows,
     number_subsections,
     own_table_ids,
@@ -1271,6 +1272,14 @@ def test_section_10_gets_the_reference_kpi_subsections_from_the_reporting_rows()
     state.ledger.extend(
         [
             LedgerItem(
+                id="FR-090",
+                kind="requirement",
+                title="Broker dashboard",
+                body="The system shall show the broker a dashboard of claim ageing by stage.",
+                category=RequirementCategory.FUNCTIONAL,
+                priority=Priority.SHOULD,
+            ),
+            LedgerItem(
                 id="REP-001",
                 kind="requirement",
                 title="Completed orders",
@@ -1311,8 +1320,14 @@ def test_section_10_gets_the_reference_kpi_subsections_from_the_reporting_rows()
     assert "| REP-003 | Payment failures | TBD | TBD | TBD | TBD | TBD | TBD |" in body, body
     assert "**daily**\n\n- REP-001 — Completed orders" in body, body
     assert "REP-002, REP-003 have no stated review rhythm" in body, body
-    assert "| ID | Requirement | Priority |" in body, body
-    assert "| REP-002 | The admin portal must show" in body, body
+    #: 10.3 used to reprint a metric row that mentions a screen, under the same id 10.1 had already used.
+    #: `align_register_rows` keeps the first occurrence of an id and dashes the rest, so the duplicate arrived at the
+    #: sponsor as `| — | The admin portal must show ...` - an obligation with no id to look it up by. The commitment
+    #: is now pointed at instead: printed once in 10.1, named here.
+    assert "| REP-002 | The admin portal must show" not in body, body
+    assert "**REP-002** — On-time readiness" in body, body
+    #: A display commitment that is not a metric keeps its own row and its own id.
+    assert "| FR-090 | The system shall show the broker a dashboard" in body, body
 
     codes = {finding.code for finding in lint_spec(state, min_functional_requirements=0)}
     assert "kpi_subsections" in codes, codes
@@ -3008,6 +3023,164 @@ def test_a_row_that_cites_an_id_but_says_something_else_gets_its_own_row():
     #: A row born in the drafted table is the agent's, not the stakeholder's; `said` was the old stamp and it lied.
     assert row.provenance == "standard", row
     assert not row.title.startswith("NFR-"), row.title
+
+
+def test_a_metric_keeps_the_baseline_owner_and_cadence_the_answer_named():
+    """Section 10's three unstated columns used to be constants, and the stakeholder had answered them.
+
+    Leg C asked the question in its second gap round and captured "baseline 0 portal submissions ...; owner:
+    claims-desk manager; cadence: daily portal intake" - and shipped `TBD` in all three columns on all 24 metric rows,
+    with `metric_row_incomplete` firing once per row. The renderer could not read a value because nothing in the
+    schema could store one.
+    """
+    from ba_agent.roles.analysis import merge_triage
+    from ba_agent.schemas import RequirementDraft, TriageResult
+
+    state = SessionState(session_id="s-kpi-fields", brief="Portal")
+    merge_triage(
+        state,
+        TriageResult(
+            requirements=[
+                RequirementDraft(
+                    title="Portal submissions per week",
+                    description="The system shall report portal submissions per week against the winter peak target.",
+                    category=RequirementCategory.REPORTING,
+                    acceptance_criteria=["30 submissions per week by 1 March", "counted from the intake log"],
+                    baseline="0 portal submissions today",
+                    owner="claims-desk manager",
+                    cadence="daily portal intake report",
+                )
+            ]
+        ),
+        subject_name="Operations",
+        q_index=3,
+    )
+    row = next(item for item in state.requirements() if item.category and item.category.value == "reporting")
+    assert row.baseline == "0 portal submissions today"
+    assert row.owner == "claims-desk manager"
+    assert row.cadence == "daily portal intake report"
+
+    document = assemble_spec(state)
+    for cell in ("| 0 portal submissions today |", "| claims-desk manager |", "| daily portal intake report |"):
+        assert cell in document, document
+    #: The gate that fired 24 times on leg C and 12 on leg D has nothing to name here.
+    assert [row for row, _missing in metric_row_gaps(document)] == [], metric_row_gaps(document)
+
+
+def test_a_later_restatement_fills_the_metric_column_the_first_answer_left_empty():
+    """The metric is usually agreed before its numbers and its owner surface at a later subject.
+
+    Folding is one-way: an empty column is filled, a stated one is never overwritten, so a restatement cannot quietly
+    change a number somebody already signed. A row that stays empty keeps printing `TBD` and keeps firing the gate.
+    """
+    from ba_agent.roles.analysis import merge_triage
+    from ba_agent.schemas import RequirementDraft, TriageResult
+
+    state = SessionState(session_id="s-kpi-absorb", brief="Portal")
+    description = "The system shall report portal submissions per week against the winter peak target."
+    merge_triage(
+        state,
+        TriageResult(
+            requirements=[
+                RequirementDraft(
+                    title="Portal submissions per week",
+                    description=description,
+                    category=RequirementCategory.REPORTING,
+                    acceptance_criteria=["30 submissions per week by 1 March"],
+                )
+            ]
+        ),
+        subject_name="Operations",
+        q_index=1,
+    )
+    merge_triage(
+        state,
+        TriageResult(
+            requirements=[
+                RequirementDraft(
+                    title="Portal submissions per week",
+                    description=description,
+                    category=RequirementCategory.REPORTING,
+                    baseline="0 portal submissions today",
+                    owner="claims-desk manager",
+                    cadence="weekly",
+                )
+            ]
+        ),
+        subject_name="Finance",
+        q_index=6,
+    )
+    reporting = [item for item in state.requirements() if item.category and item.category.value == "reporting"]
+    assert len(reporting) == 1, reporting
+    row = reporting[0]
+    assert (row.baseline, row.owner, row.cadence) == ("0 portal submissions today", "claims-desk manager", "weekly")
+
+    row.absorb(title=row.title, baseline="40 submissions a week by other channels")
+    assert row.baseline == "0 portal submissions today", "a stated value is never silently replaced"
+
+    #: The gate still has work: a second metric that only ever got a target must come back named, with the three
+    #: unstated columns listed. Filling one row must not blind the check on the others.
+    merge_triage(
+        state,
+        TriageResult(
+            requirements=[
+                RequirementDraft(
+                    title="Claim rework rate",
+                    description="The system shall report how often a claim is reopened after first decision.",
+                    category=RequirementCategory.REPORTING,
+                    acceptance_criteria=["under 5% of claims reopened by 1 March"],
+                )
+            ]
+        ),
+        subject_name="Quality",
+        q_index=9,
+    )
+    document = assemble_spec(state)
+    gaps = dict(metric_row_gaps(document))
+    rework_id = next(item.id for item in state.requirements() if (item.title or "") == "Claim rework rate")
+    #: The gate's field names, as `_METRIC_ROW_FIELDS` spells them: the target was stated, the other three were not.
+    assert gaps.get(rework_id) == ["baseline", "owner", "cadence"], gaps
+    assert row.id not in gaps, gaps
+
+
+def test_a_metric_that_cannot_be_checked_becomes_a_question_not_only_a_finding():
+    """`metric_row_incomplete` fired 24 times on leg C and 12 on leg D and the interview never asked.
+
+    The gate found a gap the interview was still able to close. A gate that reports without asking leaves the
+    deliverable printing `TBD` three columns wide; the question names the metric and the three missing values, so one
+    answer closes all three cells.
+    """
+    from ba_agent.roles.interview import gap_candidate_questions, metric_field_questions
+
+    state = SessionState(session_id="s-metric-ask", brief="Portal")
+    state.ledger.extend(
+        [
+            LedgerItem(
+                id="KPI-001",
+                kind="requirement",
+                title="Portal submissions per week",
+                body="The system shall report portal submissions per week.",
+                category=RequirementCategory.REPORTING,
+                acceptance=["30 per week by 1 March"],
+            ),
+            LedgerItem(
+                id="KPI-002",
+                kind="requirement",
+                title="Claim rework rate",
+                body="The system shall report how often a claim reopens.",
+                category=RequirementCategory.REPORTING,
+                baseline="4 of 100 claims reopen",
+                owner="claims-desk manager",
+                cadence="weekly",
+            ),
+        ]
+    )
+
+    asks = metric_field_questions(state)
+    assert len(asks) == 1, asks
+    assert "KPI-001" in asks[0] and "starting value" in asks[0] and "how often is it reported" in asks[0], asks[0]
+    assert "KPI-002" not in "".join(asks), asks
+    assert "KPI-001" in gap_candidate_questions(state)[0], gap_candidate_questions(state)
 
 
 def test_one_commitment_written_twice_is_reported_not_merged():
