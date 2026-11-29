@@ -1086,6 +1086,10 @@ class QuestionState(BaseModel):
     #: signal that a convention was in front of the answer, and the extractor needs it to label the resulting row
     #: `standard`/`confirmed` instead of leaving it at the `said` default.
     knowledge_chars: int = 0
+    #: Ledger row ids this question puts to the stakeholder (`kind="confirm"`). The answer is a judgement about
+    #: those rows, not new material to triage: accepting one restamps `provenance="confirmed"`, deferring leaves
+    #: it at `standard`. Without the ids there is nothing to restamp, so the answer falls back to normal triage.
+    confirm_ids: list[str] = Field(default_factory=list)
     skipped: bool = False
     not_applicable: bool = False
     asked_at: str = Field(default_factory=utcnow)

@@ -21,7 +21,7 @@ import hashlib
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Literal
 
 import yaml
@@ -429,7 +429,24 @@ class WorkflowEngine:
         decision: ProbeDecision | None = None
         # Who was speaking when this row was written: the sponsor, or the harness's stand-in for them.
         channel: SourceChannel = "simulated" if question.answer_source == "simulated" else "human"
-        if usable:
+        # Pillar 4's propose-and-confirm elicitation, receiving end: a `confirm` answer judges rows the agent
+        # already proposed (`provenance="standard"`), so it is not new material to triage. Accepting restamps the
+        # row as the stakeholder's own word; deferring leaves it a convention the agent chose, which §14 can
+        # still list. Measured: every assumption and decision row in every live run censused `said`, because
+        # nothing ever put a proposed default to anyone (CR-33's class: a field consumers read, no producer writes).
+        added_rows: list[LedgerItem] = []
+        confirming = bool(question.confirm_ids) and question.kind == "confirm"
+        if confirming:
+            accepted = bool(usable) and not _UNDECIDED_RE.search(usable)
+            wanted = set(question.confirm_ids)
+            for item in state.ledger:
+                if accepted and item.id in wanted and item.provenance == "standard":
+                    item.provenance = "confirmed"
+            landed = accepted
+            usable_for_triage = ""
+        else:
+            usable_for_triage = usable
+        if usable_for_triage:
             footprint = _ledger_footprint(state)
             if question.purpose == "agenda":
                 added_rows, decision = await analysis.analyze_turn(
@@ -464,7 +481,14 @@ class WorkflowEngine:
             if subject is not None:
                 subject.asked += 1
             await self._after_agenda_answer(
-                state, question, subject, usable, landed=landed, decision=decision, emit=emit
+                state,
+                question,
+                subject,
+                usable,
+                landed=landed,
+                decision=decision,
+                emit=emit,
+                proposals=[item for item in added_rows if item.provenance == "standard"],
             )
         elif question.purpose == "gap":
             self._goto(state, Phase.CLARIFY)
@@ -886,6 +910,7 @@ class WorkflowEngine:
         *,
         landed: bool = True,
         decision: ProbeDecision | None = None,
+        proposals: Sequence[LedgerItem] = (),
     ) -> None:
         if not answer:
             # Skipped / N/A closes the subject instead of nagging (v1 looped on exactly these).
@@ -917,6 +942,29 @@ class WorkflowEngine:
                 emit=emit,
             )
             if asked is not None:
+                return
+
+        # The producing end: an answer that left the choice open usually arrives with the agent's own
+        # industry-standard proposals in the same turn. Putting them to the stakeholder is what turns a
+        # convention into a commitment, and it is the only way a run can census a `confirmed` row at all.
+        if proposals and budget_left and not any(q.kind == "confirm" for q in state.questions):
+            names = [" ".join((item.title or item.body).split())[:90] for item in proposals[:3]]
+            asked = await self._ask(
+                state,
+                subject=question.subject,
+                text=(
+                    "The brief does not decide this. Accept these as the standard, or defer them: "
+                    + "; ".join(names)
+                    + "."
+                ),
+                rationale="propose-and-confirm: the answer left the choice open, so the proposed default is asked about",
+                kind="confirm",
+                options=["accept", "defer"],
+                purpose="agenda",
+                emit=emit,
+            )
+            if asked is not None:
+                asked.confirm_ids = [item.id for item in proposals[:3]]
                 return
 
         if subject is not None and subject.status != "skipped":
