@@ -215,13 +215,16 @@ def main() -> int:
         help="--simulate-stakeholder and --simulate-approval together: the brief is the only scripted input",
     )
     parser.add_argument(
+        # `--persona` is the alias the design document's recipe uses, and the one an operator reaches for
+        # under time pressure; `--persona-file` stays for the arm scripts that pass an explicit path.
         "--persona-file",
+        "--persona",
         default=None,
         metavar="PATH",
         help=(
             "staged as <root>/prompts/human.md.j2 for this run (the arm's simulated-stakeholder "
             "persona); its sha256 is logged, written to the bundle as persona_hash.txt and recorded in "
-            "metadata.json as simulator_persona. A bare name resolves under prompts/personas/ (e.g. `oracle`)",
+            "metadata.json as simulator_persona. A bare name resolves under prompts/personas/ (e.g. `oracle`)"
         ),
     )
     parser.add_argument("--deadline-minutes", type=float, default=45.0)
