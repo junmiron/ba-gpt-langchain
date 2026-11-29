@@ -491,6 +491,14 @@ class WorkflowEngine:
                 proposals=[item for item in added_rows if item.provenance == "standard"],
             )
         elif question.purpose == "gap":
+            # The turn that raised the proposals is a gap round, not the agenda: without this call the elicitation
+            # loop can never fire on the answers that actually contain proposed defaults.
+            await self._propose_confirm(
+                state,
+                question,
+                [item for item in added_rows if item.provenance == "standard"],
+                emit=emit,
+            )
             self._goto(state, Phase.CLARIFY)
         else:  # review follow-up: mark the section it was about, and let the queue drain
             # CR-15 (the 1,562 s review phase): answering one blocker used to bounce the engine straight to
@@ -900,6 +908,48 @@ class WorkflowEngine:
             target.notes = "question budget exhausted"
             self._goto(state, Phase.CLARIFY)
 
+    async def _propose_confirm(
+        self,
+        state: SessionState,
+        question: QuestionState,
+        proposals: Sequence[LedgerItem],
+        *,
+        emit: Emitter,
+    ) -> QuestionState | None:
+        """Put the agent's own proposed defaults to the stakeholder (Pillar 4's propose-and-confirm elicitation).
+
+        The producer costs no model call: the proposals are rows this turn already wrote with
+        `provenance="standard"`. It fires on gap and clarification rounds as well as agenda rounds because
+        that is where proposals actually arrive - measured on the delivered live leg, all three `standard` rows
+        came from one gap question, and a producer wired only into the agenda path censused 0 `confirmed` rows.
+        One confirm question per subject, and only while the subject still has question budget.
+        """
+        if not proposals:
+            return None
+        subject = next((s for s in state.subjects if s.name == question.subject), None)
+        budget_left = subject is None or subject.asked < self.config.interview.max_questions_per_subject
+        if not budget_left or any(item.kind == "confirm" for item in state.questions):
+            return None
+        names = [" ".join((item.title or item.body).split())[:90] for item in proposals[:3]]
+        asked = await self._ask(
+            state,
+            subject=question.subject,
+            text="The brief does not decide this. Accept these as the standard, or defer them: "
+            + "; ".join(names)
+            + ".",
+            rationale=(
+                "propose-and-confirm: the answer left the choice open, so the proposed default is asked about "
+                "instead of being written into the deliverable as fact"
+            ),
+            kind="confirm",
+            options=["accept", "defer"],
+            purpose=question.purpose,
+            emit=emit,
+        )
+        if asked is not None:
+            asked.confirm_ids = [item.id for item in proposals[:3]]
+        return asked
+
     async def _after_agenda_answer(
         self,
         state: SessionState,
@@ -947,25 +997,9 @@ class WorkflowEngine:
         # The producing end: an answer that left the choice open usually arrives with the agent's own
         # industry-standard proposals in the same turn. Putting them to the stakeholder is what turns a
         # convention into a commitment, and it is the only way a run can census a `confirmed` row at all.
-        if proposals and budget_left and not any(q.kind == "confirm" for q in state.questions):
-            names = [" ".join((item.title or item.body).split())[:90] for item in proposals[:3]]
-            asked = await self._ask(
-                state,
-                subject=question.subject,
-                text=(
-                    "The brief does not decide this. Accept these as the standard, or defer them: "
-                    + "; ".join(names)
-                    + "."
-                ),
-                rationale="propose-and-confirm: the answer left the choice open, so the proposed default is asked about",
-                kind="confirm",
-                options=["accept", "defer"],
-                purpose="agenda",
-                emit=emit,
-            )
-            if asked is not None:
-                asked.confirm_ids = [item.id for item in proposals[:3]]
-                return
+        asked = await self._propose_confirm(state, question, proposals, emit=emit)
+        if asked is not None:
+            return
 
         if subject is not None and subject.status != "skipped":
             if not landed and subject.asked < self.config.interview.max_questions_per_subject:

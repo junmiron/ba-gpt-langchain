@@ -122,3 +122,36 @@ async def test_a_proposed_default_is_put_to_the_stakeholder(config, services):
         item.provenance == "said" for item in state.ledger if item.kind == "assumption" and item.id != proposed.id
     )
     assert len([item for item in state.questions if item.kind == "confirm"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_gap_round_proposal_reaches_the_confirm_question(config, services):
+    """The elicitation loop has to fire where proposals actually arrive.
+
+    Measured on the delivered live leg: all three `provenance="standard"` rows came out of one **gap** question,
+    so a producer wired only into the agenda path would census 0 `confirmed` rows forever.
+    """
+    from ba_agent.events import null_emitter
+    from ba_agent.schemas import LedgerItem, QuestionState, SubjectState
+
+    state = services.store.create_session(brief="A claims portal for insurance brokers.")
+    state.subjects = [SubjectState(name="Recovery after portal failure", status="asking", asked=1)]
+    question = QuestionState(
+        id=1,
+        subject="Recovery after portal failure",
+        text="What must be recoverable after a portal failure?",
+        purpose="gap",
+        emitted=True,
+    )
+    state.questions = [question]
+    proposed = LedgerItem(
+        id="NFR-001", kind="requirement", body="Nightly batch backup is the standard.", provenance="standard"
+    )
+    state.ledger = [proposed]
+
+    engine = WorkflowEngine(services)
+    asked = await engine._propose_confirm(state, question, [proposed], emit=null_emitter)
+    assert asked is not None, "a gap-round proposal must be put to the stakeholder"
+    assert asked.kind == "confirm" and asked.purpose == "gap"
+    assert asked.confirm_ids == ["NFR-001"]
+    assert await engine._propose_confirm(state, question, [proposed], emit=null_emitter) is None  # one per run
