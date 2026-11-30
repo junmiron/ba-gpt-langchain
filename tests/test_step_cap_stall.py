@@ -142,6 +142,12 @@ def test_a_stalled_session_can_be_resumed_until_it_finishes(services):
         if current.status in (RunStatus.IDLE, RunStatus.ERROR, RunStatus.CANCELLED):
             asyncio.run(manager.resume(state.session_id))
             resumes += 1
+        elif current.phase is Phase.FINAL and current.awaiting is AwaitKind.APPROVAL:
+            # The post-assembly gate is a sponsor decision, not an engine step: a resume reaches it and
+            # parks, and the approve endpoint is what clears it (a bare approve accepts the register's
+            # proposal; an open, unacknowledged gate item holds it again — the M6 behaviour pinned
+            # in test_pipeline).
+            asyncio.run(manager.approve(state.session_id, True, ""))
         time.sleep(0.05)
 
     final = services.store.load_state(state.session_id)

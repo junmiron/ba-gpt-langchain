@@ -20,6 +20,7 @@ from typing import Any, Literal, Protocol, TypedDict
 from .sanitize import ensure_table_separators, table_headers_without_separator
 from .schemas import (
     OPEN_GAP_MARKER,
+    GeneratedStory,
     LedgerItem,
     Phase,
     Priority,
@@ -146,7 +147,10 @@ SPEC_TEMPLATE: tuple[SectionSpec, ...] = (
         title="10. KPIs, Success Metrics, and Reporting Cadence",
         guidance="One table of measurable success metrics: Metric | Baseline | Target | How measured | Reported by "
         "| Cadence. Do not write an ID column and do not put FR-/NFR-/INT- ids where a metric belongs — the "
-        "assembler gives each metric its own KPI- id and lists the requirement ids it traces to. A metric with no number yet belongs in section 14, not in a placeholder here.",
+        "assembler gives each metric its own KPI- id and lists the requirement ids it traces to. The metric "
+        "table is the one table whose id and Traces-to columns the assembler owns: the shared 'reuse "
+        "requirement ids exactly' rule does not apply inside it (review finding M14). A metric with no number "
+        "yet belongs in section 14, not in a placeholder here.",
         target_words=260,
         min_chars=200,
     ),
@@ -428,9 +432,14 @@ def render_open_questions(state: SessionState) -> str:
         if any(question_is_duplicate(text, kept, unique) for kept in unique):
             continue
         unique.append(text)
+    block = _generated_story_block(state)
     if not unique:
-        return "No open questions. All elicited subjects were answered during the interview."
-    return "\n".join(f"{index}. {text}" for index, text in enumerate(unique, start=1))
+        return block + (
+            "\nNo open questions. All elicited subjects were answered during the interview."
+            if block
+            else "No open questions. All elicited subjects were answered during the interview."
+        )
+    return block + "\n".join(f"{index}. {text}" for index, text in enumerate(unique, start=1))
 
 
 def render_traceability(state: SessionState) -> str:
@@ -470,8 +479,10 @@ def _register_row_text(item: LedgerItem) -> str:
     return text
 
 
-def _cell(text: str, limit: int = 160) -> str:
+def _cell(text: str, limit: int | None = 160) -> str:
     clean = re.sub(r"\s+", " ", (text or "").strip()).replace("|", "\\|")
+    if limit is None:
+        return clean
     return clean if len(clean) <= limit else clean[: limit - 1] + "…"
 
 
@@ -774,6 +785,68 @@ _PERMISSION_MATRIX_HEADING = "Permission Matrix"
 _PERSONA_PERMISSION_PREVIEW = 3
 
 
+def _compact_action(label: str, limit: int = 80) -> str:
+    """One line for a matrix cell: the first natural clause if it fits, else a word-boundary cut.
+
+    The defect review found that whole requirement sentences were printed as matrix actions, truncated to 60
+    characters mid-word. An action a sponsor scans at three columns should read as an action: short enough to
+    see who does it, longer enough to tell one from its neighbours. The full wording rides in the footnote.
+    """
+    text = " ".join((label or "").split()).rstrip(".")
+    if len(text) <= limit:
+        return text
+    first_clause, sep, _rest = text.partition(";")
+    if sep and 0 < len(first_clause) <= limit:
+        return first_clause
+    cut = text[:limit].rsplit(" ", 1)[0].rstrip()
+    return (cut + " …") if cut else text[:limit].rstrip() + "…"
+
+
+def _role_capability_entries(state: SessionState, role: str) -> list[dict]:
+    """Functional-requirement lines belonging to one role, with the register ids behind each."""
+    variants = _role_variants(role)
+    out: list[dict] = []
+    for item in state.requirements():
+        if not (item.category and item.category.value == "functional"):
+            continue
+        subject = " ".join((item.subject or "").split()).lower()
+        text = f"{item.title} {item.body}".lower()
+        if any(needle in subject or needle in text for needle in variants) or (
+            subject and any(subject in needle for needle in variants)
+        ):
+            label = " ".join((item.body or item.title or "").split())
+            if label:
+                out.append({"label": label, "ids": [item.id], "kind": "capability"})
+    return out
+
+
+def _role_permission_entries(state: SessionState, role: str) -> list[dict]:
+    """Decision/constraint/assumption boundary lines belonging to one role, with the ledger ids behind each."""
+    variants = _role_variants(role)
+    out: list[dict] = []
+    for item in state.ledger:
+        if item.kind not in {"decision", "constraint", "assumption"}:
+            continue
+        text = (item.body or item.title or "").strip()
+        normalised = " ".join(text.split()).lower()
+        if any(needle in normalised for needle in variants) and text:
+            out.append({"label": text, "ids": [item.id], "kind": "permission"})
+    return out
+
+
+def _role_evidence(state: SessionState, role: str) -> list[dict]:
+    """Every capability/permission line the matrix uses, deduplicated by label, ids accumulated in discovery order."""
+    merged: dict[str, dict] = {}
+    for entry in (*_role_capability_entries(state, role), *_role_permission_entries(state, role)):
+        label = entry["label"]
+        if label not in merged:
+            merged[label] = {"label": label, "ids": [], "kind": entry["kind"]}
+        for register_id in entry["ids"]:
+            if register_id not in merged[label]["ids"]:
+                merged[label]["ids"].append(register_id)
+    return list(merged.values())
+
+
 def _role_permission_matrix(state: SessionState, roles: Sequence[str]) -> str:
     """The action/role permission matrix: one row per action the ledger names, one column per approved role.
 
@@ -782,27 +855,30 @@ def _role_permission_matrix(state: SessionState, roles: Sequence[str]) -> str:
     holds a dash when the ledger records no permission for that pairing: that is missing evidence, not a
     prohibition, and the note under the table says so — an empty cell a reader takes as "may not" is a
     fabricated access rule, which is the opposite of what the register is for.
+
+    Each action cell carries a compact, word-boundary label with one numbered marker; the footnote below the
+    table carries the full ledger wording and every register id behind it, so a sponsor can check any cell
+    against the register — the matrix never prints an action whose evidence cannot be re-opened.
     """
     actions: list[str] = []
-    seen: set[str] = set()
-    per_role: dict[str, set[str]] = {}
     labels: dict[str, str] = {}
+    note_ids: dict[str, list[str]] = {}
+    per_role: dict[str, set[str]] = {}
     for role in roles:
-        lines = [
-            " ".join(line.split())
-            for line in (*_role_capabilities(state, role), *_role_permissions(state, role))
-            if " ".join(line.split())
-        ]
         owned: set[str] = set()
-        for line in lines:
+        for entry in _role_evidence(state, role):
             # The key is folded so "May view only." and "may view only" are one row; the label keeps the
             # ledger's own wording, because a lower-cased action reads as the agent's paraphrase.
-            action = line.rstrip(".").casefold()
-            owned.add(action)
-            if action not in seen:
-                seen.add(action)
-                actions.append(action)
-                labels[action] = line.rstrip(".")
+            action = entry["label"].rstrip(".")
+            key = action.casefold()
+            owned.add(key)
+            if key not in labels:
+                labels[key] = action
+                actions.append(key)
+                note_ids[key] = []
+            for register_id in entry["ids"]:
+                if register_id not in note_ids[key]:
+                    note_ids[key].append(register_id)
         per_role[role] = owned
     if not actions:
         return (
@@ -812,15 +888,59 @@ def _role_permission_matrix(state: SessionState, roles: Sequence[str]) -> str:
     header = "| Action | " + " | ".join(_cell(role, 24) for role in roles) + " |"
     separator = "| --- | " + " | ".join("---" for _role in roles) + " |"
     lines_out = [header, separator]
-    for action in actions:
+    for index, action in enumerate(actions, start=1):
         cells = ["may" if action in per_role.get(role, set()) else "—" for role in roles]
-        lines_out.append(f"| {_cell(labels[action], 60)} | " + " | ".join(cells) + " |")
+        lines_out.append(f"| {_compact_action(labels[action])} [{index}] | " + " | ".join(cells) + " |")
     lines_out.append("")
+    lines_out.append("*Evidence* — each marker cites the register row(s) behind the action:")
+    for index, action in enumerate(actions, start=1):
+        ids = ", ".join(note_ids[action]) if note_ids[action] else "(ledger text)"
+        lines_out.append(f"- [{index}] {ids} — {labels[action]}")
+    lines_out.append("")
+    covered = {role: sum(1 for action in per_role.get(role, set()) if action in actions) for role in roles}
+    coverage = " · ".join(f"{role} {covered[role]}/{len(actions)}" for role in roles)
+    lines_out.append(f"_Actions recorded: {len(actions)} · role coverage — {coverage}_")
+    uncovered = [role for role in roles if not covered[role]]
+    if uncovered:
+        lines_out.append(
+            f"_{', '.join(uncovered)} {'has' if len(uncovered) == 1 else 'have'} no recorded action — "
+            "the register does not prove this role's access._"
+        )
     lines_out.append(
         "_A dash means the ledger records no permission for that pairing — it is missing evidence, not a "
         "prohibition. A role the matrix leaves unproven is an open question for the sponsor, not a denial._"
     )
     return "\n".join(lines_out)
+
+
+def _permission_matrix_stats(state: SessionState) -> dict:
+    """The structured tally of the permission matrix — additive to `spec_stats`."""
+    roles = _stakeholder_roles(state) or _story_roles(state)
+    if not roles:
+        return {"actions": 0, "roles": {}, "uncovered_roles": []}
+    actions: list[str] = []
+    per_role: dict[str, set[str]] = {}
+    seen: set[str] = set()
+    for role in roles:
+        owned: set[str] = set()
+        for entry in _role_evidence(state, role):
+            key = entry["label"].rstrip(".").casefold()
+            owned.add(key)
+            if key not in seen:
+                seen.add(key)
+                actions.append(key)
+        per_role[role] = owned
+    return {
+        "actions": len(actions),
+        "roles": {
+            role: {
+                "covered": sum(1 for action in per_role.get(role, set()) if action in actions),
+                "total": len(actions),
+            }
+            for role in roles
+        },
+        "uncovered_roles": [role for role in roles if not per_role.get(role)],
+    }
 
 
 def ensure_role_personas(body: str, state: SessionState) -> str:
@@ -1019,6 +1139,91 @@ def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]]
     return rows, unattributed, sources
 
 
+def _pl(n: int, singular: str, plural: str | None = None) -> str:
+    return f"{n} {singular}" if n == 1 else f"{n} {plural or singular + 's'}"
+
+
+def _step_link_verdicts(state: SessionState) -> dict:
+    """The ledger-link verdict for every model-emitted step link in the run's diagrams — re-derived every render.
+
+    The model stores the claim on the diagram record; the verdict is derived in code at assembly time, from the
+    shipped code and the register, exactly as the design (docs/designs/2026-11-30-swimlane-node-row-link.md)
+    requires. A link is verified only when its step_ref names a node that appears in a surviving derived row of
+    the shipped code AND its row_id exists in the ledger. Everything else is dropped and counted — never shipped
+    as verified. Legacy legs carry no links: they report zero verified and simply fall back to inference.
+    """
+    ledger_ids = {item.id for item in state.ledger}
+    seen: set[tuple[str, str]] = set()
+    rows = []
+    verdicts = []
+    for diagram in state.diagrams or []:
+        if not isinstance(diagram, dict):
+            continue
+        links = diagram.get("links") or []
+        code = (diagram.get("code") or "").strip()
+        if not code:
+            continue
+        is_state = "stateDiagram" in code
+        labels, decisions, edges, triggers = _mermaid_graph(code)
+        diagram_rows = []
+        for source, branch, target in edges:
+            stage = labels.get(source, " ".join(source.split()))
+            if branch:
+                stage = f"{stage} — {branch}"
+            state_to = labels.get(target, " ".join(target.split()))
+            outcome = f"{state_to} (decision)" if target in decisions and not is_state else state_to
+            action = triggers.get((source, target)) or outcome
+            if (stage, action) in seen:
+                continue
+            seen.add((stage, action))
+            rows.append({"stage": stage, "action": action, "source": source, "target": target})
+            diagram_rows.append(rows[-1])
+        for link in links:
+            if not isinstance(link, dict):
+                continue
+            step_ref = str(link.get("step_ref") or "").strip()
+            row_id = str(link.get("row_id") or "").strip()
+            if not step_ref or not row_id:
+                verdicts.append(
+                    {"step_ref": step_ref, "row_id": row_id, "verdict": "unverified", "reason": "malformed link"}
+                )
+                continue
+            touched = any(r["source"] == step_ref or r["target"] == step_ref for r in diagram_rows)
+            if not touched:
+                verdicts.append(
+                    {
+                        "step_ref": step_ref,
+                        "row_id": row_id,
+                        "verdict": "unverified",
+                        "reason": "step_ref not in shipped code",
+                    }
+                )
+            elif row_id not in ledger_ids:
+                verdicts.append(
+                    {
+                        "step_ref": step_ref,
+                        "row_id": row_id,
+                        "verdict": "unverified",
+                        "reason": "row id not in the ledger",
+                    }
+                )
+            else:
+                verdicts.append({"step_ref": step_ref, "row_id": row_id, "verdict": "verified", "reason": ""})
+    verified = [v for v in verdicts if v["verdict"] == "verified"]
+    dropped = [v for v in verdicts if v["verdict"] == "unverified"]
+    # A row whose only claim was dropped falls back to inference exactly as a row with no claim does: the
+    # footer's "M steps fall back to inference" must mean "no verified link", never "no claim at all".
+    verified_nodes = {v["step_ref"] for v in verified}
+    unlinked = sum(1 for r in rows if r["source"] not in verified_nodes and r["target"] not in verified_nodes)
+    return {
+        "verified": len(verified),
+        "unlinked": unlinked,
+        "unverified": len(dropped),
+        "rows_cited": sorted({v["row_id"] for v in verified}),
+        "dropped": dropped,
+    }
+
+
 def swimlane_unattributed_steps(state: SessionState) -> int:
     """How many process steps the diagram leaves without a lane owner (0 when there is no diagram)."""
     rows, unattributed, _sources = _swimlane_rows(state)
@@ -1066,6 +1271,32 @@ def render_swimlane_summary(state: SessionState) -> str:
             f"\n\n_{sources['role']} of {len(rows)} actor(s) name a stakeholder role captured in section 6; "
             f"{sources['label']} {'' if sources['label'] == 1 else 'are'} the wording of the node "
             f"{'' if sources['label'] == 1 else 'themselves'}, which is weaker evidence and worth a glance._"
+        )
+    link_stats = _step_link_verdicts(state)
+    if link_stats["verified"] or link_stats["unverified"]:
+        # The ledger-link claim is only as good as its verification, and this footer says exactly what the
+        # register can back: verified steps, steps that fall back to inference, and the links dropped as
+        # unverifiable — named, bounded, never silently swallowed.
+        verified = link_stats["verified"]
+        unlinked = link_stats["unlinked"]
+        dropped = link_stats["unverified"]
+        dropped_ids = [v["row_id"] for v in link_stats["dropped"] if v["row_id"]]
+        listed = (
+            (
+                " ("
+                + ", ".join(dropped_ids[:3])
+                + (f", +{len(dropped_ids) - 3} more" if len(dropped_ids) > 3 else "")
+                + ")"
+            )
+            if dropped_ids
+            else ""
+        )
+        verified_verb = "carries" if verified == 1 else "carry"
+        unlinked_verb = "falls" if unlinked == 1 else "fall"
+        table += (
+            f"\n\n_{_pl(verified, 'step')} {verified_verb} a verified ledger link; "
+            f"{_pl(unlinked, 'step')} {unlinked_verb} back to inference; "
+            f"{_pl(dropped, 'link')} dropped{listed}._"
         )
     return table
 
@@ -1296,10 +1527,53 @@ def render_user_stories_by_role(state: SessionState) -> str:
         if current is not None and acceptance and not current["acceptance"]:
             current["acceptance"] = acceptance.group(1).strip()
 
+    #: Generated stories derived at assembly time fill the gaps the writer provably left behind. They render in
+    #: the same role tables, visibly marked and cited to their source FR, and are never deduped against the
+    #: writer's rows — a captured story is never duplicated by a derived one (the FR-coverage evidence is the
+    #: gate that keeps the two sets honest).
+    for generated in generate_missing_stories(state):
+        role_label = generated.role
+        role_key = _role_key(generated.role)
+        match = next((label for label in order if _role_key(label) == role_key), None)
+        entry = {
+            "id": generated.id,
+            "story": generated.story,
+            "acceptance": "",
+            "generated": True,
+            "source_fr": generated.source_fr,
+        }
+        if match is not None:
+            roles[match].append(entry)
+        else:
+            extras.append({**entry, "role": role_label})
+
     if not order and not extras:
         return "_No standalone user stories were captured; they are listed with the use cases above._"
 
     blocks: list[str] = []
+
+    def _generated_row(entry: dict, with_role: bool) -> str | None:
+        """One derived story row at its decided fate (R4 — quote-or-ask, design 2026-11-30-post-leg-defect-fixes.md).
+
+        * discarded at the gate: no section-9 row at all — the named gap prints in section 14;
+        * confirmed at the gate: a real row whose acceptance cell quotes the source FR's register
+          acceptance verbatim (or shows the visible gap when the FR has none) — never invented text;
+        * undecided (gate off / not reached): the historical derived rendering with its hardcoded cell.
+        """
+        decision = (state.story_decisions or {}).get(entry["id"], "")
+        if decision == "discarded":
+            return None
+        if decision == "confirmed":
+            source = _by_id(state).get(entry.get("source_fr", ""))
+            quoted = "; ".join(c.strip() for c in (source.acceptance if source else []) if c and c.strip())
+            acceptance = quoted or f"_no acceptance captured for {entry['source_fr']}_"
+            story_cell = f"{_cell(entry['story'])} _(source: {entry['source_fr']})_"
+            role_cell = f"| {_cell(entry.get('role', ''))} " if with_role else ""
+            return f"| {entry['id']} {role_cell}| {story_cell} | {acceptance} |"
+        story_cell = f"{_cell(entry['story'])} _(derived — not sponsor-captured; {entry['source_fr']})_"
+        role_cell = f"| {_cell(entry.get('role', ''))} " if with_role else ""
+        return f"| {entry['id']} {role_cell}| {story_cell} | derived — no acceptance criteria captured |"
+
     for role in order:
         blocks += [f"### {role}", ""]
         if not roles[role]:
@@ -1307,9 +1581,14 @@ def render_user_stories_by_role(state: SessionState) -> str:
             continue
         blocks += ["| ID | User story | Acceptance criteria |", "|---|---|---|"]
         for entry in roles[role]:
-            blocks.append(
-                f"| {entry['id']} | {_cell(entry['story'])} | {_cell(entry['acceptance']) or MISSING_ACCEPTANCE} |"
-            )
+            if entry.get("generated"):
+                row = _generated_row(entry, with_role=False)
+                if row is not None:
+                    blocks.append(row)
+            else:
+                blocks.append(
+                    f"| {entry['id']} | {_cell(entry['story'])} | {_cell(entry['acceptance']) or MISSING_ACCEPTANCE} |"
+                )
         blocks.append("")
 
     if extras:
@@ -1320,10 +1599,15 @@ def render_user_stories_by_role(state: SessionState) -> str:
             "|---|---|---|---|",
         ]
         for entry in extras:
-            blocks.append(
-                f"| {entry['id']} | {_cell(entry['role'])} | {_cell(entry['story'])} "
-                f"| {_cell(entry['acceptance']) or MISSING_ACCEPTANCE} |"
-            )
+            if entry.get("generated"):
+                row = _generated_row(entry, with_role=True)
+                if row is not None:
+                    blocks.append(row)
+            else:
+                blocks.append(
+                    f"| {entry['id']} | {_cell(entry['role'])} | {_cell(entry['story'])} "
+                    f"| {_cell(entry['acceptance']) or MISSING_ACCEPTANCE} |"
+                )
         claims = ", ".join(dict.fromkeys(entry["role"] for entry in extras))
         blocks.append(
             f"\n_{TBD}: {claims} appear in these stories but not in the role personas — confirm whether they are "
@@ -1331,6 +1615,241 @@ def render_user_stories_by_role(state: SessionState) -> str:
         )
         blocks.append("")
     return "\n".join(blocks).strip()
+
+
+def _captured_story_texts(state: SessionState) -> list[str]:
+    """Every story line the writer drafts carry, deduplicated by id, with acceptance stripped.
+
+    The generated-story pass asks only whether an FR is *provably covered* — that is, whether some captured
+    story shares real content words with it. A fuzzy match is honest here: it refuses to generate a story for
+    an FR the writer probably did capture, which is the failure mode that produces a fabricated duplicate.
+    """
+    body = "\n".join([state.sections.get("use_cases") or "", state.sections.get("user_stories") or ""])
+    seen_ids: set[str] = set()
+    texts: list[str] = []
+    for raw in body.splitlines():
+        line = raw.strip()
+        story = _USER_STORY_RE.match(line)
+        if not story:
+            continue
+        if story.group(1) in seen_ids:
+            continue
+        seen_ids.add(story.group(1))
+        text = story.group(2).strip()
+        acceptance = _ACCEPTANCE_RE.search(text)
+        if acceptance:
+            text = text[: acceptance.start()].strip(" -–\t")
+        if text:
+            texts.append(text)
+    return texts
+
+
+def _significant_words(text: str) -> set[str]:
+    """Content words worth a coverage match: long enough not to be a grammatical particle, and not function words.
+
+    The existing `_content_words` is for near-duplicate register detection and keeps "the" — fine for that, but a
+    story that restates "The broker shall submit a claim" has nothing in common with "Broker — view the dashboard"
+    except exactly that particle, which is not evidence that an FR is covered.
+    """
+    function_words = {
+        "the",
+        "a",
+        "an",
+        "and",
+        "or",
+        "to",
+        "of",
+        "with",
+        "in",
+        "on",
+        "at",
+        "by",
+        "from",
+        "for",
+        "every",
+        "same",
+        "each",
+        "that",
+        "this",
+        "it",
+        "is",
+        "are",
+        "was",
+        "were",
+        "have",
+        "has",
+        "been",
+        "be",
+        "can",
+        "could",
+        "would",
+        "may",
+        "might",
+        "will",
+        "shall",
+        "should",
+        "must",
+        "their",
+        "its",
+        "his",
+        "her",
+        "they",
+        "them",
+        "these",
+        "those",
+        "not",
+        "no",
+        "nor",
+        "but",
+        "yet",
+        "as",
+    }
+    return {w for w in _content_words(text) if len(w) >= 4 and w not in function_words}
+
+
+def _story_covers(item: LedgerItem, captured: list[str]) -> bool:
+    """True when a captured story provably covers this requirement.
+
+    Two significant shared words, or one significant shared word plus one distinctive word — enough for a story
+    to restate an FR, not enough to let a generic particle claim it. When in doubt, no story is generated and
+    the FR stays visible in section 14, which is honest; generating a fabricated duplicate is not.
+    """
+    need = _significant_words(" ".join(f"{item.title or ''} {item.body or ''}".split()))
+    if not need:
+        return False
+    return any(len(need & _significant_words(story)) >= 2 for story in captured)
+
+
+def _story_role_for_requirement(state: SessionState, item: LedgerItem) -> str | None:
+    """The approved role the requirement's text itself names — never a guess. None means no role evidence."""
+    roles = _stakeholder_roles(state) or _story_roles(state)
+    text = " ".join(f"{item.subject or ''} {item.title or ''} {item.body or ''}".split()).lower()
+    for role in roles:
+        variants = _role_variants(role)
+        if any(v in text for v in variants):
+            return role
+    return None
+
+
+def _generated_story_text(item: LedgerItem, role: str) -> str:
+    """The story's own words: the requirement's capability, in the role's first person, no invented benefit."""
+    text = " ".join((item.body or item.title or "").split()).rstrip(".")
+    fragment = re.split(r"(?<=[.;:])\s+|,\s+", text, maxsplit=1)[0].strip()
+    if len(fragment) > 160:
+        fragment = fragment[:160].rsplit(" ", 1)[0].rstrip()
+    article = "an" if role and role[0].lower() in "aeiou" else "a"
+    fragment = fragment[0].lower() + fragment[1:] if fragment else ""
+    return f"As {article} {role}, I want {fragment}."
+
+
+def generate_missing_stories(state: SessionState) -> list[GeneratedStory]:
+    """Mint derived stories for functional requirements the writer's drafts do not provably cover — once, at assembly.
+
+    Stored on the state, so replay renders the same rows byte-identically and no id is ever minted twice.
+    Captured wins: a story the writer produced is never duplicated by a generated one. An FR whose role the
+    ledger cannot name is not a story at all — it stays visible in section 14 as an honest gap.
+    """
+    if state.generated_stories:
+        return list(state.generated_stories)
+    captured = _captured_story_texts(state)
+    generated: list[GeneratedStory] = []
+    for item in state.requirements():
+        if not (item.category and item.category.value == "functional"):
+            continue
+        text = " ".join(f"{item.title or ''} {item.body or ''}".split()).strip()
+        if not text:
+            continue
+        if _story_covers(item, captured):
+            continue
+        role = _story_role_for_requirement(state, item)
+        if not role:
+            continue
+        generated.append(
+            GeneratedStory(
+                id=state.mint_id("story"),
+                story=_generated_story_text(item, role),
+                source_fr=item.id,
+                role=role,
+                provenance="standard",
+            )
+        )
+    state.generated_stories = list(generated)
+    return list(generated)
+
+
+def _no_story_requirements(state: SessionState) -> list[str]:
+    """Functional requirements with no provably captured story AND no role evidence — the honest fallback."""
+    captured = _captured_story_texts(state)
+    out: list[str] = []
+    for item in state.requirements():
+        if not (item.category and item.category.value == "functional"):
+            continue
+        text = " ".join(f"{item.title or ''} {item.body or ''}".split()).strip()
+        if not text:
+            continue
+        if _story_covers(item, captured):
+            continue
+        if not _story_role_for_requirement(state, item):
+            out.append(item.id)
+    return out
+
+
+def _generated_story_block(state: SessionState) -> str:
+    """Section 14's derived-story block: counts and source ids, kept apart from the gap list itself.
+
+    When the final gate has run, the block reports what the sponsor decided: confirmed rows are listed as
+    confirmed, discarded rows are the named gaps of section 14 (R4, design 2026-11-30-post-leg-defect-fixes.md).
+    """
+    generated = state.generated_stories or []
+    no_role = _no_story_requirements(state)
+    if not generated and not no_role:
+        return ""
+    decisions = state.story_decisions or {}
+    lines: list[str] = []
+    if generated:
+        if decisions:
+            confirmed = [s for s in generated if decisions.get(s.id) == "confirmed"]
+            discarded = [s for s in generated if decisions.get(s.id) == "discarded"]
+            lines = [
+                "### Generated stories (derived — not sponsor-captured)",
+                "",
+                f"{len(generated)} {'story' if len(generated) == 1 else 'stories'} derived from the register "
+                f"— never sponsor-captured; {len(confirmed)} confirmed, {len(discarded)} discarded at the "
+                "final gate.",
+                "",
+            ]
+            for story in generated:
+                if decisions.get(story.id) == "discarded":
+                    continue
+                lines.append(
+                    f"- {story.id} — {story.role}: {story.story} (source: {story.source_fr}) — confirmed at the "
+                    "final gate"
+                )
+            if discarded:
+                lines += ["", "### Discarded at the final gate (named gaps)", ""]
+                lines += [
+                    f"- {story.id} (source: {story.source_fr}) — story discarded by sponsor at the final gate"
+                    for story in discarded
+                ]
+                lines += [""]
+        else:
+            lines = [
+                "### Generated stories (derived — not sponsor-captured)",
+                "",
+                f"{len(generated)} {'story' if len(generated) == 1 else 'stories'} derived from the register "
+                "— never sponsor-captured.",
+                "",
+                *[f"- {s.id} — {s.role}: {s.story} (source: {s.source_fr})" for s in generated],
+                "",
+            ]
+    if no_role:
+        lines += [
+            "### No story captured for",
+            "",
+            *[f"- {fid} — no role evidence in the ledger" for fid in no_role],
+            "",
+        ]
+    return "\n".join(lines)
 
 
 def render_acceptance_summary(state: SessionState) -> str:
@@ -1438,11 +1957,23 @@ def _nfr_rows_for_topic(state: SessionState, topic: str) -> list[LedgerItem]:
 def _nfr_table(rows: list[LedgerItem]) -> str:
     """Those rows in the reference table shape."""
     lines = ["| ID | Requirement | Target |", "|---|---|---|"]
+    lines.extend(_nfr_rows_only(rows))
+    return "\n".join(lines)
+
+
+def _nfr_rows_only(rows: list[LedgerItem]) -> list[str]:
+    """The body rows only — appended under a table that already carries its own header and separator.
+
+    Appending a second table with its own header was how the recorded leg got two 4.x tables, and the first
+    one's duplicate separator rendered as a dash row (P1). One subsection is one table: the ledger-gap rows
+    join the drafted table's body.
+    """
+    lines: list[str] = []
     for item in rows:
         requirement = item.body if item.body and not item.body.startswith(TBD) else item.title
         target = item.acceptance[0] if item.acceptance else TBD
-        lines.append(f"| {item.id} | {_cell(requirement)} | {_cell(target)} |")
-    return "\n".join(lines)
+        lines.append(f"| {item.id} | {_cell(requirement, None)} | {_cell(target, None)} |")
+    return lines
 
 
 def _nfr_block_for_topic(state: SessionState, topic: str) -> str:
@@ -1463,6 +1994,23 @@ def _requirement_table(items: list[LedgerItem]) -> str:
         text = item.body if item.body and not item.body.startswith(TBD) else item.title
         priority = _MOSCOW_LABEL.get(item.priority.value, TBD) if item.priority else TBD
         lines.append(f"| {item.id} | {_cell(text)} | {priority} |")
+    return "\n".join(lines)
+
+
+def _dashboard_table(items: list[LedgerItem]) -> str:
+    """10.3's register: the obligation is the row, the id a reference column.
+
+    The id must not lead: a KPI id in a section-10 table's first column is a second occurrence of an id
+    `align_register_rows` already met in 10.1, and the dashing rule strips the repeat - leaving an
+    obligation with no id to look up by, the exact defect this section exists to avoid. Text leading keeps
+    every id intact and searchable, which is why 10.3 is one table instead of a table plus a prose
+    cross-reference (the split shape arrived at a sponsor as 2 rows and a 113-item sentence).
+    """
+    lines = ["| Requirement | ID | Priority |", "|---|---|---|"]
+    for item in items:
+        text = item.body if item.body and not item.body.startswith(TBD) else item.title
+        priority = _MOSCOW_LABEL.get(item.priority.value, TBD) if item.priority else TBD
+        lines.append(f"| {_cell(text)} | {item.id} | {priority} |")
     return "\n".join(lines)
 
 
@@ -1763,10 +2311,15 @@ def _attribute_nfr_rows(block: str, state: SessionState) -> tuple[str, list[str]
     last_column = ""
     id_less = False
     seen_content_row = False
+    #: After the assembler re-adds a header + separator for an id-less table, the writer's own separator is
+    #: a duplicate — the recorded leg rendered it as the first body row of every 4.x table (P1). It is dropped
+    #: until the first content row appears.
+    separator_emitted = False
     for line in lines:
         if not line.lstrip().startswith("|"):
             id_less = False
             seen_content_row = False
+            separator_emitted = False
             out.append(line)
             continue
         cells = _split_table_row(line)
@@ -1775,9 +2328,11 @@ def _attribute_nfr_rows(block: str, state: SessionState) -> tuple[str, list[str]
             id_less = cells[0] == "Requirement"
             last_column = recognized
             seen_content_row = False
+            separator_emitted = False
             if id_less:  # the assembler owns the ID column, so it adds the header back
                 out.append("| ID | Requirement | Target |")
                 out.append("|---|---|---|")
+                separator_emitted = True
             else:
                 out.append(line)
             continue
@@ -1788,13 +2343,15 @@ def _attribute_nfr_rows(block: str, state: SessionState) -> tuple[str, list[str]
             out.append(line)
             continue
         if all(_PLACEHOLDER_CELL_RE.fullmatch(cell) for cell in cells):
-            if not seen_content_row:
+            if not seen_content_row and not separator_emitted:
                 out.append(line)  # the separator belongs directly under a header
                 continue
-            # The same dash row mid-body renders as an empty obligation with no owner; leg B's section-4 tables
-            # carried 10 of these after their first authored rows, and an earlier cut of this pass kept them all.
+            # A duplicate separator (or a same-shape dash row mid-body) renders as an empty obligation with
+            # no owner; leg B's section-4 tables carried 10 of these after their first authored rows, and the
+            # recorded leg rendered the writer's own separator as the first body row of every 4.x table (P1).
             dropped += 1
             continue
+        separator_emitted = False
         if id_less:
             # Only a table whose header said `Requirement | Target` counts as id-less. A two-cell row on its own is
             # indistinguishable from the glossary's `| Term | Definition |`, and stamping register ids onto glossary
@@ -1985,7 +2542,12 @@ def ensure_nfr_subsections(body: str, state: SessionState) -> str:
         else:
             unwritten = [item for item in _nfr_rows_for_topic(state, topic) if item.id not in text]
         if text.strip() and unwritten:
-            text = f"{text}\n\n{_nfr_table(unwritten)}"
+            if any(line.lstrip().startswith("| ID |") for line in text.splitlines()):
+                # The drafted subsection already carries a register table: the ledger-gap rows join its body
+                # under the existing header, so the subsection prints one table with one separator (P1).
+                text = f"{text.rstrip()}\n" + "\n".join(_nfr_rows_only(unwritten))
+            else:
+                text = f"{text}\n\n{_nfr_table(unwritten)}"
         out += [text, ""]
     for heading, text in unused:  # content written under another heading is relocated, never dropped
         out += [f"### {heading}", "", text, ""]
@@ -2454,8 +3016,34 @@ _CADENCE_WORDS: tuple[tuple[str, str], ...] = (
     ("on demand", "on demand"),
 )
 
-#: Words that mark a reporting row as something an interface has to show, rather than a number to track.
-_DASHBOARD_WORDS = ("dashboard", "report", "view", "export", "print", "admin", "monitor", "visible", "log")
+#: 10.3's selection stems. A display obligation says, with a display verb, what a screen or report has to show a
+#: person; a report-content row ("the report includes X") or a production row ("generate the report") is a number
+#: to track, not a screen to build. The old nine-word substring list matched `report` inside "monthly close report …"
+#: (113 of 117 metrics of a leg in one cross-reference sentence) and `log` inside `logins` / `view` inside `review`
+#: (MFA and access-review rows in the dashboard table).
+_DISPLAY_VERBS = ("show", "display", "present", "expose", "render", "surface", "visualis", "visualiz")
+_DISPLAY_OBJECTS = (
+    "dashboard",
+    "report",
+    "screen",
+    "view",
+    "panel",
+    "portal",
+    "chart",
+    "board",
+    "table",
+    "list",
+    "status",
+)
+
+
+def _states_a_display(text: str) -> bool:
+    """Word-boundary stem match: `log` inside `logins` or `view` inside `review` must never qualify."""
+    lowered = text.lower()
+    return any(re.search(rf"\b{stem}\w*", lowered) for stem in _DISPLAY_VERBS) and any(
+        re.search(rf"\b{stem}\w*", lowered) for stem in _DISPLAY_OBJECTS
+    )
+
 
 _UNSTATED_CADENCE = "Cadence not stated"
 
@@ -2506,6 +3094,43 @@ def _metric_traces(item: LedgerItem) -> str:
     """The ledger ids a metric row itself cites — its traceability, kept out of the metric's own id."""
     text = f"{item.title} {item.body} {' '.join(item.acceptance)}"
     return ", ".join(dict.fromkeys(i for i in _METRIC_ID_RE.findall(text) if i != item.id))
+
+
+def _metric_trace_for(state: SessionState, metric_text: str) -> str:
+    """The deterministic, confidence-gated trace of a metric against the FR/NFR/DAT ledger (R2).
+
+    The recorded leg printed `TBD` in every Traces-to cell because `_metric_traces` only reads ids the KPI
+    writer was told NOT to write. This stage recovers the column without an LLM: significant-word overlap
+    (the same helpers the story-coverage test uses) between the metric's words and each ledger row's words.
+
+    The confidence gate is deliberately strict, because a false match asserts a dependency the sponsor never
+    confirmed (design 2026-11-30-post-leg-defect-fixes.md, M3):
+      * a match needs at least two shared significant words (the `_story_covers` threshold);
+      * a tie at the top score is ambiguity — every tied row is named in the evidence, none is asserted;
+      * a non-match is still an *evidence-bearing* TBD, never a bare one.
+    """
+    metric_words = _significant_words(metric_text)
+    if not metric_words:
+        return "TBD — see evidence: the metric carries no significant words to match against"
+    scored: list[tuple[int, str, list[str]]] = []
+    for candidate in state.requirements():
+        category = candidate.category and candidate.category.value
+        if category not in {"functional", "non_functional", "data"}:
+            continue
+        shared = metric_words & _significant_words(f"{candidate.title or ''} {candidate.body or ''}")
+        if len(shared) >= 2:
+            scored.append((len(shared), candidate.id, sorted(shared)))
+    if not scored:
+        return "TBD — see evidence: no ledger row shares two significant words with this metric"
+    scored.sort(key=lambda entry: (-entry[0], entry[1]))
+    top_count, top_id, top_shared = scored[0]
+    ties = [entry[1] for entry in scored if entry[0] == top_count]
+    if len(ties) > 1:
+        return (
+            f"TBD — see evidence: ambiguous — {'/'.join(ties[:3])} each share {top_count} significant word"
+            f"{'s' if top_count != 1 else ''} ({', '.join(top_shared)})"
+        )
+    return top_id
 
 
 def _all_table_cells(text: str) -> list[tuple[list[str], list[list[str]]]]:
@@ -2566,6 +3191,25 @@ def _drafted_metric_rows(text: str) -> list[dict[str, str]]:
     return list(unique.values())
 
 
+def _drafted_metric_matches(candidate: dict[str, str], item: LedgerItem) -> bool:
+    """A drafted metric row is the captured row when one side's words sit wholly inside the other's.
+
+    The R2 prompt forbids register ids inside the metrics table, and a paraphrased title never equals
+    the captured one, so the citation and exact-title merges never fire on a live draft: a metric the
+    interview captured under a longer name stayed ``(drafted only)`` beside its own registered row.
+    Word-set containment (both sides reduced to significant words, at least two shared) is the evidence
+    that two rows name one metric — ``utility reconciliation`` inside ``report utility invoice
+    reconciliation count monthly``, ``migration validation`` inside ``generate migration validation
+    report``. A bare overlap of two words that several candidates share (``data``, ``subject``) is not
+    containment either way: that stays an ambiguity the Traces-to column already reports, never a guess.
+    """
+    draft_words = _significant_words(candidate.get("Metric", ""))
+    held_words = _significant_words(f"{item.title or ''} {item.body or ''}")
+    if len(draft_words & held_words) < 2:
+        return False
+    return draft_words <= held_words or held_words <= draft_words
+
+
 def _kpi_table(rows: list[dict[str, str]]) -> str:
     lines = ["| " + " | ".join(_KPI_COLUMNS) + " |", "|" + "---|" * len(_KPI_COLUMNS)]
     for row in rows:
@@ -2578,11 +3222,22 @@ def _kpi_fills(state: SessionState, drafted_core: str = "") -> dict[str, str]:
 
     A KPI table a model invents is a wish list; this one lists only what was asked for, and says out loud where a
     target or a cadence was never agreed. A drafted metric table is merged into it rather than dropped: a drafted
-    row that cites a register row enriches that row under the register's own id, and a drafted row citing nothing
-    keeps its content under a fresh metric id with the gap labelled.
+    row that cites a register row — or restates one under a longer or shorter name (word-overlap match,
+    ``_drafted_metric_matches``) — enriches that row under the register's own id, and a drafted row with no
+    captured counterpart keeps its content under a ``(drafted only)`` marker with the gap labelled.
     """
     items = _reporting_items(state)
     drafted = _drafted_metric_rows(drafted_core)
+    #: A drafted row is a unique containment match for exactly one captured metric — or it is
+    #: ambiguous and stays flagged. The live leg's writer named most metrics "… monthly close
+    #: report …", so the three-word draft "monthly close completion" sits inside half the
+    #: register; merging it into the first match would have stamped its "how measured" cell on
+    #: a dozen unrelated rows.
+    fuzzy_target: dict[int, LedgerItem] = {}
+    for candidate in drafted:
+        matches = [item for item in items if _drafted_metric_matches(candidate, item)]
+        if len(matches) == 1:
+            fuzzy_target[id(candidate)] = matches[0]
 
     merged: list[dict[str, str]] = []
     consumed: set[int] = set()
@@ -2602,11 +3257,22 @@ def _kpi_fills(state: SessionState, drafted_core: str = "") -> dict[str, str]:
             "Cadence": item.cadence or (", ".join(cadences) if cadences else TBD),
             "Traces to": _metric_traces(item),
         }
+        if not row["Traces to"].strip():
+            # R2: the writer is told not to write requirement ids in the metric table, so the citation-only
+            # trace is usually empty — fill it from the ledger, or leave an evidence-bearing TBD (never bare).
+            row["Traces to"] = _metric_trace_for(state, f"{item.title or ''} {item.body or ''}")
         for candidate in drafted:
+            if id(candidate) in consumed:
+                continue
             cited = set(_METRIC_ID_RE.findall(candidate.get("Traces to", "")))
-            if item.id in cited or (candidate.get("Metric", "").lower() == (item.title or "").lower()):
+            exact = item.id in cited or (candidate.get("Metric", "").lower() == (item.title or "").lower())
+            if exact or fuzzy_target.get(id(candidate)) is item:
                 for column in _KPI_DRAFTED_COLUMNS:
-                    if candidate.get(column):
+                    # A cited or exact-title match is the draft's own row restated: its words win. A
+                    # word-overlap match is weaker evidence, and the row's cells hold the interview's
+                    # words — the draft only fills the cells the capture left empty (the TBD placeholder
+                    # counts as empty; a captured value never gets replaced by a drafted one).
+                    if candidate.get(column) and (exact or row[column] in ("", TBD)):
                         row[column] = candidate[column]
                 extra = ", ".join(sorted(cited - {item.id}))
                 row["Traces to"] = ", ".join(dict.fromkeys(filter(None, [row["Traces to"], extra])))
@@ -2622,6 +3288,8 @@ def _kpi_fills(state: SessionState, drafted_core: str = "") -> dict[str, str]:
         # stakeholder commitment. The row stays visible with its gap named, which is what the reviewer chases.
         for row in rest:
             row["ID"] = "(drafted only)"
+            if not (row.get("Traces to") or "").strip():
+                row["Traces to"] = _metric_trace_for(state, row.get("Metric", ""))
             uncaptured.append(row.get("Metric", "") or "(unnamed metric)")
             merged.append(row)
 
@@ -2661,36 +3329,26 @@ def _kpi_fills(state: SessionState, drafted_core: str = "") -> dict[str, str]:
             f"\n\n_{TBD}: {', '.join(silent)} have no stated review rhythm — name who looks at them and how often._"
         )
 
-    #: 10.3 used to select from the same reporting rows 10.1 already printed, so every dashboard row duplicated a
-    #: metric row - and `align_register_rows`, which keeps the first occurrence of an id, dashed the second one out.
-    #: That is where a delivered leg's `| — |` rows came from: an obligation printed with no id because the id was
-    #: already used three subsections earlier. What belongs here is a *display* commitment from any register family.
-    def _states_a_display(item: LedgerItem) -> bool:
-        return any(word in f"{item.title} {item.body}".lower() for word in _DASHBOARD_WORDS)
-
-    metric_ids = {item.id for item in items}
-    # Display commitments from the families that are not the metrics register get their own rows here, with their ids.
-    dash = [item for item in state.requirements() if item.id not in metric_ids and _states_a_display(item)]
-    # A metric whose own sentence says what a screen must show ("the admin portal must show the share of orders marked
-    # Ready") is a display commitment too. It is already printed, with its id, in 10.1; pointing at it here keeps the
-    # commitment visible without printing the same id twice - which is what made `align_register_rows` dash the second
-    # occurrence out, and a dashed id column is an obligation the reader cannot look up.
-    cross = [item for item in items if _states_a_display(item)]
-    blocks = [_requirement_table(dash)] if dash else []
-    if cross:
-        blocks.append(
-            "Stated as a metric in 10.1, and a display obligation as well: "
-            + ", ".join(f"**{item.id}** — {_cell(item.title or item.body, 70)}" for item in cross)
-            + "."
+    #: 10.3 is one register: every requirement, from any register family, whose sentence states what a screen
+    #: or report has to show or produce. It used to ship as a two-row non-metric table plus a prose
+    #: cross-reference of the qualifying metrics - on a leg whose KPIs were all named "monthly close report …"
+    #: that arrived as 2 rows and a 113-item sentence. One table, obligation text leading, is complete and
+    #: scannable, and keeps every id intact (a leading KPI id would be dashed as a 10.1 repeat).
+    obligations = sorted(
+        (item for item in state.requirements() if _states_a_display(f"{item.title} {item.body}")),
+        key=lambda item: item.id,
+    )
+    if obligations:
+        dashboards = (
+            "_Display obligations, each stated once. Rows whose id is a KPI or REP are the same metrics 10.1 "
+            "prints as numbers, listed here because their sentence says what a screen or report must show._\n\n"
+            + _dashboard_table(obligations)
         )
-    dashboards = (
-        "\n\n".join(blocks)
-        if blocks
-        else (
+    else:
+        dashboards = (
             f"_{TBD}: {len(items)} metric(s) were captured but none says what a report or dashboard must show — "
             "confirm what the reporting interface has to display._"
         )
-    )
     return {"core_kpis": core, "cadence": cadence, "dashboards": dashboards}
 
 
@@ -3475,6 +4133,79 @@ def _merge_dependency_lines(generated: str, drafted: list[str]) -> str:
 # --------------------------------------------------------------------------- linter
 
 
+#: R3 detection: a markdown separator cell (`---`, `:---`, `---:`) anywhere it is not directly under a header.
+_LINT_SEP_CELL_RE = re.compile(r"^:?-+:?$")
+#: R3 detection: a placeholder cell — empty, a dash, or a placeholder token.
+_LINT_PLACEHOLDER_CELL_RE = re.compile(r"^(\s|-+|—|–|\?+|TBD|TODO|n/?a|na|none)$", re.IGNORECASE)
+
+
+def _placeholder_table_defects(document: str) -> list[tuple[int, str]]:
+    """R3(a): table rows that render as dashes — the recorded leg's P1 class.
+
+    Two shapes: a separator row that is no longer directly under a header (it renders as a body row of
+    dashes), and a body row whose cells are all placeholder text. This is scoped to what
+    `malformed_markdown_table` and `table_headers_without_separator` miss: those judge the table's column
+    arithmetic and its first separator; this one judges rows that are well-formed but assert nothing.
+    """
+    defects: list[tuple[int, str]] = []
+    lines = document.splitlines()
+    index = 0
+    while index < len(lines):
+        if not lines[index].lstrip().startswith("|"):
+            index += 1
+            continue
+        run = []
+        while index < len(lines) and lines[index].lstrip().startswith("|"):
+            run.append(index)
+            index += 1
+        for position, line_no in enumerate(run):
+            raw = lines[line_no].strip()
+            cells = [cell.strip() for cell in raw.strip("|").split("|")]
+            non_empty = [cell for cell in cells if cell]
+            is_separator = bool(non_empty) and all(_LINT_SEP_CELL_RE.fullmatch(cell) for cell in non_empty)
+            if is_separator:
+                # Legal only directly under the header (or first, for a headerless table): the recorded leg
+                # shipped a duplicate separator as its first body row — a row of dashes that reads as content.
+                if position > 1:
+                    defects.append((line_no + 1, f"separator row renders as a body row of dashes ({raw!r})"))
+                continue
+            if position == 0:
+                continue  # the header
+            is_placeholder_row = bool(cells) and all(
+                cell == "" or _LINT_PLACEHOLDER_CELL_RE.fullmatch(cell) for cell in cells
+            )
+            if is_placeholder_row:
+                defects.append((line_no + 1, f"body row is all placeholder text ({raw!r})"))
+    return defects
+
+
+def _kpi_trace_defects(document: str) -> list[tuple[int, str]]:
+    """R3(b): register rows with an empty or bare-TBD Traces-to cell — the recorded leg's P3 class.
+
+    After R2 an unresolved cell reads `TBD — see evidence: …`, which is honest and passes; only a genuinely
+    empty cell or a bare `TBD` is a defect. One finding per affected row.
+    """
+    defects: list[tuple[int, str]] = []
+    lines = document.splitlines()
+    for index, line in enumerate(lines):
+        if not line.lstrip().startswith("|"):
+            continue
+        header = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(header) < 3 or header[0].upper() != "ID" or not header[-1].lower().startswith("traces"):
+            continue
+        for row_index in range(index + 2, len(lines)):
+            if not lines[row_index].lstrip().startswith("|"):
+                break
+            row = [cell.strip() for cell in lines[row_index].strip().strip("|").split("|")]
+            if len(row) < len(header):
+                continue
+            trace = row[-1]
+            if not trace or trace.upper() == "TBD":
+                defects.append((row_index + 1, f"row {row[0] or '(no id)'} has an empty Traces-to cell"))
+        break  # the KPI table is one; the first matching header is it
+    return defects
+
+
 @dataclass
 class LintFinding:
     code: str
@@ -3888,6 +4619,28 @@ def lint_spec(
             )
         )
 
+    # R3 (docs/designs/2026-11-30-post-leg-defect-fixes.md): the two defect classes the recorded leg shipped
+    # under a green lint. Both are `blocker` — they hold the final gate until resolved or explicitly
+    # acknowledged, which is what makes them a gate and not a warning list (review finding M6).
+    for line_no, description in _placeholder_table_defects(doc):
+        findings.append(
+            LintFinding(
+                "placeholder_table_row",
+                f"Table defect at line {line_no}: {description}.",
+                "blocker",
+                "internal",
+            )
+        )
+    for line_no, description in _kpi_trace_defects(doc):
+        findings.append(
+            LintFinding(
+                "kpi_trace_missing",
+                f"KPI table defect at line {line_no}: {description}.",
+                "blocker",
+                "internal",
+            )
+        )
+
     must_without_acceptance = [
         r.id for r in requirements if (r.priority and r.priority.value == "must") and not r.acceptance
     ]
@@ -3991,6 +4744,24 @@ def lint_spec(
                 "summary has no lane for them.",
                 "warning",
                 "internal",
+                "process_flow",
+            )
+        )
+
+    #: The ledger-link claim is only as good as its verification: when the model emitted links and few of them
+    #: verify against the shipped code and the register, that is a signal about the emission itself. It is never
+    #: a blocker — the table is still honest about what it knows — and legacy legs with no links are silent.
+    link_stats = _step_link_verdicts(state)
+    emitted = link_stats["verified"] + link_stats["unverified"]
+    if emitted and link_stats["verified"] < emitted / 2:
+        findings.append(
+            LintFinding(
+                "swimlane_link_coverage",
+                f"Only {link_stats['verified']} of {emitted} diagram step link(s) verify against the shipped "
+                "code and the register — the register cannot back most of the lanes, so the swimlane is "
+                "inference again.",
+                "warning",
+                "user",
                 "process_flow",
             )
         )
@@ -4600,4 +5371,7 @@ def spec_stats(state: SessionState) -> dict[str, Any]:
         "tbd_placeholders_in_drafted_prose": len(drafted_tbd_gaps(state)),
         **claim_provenance(state),
         **subject_open_gaps(state),
+        "swimlane_actor_sources": _swimlane_rows(state)[2],
+        "swimlane_link_sources": _step_link_verdicts(state),
+        "permission_matrix": _permission_matrix_stats(state),
     }

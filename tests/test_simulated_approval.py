@@ -163,7 +163,9 @@ async def test_a_persistent_change_request_burns_the_review_ceiling_then_ships(c
     """A sponsor that keeps refusing behaves like the human who did: ceiling, notes to the ledger, document moves.
 
     Pinned because the measurement legs count a `done` run and a "changes"-happy approver lane still produces
-    one — the APPROVAL events, not the phase, are what say the document was never signed off.
+    one — the APPROVAL events, not the phase, are what say the document was never signed off by a human: the
+    summary rejections stay in the ledger, and the only approval is the modelled sponsor's simulated decision
+    at the post-assembly gate (confirm/apply/acknowledge, recorded in the event and in `metadata.final_gate`).
     """
     config.roles["human"].model = "fake-human"
     config.roles["approver"].model = "fake-approver"
@@ -182,8 +184,14 @@ async def test_a_persistent_change_request_burns_the_review_ceiling_then_ships(c
     assert state.phase is Phase.DONE
     assert any(CHANGE_REQUEST in item.body for item in state.ledger if item.kind == "decision")
     approvals = [payload for kind, payload in events if kind == "approval" and "approved" in payload]
-    assert len(approvals) == ceiling
-    assert all(payload["approved"] is False and payload["source"] == "simulated" for payload in approvals)
+    rejections = [payload for payload in approvals if payload.get("phase") != "final"]
+    gate = [payload for payload in approvals if payload.get("phase") == "final"]
+    assert len(rejections) == ceiling
+    assert all(payload["approved"] is False and payload["source"] == "simulated" for payload in rejections)
+    # The modelled sponsor cannot ask a human, so it resolves the gate with the register's own proposal —
+    # and the record says so: one simulated gate approval, no human anywhere in the sign-off chain.
+    assert len(gate) == 1, approvals
+    assert gate[0]["approved"] is True and gate[0]["source"] == "simulated"
 
 
 @pytest.mark.asyncio

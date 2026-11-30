@@ -133,6 +133,18 @@ def write_deliverables(services: Services, state: SessionState) -> list[WrittenA
         "duplicate_rows_dropped": dropped,
     }
     metadata["lint_report"] = [finding.line() for finding in lint_spec(state, document=spec_markdown)]
+    # The final gate record (R4/R5): what the sponsor decided at the post-assembly gate, and what held
+    # delivery until resolved or acknowledged. An empty block is a valid shape — `final_gate` off, or a
+    # run with nothing to decide — and the absence is itself the information.
+    metadata["final_gate"] = {
+        "rounds": state.final_gate_rounds,
+        "stories": state.final_stories,
+        "story_decisions": state.story_decisions,
+        "proposed_fixes": state.final_fixes,
+        "applied_fixes": state.applied_fixes,
+        "gate_items": state.gate_items,
+        "acknowledged": state.gate_acknowledgements,
+    }
     written.append(_write(directory, "metadata.json", json.dumps(metadata, ensure_ascii=False, indent=2)))
 
     return written

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from ba_agent.schemas import AwaitKind, Phase, RunStatus
@@ -39,7 +41,15 @@ async def drive(
             assert question is not None, "engine said it was waiting but no question is pending"
             await engine.submit_answer(state, question.id, answer=answer, emit=emit)
         elif state.awaiting is AwaitKind.APPROVAL:
-            await engine.set_approval(state, approve, "" if approve else "please add the approval step", emit=emit)
+            if state.phase is Phase.FINAL:
+                # The post-assembly gate: the scripted sponsor accepts the register's own proposal and
+                # acknowledges the open items — the same decision the live e2e driver posts.
+                open_items = [i for i in state.gate_items if i not in state.gate_acknowledgements]
+                await engine.set_approval(
+                    state, True, json.dumps({"stories": {}, "fixes": {}, "acknowledge": open_items}), emit=emit
+                )
+            else:
+                await engine.set_approval(state, approve, "" if approve else "please add the approval step", emit=emit)
         else:
             pytest.fail(
                 f"engine stalled in phase={state.phase.value} awaiting={state.awaiting.value} error={state.error}"
@@ -94,6 +104,10 @@ async def test_happy_path_reaches_done_and_writes_deliverables(services):
     assert (out_dir / "process_diagram.mmd").exists()
 
     assert "question" in types_of(events) and "artifact" in types_of(events)
+    # The post-assembly gate ran: its session event is the durable record that the deliverable passed it
+    # (docs/designs/2026-11-30-post-leg-defect-fixes.md, M5/M6).
+    assert any(p.get("event") == "final_gate" for _, p in events), types_of(events)
+    assert state.final_gate_rounds >= 1
 
 
 @pytest.mark.asyncio
@@ -302,3 +316,44 @@ async def test_summary_rejection_feeds_back_into_the_ledger(services):
     assert state.summary_rejections == 1
     assert any("out of scope" in item.body.lower() for item in state.ledger if item.kind == "decision")
     assert state.phase is Phase.DONE, f"error={state.error}"
+
+
+@pytest.mark.asyncio
+async def test_final_gate_holds_delivery_until_items_are_resolved_or_acknowledged(services):
+    """M6: an unresolved, unacknowledged gate item holds delivery — the recorded leg shipped a run whose
+    critic never succeeded once under a green status, and that is exactly the silence this gate removes
+    (docs/designs/2026-11-30-post-leg-defect-fixes.md).
+    """
+    from ba_agent.schemas import Phase
+
+    state = services.store.create_session(brief=BRIEF)
+    engine = WorkflowEngine(services)
+    state.phase = Phase.FINAL
+    state.spec_markdown = "# Functional Specification\n\n## 1. Introduction\n\n" + "x" * 400
+    state.gate_items = [
+        "lint: Table defect at line 7: separator row renders as a body row of dashes ('|---|---|')",
+        "review: every critic rung failed — the document was checked by the deterministic linter only",
+    ]
+    events: list[tuple[str, dict]] = []
+
+    async def emit(event_type: str, payload: dict | None = None) -> None:
+        events.append((event_type, payload or {}))
+
+    await engine._step_final(state, emit=emit)
+    assert state.awaiting is AwaitKind.APPROVAL
+    assert state.phase is Phase.FINAL
+    assert state.final_gate_rounds == 1
+    gate = next(p for _, p in events if p.get("event") == "final_gate")
+    assert len(gate["gate_items"]) == 2, gate
+
+    # Approve without acknowledging anything → the gate holds, no delivery.
+    await engine._apply_final_approval(state, True, "", emit=emit)
+    assert state.phase is Phase.FINAL, state.phase
+    assert any(p.get("step") == "final:gate" and "holds" in p.get("message", "") for _, p in events), events
+
+    # Acknowledge both items → the gate opens and hands off to delivery (the hold above was itself a round).
+    events.clear()
+    await engine._apply_final_approval(state, True, "", emit=emit, payload={"acknowledge": list(state.gate_items)})
+    assert state.phase is Phase.DELIVER, state.phase
+    assert state.final_gate_rounds == 3
+    assert state.gate_acknowledgements == state.gate_items

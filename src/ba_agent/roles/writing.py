@@ -116,7 +116,9 @@ async def write_use_cases(services: Services, state: SessionState, *, emit: Emit
         stakeholders=stakeholders,
         requirements=requirements_rendered(state),
         process_context=process_context,
-        max_use_cases=min(8, max(3, len(state.requirements()))),
+        max_use_cases=max(
+            1, min(len([i for i in state.requirements() if i.category and i.category.value == "functional"]), 12)
+        ),
     )
     result = await services.gateway.stream_text(
         system_prompt=system,

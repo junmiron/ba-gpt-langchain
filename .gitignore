@@ -46,3 +46,4 @@ scratch_e2e/
 # instruments that matter are promoted into `scripts/`, the runs themselves are not history.
 scratch/
 corpus/audit-detail-*.json
+.scratch_probe/

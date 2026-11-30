@@ -249,6 +249,12 @@ class FakeGateway:
             from ba_agent.schemas import MermaidReviewResult
 
             parsed = MermaidReviewResult(**parsed)
+        elif role == "final_pass":
+            # The read-only final pass: the offline run has nothing for it to fix, and an empty register is
+            # the passing shape — the gate still runs on its lint findings and story decisions.
+            from ba_agent.schemas import FinalPassReport
+
+            parsed = FinalPassReport(fixes=[], observations=[])
         else:  # pragma: no cover - guards against new roles without a script entry
             raise AssertionError(f"FakeGateway has no scripted answer for role={role!r} step={step!r}")
 

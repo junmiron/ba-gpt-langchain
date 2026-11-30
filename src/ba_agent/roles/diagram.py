@@ -143,6 +143,7 @@ async def generate_diagrams(services: Services, state: SessionState, *, emit: Em
             "diagram_type": draft.diagram_type or "flowchart",
             "code": code,
             "notes": draft.notes or "",
+            "links": [link.model_dump() for link in (draft.links or [])],
             "valid": report.ok,
             "errors": report.errors,
             "warnings": report.warnings,

@@ -4,3 +4,4 @@
 corpus/manifest.arm-off.json   # deliberately absent by design: the c3 corpus-off control points knowledge.corpus_manifest here so ensure_pinned_corpus reports "pinned corpus not indexed" instead of raising; recorded in docs/baseline/10-coverage-floors-and-grounded-questions.md 5.4c
 scripts/fill_probe.py   # retired with the post-draft confirmation loop (docs/designs/2026-11-28-deliverables-latency-and-agents-redesign.md, Decision 3A deleted the loop and its measurement tooling); docs/baseline/11 quotes it as the provenance of the pre-registered decision rules, so the citation stays and the file does not
 tests/test_confirmation_session.py   # same retirement as scripts/fill_probe.py; docs/baseline/11 §5 names the offline spine test as evidence
+src/ba_agent/roles/final_pass.py   # not created yet: Phase B of docs/designs/2026-11-30-post-leg-defect-fixes.md (the read-only fix-register role behind `final_pass.enabled`)

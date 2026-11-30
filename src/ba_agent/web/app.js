@@ -321,6 +321,7 @@ function renderApprovalCard(snapshot) {
   const awaitingApproval = snapshot.awaiting === "approval";
   box.hidden = !awaitingApproval;
   if (!awaitingApproval) { box.innerHTML = ""; return; }
+  if (snapshot.phase === "final") { renderFinalGateCard(box, snapshot); return; }
   box.innerHTML = `
     <div class="q-subject">Summary approval required</div>
     <div class="q-text">Review the requirements summary in the Spec panel, then choose what to do next.</div>
@@ -329,6 +330,68 @@ function renderApprovalCard(snapshot) {
       <button type="button" class="btn btn-ghost btn-sm" data-approve="no">Request changes…</button>
     </div>`;
   box.querySelector('[data-approve="yes"]').addEventListener("click", () => approve(true, ""));
+  box.querySelector('[data-approve="no"]').addEventListener("click", () => $("#dlg-reject").showModal());
+}
+
+function renderFinalGateCard(box, snapshot) {
+  // The post-assembly gate (R4/R5): derived stories to confirm or discard, the fix register to apply or
+  // skip, and the open gate items to acknowledge. The decision travels as JSON in the approval notes —
+  // the same endpoint as summary approval, so no second approval surface exists.
+  const gate = snapshot.final_gate || {};
+  const stories = gate.stories || [];
+  const fixes = gate.fixes || [];
+  const openItems = gate.gate_items || [];
+  const acknowledged = gate.acknowledged || [];
+  const storyRows = stories.map((s) => `
+    <label class="gate-row">
+      <input type="radio" name="story-${escapeHtml(s.id)}" value="confirmed" checked> keep
+      <input type="radio" name="story-${escapeHtml(s.id)}" value="discarded"> discard
+      <span><b>${escapeHtml(s.id)}</b> · ${escapeHtml(s.role)}: ${escapeHtml(s.story)}
+      <span class="muted">(derived from ${escapeHtml(s.source_fr)})</span></span>
+    </label>`).join("");
+  const fixRows = fixes.map((f) => `
+    <label class="gate-row">
+      <input type="radio" name="fix-${escapeHtml(f.id)}" value="applied" checked> apply
+      <input type="radio" name="fix-${escapeHtml(f.id)}" value="skipped"> skip
+      <span><b>${escapeHtml(f.id)}</b> · ${escapeHtml(f.item_id)} <code>${escapeHtml(f.field)}</code>
+      → “${escapeHtml(f.value)}” <span class="muted">${escapeHtml(f.evidence)}</span></span>
+    </label>`).join("");
+  const itemRows = openItems.map((item, index) => `
+    <label class="gate-row">
+      <input type="checkbox" class="gate-ack" value="${escapeHtml(item)}"> acknowledge
+      <span>${escapeHtml(item)}</span>
+    </label>`).join("");
+  box.innerHTML = `
+    <div class="q-subject">Final gate — review before delivery</div>
+    <div class="q-text">The document is assembled. Decide on the derived stories, the proposed ledger fixes,
+      and the open items; delivery holds until an item is resolved or acknowledged.</div>
+    ${stories.length ? `<div class="gate-section"><div class="q-subject">Derived user stories (never sponsor-captured)</div>${storyRows}</div>` : ""}
+    ${fixes.length ? `<div class="gate-section"><div class="q-subject">Proposed ledger fixes</div>${fixRows}</div>` : ""}
+    ${openItems.length ? `<div class="gate-section"><div class="q-subject">Open gate items (hold delivery)</div>${itemRows}</div>`
+      : `<div class="gate-section muted">No open gate items.</div>`}
+    ${acknowledged.length ? `<div class="gate-section muted">Acknowledged: ${acknowledged.map(escapeHtml).join(" · ")}</div>` : ""}
+    <div class="approval-actions">
+      <button type="button" class="btn btn-primary btn-sm" data-approve="yes">Approve &amp; deliver</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-approve="no">Request changes…</button>
+    </div>`;
+  const payload = () => {
+    const decisions = {};
+    for (const s of stories) {
+      const picked = box.querySelector(`input[name="story-${s.id}"]:checked`);
+      decisions[s.id] = picked ? picked.value : "confirmed";
+    }
+    const fixDecisions = {};
+    for (const f of fixes) {
+      const picked = box.querySelector(`input[name="fix-${f.id}"]:checked`);
+      fixDecisions[f.id] = picked ? picked.value : "applied";
+    }
+    return {
+      stories: decisions,
+      fixes: fixDecisions,
+      acknowledge: Array.from(box.querySelectorAll(".gate-ack:checked")).map((c) => c.value),
+    };
+  };
+  box.querySelector('[data-approve="yes"]').addEventListener("click", () => approve(true, JSON.stringify(payload())));
   box.querySelector('[data-approve="no"]').addEventListener("click", () => $("#dlg-reject").showModal());
 }
 

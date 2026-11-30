@@ -176,6 +176,7 @@ def _corpusless_services(tmp_path: Path, **knowledge_overrides):
 
     cfg = AppConfig(root=tmp_path / "no-corpus")
     cfg.lmstudio.embedding_model = None
+    cfg.strata.default_model = "fake-model"  # keep the fail-fast model gate offline (shipped default is strata)
     cfg.ensure_dirs()
     (tmp_path / "no-corpus" / "data").mkdir(exist_ok=True)
     services = Services.create(cfg)

@@ -25,7 +25,7 @@ def issues_from_lint(findings: list[LintFinding]) -> list[Issue]:
     ]
 
 
-def verdict_from_lint(findings: list[LintFinding]) -> CriticVerdict:
+def verdict_from_lint(findings: list[LintFinding], *, degraded: bool = False) -> CriticVerdict:
     issues = issues_from_lint(findings)
     blockers = [i for i in issues if i.severity == "blocker"]
     status = "complete"
@@ -34,7 +34,14 @@ def verdict_from_lint(findings: list[LintFinding]) -> CriticVerdict:
     elif blockers:
         status = "auto_fixable"
     return CriticVerdict(
-        status=status, summary="Deterministic checker verdict (LLM critic unavailable).", issues=issues
+        status=status,
+        summary=(
+            "Deterministic checker verdict only — every critic rung failed."
+            if degraded
+            else "Deterministic checker verdict (LLM critic unavailable)."
+        ),
+        issues=issues,
+        degraded=degraded,
     )
 
 
@@ -283,7 +290,9 @@ async def critique(
                 "detail": (result.error or "")[:300],
             },
         )
-        return verdict_from_lint(findings)
+        # M12: a fully-failed review is a fact the sponsor must see, not a silent fallback. The workflow
+        # turns `degraded` into a gate item that holds delivery until acknowledged.
+        return verdict_from_lint(findings, degraded=True)
 
     # The linter is authoritative for structure: merge its findings in, deduplicated by description.
     merged = list(verdict.issues)

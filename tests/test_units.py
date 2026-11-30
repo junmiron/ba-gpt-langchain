@@ -1001,6 +1001,66 @@ def test_a_wall_of_permission_bullets_becomes_an_action_by_role_matrix():
     assert "missing evidence, not a prohibition" in matrix, matrix
 
 
+def test_a_permission_matrix_cites_its_evidence_and_counts_its_coverage():
+    """Each cell's evidence is re-openable: footnote carries register ids, and spec_stats carries the tally."""
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(roles_personas="Framing paragraph about the people involved.\n" + "r" * 220)
+    state.summary = SummaryDoc(
+        project_name="Claims Portal",
+        stakeholders=["Broker — submits claims", "Manager — approves exceptions"],
+    )
+    state.ledger.extend(
+        [
+            LedgerItem(
+                id="FR-004",
+                kind="requirement",
+                title="Intake",
+                body="The broker shall submit a claim with attachments.",
+                category=RequirementCategory.FUNCTIONAL,
+                subject="Broker",
+            ),
+            LedgerItem(
+                id="DEC-001",
+                kind="decision",
+                title="Broker boundary",
+                body="Brokers may request evidence but may not change the claim amount.",
+            ),
+        ]
+    )
+    body = ensure_role_personas(state.sections["roles_personas"], state)
+    matrix = body.split("### Permission Matrix")[1].split("### Role Summary Table")[0]
+    # Footnote carries the register ids - no action printed without its evidence.
+    assert "FR-004" in matrix, matrix
+    assert "DEC-001" in matrix, matrix
+    assert "*Evidence*" in matrix, matrix
+    assert "Actions recorded:" in matrix, matrix
+    assert "Broker" in matrix and "Manager" in matrix, matrix
+    stats = spec_stats(state)
+    matrix_stats = stats["permission_matrix"]
+    assert matrix_stats["actions"] >= 2, matrix_stats
+    assert matrix_stats["roles"]["Broker"]["covered"] >= 2, matrix_stats
+    assert set(matrix_stats["uncovered_roles"]) <= {"Manager"}, matrix_stats
+
+
+def test_a_compact_action_label_cuts_at_a_word_boundary():
+    """The matrix never prints an action truncated mid-word."""
+    from ba_agent.spec import _compact_action
+
+    long_label = (
+        "The broker shall submit a claim with supporting attachments and every required document in one pass "
+        "without requiring a second re-check of the file set"
+    )
+    compact = _compact_action(long_label)
+    assert len(compact) <= 82, compact  # 80 + ellipsis + space
+    assert compact.endswith(" …") or compact.endswith("…"), compact
+    # The cut happens at a word boundary: the visible base is a prefix of the original, whole words only.
+    base = compact.removesuffix(" …").removesuffix("…").rstrip()
+    assert long_label.startswith(base), (base, long_label)
+    assert not base.endswith("…"), base
+    assert _compact_action("Approve exception") == "Approve exception"
+
+
 def test_a_drafted_persona_survives_under_the_canonical_heading():
     from ba_agent.schemas import SummaryDoc
 
@@ -1314,22 +1374,37 @@ def test_section_10_gets_the_reference_kpi_subsections_from_the_reporting_rows()
         assert heading in body, body
     assert "| ID | Metric | Baseline | Target | How measured | Owner | Cadence | Traces to |" in body, body
     # Section 10's register is keyed by the metric id, never by the requirement ids it measures.
+    # R2: the trace column is never a bare hole — a metric no ledger row evidences says so, with the
+    # evidence statement, instead of printing a naked TBD the reader cannot act on.
     assert (
-        "| REP-001 | Completed orders | TBD | Baseline captured from day 1 of go-live | TBD | TBD | daily | TBD |"
-        in body
+        "| REP-001 | Completed orders | TBD | Baseline captured from day 1 of go-live | TBD | TBD | daily | "
+        "TBD — see evidence: no ledger row shares two significant words with this metric |" in body
     ), body
     # A metric with no agreed number keeps its row and shows the gap; a wish-list target would be invented.
-    assert "| REP-003 | Payment failures | TBD | TBD | TBD | TBD | TBD | TBD |" in body, body
+    assert (
+        "| REP-003 | Payment failures | TBD | TBD | TBD | TBD | TBD | "
+        "TBD — see evidence: no ledger row shares two significant words with this metric |" in body
+    ), body
     assert "**daily**\n\n- REP-001 — Completed orders" in body, body
     assert "REP-002, REP-003 have no stated review rhythm" in body, body
     #: 10.3 used to reprint a metric row that mentions a screen, under the same id 10.1 had already used.
     #: `align_register_rows` keeps the first occurrence of an id and dashes the rest, so the duplicate arrived at the
     #: sponsor as `| — | The admin portal must show ...` - an obligation with no id to look it up by. The commitment
     #: is now pointed at instead: printed once in 10.1, named here.
-    assert "| REP-002 | The admin portal must show" not in body, body
-    assert "**REP-002** — On-time readiness" in body, body
+    # 10.3 is one register: every display obligation, from any family, as a table row whose text leads — a
+    # leading KPI id would be a 10.1 repeat and get dashed, so the id is a reference column instead.
+    section_103 = body.split("### 10.3 Dashboard Requirements", 1)[1]
+    rows_103 = [line for line in section_103.splitlines() if line.startswith("|")]
+    assert any(
+        "The admin portal must show the share of orders marked Ready" in row and "REP-002" in row for row in rows_103
+    ), section_103
+    # A metric that only says it will report a number is a tracked number, not a screen to build: the old
+    # nine-word matcher pulled every "… report …" metric into 10.3 (113 of 117 in one leg).
+    assert not any("REP-001" in row for row in rows_103) and not any("REP-003" in row for row in rows_103), section_103
     #: A display commitment that is not a metric keeps its own row and its own id.
-    assert "| FR-090 | The system shall show the broker a dashboard" in body, body
+    assert any("The system shall show the broker a dashboard" in row and "FR-090" in row for row in rows_103), (
+        section_103
+    )
 
     codes = {finding.code for finding in lint_spec(state, min_functional_requirements=0)}
     assert "kpi_subsections" in codes, codes
@@ -1342,6 +1417,83 @@ def test_a_section_10_with_no_metric_says_the_project_cannot_be_measured_yet():
         assert heading in body, body
     assert "no success metric (KPI-) was captured" in body, body
     assert kpi_subsections_filled(state) == ["Core KPIs", "Reporting Cadence", "Dashboard Requirements"]
+
+
+def test_dashboard_requirements_take_only_rows_that_say_a_screen_shows_something():
+    """A leg that named most of its KPIs "monthly close report …" printed 113 of 117 metrics as one
+    cross-reference sentence, and dragged MFA ("logins"), access-review ("review") and 7-year retention rows
+    into the dashboard table. Only a display verb plus a screen object qualifies now.
+    """
+    state = _state_with_sections(kpis="k" * 250)
+    state.ledger.extend(
+        [
+            # report-content and production rows: tracked numbers, not screens to build.
+            LedgerItem(
+                id="REP-101",
+                kind="requirement",
+                title="Monthly close completion rate KPI",
+                body="The monthly close report includes blocked reconciliation count.",
+                category=RequirementCategory.REPORTING,
+            ),
+            LedgerItem(
+                id="REP-102",
+                kind="requirement",
+                title="Migration report",
+                body="The system shall generate the migration validation report by cutover.",
+                category=RequirementCategory.REPORTING,
+            ),
+            # substring traps of the old matcher: `log` in `logins`, `view` in `review`, `report` in retention.
+            LedgerItem(
+                id="NFR-101",
+                kind="requirement",
+                title="MFA",
+                body="The system shall require MFA for 100% of logins by 31 December.",
+                category=RequirementCategory.NON_FUNCTIONAL,
+            ),
+            LedgerItem(
+                id="NFR-102",
+                kind="requirement",
+                title="Access reviews",
+                body="The system shall perform 12 monthly access reviews by 31 December.",
+                category=RequirementCategory.NON_FUNCTIONAL,
+            ),
+            LedgerItem(
+                id="DAT-101",
+                kind="requirement",
+                title="Retention",
+                body="The system shall retain the monthly close report for 7 years after the close date.",
+                category=RequirementCategory("data"),
+            ),
+            # display obligations: must reach 10.3.
+            LedgerItem(
+                id="REP-103",
+                kind="requirement",
+                title="Failed restores",
+                body="Show 0 failed restores in the monthly close report.",
+                category=RequirementCategory.REPORTING,
+            ),
+            LedgerItem(
+                id="FR-101",
+                kind="requirement",
+                title="Close approval",
+                body="The system shall present the monthly close report to the owner for approval.",
+                category=RequirementCategory.FUNCTIONAL,
+            ),
+        ]
+    )
+    body = ensure_kpi_subsections(state.sections["kpis"], state)
+    section_103 = body.split("### Dashboard Requirements", 1)[1]
+    rows = [line for line in section_103.splitlines() if line.startswith("|")]
+    for row_id in ("REP-101", "REP-102", "NFR-101", "NFR-102", "DAT-101"):
+        assert row_id not in section_103, section_103
+    # One table, obligation text leading, ids intact - no prose cross-reference, no dashed repeats.
+    assert any("Show 0 failed restores in the monthly close report." in row and "REP-103" in row for row in rows), (
+        section_103
+    )
+    assert any(
+        "The system shall present the monthly close report to the owner for approval." in row and "FR-101" in row
+        for row in rows
+    ), section_103
 
 
 def test_section_11_writes_one_subsection_per_named_system_plus_the_summary():
@@ -1843,13 +1995,113 @@ def test_a_draft_metric_row_that_cites_requirements_keeps_its_content_without_an
         "| Completed orders per day | No baseline exists | Reconciliation under 2 hours | Export | daily |" in body
     ), body
     assert "| KPI-001 | Time to validate a claim |" in body, body
-    assert not re.search(r"\|\s*FR-\d+\s*\|", body), body
+    # M14: requirement ids may live in the Traces-to column the row measures by — the register's ID
+    # column is the cell that must stay metric-owned, or a KPI row reads as a requirement re-labelled.
+    for line in body.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        assert not cells or not re.fullmatch(r"(FR|NFR|DAT|INT)-\d+", cells[0]), (
+            f"a requirement id owns a register row: {line}"
+        )
     assert "KPI-002" not in body, body
 
     # The drafted row is a metric the interview never captured, and the register says so.
     findings = [item for item in lint_spec(state, min_functional_requirements=0) if item.code == "kpi_rows_uncaptured"]
     assert len(findings) == 1, findings
     assert "Completed orders per day" in findings[0].message, findings[0].message
+
+
+def test_a_drafted_metric_restating_a_captured_one_merges_under_its_id():
+    """The live leg's writer shortened a captured metric to its core words and the citation merge the
+    R2 prompt forbids never fired: the metric printed twice — once under its register id, once as
+    ``(drafted only)`` beside the row it restated.
+
+    Word-set containment is the evidence that two rows name one metric, so the drafted row folds into
+    the captured row under the register's own id. A bare word overlap without containment (two shared
+    words several candidates hold) is not the same metric, and stays flagged.
+    """
+    state = _state_with_sections(
+        kpis=(
+            "Core measures. "
+            + "k" * 200
+            + "\n\n### Core KPIs\n| Metric | Baseline | Target | How measured | Owner | Cadence |\n"
+            "|---|---|---|---|---|---|\n"
+            "| Utility reconciliation | 0 app utility reconciliations today | 3 of 3 utility invoices received "
+            "and allocated | Monthly close report | Owner | Monthly |\n"
+            "| Monthly close completion | 0 app monthly close deadlines today | 12 owner-led closes by first-year "
+            "deadline | Monthly close report | Owner | Monthly |\n"
+            "| Ledger completeness | 0 app per-tenant ledger lines today | 8 active leases with ledger lines "
+            "| Monthly close report | Owner | Monthly |\n"
+            "| Data subject request controls | 0 tenant data-subject requests in the app | 100% requests recorded "
+            "and 0 open requests older than 30 days | Monthly close report privacy section | Owner | Monthly |\n"
+        )
+    )
+    state.ledger.extend(
+        [
+            LedgerItem(
+                id="KPI-001",
+                kind="requirement",
+                title="Report utility invoice reconciliation count monthly in monthly close report",
+                body="The monthly close report includes the count of utility invoices reconciled.",
+                category=RequirementCategory.REPORTING,
+            ),
+            LedgerItem(
+                id="KPI-002",
+                kind="requirement",
+                title="Per-tenant ledger lines",
+                body="The system shall keep a ledger line for each active lease.",
+                category=RequirementCategory.REPORTING,
+            ),
+            LedgerItem(
+                id="KPI-003",
+                kind="requirement",
+                title="Tenant data subject request metrics",
+                body="The system shall report tenant data-subject request counts monthly.",
+                category=RequirementCategory.REPORTING,
+            ),
+            LedgerItem(
+                id="KPI-004",
+                kind="requirement",
+                title="Monthly close completion rate KPI",
+                body="The system shall report the share of monthly closes completed on time.",
+                category=RequirementCategory.REPORTING,
+            ),
+            LedgerItem(
+                id="KPI-005",
+                kind="requirement",
+                title="Monthly close completion deadline count",
+                body="The system shall count monthly close completions against the deadline.",
+                category=RequirementCategory.REPORTING,
+            ),
+        ]
+    )
+
+    body = number_subsections(ensure_kpi_subsections(state.sections.get("kpis", ""), state), 10)
+    # Containment match: the drafted words sit wholly inside the captured title — one metric, one id.
+    utility = next(line for line in body.splitlines() if line.startswith("| KPI-001 |"))
+    # The captured row carried no baseline or target; the drafted row's numbers are the only ones, so
+    # they fill the empty cells. Where the capture had words, its wording would have won.
+    assert "0 app utility reconciliations today" in utility, body
+    assert "3 of 3 utility invoices received and allocated" in utility, body
+    drafted_only = [line for line in body.splitlines() if line.startswith("| (drafted only) |")]
+    # A word set contained in two captured metrics is ambiguous — "monthly close completion" fits both
+    # KPI-004 and KPI-005, and merging it into the first would stamp its cells on the wrong row. It
+    # stays flagged like the other unmatched rows.
+    assert [line.split("|")[2].strip() for line in drafted_only] == [
+        "Monthly close completion",
+        "Ledger completeness",
+        "Data subject request controls",
+    ], body
+    for ambiguous in ("KPI-004", "KPI-005"):
+        row = next(line for line in body.splitlines() if line.startswith(f"| {ambiguous} |"))
+        assert "0 app monthly close deadlines today" not in row, body
+    finding = next(
+        item for item in lint_spec(state, min_functional_requirements=0) if item.code == "kpi_rows_uncaptured"
+    )
+    assert "Monthly close completion" in finding.message
+    assert "Ledger completeness" in finding.message and "Data subject request controls" in finding.message
+    assert "Utility reconciliation" not in finding.message, finding.message
 
 
 def test_a_denied_cadence_does_not_group_a_metric_under_the_denied_word():
@@ -2244,6 +2496,362 @@ def test_a_swimlane_actor_says_how_it_became_known():
     _rows2, _un2, sources2 = _swimlane_rows(state)
     assert sources2["label"] == 0, sources2
     assert "wording of the node" not in render_swimlane_summary(state), render_swimlane_summary(state)
+
+
+def test_spec_stats_carries_the_swimlane_actor_sources():
+    """Leg-level count: the tally is in the manifest, not only in the footer note.
+
+    This design's point 3: the tally is a visible statistic, not only a footer note.
+    """
+    from ba_agent.spec import render_swimlane_summary
+
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": (
+                "flowchart TD\n"
+                '    A["Broker submits claim"] --> B{"Claim valid?"}\n'
+                '    B -- "yes" --> C["Claim registered"]\n'
+                '    B -- "no" --> D["Rejection notice"]\n'
+            ),
+        }
+    ]
+    body = render_swimlane_summary(state)
+    stats = spec_stats(state)
+    assert stats["swimlane_actor_sources"] == {"role": 0, "label": 1, "unnamed": 2}, stats
+    total = sum(stats["swimlane_actor_sources"].values())
+    assert total == 3, stats
+    assert "wording of the node" in body  # the footer and the manifest tell the same story
+
+
+def test_a_verified_step_link_is_counted_and_the_footer_says_so():
+    """Point 1, P3: a step whose link verifies against the shipped code and the register is counted."""
+    from ba_agent.schemas import LedgerItem as LI
+    from ba_agent.spec import render_swimlane_summary
+
+    state = _state_with_sections()
+    state.ledger.append(LI(id="FR-004", kind="requirement", title="Claim intake", body="Brokers shall submit claims."))
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": (
+                "flowchart TD\n"
+                '    A["Broker submits claim"] --> B{"Claim valid?"}\n'
+                '    B -- "yes" --> C["Claim registered"]\n'
+            ),
+            "links": [{"step_ref": "A", "row_id": "FR-004"}],
+        }
+    ]
+    body = render_swimlane_summary(state)
+    stats = spec_stats(state)["swimlane_link_sources"]
+    assert stats["verified"] == 1, stats
+    assert stats["unverified"] == 0, stats
+    assert stats["rows_cited"] == ["FR-004"], stats
+    assert "1 step carries a verified ledger link" in body, body
+    assert "FR-004" not in body  # the id is not re-printed in the footer; it is in the manifest
+
+
+def test_a_link_covering_a_dedup_dropped_row_is_dropped_never_mapped_twice():
+    """Design line 107/244: dedupe on (stage, action) means a link covering only the dropped edge is dropped."""
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            # Two source nodes carrying the same label and the same target: the second edge is dedup-dropped.
+            "code": ('flowchart TD\n    A["Claim received"] --> B["Claim filed"]\n    C["Claim received"] --> B\n'),
+            "links": [
+                {"step_ref": "A", "row_id": "FR-101"},
+                {"step_ref": "C", "row_id": "FR-102"},
+            ],
+        }
+    ]
+    state.ledger.append(
+        LedgerItem(id="FR-101", kind="requirement", title="Intake", body="Brokers shall submit claims.")
+    )
+    state.ledger.append(LedgerItem(id="FR-102", kind="requirement", title="Filing", body="Brokers shall file claims."))
+    stats = spec_stats(state)["swimlane_link_sources"]
+    assert stats["verified"] == 1, stats
+    assert stats["unverified"] == 1, stats
+    assert stats["rows_cited"] == ["FR-101"], stats
+    dropped = stats["dropped"][0]
+    assert dropped["step_ref"] == "C" and dropped["row_id"] == "FR-102", dropped
+
+
+def test_links_survive_the_state_json_round_trip_byte_for_byte():
+    """Design NFR (determinism/replay): the claim stored on the diagram record survives a save/load."""
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": 'flowchart TD\n    A["Broker submits claim"] --> B["Claim registered"]\n',
+            "links": [{"step_ref": "A", "row_id": "FR-101"}],
+        }
+    ]
+    state.ledger.append(
+        LedgerItem(id="FR-101", kind="requirement", title="Intake", body="Brokers shall submit claims.")
+    )
+    payload = state.model_dump_json()
+    reloaded = SessionState.model_validate_json(payload)
+    assert reloaded.diagrams[0]["links"] == [{"step_ref": "A", "row_id": "FR-101"}]
+    assert reloaded.diagrams[0]["code"] == state.diagrams[0]["code"]
+    # The verdict is re-derived from the reloaded state — same counts, no re-mint, no rewrite.
+    stats = spec_stats(reloaded)["swimlane_link_sources"]
+    assert stats["verified"] == 1, stats
+    assert stats["rows_cited"] == ["FR-101"], stats
+
+
+def test_the_schema_declares_step_links_so_none_are_silently_dropped():
+    """Design §Technical Plan (item 1): an undeclared `links` key would be dropped by _Strict with no warning."""
+    from ba_agent.schemas import DiagramDraft, StepLink
+
+    draft = DiagramDraft(
+        title="t",
+        diagram_type="flowchart",
+        code='flowchart TD\n    A["x"] --> B["y"]\n',
+        notes="",
+        links=[StepLink(step_ref="A", row_id="FR-101")],
+    )
+    assert isinstance(draft.links[0], StepLink), draft.links
+    assert draft.links[0].step_ref == "A" and draft.links[0].row_id == "FR-101"
+
+
+def test_an_unverifiable_step_link_is_dropped_named_and_never_verified():
+    """Point 1, P3: a link whose node is not in the shipped code, or whose row id is not in the register,
+    is dropped, counted and named — never rendered as evidence."""
+    from ba_agent.spec import render_swimlane_summary
+
+    state = _state_with_sections()
+    state.ledger.append(
+        LedgerItem(id="FR-005", kind="requirement", title="Claim intake", body="Brokers shall submit claims.")
+    )
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": 'flowchart TD\n    A["Broker submits claim"] --> B["Claim registered"]\n',
+            "links": [
+                {"step_ref": "ZZ", "row_id": "FR-005"},  # step not in the shipped code
+                {"step_ref": "A", "row_id": "FR-999"},  # row id not in the ledger
+            ],
+        }
+    ]
+    body = render_swimlane_summary(state)
+    stats = spec_stats(state)["swimlane_link_sources"]
+    assert stats["verified"] == 0, stats
+    assert stats["unverified"] == 2, stats
+    assert sorted(v["row_id"] for v in stats["dropped"]) == ["FR-005", "FR-999"], stats
+    assert "dropped (FR-005, FR-999)" in body, body
+    findings = {f.code: f for f in lint_spec(state)}
+    assert "swimlane_link_coverage" in findings, findings
+    assert "0 of 2" in findings["swimlane_link_coverage"].message, findings["swimlane_link_coverage"].message
+
+
+def test_a_legacy_diagram_without_links_keeps_the_footer_and_is_silent():
+    """Legacy legs carry no links: the footer prints no claim line, the stats say zero, lint stays quiet."""
+    from ba_agent.spec import render_swimlane_summary
+
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": 'flowchart TD\n    A["Broker submits claim"] --> B["Claim registered"]\n',
+        }
+    ]
+    body = render_swimlane_summary(state)
+    stats = spec_stats(state)["swimlane_link_sources"]
+    assert stats["verified"] == 0 and stats["unverified"] == 0, stats
+    assert stats["unlinked"] == 1, stats  # one row, no link covering it
+    assert "verified ledger link" not in body, body
+    assert "swimlane_link_coverage" not in {f.code for f in lint_spec(state)}
+
+
+def test_a_generated_story_is_marked_cited_and_never_minted_twice():
+    """Point 4, P3: an FR the writer provably did not cover mints a US id, marked and cited in the same table."""
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        use_cases="### UC-01 · Approve exception\n- **US-01** As a broker, I want to submit claims.\n"
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker — submit claims"])
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Claim submission",
+            body="The broker shall submit a claim with attachments within the same session.",
+            category=RequirementCategory.FUNCTIONAL,
+            subject="Broker",
+        )
+    )
+    body = render_user_stories_by_role(state)
+    assert "### Broker" in body, body
+    # The FR shares words with the captured story, so nothing is generated for it — captured wins.
+    first_render = state.generated_stories
+    assert first_render == [], first_render
+    second_render = render_user_stories_by_role(state)
+    assert second_render == body, (first_render, second_render, body)
+
+
+def test_a_missing_story_is_generated_marked_and_then_stable():
+    """Point 4, P3: an FR with no captured story and a role evidence mints a derived story, stored on state."""
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        use_cases="### UC-01 · Approve exception\n- **US-01** As a broker, I want to view the dashboard.\n"
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker — view the dashboard"])
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Claim attachment",
+            body="The broker shall attach supporting files to every claim before submission.",
+            category=RequirementCategory.FUNCTIONAL,
+            subject="Broker",
+        )
+    )
+    body = render_user_stories_by_role(state)
+    generated = state.generated_stories
+    assert [g.id for g in generated] == ["US-001"], generated
+    assert generated[0].source_fr == "FR-001", generated
+    assert generated[0].role == "Broker", generated
+    assert generated[0].provenance == "standard", generated
+    assert "derived — not sponsor-captured" in body, body
+    assert "FR-001" in body, body
+    # A second render never re-mints: the ids stay byte-stable.
+    again = render_user_stories_by_role(state)
+    assert again == body, (generated, again)
+    assert [g.id for g in state.generated_stories] == ["US-001"], state.generated_stories
+
+
+def test_an_unresolvable_fr_is_listed_in_section_14_and_not_invented():
+    """Point 4, P3: an FR with no role evidence prints 'no story captured for' — never an invented story."""
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        use_cases="### UC-01 · Approve exception\n- **US-01** As a broker, I want to view the dashboard.\n"
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker — view the dashboard"])
+    state.ledger.append(
+        LedgerItem(
+            id="FR-009",
+            kind="requirement",
+            title="Retention",
+            body="The system shall retain submitted claims for the configured retention period.",
+            category=RequirementCategory.FUNCTIONAL,
+            subject="Systems",
+        )
+    )
+    body = render_user_stories_by_role(state)
+    assert state.generated_stories == [], state.generated_stories
+    assert "FR-009" not in body, body  # never printed as a story row
+    section14 = render_open_questions(state)
+    assert "### No story captured for" in section14, section14
+    assert "FR-009" in section14, section14
+
+
+def test_section_14_counts_generated_stories_separately_from_gaps():
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        use_cases="### UC-01 · Approve exception\n- **US-01** As a broker, I want to view the dashboard.\n"
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker — view the dashboard"])
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Claim attachment",
+            body="The broker shall attach supporting files to every claim before submission.",
+            category=RequirementCategory.FUNCTIONAL,
+            subject="Broker",
+        )
+    )
+    render_user_stories_by_role(state)
+    section14 = render_open_questions(state)
+    assert "### Generated stories (derived — not sponsor-captured)" in section14, section14
+    assert "US-001" in section14, section14
+    assert "FR-001" in section14, section14
+
+
+def test_one_state_flows_through_the_link_actor_and_story_surfaces_consistently():
+    """One state drives all three new surfaces end to end: footer counts, section 9 marks, section 14 gap."""
+    from ba_agent.schemas import SummaryDoc
+    from ba_agent.spec import render_swimlane_summary
+
+    state = _state_with_sections(
+        use_cases="### UC-01 · Submit claim\n- **US-01** As a broker, I want to submit claims, so I can get them registered.\n"
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker — submit claims"])
+    state.ledger.append(
+        LedgerItem(
+            id="FR-101",
+            kind="requirement",
+            title="Claim submission",
+            body="Brokers shall submit claims to the claims office.",
+            category=RequirementCategory.FUNCTIONAL,
+            subject="Broker",
+        )
+    )
+    state.ledger.append(
+        LedgerItem(
+            id="FR-102",
+            kind="requirement",
+            title="Claim reminder",
+            body="Brokers shall receive a reminder when a claim is due.",
+            category=RequirementCategory.FUNCTIONAL,
+            subject="Broker",
+        )
+    )
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": ('flowchart TD\n    A["Broker submits claim"] --> B["Claim registered"]\n'),
+            "links": [
+                {"step_ref": "A", "row_id": "FR-101"},
+                {"step_ref": "B", "row_id": "FR-999"},
+            ],
+        }
+    ]
+    body = render_swimlane_summary(state)
+    assert "1 step carries a verified ledger link" in body, body
+    assert "1 link dropped" in body, body
+    assert "FR-101" not in body  # ids ride the manifest, not the footer
+
+    stats = spec_stats(state)
+    assert stats["swimlane_link_sources"]["verified"] == 1, stats["swimlane_link_sources"]
+    assert stats["swimlane_link_sources"]["rows_cited"] == ["FR-101"], stats
+    assert (
+        stats["swimlane_actor_sources"]["role"]
+        + stats["swimlane_actor_sources"]["label"]
+        + stats["swimlane_actor_sources"]["unnamed"]
+        == 1
+    )
+    assert stats["permission_matrix"]["actions"] >= 2  # both FRs surface in the matrix evidence
+
+    stories = render_user_stories_by_role(state)
+    generated = state.generated_stories
+    assert [g.source_fr for g in generated] == ["FR-102"], generated
+    assert "derived — not sponsor-captured" in stories, stories
+    assert "FR-102" in stories, stories
+
+    section14 = render_open_questions(state)
+    assert "### Generated stories (derived — not sponsor-captured)" in section14, section14
+    assert "FR-102" in section14, section14
 
 
 def test_the_tbd_count_says_which_kind_of_placeholder_it_is():
@@ -2701,6 +3309,7 @@ async def test_stream_text_retries_uncapped_when_the_budget_is_spent_on_reasonin
     from ba_agent.events import EventType
     from ba_agent.models import ModelGateway
 
+    config.provider = "lmstudio"  # keep resolve_model offline (the shipped default is strata now)
     config.lmstudio.default_model = "fake-model"  # keep resolve_model offline
     gateway = ModelGateway(config)
     caps_seen: list[int | None] = []
@@ -2740,6 +3349,7 @@ async def test_stream_text_does_not_retry_when_output_arrives(config, monkeypatc
 
     from ba_agent.models import ModelGateway
 
+    config.provider = "lmstudio"  # keep resolve_model offline (the shipped default is strata now)
     config.lmstudio.default_model = "fake-model"
     gateway = ModelGateway(config)
     caps_seen: list[int | None] = []
@@ -2987,6 +3597,7 @@ async def test_streaming_calls_report_their_prompt_size(config, monkeypatch):
     from ba_agent.events import EventType
     from ba_agent.models import ModelGateway
 
+    config.provider = "lmstudio"  # keep resolve_model offline (the shipped default is strata now)
     config.lmstudio.default_model = "fake-model"
     gateway = ModelGateway(config)
 
@@ -3417,3 +4028,131 @@ def test_a_bold_story_line_without_a_bullet_is_still_a_story():
     body = render_user_stories_by_role(state)
     assert "US-01" in body and "US-02" in body, body
     assert "no user story has been captured" not in body, body
+
+
+# --------------------------------------------------------------------------- post-leg fixes
+# docs/designs/2026-11-30-post-leg-defect-fixes.md: the recorded leg shipped duplicate separator rows
+# (4.1-4.5), an all-TBD KPI Traces-to column and derived story rows with a hardcoded acceptance cell.
+# These tests pin each fix against the delivered-document shape, not the code path.
+
+
+def test_a_duplicate_separator_row_is_a_placeholder_table_blocker():
+    """R1/R3(a): the exact shape the recorded leg shipped - a second separator that renders as a dash row."""
+    state = _state_with_sections()
+    doc = (
+        assemble_spec(state) + "\n| ID | Requirement | Target |\n"
+        "|---|---|---|\n"
+        "|---|---|---|\n"
+        "| NFR-001 | Sessions shall expire | 15 min |\n"
+    )
+    findings = lint_spec(state, document=doc)
+    rows = [f for f in findings if f.code == "placeholder_table_row"]
+    assert rows and rows[0].severity == "blocker", [f.code for f in findings]
+    assert "separator row" in rows[0].message, rows
+
+
+def test_an_all_dash_body_row_is_a_placeholder_table_blocker():
+    """R3(a): a well-formed row that asserts nothing - every cell a placeholder."""
+    state = _state_with_sections()
+    doc = (
+        assemble_spec(state) + "\n| ID | Requirement | Target |\n"
+        "|---|---|---|\n"
+        "| NFR-001 | Sessions shall expire | 15 min |\n"
+        "| — | — | — |\n"
+    )
+    findings = lint_spec(state, document=doc)
+    rows = [f for f in findings if f.code == "placeholder_table_row"]
+    assert rows and rows[0].severity == "blocker", [f.code for f in findings]
+    assert "placeholder text" in rows[0].message, rows
+
+
+def test_a_bare_tbd_kpi_trace_is_a_blocker_and_an_evidence_tbd_is_not():
+    """R2/R3(b): the recorded leg's 14 bare-TBD cells are the blocker; the honest 'TBD - see evidence' is not."""
+
+    def kpi_doc(trace_cell: str) -> str:
+        return (
+            assemble_spec(_state_with_sections())
+            + "\n| ID | Metric | Baseline | Target | How measured | Owner | Cadence | Traces to |\n"
+            "|---|---|---|---|---|---|---|---|\n"
+            f"| KPI-001 | Late rent rate | 25% | 12.5% | weekly report | ops | weekly | {trace_cell} |\n"
+        )
+
+    state = _state_with_sections()
+    blocked = [f for f in lint_spec(state, document=kpi_doc("TBD")) if f.code == "kpi_trace_missing"]
+    assert blocked and blocked[0].severity == "blocker", [f.code for f in lint_spec(state, document=kpi_doc("TBD"))]
+    evidence = "TBD — see evidence: no ledger row shares two significant words with this metric"
+    clean = [f for f in lint_spec(state, document=kpi_doc(evidence)) if f.code == "kpi_trace_missing"]
+    assert clean == [], clean
+
+
+def test_metric_trace_for_resolves_unique_matches_ties_and_abstains_with_evidence():
+    """R2's confidence gate: a unique 2+-word match resolves; a tie abstains and names the tied rows."""
+    from ba_agent.spec import _metric_trace_for
+
+    state = _state_with_sections()
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Weekly late rent report",
+            body="The system shall report late rent weekly.",
+            category=RequirementCategory.FUNCTIONAL,
+            priority=None,
+        )
+    )
+    state.ledger.append(
+        LedgerItem(
+            id="FR-002",
+            kind="requirement",
+            title="Monthly rent collection report",
+            body="The system shall report rent collection monthly.",
+            category=RequirementCategory.FUNCTIONAL,
+            priority=None,
+        )
+    )
+    assert _metric_trace_for(state, "Weekly late rent report") == "FR-001"
+    tied = _metric_trace_for(state, "Rent report")
+    assert tied.startswith("TBD — see evidence: ambiguous"), tied
+    assert "FR-001" in tied and "FR-002" in tied, tied
+    absent = _metric_trace_for(state, "Office coffee consumption")
+    assert absent.startswith("TBD — see evidence"), absent
+
+
+def test_a_confirmed_story_row_quotes_the_register_and_a_discarded_one_is_a_named_gap():
+    """R4 (quote-or-ask): at the gate a derived row either quotes the source FR's acceptance verbatim or
+    becomes section 14's named gap - never the hardcoded acceptance cell."""
+    from ba_agent.schemas import SummaryDoc
+
+    state = _state_with_sections(
+        use_cases="### UC-01 · View dashboard\n- **US-01** As a broker, I want to view the dashboard.\n"
+    )
+    state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker — view the dashboard"])
+    state.ledger.append(
+        LedgerItem(
+            id="FR-001",
+            kind="requirement",
+            title="Claim attachment",
+            body="The broker shall attach supporting files to every claim before submission.",
+            category=RequirementCategory.FUNCTIONAL,
+            subject="Broker",
+        )
+    )
+    render_user_stories_by_role(state)
+    assert [s.id for s in state.generated_stories] == ["US-001"]
+    # Before the gate runs: the historical derived rendering, hardcoded cell included.
+    assert "derived — no acceptance criteria captured" in render_user_stories_by_role(state)
+
+    source = next(i for i in state.ledger if i.id == "FR-001")
+    source.acceptance = ["An attachment uploads without error"]
+
+    state.story_decisions = {"US-001": "confirmed"}
+    confirmed = render_user_stories_by_role(state)
+    assert "derived — no acceptance criteria captured" not in confirmed, confirmed
+    assert "US-001" in confirmed and "_(source: FR-001)_" in confirmed, confirmed
+    assert "An attachment uploads without error" in confirmed, confirmed
+
+    state.story_decisions = {"US-001": "discarded"}
+    discarded = render_user_stories_by_role(state)
+    assert "US-001" not in discarded, discarded
+    gap = render_open_questions(state)
+    assert "US-001" in gap and "discarded by sponsor" in gap, gap

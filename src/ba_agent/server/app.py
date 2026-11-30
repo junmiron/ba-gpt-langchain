@@ -743,6 +743,23 @@ def _session_summary(manager: SessionManager, session_id: str, detailed: bool = 
                 "approved_summary": state.approved_summary,
                 "review_rounds": state.review_rounds,
                 "gap_rounds": state.gap_round,
+                "final_gate": {
+                    "stories": [
+                        {
+                            "id": s.id,
+                            "role": s.role,
+                            "story": s.story,
+                            "source_fr": s.source_fr,
+                            "decision": state.story_decisions.get(s.id, ""),
+                        }
+                        for s in state.generated_stories
+                    ],
+                    "fixes": state.final_fixes,
+                    "gate_items": [i for i in state.gate_items if i not in state.gate_acknowledgements],
+                    "acknowledged": state.gate_acknowledgements,
+                    "decisions": state.story_decisions,
+                    "rounds": state.final_gate_rounds,
+                },
                 "run_facts": _run_facts(manager, session_id),
             }
         )

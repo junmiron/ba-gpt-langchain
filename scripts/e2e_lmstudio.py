@@ -256,6 +256,12 @@ def main() -> int:
             #: its baseline, target, owner and cadence, which is the only way to measure whether the deliverable
             #: can reach zero `TBD` when nothing is actually missing from the interview.
             shipped = ROOT / "prompts" / "personas" / f"{args.persona_file}.md.j2"
+            if not shipped.exists():
+                # The happy-path shorthand is a bare name (`oracle`), but the file it names is
+                # `human_oracle.md.j2` — resolve the human-persona prefix as well.
+                prefixed = ROOT / "prompts" / "personas" / f"human_{args.persona_file}.md.j2"
+                if prefixed.exists():
+                    shipped = prefixed
             if shipped.exists():
                 persona_path = shipped
             else:
@@ -372,7 +378,16 @@ def main() -> int:
 
         # -- drive the run ---------------------------------------------------------
         while time.time() < deadline:
-            state = client.get(f"/api/sessions/{sid}").json()
+            try:
+                state = client.get(f"/api/sessions/{sid}", timeout=120.0).json()
+            except httpx.TimeoutException:
+                # A detailed session summary reads the whole spec (assemble/lint over ~100 KB) on the
+                # server's event loop, so during a long pass it can outlast the client's default 30 s read
+                # timeout. That is a busy server, not a dead one: log it, drop the tick, keep driving
+                # against the deadline. (Measured: a 70-minute leg died on one such timeout at review.)
+                log("session read timed out — server busy, retrying this tick")
+                time.sleep(2.0)
+                continue
             phase, status, awaiting = state["phase"], state["status"], state["awaiting"]
             if (phase, status) != last_phase:
                 log(f"phase={phase} status={status} awaiting={awaiting}")
@@ -400,12 +415,34 @@ def main() -> int:
             if awaiting == "approval" and simulate_approval:
                 # The sponsor lane decides: the engine renders the summary, puts it to `prompts/approver.md.j2`, and
                 # applies the verdict through `_apply_approval(source="simulated")`. Posting here would race it and
-                # put a scripted signature back into the measurement.
+                # put a scripted signature back into the measurement. The final gate goes through the same lane:
+                # the modelled sponsor confirms the stories, applies the fixes and acknowledges the open items,
+                # and the decision lands in metadata.json where the assertions below read it back.
                 time.sleep(2.0)
                 continue
 
             if awaiting == "approval":
-                if args.request_changes_first and not requested_changes:
+                if phase == "final":
+                    # The post-assembly gate (R4/R5): this driver plays the sponsor. It accepts the register's
+                    # own proposal — confirm every derived story, apply every proposed fix — and acknowledges
+                    # the open gate items, which is what clears the hold. The JSON rides the `notes` field of the
+                    # same endpoint; metadata.json records what was acknowledged, so a hold can be seen in the
+                    # delivered bundle rather than only in the event log.
+                    gate = state.get("final_gate") or {}
+                    payload = {
+                        "stories": {s["id"]: "confirmed" for s in gate.get("stories", [])},
+                        "fixes": {f["id"]: "applied" for f in gate.get("fixes", [])},
+                        "acknowledge": list(gate.get("gate_items", [])),
+                    }
+                    response = client.post(
+                        f"/api/sessions/{sid}/approve",
+                        json={"approved": True, "notes": json.dumps(payload)},
+                    )
+                    log(
+                        f"final gate: approved — {len(payload['stories'])} story(s) confirmed, "
+                        f"{len(payload['fixes'])} fix(es) applied, {len(payload['acknowledge'])} item(s) acknowledged"
+                    )
+                elif args.request_changes_first and not requested_changes:
                     requested_changes = True
                     response = client.post(
                         f"/api/sessions/{sid}/approve",
@@ -561,6 +598,7 @@ def main() -> int:
             failures.append("functional_specification.md (missing on disk)")
 
         metadata_path = out_dir / "metadata.json"
+        meta: dict | None = None
         if metadata_path.exists():
             meta = json.loads(metadata_path.read_text(encoding="utf-8"))
             log(f"metadata: {json.dumps(meta, ensure_ascii=False)[:400]}")
@@ -584,6 +622,56 @@ def main() -> int:
                 failures.extend(f"pdf_qa warning: {w}" for w in qa.get("warnings", []))
             if not qa.get("html", {}).get("ok", True):
                 failures.append("pdf_qa html checks failed")
+
+        # -- proof of the post-leg fixes (docs/designs/2026-11-30-post-leg-defect-fixes.md) ------------
+        # Every assertion targets the recorded leg's defect CLASS against the delivered artifact, not the code
+        # path that produced it: a fix that only runs is not a fix that works.
+        delivered = spec_path.read_text(encoding="utf-8") if spec_path.exists() else ""
+        if delivered:
+            from ba_agent.spec import _kpi_trace_defects, _placeholder_table_defects
+
+            # R1/R3(a): a table row that renders as dashes - the recorded leg shipped these in 4.1-4.5.
+            placeholder_rows = _placeholder_table_defects(delivered)
+            for line_no, why in placeholder_rows[:5]:
+                failures.append(f"R3(a) placeholder table row at line {line_no}: {why}")
+            # R2/R3(b): a KPI row with an empty or bare-TBD Traces-to cell — the recorded leg shipped 14 of them.
+            kpi_trace_rows = _kpi_trace_defects(delivered)
+            for line_no, why in kpi_trace_rows[:5]:
+                failures.append(f"R3(b) KPI Traces-to defect at line {line_no}: {why}")
+            # R4: the hardcoded acceptance cell may only exist when the gate never ran (it did — see below);
+            # a confirmed row quotes the register, a discarded row is a named gap in section 14.
+            hardcoded = delivered.count("derived — no acceptance criteria captured")
+            if hardcoded:
+                failures.append(
+                    f"R4: {hardcoded} story row(s) still carry the hardcoded acceptance cell — the final "
+                    "gate did not confirm or discard them"
+                )
+
+        if meta is None:
+            failures.append("metadata.json missing on disk")
+        else:
+            final_gate = meta.get("final_gate") or {}
+            if final_gate.get("rounds", 0) < 1:
+                failures.append("M6: the final gate never ran (metadata final_gate.rounds < 1)")
+            open_items = [
+                item for item in final_gate.get("gate_items", []) if item not in final_gate.get("acknowledged", [])
+            ]
+            if open_items:
+                failures.append(
+                    f"M6: {len(open_items)} gate item(s) shipped unresolved and unacknowledged: {open_items[:3]}"
+                )
+            decisions = final_gate.get("story_decisions") or {}
+            discarded = [story_id for story_id, decision in decisions.items() if decision == "discarded"]
+            log(
+                f"final gate: rounds={final_gate.get('rounds')} stories={len(decisions)} "
+                f"(discarded={len(discarded)}) proposed={len(final_gate.get('proposed_fixes') or [])} "
+                f"applied={len(final_gate.get('applied_fixes') or [])} acknowledged={len(final_gate.get('acknowledged') or [])}"
+            )
+            # M13 cross-check: a discarded story must surface as the named gap in section 14, not vanish.
+            if discarded and delivered:
+                for story_id in discarded[:5]:
+                    if story_id not in delivered:
+                        failures.append(f"M13: discarded story {story_id} has no named gap in the delivered document")
 
         if failures:
             log(f"E2E RESULT: FAIL — problems: {failures}")

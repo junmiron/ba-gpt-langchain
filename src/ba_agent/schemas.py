@@ -350,6 +350,9 @@ class Phase(StrEnum):
     DRAFT = "draft"
     REVIEW = "review"
     DIAGRAM = "diagram"
+    #: The single post-assembly gate (docs/designs/2026-11-30-post-leg-defect-fixes.md): derived-story
+    #: confirm/discard, the final pass's fix register, and the blocker findings that hold delivery.
+    FINAL = "final"
     DELIVER = "deliver"
     DONE = "done"
 
@@ -357,7 +360,7 @@ class Phase(StrEnum):
 #: Phases where the engine legitimately hands control back to the human. Kept as documentation of the
 #: contract rather than a runtime check: the authoritative signal is `SessionState.awaiting`, which is
 #: narrower (it distinguishes "a question is on screen" from "an approval is pending").
-AWAITING_USER_PHASES = {Phase.INTERVIEW, Phase.CLARIFY, Phase.APPROVAL}
+AWAITING_USER_PHASES = {Phase.INTERVIEW, Phase.CLARIFY, Phase.APPROVAL, Phase.FINAL}
 
 #: The phase graph, as data (design D6, pattern 1). Until now a step could write any phase it liked:
 #: `state.phase = ...` appears in eleven places, and a wrong edge only shows up later as a session parked in
@@ -377,7 +380,8 @@ ALLOWED_TRANSITIONS: dict[Phase, frozenset[Phase]] = {
     Phase.APPROVAL: frozenset({Phase.CLARIFY, Phase.DRAFT}),
     Phase.DRAFT: frozenset({Phase.REVIEW}),
     Phase.REVIEW: frozenset({Phase.DRAFT, Phase.DIAGRAM}),
-    Phase.DIAGRAM: frozenset({Phase.DELIVER}),
+    Phase.DIAGRAM: frozenset({Phase.FINAL, Phase.DELIVER}),
+    Phase.FINAL: frozenset({Phase.DELIVER}),
     Phase.DELIVER: frozenset({Phase.DONE}),
     Phase.DONE: frozenset(),
     #: No handler is registered for PLAN (the phase is vestigial since the intake split); it stays in the
@@ -431,6 +435,9 @@ ID_PREFIX_BY_KIND: dict[str, str] = {
     "decision": "DECISION",
     "constraint": "CONSTRAINT",
     "open_question": "OPEN",
+    #: Generated stories mint from this register; writer-written stories are model-invented strings and never
+    #: mint from it (the design keeps them distinct, see docs/designs/2026-11-30-story-generation.md).
+    "story": "US",
 }
 #: The risk register states severity as a word, not a numeric score (High | Medium | Low).
 RiskSeverity = Literal["High", "Medium", "Low"]
@@ -826,6 +833,11 @@ class CriticVerdict(_Strict):
     status: str = "complete"
     summary: str = ""
     issues: list[Issue] = Field(default_factory=list)
+    #: True when the verdict is the deterministic fallback because NO critic rung produced a parsed verdict —
+    #: the recorded leg's shape (calls 0 / failures 3). The workflow turns it into an explicit gate item
+    #: instead of letting a fully-failed review read as a clean "complete" (docs/designs/2026-11-30-post-leg-
+    #: defect-fixes.md, M12).
+    degraded: bool = False
 
     @field_validator("status", mode="before")
     @classmethod
@@ -851,6 +863,30 @@ class CriticVerdict(_Strict):
         ):
             self.status = derived
         return self
+
+
+class FinalFixItem(_Strict):
+    """One ledger field the final pass proposes to fill, with the evidence that makes the value safe.
+
+    Only fields the ledger already owns are writable (`baseline`, `owner`, `cadence`): the pass reads the
+    document and proposes values the interview already contains, it never rewrites a requirement or invents
+    a commitment (docs/designs/2026-11-30-post-leg-defect-fixes.md, R5).
+    """
+
+    item_id: str = Field(default="", description="The ledger row id the value belongs to (e.g. KPI-003).")
+    field: str = Field(default="", description="Which field: baseline, owner or cadence.")
+    value: str = Field(default="", description="The proposed value, quoted from the document.")
+    evidence: str = Field(default="", description="Where in the document / interview the value comes from.")
+    reason: str = Field(default="", description="Why the field is wrong or empty as printed.")
+
+
+class FinalPassReport(_Strict):
+    """The read-only final pass: a fix register and observations, never a mutation."""
+
+    fixes: list[FinalFixItem] = Field(default_factory=list)
+    observations: list[str] = Field(
+        default_factory=list, description="Defects the pass cannot fix itself, one line each, for the gate."
+    )
 
 
 class TurnAnalysis(_Strict):
@@ -953,11 +989,27 @@ class TurnAnalysis(_Strict):
 # --------------------------------------------------------------------------- LLM: diagrams
 
 
+class StepLink(_Strict):
+    """One model-emitted claim: a diagram step (the Mermaid node's id) maps to a ledger row id.
+
+    The claim is stored on the diagram record and never shipped as fact: verification happens at assembly
+    time against the shipped code and the register, and an unverifiable link is dropped and counted, never
+    rendered as verified (see docs/designs/2026-11-30-swimlane-node-row-link.md).
+    """
+
+    step_ref: str = ""
+    row_id: str = ""
+
+
 class DiagramDraft(_Strict):
     title: str = ""
     diagram_type: Literal["flowchart", "sequenceDiagram", "stateDiagram", "classDiagram"] = "flowchart"
     code: str = Field(description="Mermaid body only (no ``` fences), starting with the diagram keyword.")
     notes: str = ""
+    links: list[StepLink] = Field(
+        default_factory=list,
+        description="Optional map of diagram steps to ledger row ids — the claim that a node in this flow is the action a register row records. May be empty; it is verified in code at assembly.",
+    )
 
     @field_validator("diagram_type", mode="before")
     @classmethod
@@ -1152,6 +1204,21 @@ class ArtifactRef(BaseModel):
     created_at: str = Field(default_factory=utcnow)
 
 
+class GeneratedStory(BaseModel):
+    """A story derived from the requirement register at assembly time — never sponsor-captured prose.
+
+    Mints US-NNN ids from the persistent counter (`mint_id("story")`), is stored on the state so replay is
+    byte-stable, and carries provenance="standard" with a source FR id so the sponsor can re-open the row it
+    derived from. The writer's own stories are never marked this way and never mint from the US register.
+    """
+
+    id: str = ""
+    story: str = ""
+    source_fr: str = ""
+    role: str = ""
+    provenance: Literal["standard"] = "standard"
+
+
 class SessionState(BaseModel):
     """Everything needed to resume a run. Persisted as JSON in SQLite after every step."""
 
@@ -1222,6 +1289,27 @@ class SessionState(BaseModel):
         return diagrams
 
     artifacts: list[ArtifactRef] = Field(default_factory=list)
+    #: Stories derived from the requirement register at assembly time, for functional requirements the writer's
+    #: drafts do not provably cover. Stored (not re-minted at render time) so a replay renders byte-identically.
+    generated_stories: list[GeneratedStory] = Field(default_factory=list)
+    # -- the final gate (docs/designs/2026-11-30-post-leg-defect-fixes.md) ------------------------------
+    #: Items a degraded pass must not ship silently: "review_critic_not_run", "final_pass_not_run", or a
+    #: final-pass observation. Each must be resolved or explicitly acknowledged at the gate.
+    gate_items: list[str] = Field(default_factory=list)
+    #: Blocker-finding lines the sponsor explicitly acknowledged at the gate — the only way past a blocker
+    #: the run cannot resolve. Recorded in metadata.json so a signature never hides an open finding.
+    gate_acknowledgements: list[str] = Field(default_factory=list)
+    #: Story id -> "confirmed" | "discarded", decided at the gate. Empty = the gate has not run.
+    story_decisions: dict[str, str] = Field(default_factory=dict)
+    #: Final-pass fix ids the sponsor applied (ledger fields written from the register).
+    applied_fixes: list[str] = Field(default_factory=list)
+    #: The fix register as the final pass returned it, stable across gate re-presentations.
+    final_fixes: list[dict[str, Any]] = Field(default_factory=list)
+    #: The derived story rows presented at the gate, stable across re-presentations.
+    final_stories: list[dict[str, Any]] = Field(default_factory=list)
+    #: How many times the gate has been presented; it holds delivery until blockers are resolved or
+    #: acknowledged, so this counts presentations, not a budget to run out of.
+    final_gate_rounds: int = 0
     #: Aggregate counters plus a `by_phase` breakdown. `Any` because the breakdown is a dict of
     #: dicts; every scalar key is still a float.
     metrics: dict[str, Any] = Field(default_factory=dict)

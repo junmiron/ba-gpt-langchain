@@ -106,7 +106,13 @@ def drive(manager: SessionManager, session_id: str, answer: str, rounds: int = 1
             if state.awaiting.value == "answer" and state.current_question:
                 await manager.answer(session_id, state.current_question.id, answer=answer)
             elif state.awaiting.value == "approval":
-                await manager.approve(session_id, True)
+                if state.phase.value == "final":
+                    # The post-assembly gate: approve with a payload that acknowledges the open items,
+                    # or a bare approve would re-hold forever and the round budget would stall the run.
+                    open_items = [i for i in state.gate_items if i not in state.gate_acknowledgements]
+                    await manager.approve(session_id, True, notes=json.dumps({"acknowledge": open_items}))
+                else:
+                    await manager.approve(session_id, True)
             else:
                 await manager.schedule(session_id, "advance")
             await asyncio.sleep(0.01)

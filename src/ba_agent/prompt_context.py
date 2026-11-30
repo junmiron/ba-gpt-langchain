@@ -205,6 +205,18 @@ class ChatAgentContext(_Contract):
     requirement_count: int = 0
 
 
+class FinalPassContext(_Contract):
+    """The read-only final pass over the assembled markdown (R5) — it reports, it never rewrites."""
+
+    document: str
+    lint_findings: list[str] = Field(default_factory=list)
+    interviews: list[str] = Field(default_factory=list)
+    ledger: list[str] = Field(default_factory=list)
+    stories: list[str] = Field(default_factory=list)
+    swimlane_summary: str = ""
+    stats: str = ""
+
+
 #: template file name (without ``.md.j2``) -> contract. A template with no contract is untyped and
 #: ``render`` will not validate it; the test suite asserts every shipped template has one.
 PROMPT_CONTRACTS: dict[str, type[BaseModel]] = {
@@ -223,6 +235,7 @@ PROMPT_CONTRACTS: dict[str, type[BaseModel]] = {
     "diagram": DiagramContext,
     "mermaid_review": MermaidReviewContext,
     "chat_agent": ChatAgentContext,
+    "final_pass": FinalPassContext,
 }
 
 

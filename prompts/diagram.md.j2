@@ -30,4 +30,11 @@ Requirements:
 Produce at most {{ max_diagrams }} diagram(s): always one end-to-end business process `flowchart TD`, plus a
 `sequenceDiagram` only if the specification describes 3+ interacting systems.
 
-Return JSON {diagrams:[{title, diagram_type, code, notes}]} where `code` is raw Mermaid (no ``` fences).
+Return JSON {diagrams:[{title, diagram_type, code, notes, links}]} where `code` is raw Mermaid (no ``` fences).
+
+`links` is optional and may be empty. When you can tie a node in the flow to a row in the register above, emit one
+link per tied node: {step_ref: "<node id>", row_id: "<FR-### or INT-### id>"}. `step_ref` MUST be the exact Mermaid
+node id — the identifier you write in the flow (`A`, `B`, `submit`), never its visible label — and `row_id` MUST be
+a register id that exists in the list above, or the link is dropped as unverifiable. Do NOT invent an id that is not
+listed, and do NOT fill the field you cannot verify: an honest empty map beats a fabricated tie. A link asserts that a
+step is the action a row records — it is never proof that the actor is authorized.

@@ -94,6 +94,15 @@ review:
                                  # removes (one draft per answered batch, not one per answer).
   min_functional_requirements: 5
   require_acceptance_criteria: true
+  # Post-assembly gate (designs/2026-11-30-post-leg-defect-fixes.md, M5/M6): after the diagram, the run
+  # parks at the final gate with the fresh lint's placeholder/KPI-trace findings plus story and fix
+  # decisions. Off = legacy behaviour, the diagram phase goes straight to deliver.
+  final_gate: true
+
+final_pass:
+  # The one read-only LLM pass over the assembled markdown at the final gate (R5). Off = the gate still
+  # runs with story decisions and lint findings; only the pass call is skipped.
+  enabled: true
 
 coverage:
   # What a finished register should hold. These are targets, not the hard floor above: with

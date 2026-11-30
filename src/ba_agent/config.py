@@ -230,6 +230,17 @@ class ReviewConfig(BaseModel):
     max_review_rounds: int = 3
     min_functional_requirements: int = 5
     require_acceptance_criteria: bool = True
+    #: The single post-assembly gate (docs/designs/2026-11-30-post-leg-defect-fixes.md): after the diagram
+    #: phase, before deliver — derived-story confirm/discard, the final pass's fix register, and the blocker
+    #: findings that hold delivery. Off = the diagram phase goes straight to deliver, the legacy path.
+    final_gate: bool = True
+
+
+class FinalPassConfig(BaseModel):
+    #: The read-only final pass over the assembled markdown (R5). Off = the gate still runs with story
+    #: decisions and lint findings; only the one LLM call is skipped, and `final_pass_not_run` is not
+    #: recorded (the pass was never promised).
+    enabled: bool = True
 
 
 class CoverageConfig(BaseModel):
@@ -346,6 +357,7 @@ class AppConfig(BaseModel):
     roles: dict[str, RoleParams] = Field(default_factory=_default_roles)
     interview: InterviewConfig = Field(default_factory=InterviewConfig)
     review: ReviewConfig = Field(default_factory=ReviewConfig)
+    final_pass: FinalPassConfig = Field(default_factory=FinalPassConfig)
     coverage: CoverageConfig = Field(default_factory=CoverageConfig)
     diagram: DiagramConfig = Field(default_factory=DiagramConfig)
     knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)

@@ -34,6 +34,7 @@ from .models import no_model_message
 from .prompts import render
 from .roles import analysis, interview, writing
 from .roles import diagram as diagram_roles
+from .roles import final_pass as final_pass_role
 from .roles import review as review_role
 from .schemas import (
     ALLOWED_TRANSITIONS,
@@ -197,6 +198,7 @@ class WorkflowEngine:
             Phase.DRAFT: self._step_draft,
             Phase.REVIEW: self._step_review,
             Phase.DIAGRAM: self._step_diagram,
+            Phase.FINAL: self._step_final,
             Phase.DELIVER: self._step_deliver,
         }
 
@@ -597,6 +599,18 @@ class WorkflowEngine:
         one of `max_summary_rejections` exactly as a human's would. A lane that returns nothing usable leaves
         the gate waiting for a person: a failed simulation must never masquerade as a sign-off.
         """
+        if state.phase is Phase.FINAL:
+            # The modelled sponsor at the post-assembly gate decides with the register's own proposal: confirm
+            # every derived story, apply every evidence-based fix, acknowledge every open gate item. A model
+            # sponsor cannot ask the real sponsor, so the gate must not park — and what it acknowledges is
+            # recorded in the metadata, not waved through silently (R4/R5, M12 of the design).
+            payload = {
+                "stories": {story.id: "confirmed" for story in state.generated_stories},
+                "fixes": {fix["id"]: "applied" for fix in state.final_fixes},
+                "acknowledge": self._gate_open_items(state),
+            }
+            await self._apply_final_approval(state, True, "", emit=emit, source="simulated", payload=payload)
+            return True
         summary_markdown = render_summary_markdown(state.summary)
         if not summary_markdown.strip():
             await emit(
@@ -650,7 +664,17 @@ class WorkflowEngine:
     async def set_approval(
         self, state: SessionState, approved: bool, notes: str = "", *, emit: Emitter = null_emitter
     ) -> SessionState:
-        """Approval gate. A rejection becomes ledger input and re-opens clarification."""
+        """Approval gate. A rejection becomes ledger input and re-opens clarification.
+
+        At the post-assembly gate the same endpoint carries the gate decisions (see
+        :meth:`_apply_final_approval`); a hold — open items neither resolved nor acknowledged — re-presents
+        the gate instead of advancing, so `advance` is only re-entered on a decision that cleared it.
+        """
+        if state.phase is Phase.FINAL:
+            await self._apply_final_approval(state, approved, notes, emit=emit)
+            if state.phase is not Phase.FINAL:
+                return await self.advance(state, emit=emit)
+            return state
         await self._apply_approval(state, approved, notes, emit=emit)
         return await self.advance(state, emit=emit)
 
@@ -1277,6 +1301,14 @@ class WorkflowEngine:
         )
         verdict = await review_role.critique(self.services, state, findings, emit=emit, document=assembled)
 
+        if verdict.degraded:
+            # M12: a fully-failed review is a fact the sponsor must see, not a silent fallback. It becomes a
+            # gate item that holds the final gate until resolved or acknowledged
+            # (docs/designs/2026-11-30-post-leg-defect-fixes.md).
+            marker = "review: every critic rung failed — the document was checked by the deterministic linter only"
+            if marker not in state.gate_items:
+                state.gate_items.append(marker)
+
         state.lint_report = [finding.line() for finding in findings]
         state.open_issues = verdict.issues
         await emit(
@@ -1479,7 +1511,7 @@ class WorkflowEngine:
                 EventType.WARNING,
                 {"step": "diagram", "message": "no diagram could be produced — continuing without one"},
             )
-            self._goto(state, Phase.DELIVER)
+            self._post_diagram(state)
             return
 
         for item in diagrams:
@@ -1543,6 +1575,235 @@ class WorkflowEngine:
         # was produced while the HTML and PDF of the same session embed it.
         await self._publish_spec(state, emit)
 
+        self._post_diagram(state)
+
+    def _post_diagram(self, state: SessionState) -> None:
+        """Diagram -> FINAL when the post-assembly gate is on; the legacy path is diagram -> deliver (M5)."""
+        self._goto(state, Phase.FINAL if self.config.review.final_gate else Phase.DELIVER)
+
+    async def _step_final(self, state: SessionState, emit: Emitter) -> None:
+        """The post-assembly gate (Phase B): fresh lint, one read-only pass, then the sponsor decides.
+
+        R4/R5 of docs/designs/2026-11-30-post-leg-defect-fixes.md. The gate is a state, not a side effect:
+        it parks with `awaiting = APPROVAL` and the payload (story decisions, fix register, open gate items)
+        in the session snapshot. Applying decisions goes through :meth:`_apply_final_approval` — the same
+        transition for the UI's approve button and the modelled-sponsor lane, so a run with no human ever
+        parks forever and a run with one cannot skip the gate.
+        """
+        cfg = self.config.review
+        document = state.spec_markdown or ""
+        findings = lint_spec(
+            state,
+            min_functional_requirements=cfg.min_functional_requirements,
+            document=document,
+            **self._coverage_kwargs(),
+        )
+        for finding in findings:
+            if finding.severity == "blocker" and finding.code in self._R3_GATE_CODES:
+                entry = f"lint: {finding.message}"
+                if entry not in state.gate_items:
+                    state.gate_items.append(entry)
+
+        state.final_fixes = []
+        if self.config.final_pass.enabled:
+            report, _observations, _succeeded = await final_pass_role.run_final_pass(
+                self.services, state, findings, document=document, emit=emit
+            )
+            if report is not None:
+                state.final_fixes = final_pass_role.fixes_as_dicts(report)
+        # `final_pass.enabled = False` is not a recorded gate item: the pass was never promised, so its
+        # absence holds nothing back — the gate still runs on lint findings and story decisions.
+
+        state.final_gate_rounds += 1
+        state.awaiting = AwaitKind.APPROVAL
+        state.status = RunStatus.WAITING_USER
+        await emit(
+            EventType.SESSION,
+            {
+                "event": "final_gate",
+                "stories": [
+                    {
+                        "id": story.id,
+                        "role": story.role,
+                        "story": story.story,
+                        "source_fr": story.source_fr,
+                        "proposal": "confirmed",
+                    }
+                    for story in state.generated_stories
+                ],
+                "fixes": state.final_fixes,
+                "gate_items": self._gate_open_items(state),
+                "acknowledged": list(state.gate_acknowledgements),
+            },
+        )
+
+    #: The lint findings the final gate treats as holding (M6): resolved by a re-lint or acknowledged.
+    _R3_GATE_CODES = frozenset({"placeholder_table_row", "kpi_trace_missing"})
+
+    def _gate_open_items(self, state: SessionState) -> list[str]:
+        """Gate items that still hold delivery: unresolved and unacknowledged."""
+        acknowledged = set(state.gate_acknowledgements)
+        return [item for item in state.gate_items if item not in acknowledged]
+
+    def _refresh_gate_items(self, state: SessionState) -> None:
+        """Re-lint the reassembled document: an R3 item the applied fixes resolved drops off the gate.
+
+        `gate_items` is the durable record (it lands in metadata); an entry the fresh lint no longer reports
+        is no longer holding, unless the sponsor acknowledged it for the record.
+        """
+        findings = lint_spec(
+            state,
+            min_functional_requirements=self.config.review.min_functional_requirements,
+            document=state.spec_markdown or "",
+            **self._coverage_kwargs(),
+        )
+        live = {
+            f"lint: {finding.message}"
+            for finding in findings
+            if finding.severity == "blocker" and finding.code in self._R3_GATE_CODES
+        }
+        kept = [
+            item
+            for item in state.gate_items
+            if not item.startswith("lint: ") or item in live or item in state.gate_acknowledgements
+        ]
+        for entry in live:
+            if entry not in kept:
+                kept.append(entry)
+        state.gate_items = kept
+
+    def _gate_decisions(self, notes: str) -> dict[str, Any]:
+        """The approve endpoint's `notes` may carry the gate payload as JSON; a plain note means defaults.
+
+        Defaults are the conservative accept: confirm every derived story, apply every proposed fix,
+        acknowledge nothing. A human who wants to discard a story or skip a fix sends the payload; a human
+        who just approves has read the register and accepts what it proposes.
+        """
+        text = (notes or "").strip()
+        if not text.startswith("{"):
+            return {}
+        try:
+            payload = json.loads(text)
+        except ValueError:
+            return {}
+        return payload if isinstance(payload, dict) else {}
+
+    async def _apply_final_approval(
+        self,
+        state: SessionState,
+        approved: bool,
+        notes: str = "",
+        *,
+        emit: Emitter = null_emitter,
+        source: str = "human",
+        payload: dict[str, Any] | None = None,
+    ) -> None:
+        """The sponsor's decision at the post-assembly gate — the only door out of Phase.FINAL.
+
+        Stories are confirmed or discarded (a discard is the named gap of section 14, R4); proposed ledger
+        fixes are applied or skipped (R5 — the only mutation the pass can cause); gate items are
+        acknowledged. Delivery holds while an item is neither resolved by the re-lint nor acknowledged (M6).
+        """
+        if state.phase is not Phase.FINAL:
+            raise ValueError(f"Nothing to approve while in phase '{state.phase.value}'")
+        decisions = payload if payload is not None else self._gate_decisions(notes)
+        raw_stories = decisions.get("stories")
+        story_decisions: dict[str, str] = raw_stories if isinstance(raw_stories, dict) else {}
+        raw_fixes = decisions.get("fixes")
+        fix_decisions: dict[str, str] = raw_fixes if isinstance(raw_fixes, dict) else {}
+        acknowledgements = [
+            note for note in (decisions.get("acknowledge") or []) if isinstance(note, str) and note.strip()
+        ]
+
+        state.final_gate_rounds += 1
+        state.story_decisions = {
+            story.id: story_decisions.get(story.id) or "confirmed" for story in state.generated_stories
+        }
+        # R4's quote and M13's label come from these decisions at render time; record the fate of every
+        # derived story, not only the ones the sponsor touched.
+        state.final_stories = [
+            {
+                "id": story.id,
+                "role": story.role,
+                "story": story.story,
+                "source_fr": story.source_fr,
+                "decision": state.story_decisions[story.id],
+            }
+            for story in state.generated_stories
+        ]
+        for note in acknowledgements:
+            if note not in state.gate_acknowledgements:
+                state.gate_acknowledgements.append(note)
+
+        if not approved:
+            # A change request at the final gate is ledger input, like one at the summary gate — the gate
+            # re-presents itself so the sponsor decides against the record they now have.
+            for line in [chunk.strip() for chunk in (notes or "").splitlines() if chunk.strip()]:
+                if not line.startswith("{") and not state.has_similar(line):
+                    state.ledger.append(
+                        LedgerItem(
+                            id=state.mint_id("decision"),
+                            kind="decision",
+                            body=line,
+                            subject="final gate",
+                            provenance=("standard" if source == "simulated" else "confirmed"),
+                            source_channel=("simulated" if source == "simulated" else "human"),
+                        )
+                    )
+            state.awaiting = AwaitKind.APPROVAL
+            state.status = RunStatus.WAITING_USER
+            await emit(
+                EventType.APPROVAL,
+                {"approved": False, "notes": (notes or "")[:300], "source": source, "phase": "final"},
+            )
+            return
+
+        # Apply the accepted fixes before the hold check: a fix can resolve the blocker it was proposed
+        # for, and the gate must not force the sponsor to acknowledge what they just fixed.
+        items = {item.id: item for item in state.requirements()}
+        applied: list[str] = []
+        for fix in state.final_fixes:
+            if fix_decisions.get(fix["id"], "applied") != "applied":
+                continue
+            target = items.get(fix["item_id"])
+            if target is None or fix["field"] not in final_pass_role.WRITABLE_FIELDS:
+                continue
+            setattr(target, fix["field"], fix["value"])
+            applied.append(fix["id"])
+        state.applied_fixes = applied
+
+        # Reassemble so the deliverable reflects the decisions; the fresh lint then decides what still holds.
+        state.spec_markdown = assemble_spec(state)
+        self._refresh_gate_items(state)
+        open_items = self._gate_open_items(state)
+        if open_items:
+            state.error = None
+            state.status = RunStatus.WAITING_USER
+            state.awaiting = AwaitKind.APPROVAL
+            await emit(
+                EventType.WARNING,
+                {
+                    "step": "final:gate",
+                    "message": f"the final gate holds: {len(open_items)} item(s) unresolved and unacknowledged",
+                    "open_items": open_items,
+                },
+            )
+            return
+
+        state.error = None
+        state.awaiting = AwaitKind.NONE
+        await emit(
+            EventType.APPROVAL,
+            {
+                "approved": True,
+                "source": source,
+                "phase": "final",
+                "stories": state.story_decisions,
+                "applied_fixes": applied,
+                "acknowledged": list(state.gate_acknowledgements),
+            },
+        )
+        await self._publish_spec(state, emit)
         self._goto(state, Phase.DELIVER)
 
     async def _step_deliver(self, state: SessionState, emit: Emitter) -> None:
