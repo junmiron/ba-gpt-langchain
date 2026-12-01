@@ -11,13 +11,28 @@ HEAD at run time: `799b447` (offline suite 877 passed, 1 deselected).
 Words this document leans on, in one line each:
 
 - **leg** — one end-to-end run of the product driven by the simulator harness, with its own state/outputs tree.
+- **oracle persona** — the scripted interviewee, `prompts/personas/human_oracle.md.j2`: an operations lead who has
+  every number in front of them, reuses earlier figures, and is forbidden from saying "not decided" or "it depends".
+  "No fixtures" means only the one-paragraph brief is scripted; the answers come from this persona, so the run
+  measures the pipeline against a complete answer set.
 - **band** — a page-height slice of a tall diagram, produced by `prepare_diagrams`
   (`src/ba_agent/artifacts/typst.py:1249`); the PDF lane puts one band on each of a figure's pages.
-- **rung ladder** — the ordered structured-output attempts the gateway makes for one request (`function_calling`,
-  `json_schema`, prompt, verbatim), each bounded by a 120 s request timeout (`src/ba_agent/models.py`), degrading
-  to storing the answer verbatim when they all fail.
+- **rung ladder** — the ordered structured-output attempts the gateway makes for one request: `json_schema`,
+  then `function_calling` (when the model's tool capability is known-true or unknown), then `prompt`
+  (`src/ba_agent/models.py:409-433`), each bounded by the profile's `request_timeout_s` (120 s at
+  `ba_leg_1805/config.yaml:21`, where `max_retries: 2` at `:28` allows three attempts per rung for failures that are
+  not timeouts). A rung that *hangs* gets exactly one attempt and the ladder moves to the next rung
+  (`models.py:568-606`); when every rung hangs, the call returns `method: "unreachable"` and the step stores the
+  answer verbatim as a fact instead of losing it.
+- **cut weight** — what the band-cut check charges an element for being crossed: 1 for a connector stroke, 3 for
+  a node box or a label. A band cut becomes a QA finding only when an element of weight ≥3 straddles it
+  (`src/ba_agent/artifacts/qa.py`, `straddling_weight`).
 
-The change under test is `openspec/changes/fix-diagram-band-cuts-and-page-assembly` (design:
+What this document is for, and its bar: record what one live no-fixtures run produced, with measurements a
+reader can re-run (every number names the file or probe that produced it), and list candidate directions for the
+next change. It is not a design document and not an approved plan — the plan section's items each need their own
+acceptance bar first, and `## What is not a defect` (below) names three things a reader might otherwise report.
+Forward pointers: the change under test is `openspec/changes/fix-diagram-band-cuts-and-page-assembly` (design:
 `docs/designs/2026-12-01-pdf-diagram-split-and-ink-aware-banding.md`, evidence:
 `docs/baseline/15-diagram-pagination-evidence.md` section 8). "The gate" below means the band-cut check in
 `audit_pdf` (`src/ba_agent/artifacts/qa.py`), whose records appear as `band_cut_weight`, `diagram_cuts`,
@@ -27,9 +42,17 @@ Every number below names its instrument. **Points** are PostScript points on a 5
 sheet. **Layout box** means what CSS gives an element in print media (`getBoundingClientRect` under
 `page.emulate_media("print")`). **Ink** means non-white pixels on a rasterised sheet (`pypdfium2` at raster scale
 1.5, so 1 raster pixel = 1/1.5 pt — `scratch_e2e/diagram_split/ink_blocks.py`, `pdf_ink_measure.py`). A layout
-box is not ink: an SVG's viewBox carries margins, so the drawing is smaller than the box that holds it.
+box is not ink: an SVG's viewBox carries margins, so the drawing is smaller than the box that holds it. Two widths
+come up repeatedly and are easy to confuse: the Typst lane's text column is **469 pt**
+(`CONTENT_WIDTH_PT`, `src/ba_agent/artifacts/typst.py:35`), and the Chromium print column in these probes is
+**505.2 pt** (210 mm minus the probe's 16 mm side margins). A figure band is capped at **636 pt** tall
+(`SPLIT_FIGURE_CAP_PT` = `MAX_DIAGRAM_HEIGHT_PT` 664 minus `ANNOTATION_PT` 28, `typst.py:44`), which is the height
+left for the drawing once the caption and the From/Continue line are paid for.
 
 ## 1. The leg ran, and the pipeline reached sign-off
+
+Phase starts, read from the 14 `[HH:MM:SS] phase=<name> …` markers in `ba_leg_1805/leg.log`; "(2nd)"/"(3rd)"
+means the nth such marker for that phase name, i.e. the phase ran again later in the leg.
 
 | Phase | Start | Phase | Start |
 |---|---|---|---|
@@ -40,62 +63,86 @@ box is not ink: an SVG's viewBox carries margins, so the drawing is smaller than
 | approval (2 rounds) | 19:57:28 | done | 20:26:42 |
 | draft (1st) | 20:00:32 | | |
 
-Wall clock 2 h 20 min 31 s against the 210-minute `--deadline-minutes` budget. Interview alone took 72 minutes
-and clarify 38, so a 55-minute budget cannot reach export on this model: that is what killed the two earlier
-attempts
-(`ba_leg_170131` died at intake on a mis-staged prompts tree, `ba_leg_170410` died at 55 minutes mid-clarify).
+Wall clock 2 h 20 min 31 s against a `--deadline-minutes 210` budget (`scripts/e2e_lmstudio.py:230`, default
+45.0). Interview alone took 72 minutes and clarify 38 — more than the 55-minute budget the two earlier legs were
+given: `ba_leg_170410` ended with `FAIL: deadline (55.0 min) reached; last phase=('clarify', 'running')`, and
+`ba_leg_170131` died earlier and for an unrelated reason (`TemplateNotFound: 'plan.md.j2'` — its scratch root had
+an empty `prompts/` directory, so the driver never staged the template tree).
 
 Outcome: `E2E RESULT: PASS — full pipeline reached done; all artifacts downloadable`. Spec 215,944 characters,
 16 sections, Typst PDF 102 sheets, 2 diagrams, 21 generated stories, final gate `rounds=2 proposed=2 applied=2`.
-`pdf_qa.json` reports `ok: true` with an empty warning list, and the HTML sub-audit is clean too
-(90 TOC links, 90 headings, no unresolved links, no duplicate SVG ids, no text leaks).
+`pdf_qa.json` reports `ok: true` with an empty warning list. Its HTML sub-audit also passes, but it checks
+structure only (90 TOC links, 90 headings, no unresolved links, no duplicate SVG ids, no text leaks) — see 3.4,
+which is about what that audit does not look at.
 
 ### 1.1 What the run cost in retries
 
-Counting each warning line in `ba_leg_1805/leg.log` once, in this priority order (all-rungs > rung timeout >
-stored verbatim > budget > other): 18 warning lines, of which
+`ba_leg_1805/leg.log` carries 18 `WARNING` lines. Each was classified once, by the first matching kind in this
+order (all-rungs > rung timeout > stored verbatim > budget > other):
 
 | Count | Kind |
 |---|---|
 | 12 | a structured-output rung timed out at 120 s — triage carries 8 of them (`Scope boundary` x2, `Project scope boundary` x2, `Backup and recovery`, `Support and maintenance`, `Capacity and integration compatibility`, `Unspecified quality-attribute acceptance`), plus `turn:Non-Functional Requirements`, `summary`, `review:critic`, `diagram:generate` |
-| 1 | "every rung timed out (3 attempts) — the backend is unresponsive, not picky about the output method" (`triage:Scope boundary`) |
+| 1 | "every rung timed out (3 attempt(s)) — the backend is unresponsive, not picky about the output method" (`triage:Scope boundary`) |
 | 1 | that same answer "stored verbatim as a fact so nothing is lost" |
 | 1 | a `structured output failed (function_calling, attempt 1) — retrying` notice (`triage:Support and maintenance`) |
 | 2 | phase budgets exhausted: `clarify` gap-round budget (2) with 1 gap left open; `review` round budget (3) with 4 unresolved blockers |
 | 1 | the approval change-request notice |
 
-12 rung-timeout warnings is at least 24 of the leg's 140 minutes spent waiting on a provider that had already
-timed out; the all-rungs notice summarises a walk whose three 120 s waits are only partly visible as separate
-lines, so the true wait is higher than 24 and not exactly recoverable from the log. The ladder
-degrades correctly — the answer is stored verbatim rather than lost — but only the `triage:Scope boundary` step
-paid the full three-rung discovery; the other timeouts are single-rung losses spread across the leg. An earlier
-version of this document counted 9 timeouts and "roughly 18 minutes" because the probe
-(`scratch_e2e/diagram_split/live_leg_warnings.py`) fell back to a truncated repr whenever `literal_eval` failed,
-silently dropping the message text; the counts above come from classifying the raw lines, which the probe now
-matches.
+The 12 rung-timeout warnings are 12 x 120 s = **24 minutes of the leg's 140 spent on requests the client gave up
+on**, plus one more hung attempt that is only visible inside the all-rungs line: `triage:Scope boundary` hung on
+all three rungs, and the third hang is reported by the summary line rather than as its own timeout warning
+(`models.py:569-592` — on a hang the code increments `timed_out_rungs`, returns `unreachable` once
+`timed_out_rungs >= len(rungs)`, and does not emit the per-rung warning for that last rung). So the floor is 24
+minutes and the honest total is about 26, not exactly recoverable from the log.
 
-## 2. The PDF lane did what the change promised
+The ladder's degradation itself is correct: a hung rung is tried **once**, not retried three times
+(`models.py:594-608`, "moving to the next rung instead of retrying a hung request"), and the answer is stored
+verbatim rather than lost. What is expensive is that nothing about a hang is remembered for the *next* step: the
+next step starts its ladder from the top again. An earlier version of this document counted 9 timeouts and
+"roughly 18 minutes" because the probe (`scratch_e2e/diagram_split/live_leg_warnings.py`) fell back to a truncated
+repr whenever `literal_eval` failed, silently dropping the message text; the counts above come from classifying the
+raw log lines, which the probe now matches.
+
+## 2. The PDF lane did what the previous change promised
+
+The bar is that change's own requirements (`openspec/changes/fix-diagram-band-cuts-and-page-assembly/specs/`): a
+band cut must not pass through an element of weight ≥3, each figure page must carry a caption and From/Continue
+lines that cite the adjacent sheets, and a figure page must hold one figure.
 
 `pdf_qa.json` for the live deliverable:
 
-- `pages: 102`, `diagram_bands: 4`, `diagram_figures: [{bands: 3, mode: band}, {bands: 1, mode: single}]`
+- `pages: 102`, `diagram_bands: 4`, `diagram_figures: [{bands: 3, mode: band}, {bands: 1, mode: single}]`. The
+  banded figure ("Broker Claims Portal — end-to-end claim submission, intake, triage and assignment") occupies
+  sheets 29, 30, 31; the single-mode figure ("Claim submission and handling — portal, SSO/MFA provider, policy
+  system REST, claims desk, adjuster") occupies sheet 32 — sheet numbers read from the caption text in the PDF's
+  text layer, since `diagram_pages.page` is the band index (1-based), not the sheet number.
 - `continuation_errors: []` — every From/Continue line cites the adjacent sheet.
-- Two cut records, and the elements each cut passes through are all weight 1 (connector strokes):
-  `L_pol_ok_pol_fail_0`, `L_pol_ok_upload_0`, `L_triage_assign_0`, `L_adj_docreq_upload_0`,
-  `L_queue_status_screen_0`. No node box and no label is sliced, so the gate correctly stays silent.
-- Per figure page, the audit records the fit: `shrink_pct` 47.3 / 1.3 / 0.0, drawn boxes
-  247.2 x 636.0 pt, 462.8 x 636.0 pt, 469.0 x 367.4 pt.
+- Two cut records (cut rows 988.7 and 2223.4 in figure 1's user units), and the elements each cut passes through
+  are all weight 1 connector strokes: `L_pol_ok_pol_fail_0`, `L_pol_ok_upload_0`, `L_triage_assign_0`,
+  `L_adj_docreq_upload_0`, `L_queue_status_screen_0`. No node box and no label is sliced, so the band-cut check
+  records both cuts and stays silent — its threshold is a weight-≥3 straddler.
+- Per figure page, the audit records the drawn box and the leftover column: boxes 247.2 x 636.0 pt,
+  462.8 x 636.0 pt, 469.0 x 367.4 pt, with `shrink_pct` 47.3 / 1.3 / 0.0. `shrink_pct` is
+  `100 − drawn width share` (`qa.py:405`), i.e. the share of the 469 pt column left white, not a shrink factor.
+  `diagram_pages` has no row for the single-mode figure: page records exist only for banded pages.
 
 Pixel check, `docs/baseline/assets/17-live-leg/live-pg29-top.png` (top 720 pt of sheet 29, band 1 of 3, rendered
 by `scratch_e2e/diagram_split/sheet_crops.py` from the bundle PDF at raster scale 2.0): no node box or label is
 sliced at the bottom edge — only the two connector strokes leaving the "Policy validated?" diamond cross it —
-labels are legible ("Broker submits standard claim with 20 required data fields"), and no markup leaks inside
-the drawing. That band draws 247.2 pt wide, which is **52.7 % of the 469 pt text column** (41.5 % of the sheet
-width): the widest element in the band is roughly half a column wide, so the width-driven fit scales the whole
-band down and the rest of the column stays white. Sheets 29-31 are not figure-only sheets — their text layers
-hold 226/225/221 words including the in-figure labels — so the one-figure-page-per-sheet rule costs no sheet of
-its own here, consistent with the mixed-document probe (`scratch_e2e/diagram_split/mixed_document_pages.py`:
-8 bands that each draw at the 636 pt cap need 8 sheets under any packing).
+labels are legible ("Broker submits standard claim with 20 required data fields"), and no markup leaks inside the
+drawing (searched for `<br/>`, `<b>`, `</svg>`, `<span` in the band SVG's text). Band 1 draws 247.2 pt wide =
+**52.7 % of the 469 pt column** (41.5 % of the sheet) because its own aspect binds the height cap, not the width:
+`process_diagram_1_band_1.svg`'s viewBox is 389.0 x 1000.8 user units, which at full column width would be
+1000.8 x 469/389 = 1206.8 pt tall, so `prepare_diagrams` fits it with
+`min(100, SPLIT_FIGURE_CAP_PT / drawn_at_full)` = 636/1206.8 = 52.7 % (`typst.py:1332-1336`). The 221.8 pt of
+column to its right stays white; a 2.58:1 tall band cannot fill a 469 x 636 pt box without being cropped.
+Sheets 29-31 are not figure-only sheets either: their text layers hold 101 / 129 / 108 whitespace-separated tokens
+(659 / 911 / 719 characters; `pypdfium2` `get_text_bounded()`, the same count `scratch_e2e/diagram_split/live_pdf_pages.py`
+prints — it includes in-figure labels and the caption/footer lines, and no prose/label split was attempted). So the
+one-figure-page-per-sheet rule costs no sheet of its own here, consistent with the mixed-document probe
+(`scratch_e2e/diagram_split/mixed_document_pages.py`: 8 bands that each draw at the 636 pt cap need 8 sheets under
+any packing).
 
 ## 3. The HTML lane is the one that ships a broken diagram
 
@@ -107,23 +154,29 @@ for a real 67-sheet print PDF at `scratch_e2e/diagram_split/live_audit/print/pri
 ### 3.1 The print route ignores the band plan
 
 1. **The print route ignores the band plan.** The bundle contains the parent SVGs
-   (`process_diagram_1.svg`, `process_diagram_2.svg`) *and* the band SVGs the renderer produced
-   (`process_diagram_1_band_1.svg` .. `_band_3.svg`) — the latter land there because `write_pdf` hands the
-   deliverable folder to the renderer as its working directory (`src/ba_agent/export.py:265`). But `build_html`
-   runs earlier (`src/ba_agent/export.py:99`) and never learns the band plan: `html.py:379` emits exactly one
-   print image per figure and points it at the parent. The bundle contains zero references to `_band_`. This is
-   the parity question the previous change named and left open — Q2, "HTML parity (`html.py:479-483`) embeds the
-   un-banded SVG" in `docs/baseline/16-diagram-pagination-goldfish-review.md`, with
-   `openspec/changes/fix-diagram-band-cuts-and-page-assembly/tasks.md` recording "HTML diagram pagination (Q2)
-   stay open" — measured here rather than discovered here.
+   the two parent SVGs (`process_diagram_1.svg` = the tall flowchart, `process_diagram_2.svg` = the sequence
+   diagram) *and* the band SVGs the renderer produced (`process_diagram_1_band_1.svg` .. `_band_3.svg`) — the
+   latter land there because `write_pdf` hands the deliverable folder to the renderer as its working directory
+   (`src/ba_agent/export.py:265`). But `build_html` runs earlier (`src/ba_agent/export.py:99`) and never learns the
+   band plan: `html.py:379` emits exactly one print image per figure and points it at the parent. Counting
+   references to `_band_` in the bundle's text files makes the asymmetry concrete:
+   `functional_specification.typ` 3, `deliverable.html` 0, `functional_specification.md` 0, `pdf_qa.json` 0,
+   `metadata.json` 0 (`scratch_e2e/diagram_split/verify_v2_claims.py` step 3). So the Typst lane uses the bands and
+   the HTML lane cannot see them. This is the parity question the previous change named and left open — Q2, "HTML
+   parity (`html.py:479-483`) embeds the un-banded SVG" in
+   `docs/baseline/16-diagram-pagination-goldfish-review.md:187`, with
+   `openspec/changes/fix-diagram-band-cuts-and-page-assembly/tasks.md` recording "HTML diagram pagination (Q2) stay
+   open". Nothing in this section claims the gap is new; what is new is measuring what it costs on paper.
 
    What that costs on paper, for the tall flowchart (natural 967 x 2951 px):
 
    - **Layout box in print media:** 79 x 240 mm (224 x 680 pt) — the `max-height:240mm; width:auto` rule at
      `html.py:88` squeezes it to the height cap.
-   - **Ink on sheet 20 of the print PDF:** the figure's ink spans 146 pt wide (51.5 mm) — **29 % of the 505 pt
-     column, 24 % of the sheet** — over a 450 pt tall drawing; the sheet's total ink box is 396 x 482 pt
-     (`ink_blocks.py`, corrected conversion).
+   - **Ink on sheet 20 of the print PDF:** the drawing's ink spans 146 x 452.7 pt (51.5 x 159.5 mm) — **29 % of
+     the 505 pt column, 24 % of the sheet width** — measured by cropping above the caption band (y-stop 495 pt) and
+     bounding the dark pixels (`scratch_e2e/diagram_split/drawing_ink.py`; sheet-crop crops in
+     `scratch_e2e/diagram_split/live_audit/crops/`). The sheet's total ink box, caption and footer included, is
+     396 x 482 pt (`ink_blocks.py`, corrected px→pt conversion).
    - **Vision read** of `docs/baseline/assets/17-live-leg/print-pg20-top.png`: node labels "not legible at print
      size", the drawing "hugs the left margin", about a fifth to a quarter of the page width.
    - Nothing on that sheet says the figure continues: HTML emits no band captions and no From/Continue lines.
@@ -133,8 +186,8 @@ for a real 67-sheet print PDF at `scratch_e2e/diagram_split/live_audit/print/pri
 The sequence diagram (natural 2196 x 1312 px) gets a **layout box of 402 x 240 mm** — 2.26x the ~178 mm printed
 column — because the print rule at `html.py:88` caps height only (`max-height:240mm; width:auto`). On sheet 21 of
 the print PDF the figure's ink block spans y=[41.3, 480.0], x=[70.0, 551.3] pt: 481.3 pt wide (95 % of the column)
-with its right edge **1.0 pt past the 550.5 pt content edge**, i.e. the drawing is cut at the column, not scaled
-to it. Vision on `docs/baseline/assets/17-live-leg/print-pg21-top.png` names the consequence on paper: two
+with its right edge **0.8 pt past the 550.5 pt content edge** (550.55 = 210 mm − 2 x 16 mm at 72 pt/inch), i.e. the
+drawing is cut at the column edge rather than scaled to it. Vision on `docs/baseline/assets/17-live-leg/print-pg21-top.png` names the consequence on paper: two
 right-edge message labels are truncated ("Completeness check on the submit…", "Triage into a…").
 
 ### 3.3 Screen affordances print, and one sheet is blank
@@ -144,22 +197,27 @@ and it prints; the collapsed `<details class="mermaid-src">` disclosure (`html.p
 "▶ Diagram source (Mermaid)" control that does nothing on paper. The print PDF also ends on sheet 67 with no
 text rects and no ink at all.
 
-### 3.4 No shipped gate looks at any of this
+### 3.4 The shipped HTML audit checks structure only
 
-The audit that ran on this bundle checks HTML structure only: `pdf_qa.json.html.checks` = 90 TOC links, 90
+"the gate" in this document means the PDF band-cut check. The HTML audit that ran on this bundle (`audit_html`)
+checks structure only: `pdf_qa.json.html.checks` = 90 TOC links, 90
 headings, `unresolved_links: []`, `diagram_frames: 2`, `inline_svg: 1`, `duplicate_svg_ids: []`,
 `mermaid_source_blocks: 2`, `text_leaks: []`, `ok: true` — on a deliverable that prints a 51 mm thumbnail and a
 clipped wide figure. The checks that would have caught the defects (print-image count equals band count; both a
 width and a height cap exist; no pan/zoom caption or disclosure control in print media; no zero-ink sheet) exist
 only in `scratch_e2e/diagram_split/`, which is gitignored.
 
-### 3.5 How often this bites, across the stored corpus
+### 3.5 How often this bites, across the stored diagrams
 
-Applying the print CSS as arithmetic (`scratch_e2e/diagram_split/corpus_print_route2.py`) to the population
-`e2e_outputs/**/process_diagram_<n>.svg` plus `tests/fixtures/diagrams/*.svg`, **excluding**
-`process_diagram_<n>_band_<m>.svg` because those are crops the PDF lane already fitted: **68 diagram parents**.
-The 63 stored `deliverable.html` files predate the `img.diagram-print` markup, so the route is modelled from the
-CSS rather than re-rendered per session.
+"the stored diagrams" here means one specific population, defined by the glob in
+`scratch_e2e/diagram_split/corpus_print_route2.py` (population defined with the corpus globs in
+`scratch_e2e/diagram_split/corpus_definition.py`): `e2e_outputs/**/process_diagram_<n>.svg` plus
+`tests/fixtures/diagrams/*.svg`, **excluding** `process_diagram_<n>_band_<m>.svg` because those are crops the PDF
+lane already fitted — **68 parents**, of which three are the committed fixtures. This is not "the corpus" as
+`docs/baseline/05-retrieval-corpus-measurement.md` and `07-corpus-indexed-measurement.md` use that word (the pinned
+reference *requirements* corpus); the two live-leg diagrams in section 3 are not members of this population either.
+The 63 stored `deliverable.html` files predate the `img.diagram-print` markup, so the print route is modelled from
+the CSS as arithmetic rather than re-rendered per session.
 
 | Class | Count | Detail |
 |---|---|---|
@@ -170,7 +228,9 @@ CSS rather than re-rendered per session.
 
 Label sizes come from each SVG's own `font-size` declarations (the product's vector SVGs use 12/14/16/18 px), not
 from an assumed 14 px, and both classes are computed under the CSS that actually ships: a height cap with no
-width cap. An earlier probe (`corpus_print_route.py`) shrank each image to the column before capping height —
+width cap. The 8 pt legibility floor is **this probe's choice**, not a product rule: the design document
+(`docs/designs/2026-12-01-pdf-diagram-split-and-ink-aware-banding.md`) argues from a 0.65 shrink floor
+(`MIN_PAGE_SHRINK`) instead, and no constant in `src/` names a minimum printed label size. An earlier probe (`corpus_print_route.py`) shrank each image to the column before capping height —
 which the shipped rule does not do — and counted 4 band crops; its "5 of 72 capped, 23-42 % of column, 10 under
 8 pt, median 10.5 pt" is superseded by the table above. The two committed fixtures land in different classes:
 `tall_flowchart.svg` prints 40.3 x 240 mm, `sequence_labels.svg` 233.9 mm wide.
@@ -184,23 +244,27 @@ through `_cell` at `spec.py:1255`) and the canonical status model (`status_model
 emitted through `_cell` at `spec.py:1364-1368`). The cell sanitizer `_cell` (`spec.py:482-486`) collapses
 whitespace and escapes pipes but leaves `<br/>` verbatim. Measured in this bundle:
 
-| Surface | Visible `<br/>` |
-|---|---|
-| `functional_specification.md` | 112 total — **96 visible** (94 inside table rows, 2 in prose at md line 659) plus 16 inside the ```mermaid source fence in section 7.2, where it is correct source text |
-| `functional_specification.typ` | 94 |
-| `deliverable.html` | 112, all as `&lt;br/&gt;`, i.e. rendered as text |
-| live Typst PDF text layer | 57 occurrences on 4 of 102 sheets ("corporate<br/>SSO with") |
-| live HTML printed through Chromium | 96 occurrences on 3 of 67 sheets ("Broker logs in via corporate<br/>SSO with MFA") |
+Counts per surface, with the instrument for each in the last column. "Reader-visible" excludes source text that
+is deliberately shown as source (the fenced Mermaid block, and the HTML `<details class="mermaid-src">` disclosure).
 
-The two printed renderings differ from each other because they set different subsets: the Typst lane truncates
-table cells at 160 characters (`_cell`'s `limit`) and caps the swimlane at 25 of 26 rows, while Chromium prints
-the full HTML table. Zero occurrences across the 63 stored corpus deliverables, so this is new with label
-wrapping — a regression, not a legacy wart. A reader of the printed PDF sees `<br/>` inside a table cell.
+| Surface | Total | Reader-visible | Instrument |
+|---|---|---|---|
+| `functional_specification.md` | 112 | 96 (94 inside table rows, 2 in prose at md line 659) | direct count; 16 more sit inside the ```mermaid fence in 7.2, where they are correct source text |
+| `functional_specification.typ` | 94 | 94 | direct count |
+| `deliverable.html` | 112 | 96 | direct count of `&lt;br/&gt;`; 16 of them sit inside the 2 source-disclosure `<details>` blocks (`verify_v2_claims.py` step 4) |
+| live Typst PDF text layer | 57 | 57 | `scratch_e2e/diagram_split/pdf_br_count.py` — 4 of 102 sheets, e.g. sheet 34 "within 2<br/>seconds" |
+| live HTML printed through Chromium | 96 | 96 | same probe over `live_audit/print/print.pdf` — 3 of 67 sheets |
+
+The two printed renderings differ (57 vs 96) because the Typst lane truncates table cells at 160 characters
+(`_cell`'s `limit`) and caps the swimlane at 25 of 26 rows, while Chromium prints the full HTML table.
+
+Zero occurrences across the 63 stored `deliverable.html` files, so this is new with label wrapping — a regression,
+not a legacy wart. A reader of the printed PDF sees `<br/>` inside a table cell.
 
 ## 5. One traceability gap, stated against the right record
 
-The review warning says "review round budget (3) reached — 4 unresolved blocker(s) are listed in the
-deliverable". Two facts, and the warning is wrong about the one it asserts:
+The claim to test first: the review warning says "review round budget (3) reached — 4 unresolved blocker(s) are
+**listed in the deliverable**". That assertion is false, and the blockers do exist one file over. Two facts:
 
 - `metadata.json.open_issues` holds 12 entries, **exactly 4 with `"severity": "blocker"`**: an unaddressed legal
   and regulatory section, `11.1` Policy-service returned fields not enumerated, `11.4` Email Exception Intake
@@ -215,7 +279,8 @@ manifest held no blocker residue at all; that was wrong, and it came from a prob
 ## Detailed Implementation Plan
 
 These are candidate directions, not an approved plan — the proposal for them is loop step 5, and each needs its
-own acceptance bar before anything is written.
+own acceptance bar before anything is written. Mapping to the sections above: item 1 ← 3.1 and 3.4; item 2 ← 3.3;
+item 3 ← 4; item 4 ← 1.1; item 5 ← 5; item 6 ← 3.4.
 
 1. **One figure-page plan, produced once and consumed by every lane.** `prepare_diagrams` already runs
    independently three times — inside the Typst renderer, inside the ReportLab fallback
@@ -225,7 +290,12 @@ own acceptance bar before anything is written.
    print image per band with a page break between bands, and the fit gains a width cap so a wide band cannot cross
    the content edge. This also settles an ownership problem the first draft of this plan dodged: band files reach
    the customer folder only as a side effect of `write_pdf` naming the deliverable folder as the renderer's working
-   directory (`export.py:265`), which is why HTML — built at `export.py:99` — cannot see them.
+   directory (`export.py:265`), which is why HTML — built at `export.py:99` — cannot see them. The change this
+   direction implies is a move, not an addition: banding leaves the Typst renderer for the export step, export owns
+   band geometry and names the band files, and all four lanes (Typst, HTML, ReportLab, QA) become consumers of one
+   plan instead of each re-deriving it. Acceptance bar to write before implementing: a fixture HTML printed through
+   Chromium must show one image per band, no image crossing the print column, and captions matching the PDF lane's
+   page arithmetic.
 2. **Keep screen affordances on screen, and do not create a blank sheet.** Print a caption without the pan/zoom
    hint and suppress the source disclosure in print media (or print the source deliberately as an appendix). Scope
    the band page-break so it does not follow the last band — an unconditional `break-after: page` is the mechanism
@@ -237,18 +307,43 @@ own acceptance bar before anything is written.
    markup on prose or table surfaces, with fenced Mermaid source excluded because `<br/>` is correct there. `_cell`
    alone does not cover the 2 prose occurrences at md line 659.
 4. **Make rung timeouts penalise the ladder state the gateway already keeps.** `_learned_rung`
-   (`models.py:191-194`, applied at `models.py:428-433`, written on success at `models.py:533`) exists precisely so
+   (`models.py:191-194`, read at `models.py:429-433`, written on success at `models.py:533`) exists precisely so
    a rung that failed is not re-probed on every step of a run, and it is already exported in the manifest
    (`export.py:206-209`). What the 12 timeouts show is that a *timeout* does not penalise that state. Fix that,
    rather than adding a second, phase-scoped breaker with its own recording.
 5. **Render the open issues once, and aim the warning at them.** The review event already records them
    (`metadata.json.open_issues` with severities); the export step should render the reader-facing subset into the
-   document, and the warning should name that section instead of claiming a list that is not there.
-6. **Give the HTML print lane a shipped gate.** Extend `audit_html` with the rules that would have caught all the
+   document, and the warning should name that section instead of claiming a list that is not there. One filter
+   question to settle first: which `open_issues` severities are reader-facing (4 blockers today, out of 12 entries),
+   so internal lint ids do not leak into the deliverable.
+
+6. **Give the HTML print lane a shipped gate** (this is the acceptance bar for items 1-2, so it lands with them,
+   not after). Extend `audit_html` with the rules that would have caught all the
    section 3 defects on this bundle: print-image count equals the figure's band count, both a width and a height
    cap present in the print CSS, no interaction hint or disclosure control inside `@media print`, and no zero-ink
    sheet in the printed geometry. Without a gate in the product the fix ships unverified and the regression returns
    silently.
+
+### Alternatives considered, not taken
+
+Recorded so the proposal does not re-open them from scratch:
+
+- **One print authority — HTML print embeds the Typst lane's rendered pages.** Removes lane divergence by
+  construction, but puts a PDF→image step and the Typst renderer in the HTML artifact path, and loses selectable
+  text in printed HTML. Not taken; the cheaper fix is to make both lanes consume one plan (item 1).
+- **Per-band re-layout to fill the column** (instead of the global fit that leaves 47.3 % of the column white on a
+  2.58:1 band, §2). Attractive for wide bands, but it changes cut-record verification — QA matches cuts to the
+  source SVG's geometry, not a re-laid-out one. Deferred to the source-level splitting change.
+- **A session-scoped timeout breaker shared by all phases** (instead of penalising `_learned_rung`, item 4). Rejected:
+  it adds a second piece of ladder state that then needs its own recording in `metadata.json`, and the existing
+  per-model cache already spans phases.
+- **Store node labels as line segments at the source** so each lane renders its own break (instead of unwrapping at
+  the diagram-to-prose boundary, item 3). The cleaner data shape, but it changes diagrammer output, the committed
+  SVG fixtures and their tests. Worth its own change; item 3 is the narrow fix.
+- **Promote the print probes into a durable offline gate** (fixture HTML → Chromium print → label-pt floor, no column
+  overflow, no zero-ink sheet). This is the only way the fix stays fixed without re-running a 140-minute live leg;
+  it costs a Playwright dependency in the test lane, so item 6's shipped rules should be written to mirror the
+  probe assertions rather than duplicate them.
 
 ## What is not a defect
 
@@ -287,5 +382,28 @@ and the probes before being applied.
 | plan item 4 proposed a new phase-scoped breaker | The gateway already owns `_learned_rung`; timeouts should penalise that state instead of a second breaker. | zoom-out + inventive catalyst |
 | plan item 1 phrased as "compute the band plan in export" | Restated as one plan consumed by all four lanes, with the side-effect ownership problem named; QA and ReportLab re-computation recorded. | inventive catalyst |
 | trailing blank sheet named but not addressed by the plan | Plan item 2 scopes the page break; item 6 adds a zero-ink-sheet check to the shipped gate. | inventive catalyst |
-| prose word counts 101/129/108 on figure sheets | Not reproducible as stated (no prose/figure split was defined); restated as text-layer word counts including in-figure labels: 226/225/221. | zoom-out reviewer |
+| prose word counts 101/129/108 on figure sheets | **v2 broke this, v3 restores it.** v1's 101/129/108 was reproducible (`get_text_bounded().split()`); v2 replaced it with 226/225/221 taken from a reviewer report without re-measuring. Re-measured here: 101/129/108 tokens (659/911/719 characters), including in-figure labels and caption/footer lines; no prose/label split is claimed. | design_critic, re-measured here (`verify_v2_claims.py` step 1) |
 | no glossary, and "the change" unnamed in §2 | Added the three definitions the document depends on and named the change, its design doc, and the QA check "the gate" means. | comprehension reviewer |
+
+**v3** answered the second review round (`scratch/goldfish/17-live-leg-stage_design_critic.md`,
+`…stage_structural.md`, `…stage_style.md`, `scratch/goldfish/17-live-leg-stage_zoom_out.md`,
+`scratch/goldfish/17-live-leg-stage_inventive_catalyst.md`,
+`scratch_e2e/diagram_split/review-17-comprehension.md`). Again: every correction below was re-derived against the
+bundle or a named probe before being applied, and the probe that produced most of them is
+`scratch_e2e/diagram_split/verify_v2_claims.py`.
+
+| v2 claim | Correction | Found by |
+|---|---|---|
+| §2 fit: "the widest element in the band is roughly half a column wide, so the width-driven fit scales the whole band down" | Wrong mechanism. The band's **aspect** binds the height cap: viewBox 389.0 x 1000.8 units → 1206.8 pt tall at full column width → fit = 636/1206.8 = 52.7 % (`typst.py:1332-1336`). And `shrink_pct` is `100 − drawn width share` (`qa.py:405`), the leftover column, not a shrink factor. | design_critic, reproduced here |
+| "The bundle contains zero references to `_band_`" | Only true of HTML/markdown/manifest. `functional_specification.typ` references the band files 3 times — which is the point: Typst uses them, HTML cannot. Now counted per file. | design_critic, `verify_v2_claims.py` step 3 |
+| §3.2 "1.0 pt past the 550.5 pt content edge" | 0.8 pt (x_max 551.3 − 550.55). | design_critic |
+| §1.1 "at least 24 minutes … true wait is higher and not exactly recoverable" | Made checkable: 12 logged hangs = 24 min, plus the one hang the all-rungs line absorbs (`models.py:565-592` returns before emitting the per-rung warning) → ~26 min, and the mechanism is named instead of hedged. | design_critic + structural |
+| Glossary rung order "`function_calling`, `json_schema`, prompt, verbatim" | Wrong order and a phantom rung: the ladder is `json_schema`, `function_calling` (when tool capability is true or unknown), `prompt` (`models.py:413-433`); "verbatim" is the degradation path after the ladder, not a rung. A hung rung gets one attempt (`models.py:563-570`). | structural |
+| "the gate correctly stays silent" / "No shipped gate looks at any of this" | "the gate" named one thing in §2 and another in §3.4. §2 now says the band-cut check records both cuts and stays silent (threshold weight ≥3, glossary); §3.4 is titled "The shipped HTML audit checks structure only". | style + structural |
+| "the HTML sub-audit is clean too" in §1 | Reads as "the HTML lane passed". It passed its structure checks; 3.4 says what those are not. | design_critic |
+| §2 "226/225/221 words" | See the v2 row above: v2's edit was the regression. | design_critic |
+| §3.5 "the stored corpus" | Renamed "the stored diagrams", glob and exclusions inline; "corpus" already means the pinned requirements corpus in `docs/baseline/05-…` and `07-…`. §3.5's heading likewise ("How often this bites, across the stored diagrams"), and the 8 pt floor is now marked as this probe's choice, not a product rule. | style |
+| §4 header "Visible `<br/>`" over rows that are totals | Table restructured: Total / Reader-visible / Instrument per surface, with the HTML 112 = 96 + 16 inside the source-disclosure `<details>` blocks measured rather than assumed, and the 57-vs-96 printed split explained next to the rows. | style + comprehension |
+| §5 opened with the warning, and the plan items had no pointers or bars | §5 leads with the contested claim; the plan maps items ← sections, states that banding *moves* to export (who owns band geometry), gives item 1 an acceptance bar, and adds `### Alternatives considered, not taken` so the proposal does not re-litigate the single-print-authority, per-band re-layout, session-scoped-breaker and source-level-label options. | design_critic + inventive catalyst |
+| "leg", "band", "rung" defined; "oracle" assumed | "oracle persona" added to the glossary with what "no fixtures" does and does not pin. | style |
+
