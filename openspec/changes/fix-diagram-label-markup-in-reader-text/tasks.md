@@ -73,9 +73,9 @@ Ids in brackets are `design.md` decisions.
 
 ## 6. Records
 
-- [ ] 6.1 `docs/baseline/17-live-oracle-leg-findings.md` §4 and the plan table point at this change; §3 stays marked
+- [x] 6.1 `docs/baseline/17-live-oracle-leg-findings.md` §4 and the plan table point at this change; §3 stays marked
       not-a-defect under the declared route.
-- [ ] 6.2 `docs/designs/2026-12-01-print-parity-and-label-markup.md` carries the withdrawn-scope banner; the new change
+- [x] 6.2 `docs/designs/2026-12-01-print-parity-and-label-markup.md` carries the withdrawn-scope banner; the new change
       is the surviving half, so its `## 11` sequencing note points here.
 - [ ] 6.3 Archive `fix-diagram-band-cuts-and-page-assembly` and this change together (both carry `deliverable-qa`
       deltas; the promoted capability must gain both rule sets).
