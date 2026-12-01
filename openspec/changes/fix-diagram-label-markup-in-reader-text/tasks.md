@@ -57,12 +57,19 @@ Ids in brackets are `design.md` decisions.
       `audit_pdf` both `ok: true`, and over the *shipped* bundle `audit_html` now reports `['<br/> x96']`.
       Found and fixed on the way: the writer **snapshot** path (`export.py:70`) carried the same 112, so
       `unwrap_markup_in_prose` now runs on the way out, fence-aware (snapshot re-render: 112 -> 16).
-- [ ] 5.1 One oracle leg on the LM Studio lane (`scripts/e2e_lmstudio.py --persona oracle --simulate-all` with a scratch
-      `BA_CONFIG` root whose `paths.*` are absolute and whose `prompts/` directory does **not** pre-exist).
-- [ ] 5.2 In that bundle, count reader-visible line-break markup in `functional_specification.md`, `.typ`,
-      `deliverable.html` and the PDF text layer: zero in all four, with each count's instrument named; and the fenced
-      source still carries its markups.
-- [ ] 5.3 `audit_html` and `audit_pdf` both `ok: true` on the fixed bundle — the guard is now load-bearing, not silent.
+- [~] 5.1 **Waived by the owner on 2026-12-01 — stop at the offline proof.** A fresh oracle leg was started
+      (`ba-20261201-224010-df1f1e`, 8 minutes in) and killed on instruction. Accepted in its place: 5.0, which
+      re-assembles and re-renders a real live session's own state, so every surface named in 5.2 and 5.3 is measured
+      against genuine content rather than a fixture. What the offline proof does **not** cover, and what the next
+      leg should spot-check if one runs anyway: that writer-drafted prose (not only deterministic sections) arrives
+      markup-free, and that the audit's new rule does not fire on real draft text for some reason the fixtures miss.
+- [x] 5.2 Counted on the re-rendered session: `functional_specification.md` 16 (all inside the fenced source, from
+      112), `.typ` 0 (from 94), `deliverable.html` 0 (from 96, tag-opening instrument; the disclosure's 16 excluded),
+      PDF text layer 0 across the same 102 sheets (from 96). Instruments named in
+      `scratch_e2e/diagram_split/rerender_live_state.py`'s readout.
+- [x] 5.3 `audit_html` and `audit_pdf` both `ok: true` with no leaks on the fixed bundle, and `audit_html` reports
+      `['<br/> x96']` / `ok: false` over the *shipped* one — the guard is load-bearing, not silent.
+      The false-positive sweep (2.4) covers 84 real stored deliverables, which is what a fresh leg's audit risk was.
 
 ## 6. Records
 
