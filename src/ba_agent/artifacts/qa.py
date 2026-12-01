@@ -329,6 +329,9 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         # numbers live in the rendered PDF and are checked in `continuation_errors` below.
         "diagram_cuts": [],
         "diagram_pages": [],
+        # Per figure: how many figure pages it emitted. Compared against the document page count, this is
+        # what stops the audit treating "bands" as "pages" - in every stored record the two differ.
+        "diagram_figures": [],
         "continuation_errors": [],
         # What the label scan actually saw versus what the diagram claims to draw: the gap is the blind spot,
         # and `<use>` is the one mechanism the scan cannot price (a referenced label has no coordinates here).
@@ -362,13 +365,14 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
     with tempfile.TemporaryDirectory(prefix="ba_qa_") as working:
         for figure in prepare_diagrams(diagrams or [], Path(working)):
             checks["diagram_bands"] += len(figure.files)
-            scanned = sum(1 for box in element_boxes(figure.source_svg) if box.kind == "label")
-            checks["label_rows_scanned"] += scanned
+            checks["diagram_figures"].append({"figure": figure.title, "bands": len(figure.files), "mode": figure.mode})
+            # One scan per figure here too: the coverage line, the per-cut straddlers and the gate all read it.
+            boxes = element_boxes(figure.source_svg)
+            checks["label_rows_scanned"] += sum(1 for box in boxes if box.kind == "label")
             checks["label_groups_present"] += figure.source_svg.count('class="label"')
             checks["use_elements"] += len(_USE_RE.findall(figure.source_svg))
             if not figure.cuts:
                 continue
-            boxes = element_boxes(figure.source_svg)
             # The gate scores what a reader sees: the worst element a slice actually passes *through*. The
             # picker optimises the nearby-ink window instead, because proximity ranks candidate rows well when
             # choosing; as a gate it misfires — a clean cut that merely passes within two scan rows of a wrapped

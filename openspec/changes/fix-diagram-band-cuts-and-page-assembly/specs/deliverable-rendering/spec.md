@@ -14,27 +14,43 @@ boxes. A cut inside a wrapped label SHALL therefore carry that label's weight.
 
 #### Scenario: A cut inside a wrapped label is not free
 - **WHEN** a candidate cut row falls between two rows of the same wrapped node label
-- **THEN** that row scores the label's block weight, and the picker prefers a clean row within its search
-  window instead
+- **THEN** that row scores the label's block weight, and the packing chooses a row that clears the block
+  instead — the shipped picker searched only half a nominal band either side, which is where this defect
+  survived
 
 #### Scenario: A single-row label gets no block box
 - **WHEN** a `<text>` element carries one row only
 - **THEN** the scan records its row boxes alone, so the block rule adds no phantom weight
 
-### Requirement: Band cuts stay near the nominal break when equally clean
-Among candidate cut rows whose scored window is no worse than one above the window's minimum, the picker SHALL
-choose the row nearest the band's nominal break, and the achieved cut score SHALL NOT be worse than the
-previous ranking achieves on the same diagram.
+### Requirement: Cut rows are chosen as one packing, not one row at a time
+The bander SHALL choose all cut rows of a banded figure together, costing the ink each slice passes near and the
+deviation of every band from the nominal band height, subject to every band fitting the page box and no band
+being a sliver.
 
-#### Scenario: Cleanliness is not traded for balance
-- **WHEN** the new ranking is applied to the existing picker fixtures
-- **THEN** it chooses the same rows as the previous ranking (1200 and 822) with the same straddling ink
-  (0 and 3)
+#### Scenario: Bands stay close to equal height
+- **WHEN** a tall diagram is banded by the packing
+- **THEN** every band is between the sliver floor and the page box, and the summed deviation from the nominal
+  band height stays inside the bound that floor implies
 
-#### Scenario: Bands come out closer to equal height
-- **WHEN** a tall diagram is banded and the cuts are ranked by the new key
-- **THEN** the sum of each band's deviation from the nominal band height is no larger than under the previous
-  ranking, and on the measured diagrams it is smaller
+### Requirement: A chosen cut row is moved off the element it lands inside
+Before drawing a band, the bander SHALL move a chosen cut row to a row that crosses no node box or label,
+staying inside the bounds that keep both neighbouring bands a legal height.
+
+#### Scenario: A row that looks clean in the row grid is snapped off the element
+- **WHEN** a chosen cut row scores a clean window while a node box ends four tenths of a unit past the slice
+- **THEN** the row moves to the nearest row that crosses no element, staying inside the bounds that keep both
+  neighbouring bands a legal height (measured on the `tall_flowchart` fixture: row 417, box
+  `basic label-container#3` ending at y=744.8, cut at 744.4)
+
+### Requirement: An extra band is preferred to a slice through a node
+Where no legal packing at the nominal band count leaves every node and label whole, the bander SHALL add a
+band rather than cut through an element, up to a fixed small ceiling; past that ceiling it SHALL keep the
+packing with the fewest crossings at the smaller band count.
+
+#### Scenario: A page is cheaper than a sliced node
+- **WHEN** no legal packing at the nominal band count leaves every node and label whole
+- **THEN** the bander adds a band (within the ceiling) and reports the resulting band count, instead of
+  shipping a diagram with a decision node cut through its vertex
 
 ### Requirement: A band's box is the ink it contains
 Each band's viewport SHALL be rewritten from the elements drawn inside it: the horizontal box to their extent
@@ -56,7 +72,9 @@ recomputed from that box, never above the page width and never above the shipped
 - **THEN** its box is grown to the drawn extent plus the pad, and no participant box border is cut off
 
 ### Requirement: Figure pages read as one figure
-A banded diagram SHALL be numbered as one figure across all of its pages, captioned "<title> — page k of n",
+A banded diagram SHALL be numbered as one figure across all of its pages, captioned
+"Figure *i* — <title> — page k of n" with *i* the diagram's position in the deliverable, one figure page to a
+sheet,
 and SHALL carry From/Continue lines in the text flow naming the **absolute** document page numbers of the
 previous and next page of that figure. The ReportLab fallback, which places no page anchors, SHALL instead
 caption its bands "part k of n" and SHALL NOT print page-number citations.
@@ -74,3 +92,8 @@ caption its bands "part k of n" and SHALL NOT print page-number citations.
 #### Scenario: The fallback stays truthful
 - **WHEN** the deliverable is produced by the ReportLab fallback
 - **THEN** band captions say "part k of n" and no line cites a document page number
+
+#### Scenario: A figure page owns its sheet
+- **WHEN** two band pages of one figure would otherwise fit on the same sheet
+- **THEN** the typesetter starts each band page on a new sheet, so "page k of n" and the From/Continue numbers
+  mean the same sheet to the reader and to the audit

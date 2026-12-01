@@ -489,6 +489,9 @@ def test_qa_records_every_figure_page_with_its_box(tmp_path: Path):
     )
     pages = report["checks"]["diagram_pages"]
     assert len(pages) == len(figures[0].files) == report["checks"]["diagram_bands"], pages
+    figures_record = report["checks"]["diagram_figures"]
+    assert [entry["bands"] for entry in figures_record] == [len(figures[0].files)], figures_record
+    assert figures_record[0]["mode"] == "band" and figures_record[0]["figure"] == "Claim intake", figures_record
     for record in pages:
         assert record["mode"] == "band"
         assert set(record["box_pt"]) == {"x_min", "y_min", "x_max", "y_max"}
