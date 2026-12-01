@@ -8,7 +8,7 @@
 > file with their four-lens review trail because the code analysis (parent-SVG ownership, the `figures=None` call sites,
 > `audit_html`'s strip-then-unescape order) is reusable if a print route is ever declared.
 > **D5 — label markup never reaching reader text — survives**, and is what
-> `openspec/changes/fix-diagram-label-markup-in-reader-text` implements. `docs/baseline/17-live-oracle-leg-findings.md`
+> `openspec/changes/archive/2026-12-02-fix-diagram-label-markup-in-reader-text` implements. `docs/baseline/17-live-oracle-leg-findings.md`
 > §3 now marks the print-route findings *not a defect (unsupported route)* and records the lesson: classify a defect
 > against the declared route before designing a fix.
 
@@ -19,8 +19,8 @@ fix in `## 12. Review trail`. Every line number below was read in this session.
 
 Evidence base: `docs/baseline/17-live-oracle-leg-findings.md` (v4, commit `555862c`) — one live no-fixtures oracle
 leg (`ba-20261201-170611-f4d40c`, bundle at `%LOCALAPPDATA%\Temp\ba_leg_1805\outputs\`) plus the probes under
-`scratch_e2e/diagram_split/`. Predecessor: `openspec/changes/fix-diagram-band-cuts-and-page-assembly` (applied,
-**not yet archived**), whose `tasks.md` and `docs/baseline/16-diagram-pagination-goldfish-review.md:187` left "HTML
+`scratch_e2e/diagram_split/`. Predecessor: `openspec/changes/archive/2026-12-02-fix-diagram-band-cuts-and-page-assembly` (applied,
+archived 2026-12-02, which is what promoted `deliverable-qa`), whose `tasks.md` and `docs/baseline/16-diagram-pagination-goldfish-review.md:187` left "HTML
 diagram pagination (Q2)" open. **This change closes Q2.** It is a proposal for one OpenSpec change, not that change.
 
 ## 1. What is wrong
@@ -292,7 +292,7 @@ Acceptance bars may not point at gitignored scratch or at `%LOCALAPPDATA%`:
 | Phase budgets / the 120 s constant calibrated to measured latency | Makes interview depth machine-dependent, so deliverables stop being comparable | findings "Alternatives considered" |
 | Per-band re-layout to fill the column (band 1 at 52.7 % of the column: a 389 x 1000.8 aspect meeting the 636 pt cap) | Changes what QA matches cuts against (cuts are computed on the source SVG) | findings §2; Change B (`add-source-level-diagram-splitting`) |
 | Printed-label legibility floor | No product constant names one; shipping a number without a rule is worse than none | findings §3.5 (4 of 68 parents with every font under 8 pt); Q1 / Change B |
-| Sequence-diagram paging (D8 of the predecessor design) | Independent geometry work | `openspec/changes/fix-diagram-band-cuts-and-page-assembly/tasks.md` |
+| Sequence-diagram paging (D8 of the predecessor design) | Independent geometry work | `openspec/changes/archive/2026-12-02-fix-diagram-band-cuts-and-page-assembly/tasks.md` |
 | Reader-facing open-issues appendix (the review warning promises a blocker list the deliverable does not carry; 4 blockers live in `metadata.json.open_issues`) | Reader-trust fix in document content, not print geometry. Ordering argument: same bundle, same QA record, so it is the **next** change rather than a dropped item — and §6 here is independent enough to land ahead of the plan plumbing if review drags | findings §5 + plan item 5 |
 
 ## 11. Sequencing inside the change
@@ -332,11 +332,13 @@ design_critic,zoom_out}.md`. Resolution — each item re-checked against the cod
   grouping, heading numbers, cover fields, reading column, wide tables, "Printed and PDF output keeps its own
   measure"). This change's requirements are **ADDED**: none of those existing requirements states the behaviour being
   changed, and the print-parity rules do not restate it.
-- `deliverable-qa` — exists **only as the applied-but-unarchived change's delta**
-  (`openspec/changes/fix-diagram-band-cuts-and-page-assembly/specs/deliverable-qa/spec.md`) and is absent from
-  `openspec/specs/`. Nothing may be MODIFIED against it; the print-lane rules are ADDED on that capability with an
-  interaction note in the proposal: at archive time both deltas land in one capability, and the cut/continuation
-  requirements from the earlier change stay untouched.
+- `deliverable-qa` — at the time of writing it existed **only as the applied-but-unarchived predecessor's delta**
+  (`openspec/changes/archive/2026-12-02-fix-diagram-band-cuts-and-page-assembly/specs/deliverable-qa/spec.md`) and absent from
+  `openspec/specs/`, so nothing could be MODIFIED against it: the rules were ADDED with an interaction note in the
+  proposal. That resolved as planned on 2026-12-02 — both changes archived, and
+  `openspec/specs/deliverable-qa/spec.md` now carries six requirements: the predecessor's three on cut findings,
+  figure-page counting and scan disclosure, plus the three the label change promoted (line-break markup in reader
+  text, the shown-source exemption, and the split-tag count in the PDF text layer).
 
 One behaviour per requirement, each with its own `#### Scenario:` WHEN/THEN pairs; the §10 deferrals go into
 `design.md` Non-Goals and a `## Workflow follow-up` block at the end of `tasks.md`.

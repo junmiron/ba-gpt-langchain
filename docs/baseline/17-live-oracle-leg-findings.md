@@ -49,7 +49,7 @@ because they are the reason the ruling is cheap to accept, but they describe an 
 What survives from that lane is what a reader sees on screen — §4. This document is not a design document and not an
 approved plan — the plan section's items each need their own
 acceptance bar first, and `## What is not a defect` (below) names four things a reader might otherwise report.
-Forward pointers: the change under test is `openspec/changes/fix-diagram-band-cuts-and-page-assembly` (design:
+Forward pointers: the change under test is `openspec/changes/archive/2026-12-02-fix-diagram-band-cuts-and-page-assembly` (design:
 `docs/designs/2026-12-01-pdf-diagram-split-and-ink-aware-banding.md`, evidence:
 `docs/baseline/15-diagram-pagination-evidence.md` section 8). "The gate" below means the band-cut check in
 `audit_pdf` (`src/ba_agent/artifacts/qa.py`), whose records appear as `band_cut_weight`, `diagram_cuts`,
@@ -140,7 +140,7 @@ raw log lines, which the probe now matches.
 
 ## 2. The PDF lane did what the previous change promised
 
-The bar is that change's own requirements (`openspec/changes/fix-diagram-band-cuts-and-page-assembly/specs/`): a
+The bar is that change's own requirements (`openspec/changes/archive/2026-12-02-fix-diagram-band-cuts-and-page-assembly/specs/`): a
 band cut must not pass through an element of weight ≥3, each figure page must carry a caption and From/Continue
 lines that cite the adjacent sheets, and a figure page must hold one figure.
 
@@ -211,7 +211,7 @@ it deleted. What still bites on a screen is 3.4's blind spot for the markup in 4
    the HTML lane cannot see them. This is the parity question the previous change named and left open — Q2, "HTML
    parity (`html.py:479-483`) embeds the un-banded SVG" in
    `docs/baseline/16-diagram-pagination-goldfish-review.md:187`, with
-   `openspec/changes/fix-diagram-band-cuts-and-page-assembly/tasks.md` recording "HTML diagram pagination (Q2) stay
+   `openspec/changes/archive/2026-12-02-fix-diagram-band-cuts-and-page-assembly/tasks.md` recording "HTML diagram pagination (Q2) stay
    open". Nothing in this section claims the gap is new; what is new is measuring what it costs on paper.
 
    What that costs on paper, for the tall flowchart (natural 967 x 2951 px):
@@ -324,7 +324,7 @@ population I counted — `e2e_outputs/**/deliverable.html`, 63 files — carries
 rather than product wrapping. The conclusion the next change needs is unchanged — a reader of the printed PDF sees
 `<br/>` inside a table cell, and a guard is warranted — but it now says which population it looked at.
 
-**Status (2026-12-01): fixed**, by `openspec/changes/fix-diagram-label-markup-in-reader-text`. Proof without a second
+**Status (2026-12-01): fixed**, by `openspec/changes/archive/2026-12-02-fix-diagram-label-markup-in-reader-text`. Proof without a second
 live leg: the leg's own session was re-assembled and re-rendered from its store
 (`scratch_e2e/diagram_split/rerender_live_state.py`, no model calls). Reader-visible markups went 96 → **0** in the
 HTML, 94 → **0** in the Typst source, 96 → **0** in the PDF text layer across the same 102 sheets, while the 16 inside
@@ -357,7 +357,7 @@ own acceptance bar before anything is written. Mapping, both directions, with th
 Severity is the author's call against one rubric, stated because two rows read inverted without it: **major** = the
 deliverable misleads a reader, or the product would not notice a regression; **minor** = costs time or money without
 misleading anyone. Item 3 is the only defect the current change targets
-(`openspec/changes/fix-diagram-label-markup-in-reader-text`), and its acceptance bars are that change's scenarios; items
+(`openspec/changes/archive/2026-12-02-fix-diagram-label-markup-in-reader-text`), and its acceptance bars are that change's scenarios; items
 1, 2 and 6 were withdrawn with the print route in v7; item 4 is tracked as the rung-timeout direction; item 5 stays
 deferred to a document-content change.
 
@@ -614,7 +614,7 @@ gate, the `@page` decision and every sheet-count bar in that change were aimed a
 the intent paragraph in the preamble; §3's heading and subsection labels now say *not a defect — unsupported route*
 while keeping every measurement; the defect table re-sorted so the label-markup leak and the audit's blindness to it
 lead; plan items 1, 2 and 6 marked withdrawn with the reason; and the change replaced by
-`openspec/changes/fix-diagram-label-markup-in-reader-text`. Nothing was deleted: `docs/designs/2026-12-01-print-parity-and-label-markup.md`
+`openspec/changes/archive/2026-12-02-fix-diagram-label-markup-in-reader-text`. Nothing was deleted: `docs/designs/2026-12-01-print-parity-and-label-markup.md`
 carries the withdrawn design in full, with the review trail, so the analysis is reusable if a print route is ever
 declared. Lesson recorded where it belongs: **classify a defect against the declared route before designing a fix for
 it** — three review rounds of real work went into a lane nobody asked for.
