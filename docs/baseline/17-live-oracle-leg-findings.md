@@ -39,7 +39,15 @@ and `src/ba_agent/` for `spec.py`, `export.py`, `models.py`, `mermaid_utils.py`.
 properties of **this working tree**, per the house rule (`docs/baseline/15-diagram-pagination-evidence.md:18`,
 `docs/baseline/16-diagram-pagination-goldfish-review.md:185`): the 68 parents in §3.5, the 84 `deliverable.html` files
 and the band SVGs a probe left in `scratch_e2e/diagram_split/mixed/` all sit under gitignored paths, so none of them
-survives a clean checkout. It is not a design document and not an approved plan — the plan section's items each need their own
+survives a clean checkout.
+
+Deliverable intent, stated by the owner on 2026-12-01 and binding on how every finding below is classified: the
+HTML deliverable is for easy reading on a PC or mobile device — **its diagrams are right as they are and are not to be
+changed**; the PDF is for sharing, printing and signing, and **the ink-aware band splitting the previous change shipped
+is approved**. Printing `deliverable.html` is not a supported route. That reclassifies §3 (v7): its measurements stay,
+because they are the reason the ruling is cheap to accept, but they describe an unsupported route rather than defects.
+What survives from that lane is what a reader sees on screen — §4. This document is not a design document and not an
+approved plan — the plan section's items each need their own
 acceptance bar first, and `## What is not a defect` (below) names four things a reader might otherwise report.
 Forward pointers: the change under test is `openspec/changes/fix-diagram-band-cuts-and-page-assembly` (design:
 `docs/designs/2026-12-01-pdf-diagram-split-and-ink-aware-banding.md`, evidence:
@@ -176,14 +184,20 @@ only that one band had slack — 54.6 pt under the cap — and it buys nothing, 
   581.4 + 636.0 = 1217.4 pt of page box. Sharing saves zero sheets, which is also what the probe's own output shows
   (`mixed.pdf`: 13 sheets, 8 figure pages, each band owning one).
 
-## 3. The HTML lane is the one that ships a broken diagram
+## 3. The HTML print route — measured in v3, reclassified in v7
 
 The same bundle's `deliverable.html` was driven through Chromium
 (`scratch_e2e/diagram_split/playwright_html_review.py` for screen and print-media boxes, `playwright_print_pdf.py`
 for a real 67-sheet print PDF at `scratch_e2e/diagram_split/live_audit/print/print.pdf`, margins 16 mm side /
 14 mm top-bottom, giving a 505.2 pt content column).
 
-### 3.1 The print route ignores the band plan
+**Classification (v7).** 3.1, 3.2, 3.3 and the print-route half of 3.5 describe what happens when a reader prints
+`deliverable.html`. The owner has ruled that route out, so those rows are no longer defects and the two plan items
+built on them (1 and 2) are withdrawn; the numbers are kept, including the ones the four-lens review spent its effort
+on (band-image counts in HTML, `@page` margins, sheet-count bars, the Playwright print gate) — all of it moot, none of
+it deleted. What still bites on a screen is 3.4's blind spot for the markup in 4.
+
+### 3.1 The print route ignores the band plan *(not a defect — unsupported route)*
 
 1. **The print route ignores the band plan.** The bundle contains the two parent SVGs
    (`process_diagram_1.svg` = the tall flowchart, `process_diagram_2.svg` = the sequence
@@ -213,7 +227,7 @@ for a real 67-sheet print PDF at `scratch_e2e/diagram_split/live_audit/print/pri
      size", the drawing "hugs the left margin", about a fifth to a quarter of the page width.
    - Nothing on that sheet says the figure continues: HTML emits no band captions and no From/Continue lines.
 
-### 3.2 There is no width cap, so wide diagrams clip
+### 3.2 There is no width cap, so wide diagrams clip *(not a defect — unsupported route)*
 
 The sequence diagram (natural 2196 x 1312 px) gets a **layout box of 402 x 240 mm** — 2.26x the ~178 mm printed
 column — because the print rule at `html.py:88` caps height only (`max-height:240mm; width:auto`). On sheet 21 of
@@ -223,14 +237,14 @@ with its right edge **0.8 pt past the 550.5 pt content edge** (the column's righ
 drawing is cut at the column edge rather than scaled to it. Vision on `docs/baseline/assets/17-live-leg/print-pg21-top.png` names the consequence on paper: two
 right-edge message labels are truncated ("Completeness check on the submit…", "Triage into a…").
 
-### 3.3 Screen affordances print, and one sheet is blank
+### 3.3 Screen affordances print, and one sheet is blank *(not a defect — unsupported route)*
 
 The figcaption is the on-screen helper text ("… — fitted to the frame; drag to pan, +/− to zoom", `html.py:380`)
 and it prints; the collapsed `<details class="mermaid-src">` disclosure (`html.py:381`) prints as a
 "▶ Diagram source (Mermaid)" control that does nothing on paper. The print PDF also ends on sheet 67 with no
 text rects and no ink at all.
 
-### 3.4 The shipped HTML audit checks structure only
+### 3.4 The shipped HTML audit checks structure only *(this one still matters: it is blind to on-screen text)*
 
 "the gate" in this document means the PDF band-cut check. The HTML audit that ran on this bundle (`audit_html`)
 checks structure only: `pdf_qa.json.html.checks` = 90 TOC links, 90
@@ -240,7 +254,7 @@ clipped wide figure. The checks that would have caught the defects (print-image 
 width and a height cap exist; no pan/zoom caption or disclosure control in print media; no zero-ink sheet) exist
 only in `scratch_e2e/diagram_split/`, which is gitignored.
 
-### 3.5 How often this bites, across the stored diagrams
+### 3.5 How often the print route bites, across the stored diagrams *(kept for the record; the route is unsupported)*
 
 "the stored diagrams" here means one specific population, defined by the glob in
 `scratch_e2e/diagram_split/corpus_print_route2.py` (population defined with the corpus globs in
@@ -332,21 +346,26 @@ own acceptance bar before anything is written. Mapping, both directions, with th
 
 Severity is the author's call against one rubric, stated because two rows read inverted without it: **major** = the
 deliverable misleads a reader, or the product would not notice a regression; **minor** = costs time or money without
-misleading anyone. Items 1, 3 and 6 carry acceptance bars inside the change (its scenarios); items 4 and 5 do not,
-because item 4 is tracked as the rung-timeout direction and item 5 was deferred to a document-content change.
+misleading anyone. Item 3 is the only defect the current change targets
+(`openspec/changes/fix-diagram-label-markup-in-reader-text`), and its acceptance bars are that change's scenarios; items
+1, 2 and 6 were withdrawn with the print route in v7; item 4 is tracked as the rung-timeout direction; item 5 stays
+deferred to a document-content change.
 
 | Defect | Section | Severity | Closed by |
 |---|---|---|---|
 | Print route ignores the band plan — tall flowchart prints 146 pt wide (29 % of the column), too small to read on the crop (vision read of
-`docs/baseline/assets/17-live-leg/print-pg20-top.png`; the font-pt census in 3.5 was not run on this live figure) | 3.1 | major | 1 |
-| No width cap — sequence diagram prints 481.3 pt wide and is cut 0.8 pt past the column, two labels lost | 3.2 | major | 1 |
-| The shipped audit passes that bundle (`ok: true`), so nothing in the product would notice a fix regressing | 3.4 | major | 6 |
-| Diagram label markup visible to readers (96 reader-visible occurrences in both printed lanes; 9 of them in one stored deliverable four days before this leg) | 4 | major | 3 |
-| Screen affordances print; trailing sheet carries no ink | 3.3 | minor | 2 |
+`docs/baseline/assets/17-live-leg/print-pg20-top.png`; the font-pt census in 3.5 was not run on this live figure) | 3.1 | not a defect (v7: HTML printing is not a route) | item 1 withdrawn |
+| No width cap — sequence diagram prints 481.3 pt wide and is cut 0.8 pt past the column, two labels lost | 3.2 | not a defect (v7) | item 1 withdrawn |
+| The shipped audit passes that bundle (`ok: true`) with `text_leaks: []` over the 96 occurrences in §4, so a fix could regress unnoticed | 3.4 | major | 3 |
+| **Diagram label markup visible to readers** — 96 occurrences in the HTML a reader opens on a PC or phone, and in the PDF text layer; 9 of them in one stored deliverable four days before this leg | 4 | major | 3 |
+| Screen affordances print; trailing sheet carries no ink | 3.3 | not a defect (v7) | item 2 withdrawn |
 | Review warning promises a blocker list the deliverable does not contain | 5 | minor | 5 |
 | Hung rungs are re-discovered at every step: 24-26 of the leg's 140 minutes | 1.1 | minor (cost, not correctness) | 4 |
 
-1. **One figure-page plan, produced once and consumed by every lane.** `prepare_diagrams` already runs
+1. **Withdrawn in v7 — one figure-page plan consumed by every lane.** HTML is not a print route, so there is no second
+   lane to feed; the PDF lane already computes its plan where it needs it. Kept as written because the analysis of
+   triple re-derivation (`typst.py:1487`, `reportlab_pdf.py:249-251`, `qa.py:364-366`) and the parent-file ownership
+   question are real, and any future print work should start here. `prepare_diagrams` already runs
    independently three times — inside the Typst renderer, inside the ReportLab fallback
    (`reportlab_pdf.py:249-251`), and inside the QA audit in a temporary directory (`qa.py:364-366`). The export
    step should compute the plan once (band file names, drawn fit, "Figure *i* — <title> — page *k* of *n*"
@@ -360,7 +379,8 @@ because item 4 is tracked as the rung-timeout direction and item 5 was deferred 
    plan instead of each re-deriving it. Acceptance bar to write before implementing: a fixture HTML printed through
    Chromium must show one image per band, no image crossing the print column, and captions matching the PDF lane's
    page arithmetic.
-2. **Keep screen affordances on screen, and do not create a blank sheet.** Print a caption without the pan/zoom
+2. **Withdrawn in v7 — keep screen affordances on screen, and do not create a blank sheet.** Both are print-media
+   concerns on an unsupported route. Print a caption without the pan/zoom
    hint and suppress the source disclosure in print media (or print the source deliberately as an appendix). Scope
    the band page-break so it does not follow the last band — an unconditional `break-after: page` is the mechanism
    most likely to reproduce the trailing blank sheet this run already produced.
@@ -386,9 +406,9 @@ because item 4 is tracked as the rung-timeout direction and item 5 was deferred 
    question to settle first: which `open_issues` severities are reader-facing (4 blockers today, out of 12 entries),
    so internal lint ids do not leak into the deliverable.
 
-6. **Give the HTML print lane a shipped gate** (this is the acceptance bar for items 1-2, so it lands with them,
-   not after). The rules split by what the checker can actually see, and mixing the two halves into one sentence
-   overpromises:
+6. **Withdrawn in v7 — a shipped gate for the HTML print lane** (this was the acceptance bar for items 1-2, so it went
+   with them). One rule survives, and it is the one item 3 needs: the leak-scan rule over reader-visible text, with no
+   browser in it. The old split, kept for the record, was:
    - *`audit_html`, text + plan arithmetic, no browser* (`qa.py:194-231` is regex over the HTML file): print-image count
      equals the figure's band count, no print image pointing at a parent SVG when the plan is banded, both a width and
      a height cap present in the print CSS, no interaction hint or disclosure control visible in print media, printed
@@ -571,3 +591,15 @@ Not taken: rewriting §3.5's shares onto the 505.2 pt denominator (it would inva
 probe output; the two denominators are now labelled instead). Still open from that round: F14 asked for acceptance bars
 on plan items 3-5 in this document — items 1/3/6 have them in the change's scenarios, and the rubric paragraph now says
 which items deliberately have none here.
+
+**v7** is a scope correction, not a measurement: the owner stated the deliverable intent (HTML = reading on PC/mobile,
+diagrams unchanged; PDF = sharing, printing, signing; the PDF band splitting is approved), which voids the HTML print
+lane this document had been driving toward. The four-lens review of the withdrawn proposal, the Playwright print-lane
+gate, the `@page` decision and every sheet-count bar in that change were aimed at an unsupported route. What changed:
+the intent paragraph in the preamble; §3's heading and subsection labels now say *not a defect — unsupported route*
+while keeping every measurement; the defect table re-sorted so the label-markup leak and the audit's blindness to it
+lead; plan items 1, 2 and 6 marked withdrawn with the reason; and the change replaced by
+`openspec/changes/fix-diagram-label-markup-in-reader-text`. Nothing was deleted: `docs/designs/2026-12-01-print-parity-and-label-markup.md`
+carries the withdrawn design in full, with the review trail, so the analysis is reusable if a print route is ever
+declared. Lesson recorded where it belongs: **classify a defect against the declared route before designing a fix for
+it** — three review rounds of real work went into a lane nobody asked for.

@@ -1,5 +1,17 @@
 # Print parity: one figure plan for both lanes, and label markup that stops leaking
 
+> **Scope ruling, 2026-12-01 — the print-parity half of this document is withdrawn.** The owner defined the lanes: HTML
+> is for easy reading on a PC or mobile device and its diagrams are right as they are; the PDF is for sharing, printing
+> and signing, and the band splitting `fix-diagram-band-cuts-and-page-assembly` shipped there is approved. Printing
+> `deliverable.html` is not a supported route, so "nothing is to change" for the HTML figure lane, including print CSS
+> and page furniture. **D1-D4 and the print-lane QA rules (D6's print half) are dead as proposals**; they stay in this
+> file with their four-lens review trail because the code analysis (parent-SVG ownership, the `figures=None` call sites,
+> `audit_html`'s strip-then-unescape order) is reusable if a print route is ever declared.
+> **D5 — label markup never reaching reader text — survives**, and is what
+> `openspec/changes/fix-diagram-label-markup-in-reader-text` implements. `docs/baseline/17-live-oracle-leg-findings.md`
+> §3 now marks the print-route findings *not a defect (unsupported route)* and records the lesson: classify a defect
+> against the declared route before designing a fix.
+
 Date: 2026-12-01. **v2** — rewritten after a four-lens EGM review of v1 (`codebase_details`,
 `implementation_readiness`, `design_critic`, `zoom_out`; reports in
 `scratch/goldfish/18-print-parity-stage_*.md`). v1 carried three claims the code contradicts; each is listed with its
