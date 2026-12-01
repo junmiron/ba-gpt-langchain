@@ -322,7 +322,17 @@ population I counted — `e2e_outputs/**/deliverable.html`, 63 files — carries
 7 of them inside swimlane `<td>` cells — reader-visible. `_wrap_label` first appears in `c03f48e` (2026-11-28), so the
 *mechanism* is new while the *defect class* is not: that instance is model-authored Mermaid source reaching prose
 rather than product wrapping. The conclusion the next change needs is unchanged — a reader of the printed PDF sees
-`<br/>` inside a table cell, and a regression guard is warranted — but it now says which population it looked at.
+`<br/>` inside a table cell, and a guard is warranted — but it now says which population it looked at.
+
+**Status (2026-12-01): fixed**, by `openspec/changes/fix-diagram-label-markup-in-reader-text`. Proof without a second
+live leg: the leg's own session was re-assembled and re-rendered from its store
+(`scratch_e2e/diagram_split/rerender_live_state.py`, no model calls). Reader-visible markups went 96 → **0** in the
+HTML, 94 → **0** in the Typst source, 96 → **0** in the PDF text layer across the same 102 sheets, while the 16 inside
+the fenced diagram source stayed and the three band SVGs plus `process_diagram_2.svg` came back **byte-identical**. The
+gate is now load-bearing rather than blind: `audit_html` over the *shipped* bundle reports `['<br/> x96']` and
+`ok: false`; over the re-rendered one, `ok: true` with no leaks. The re-render also surfaced a residual this document
+had not named: the writer **snapshot** path (`src/ba_agent/export.py:70`) carries the same 112, so a stored session
+re-shipped after the fix would still print them — the export step now unwraps the way out, fence-aware (112 → 16).
 
 ## 5. One traceability gap, stated against the right record
 
@@ -591,6 +601,11 @@ Not taken: rewriting §3.5's shares onto the 505.2 pt denominator (it would inva
 probe output; the two denominators are now labelled instead). Still open from that round: F14 asked for acceptance bars
 on plan items 3-5 in this document — items 1/3/6 have them in the change's scenarios, and the rubric paragraph now says
 which items deliberately have none here.
+
+**v8** closes §4: the label-markup change was implemented and proven by re-rendering this leg's own session offline
+(reader-visible 96/94/96 → 0/0/0, fence intact, band SVGs byte-identical, `audit_html` now reporting `['<br/> x96']`
+over the shipped bundle). It also recorded a defect this document had missed, found by that probe: the writer snapshot
+path in `src/ba_agent/export.py` ships stored prose unchanged. Evidence and wording: §4's status paragraph.
 
 **v7** is a scope correction, not a measurement: the owner stated the deliverable intent (HTML = reading on PC/mobile,
 diagrams unchanged; PDF = sharing, printing, signing; the PDF band splitting is approved), which voids the HTML print

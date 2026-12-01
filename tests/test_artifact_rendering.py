@@ -186,6 +186,36 @@ def test_html_qa_flags_a_contents_block_that_links_nowhere(tmp_path: Path):
     assert "no Contents navigation block" in verdict["warnings"]
 
 
+def test_html_qa_flags_diagram_line_break_markup_in_reader_text():
+    """The audit has to be able to say what the live leg proved it could not see.
+
+    `docs/baseline/17-live-oracle-leg-findings.md` §4: `audit_html` returned `text_leaks: []` over a deliverable
+    printing 96 of them. The committed control below is the same shape, four occurrences, and it must fail.
+    """
+
+    from ba_agent.artifacts.qa import audit_html
+
+    verdict = audit_html(Path(__file__).parent / "fixtures" / "deliverables" / "label_markup_leaky.html")
+    assert not verdict["ok"], verdict["warnings"]
+    assert any(leak.endswith("x4") for leak in verdict["checks"]["text_leaks"]), verdict["checks"]
+    assert any("unrendered markup" in warning for warning in verdict["warnings"]), verdict["warnings"]
+
+
+def test_html_qa_does_not_flag_markup_in_diagram_source_the_deliverable_shows():
+    """Shown diagram source is correct text, so the new rule must not turn every figure into a failure.
+
+    `audit_html` strips tags and *then* unescapes, so the exemption has to happen first: the disclosure holds the
+    Mermaid source escaped, and unescaped it is exactly the markup the rule hunts.
+    """
+
+    from ba_agent.artifacts.qa import audit_html
+
+    verdict = audit_html(Path(__file__).parent / "fixtures" / "deliverables" / "label_markup_source_only.html")
+    assert verdict["ok"], verdict["warnings"]
+    assert verdict["checks"]["mermaid_source_blocks"] == 1
+    assert verdict["checks"]["text_leaks"] == []
+
+
 def test_html_qa_reports_an_unreadable_deliverable_instead_of_raising(tmp_path: Path):
     from ba_agent.artifacts.qa import audit_html
 

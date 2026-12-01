@@ -9,7 +9,13 @@ import pytest
 
 from ba_agent.jsonx import extract_json
 from ba_agent.knowledge import KnowledgeService, chunk_text, extract_main_content
-from ba_agent.mermaid_utils import clean_mermaid, close_open_blocks, quote_risky_labels, validate_mermaid
+from ba_agent.mermaid_utils import (
+    clean_mermaid,
+    close_open_blocks,
+    quote_risky_labels,
+    unwrap_label,
+    validate_mermaid,
+)
 from ba_agent.sanitize import ensure_table_separators, table_headers_without_separator
 from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
 from ba_agent.spec import (
@@ -1289,6 +1295,107 @@ def test_a_flow_diagram_declares_the_canonical_status_set_and_excludes_its_gates
     from ba_agent.spec import status_model_rows
 
     assert [row[0] for row in status_model_rows(state)[0]] == ["Claim registered", "Rejection notice"], out
+
+
+def test_wrapped_diagram_labels_reach_prose_as_text_and_not_as_markup():
+    """A label the diagrammer wrapped for Mermaid must not print its break inside the document.
+
+    Measured live (`docs/baseline/17-live-oracle-leg-findings.md` §4): 96 occurrences reached readers, 94 of them
+    inside table cells and 2 in the sentence that names the excluded status flags. The stripping happens at the
+    one point where a diagram is read back into prose, which is what covers the sentence too — it is assembled
+    without the table cell sanitizer, so hardening the cells alone would have left it standing.
+    """
+
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": (
+                "flowchart TD\n"
+                '    A["Broker logs in via corporate<br/>SSO with the allowed portal list"] --> B{"Claim valid?"}\n'
+                '    B -- "yes<br/>and complete" --> C["Claim registered"]\n'
+                '    B -- "no" --> D["Rejection notice"]\n'
+            ),
+        }
+    ]
+    out = render_process_flow(state)
+    # The fence is the diagram source shown to the reader: it keeps its breaks, by design. Everything outside it
+    # is prose, and prose carries none.
+    fence = re.search(r"```mermaid.*?```", out, re.S)
+    assert fence is not None and fence.group(0).count("<br/>") == 2, out
+    outside = out[: fence.start()] + out[fence.end() :]
+    assert "<br" not in outside, outside
+    assert "Broker logs in via corporate SSO with the allowed portal list" in outside, outside
+    assert "yes and complete" in outside, outside
+    assert "Flags kept out of the status set: 'Claim valid?'" in outside, outside
+
+
+def test_a_stored_snapshot_loses_diagram_markup_without_touching_its_fence():
+    """A session drafted before the fix must not keep shipping the markup through the snapshot path.
+
+    `write_deliverables` ships `state.spec_markdown` when one exists, so the unwrap also runs there — but only
+    outside fenced blocks, because a fence is diagram source the reader is meant to see verbatim.
+    """
+
+    from ba_agent.spec import unwrap_markup_in_prose
+
+    md = (
+        "| Step | Action |\n"
+        "|---|---|\n"
+        "| 1 | Broker logs in via corporate<br/>SSO with the allowed portal list |\n"
+        "```mermaid\n"
+        'flowchart TD\n    A["Broker logs in via corporate<br/>SSO"]\n'
+        "```\n"
+        "Flags kept out of the status set: 'Broker logs in via corporate<br/>SSO'.\n"
+    )
+    out = unwrap_markup_in_prose(md)
+    assert "corporate SSO with the allowed portal list" in out, out
+    assert "corporate SSO'." in out, out  # the sentence, not just the cell
+    fence_body = out.split("```mermaid", 1)[1]
+    assert fence_body.count("<br/>") == 1, fence_body
+    assert out.count("<br/>") == 1, out  # only the fence still holds one
+
+
+def test_unwrap_label_handles_the_breaks_the_wrapper_never_emits():
+    """`_wrap_label` only ever writes `<br/>`, but the labels it splits may already carry other spellings."""
+
+    assert unwrap_label("corporate<br/>SSO") == "corporate SSO"
+    assert unwrap_label("corporate<br>SSO") == "corporate SSO"
+    assert unwrap_label("corporate<br />SSO") == "corporate SSO"
+    assert unwrap_label("a<br/><br/>b") == "a b"  # no double space left behind
+    assert unwrap_label("no markup") == "no markup"
+
+
+def test_diagram_sources_stay_byte_stable_under_the_fix():
+    """The figure stacks labels on `<br/>`, so the diagram side must not change at all.
+
+    Pinned counts, not vibes: the three committed diagram sources hold 16 / 35 / 0 line breaks and survive
+    `clean_mermaid` byte-for-byte, which is what the renderer is handed.
+    """
+
+    from pathlib import Path
+
+    expected = {"tall_flowchart": 16, "wrapped_label_flowchart": 35, "sequence_labels": 0}
+    for name, breaks in expected.items():
+        src = (Path(__file__).parent / "fixtures" / "diagrams" / f"{name}.mmd").read_text(encoding="utf-8")
+        assert src.count("<br/>") == breaks, name
+        assert clean_mermaid(src) == src.strip(), name
+
+
+def test_line_break_markup_is_a_leak_even_when_a_text_layer_splits_the_tag():
+    """The PDF text layer breaks the tag itself: 57 literal `<br/>` against 96 actual markups in one live leg."""
+
+    from ba_agent.artifacts.qa import _text_leaks
+
+    assert any("<br" in leak for leak in _text_leaks("Adjuster updates claim<br/>status"))
+    # 39 of the 96 markups in that leg's PDF come out as an unterminated `<br/` run plus the next run's `>`,
+    # so the split tag is built here without escape sequences: CR and LF straight from the character codes.
+    split = "Adjuster updates claim<br/" + chr(13) + chr(10) + ">status using the 11 approved<br/>status values"
+    leaks = _text_leaks(split)
+    assert any(leak.endswith("x2") for leak in leaks), leaks  # one entry, carrying the count
+    assert not any("<br" in leak for leak in _text_leaks("prose that wraps with a plain space"))
 
 
 def test_a_flowchart_fills_the_status_column_from_its_target_node():

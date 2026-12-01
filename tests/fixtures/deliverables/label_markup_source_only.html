@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Claim intake portal — Functional Specification (audit control)</title></head>
+<body>
+<aside class="toc"><a href="#process-flow">7. Process flow</a><a href="#statuses">7.2 Statuses</a></aside>
+<main><article>
+<h2 id="process-flow">7. Process flow</h2>
+<table>
+  <tr><th>Step</th><th>Actor</th><th>Action</th><th>Status</th></tr>
+  <tr>
+    <td>1</td><td>Broker</td>
+    <td>Broker logs in via corporate SSO with the allowed portal list</td>
+    <td>Claim registered</td>
+  </tr>
+  <tr>
+    <td>2</td><td>Adjuster</td>
+    <td>Adjuster updates claim status using the 11 approved status values</td>
+    <td>Claim in review</td>
+  </tr>
+</table>
+<figure class="diagram">
+  <img class="diagram-print" src="process_diagram_1.svg" alt="Claim intake flow">
+  <figcaption>Figure 1 — Claim intake flow (drag to pan, scroll to zoom)</figcaption>
+  <details class="mermaid-src"><summary>Diagram source (Mermaid)</summary><pre>flowchart TD
+    A["Broker logs in via corporate&lt;br/&gt;SSO with the allowed&lt;br/&gt;portal list"] --&gt; B{"Claim valid?"}
+    B -- "yes" --&gt; C["Claim registered"]</pre></details>
+</figure>
+<h2 id="statuses">7.2 Canonical status model</h2>
+<p>Flags kept out of the status set: &#39;Claim valid?&#39;.</p>
+</article></main>
+</body>
+</html>

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal, Protocol, TypedDict
 
+from .mermaid_utils import unwrap_label
 from .sanitize import ensure_table_separators, table_headers_without_separator
 from .schemas import (
     OPEN_GAP_MARKER,
@@ -1045,6 +1046,11 @@ def _mermaid_graph(
 
     Deliberately shallow: it reads node labels, edges and the trigger written after a state transition
     (``Booked --> CheckedIn: staff checks items in``), nothing else. A flow it cannot read yields no rows.
+
+    This is also the one point where a diagram becomes prose, so it is where the diagram's line breaks are
+    joined out: every caller of this function builds reader-facing text, and the labels arrive already wrapped
+    by ``clean_mermaid``. The diagram itself is untouched — the stored code, the ``.mmd`` and the rendered SVG
+    keep their ``<br/>``, because the figure stacks on it.
     """
     labels: dict[str, str] = {}
     decisions: set[str] = set()
@@ -1052,17 +1058,17 @@ def _mermaid_graph(
         node, label = match.group(1), next((g for g in match.groups()[1:] if g), "")
         if not label:
             continue
-        labels.setdefault(node, label.strip())
-        if _MMD_DECISION_RE.match(match.group(0)[len(node) :]) or label.strip().endswith("?"):
+        labels.setdefault(node, unwrap_label(label))
+        if _MMD_DECISION_RE.match(match.group(0)[len(node) :]) or unwrap_label(label).endswith("?"):
             decisions.add(node)
     edges: list[tuple[str, str, str]] = []
     for match in _MMD_EDGE_RE.finditer(code):
-        source, branch, target = match.group(1), (match.group(2) or match.group(3) or "").strip(), match.group(4)
+        source, branch, target = match.group(1), unwrap_label(match.group(2) or match.group(3) or ""), match.group(4)
         if source != target:
             edges.append((source, branch, target))
     triggers: dict[tuple[str, str], str] = {}
     for match in _MMD_TRIGGER_RE.finditer(code):
-        text = match.group(3).strip()
+        text = unwrap_label(match.group(3))
         if text:
             triggers.setdefault((match.group(1), match.group(2)), text)
     return labels, decisions, edges, triggers
@@ -2437,6 +2443,35 @@ def _attribute_nfr_rows(block: str, state: SessionState) -> tuple[str, list[str]
         rest = cells if id_less else cells[1:]
         out.append("| " + " | ".join([item.id, *rest]) + " |")
     return "\n".join(out), minted, filled, dropped
+
+
+#: A fenced block opener/closer, mirroring `sanitize._MD_FENCE_RE`: a fence is source shown to the reader,
+#: and its line breaks are correct there.
+_SNAPSHOT_FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
+
+
+def unwrap_markup_in_prose(markdown: str) -> str:
+    """Join diagram line-break markup in stored document text, leaving fenced blocks exactly as they are.
+
+    The generator strips the markup where a label leaves the diagram, but `write_deliverables` ships
+    `state.spec_markdown` when a writer snapshot exists — so a session drafted before the fix would keep
+    shipping it. Measured on the live leg: re-rendering its stored snapshot reproduces 112 occurrences where a
+    fresh assembly now yields 16, every one of them inside the fenced diagram source. Fence-aware because a
+    fence is source the reader is meant to see verbatim.
+    """
+    out: list[str] = []
+    fence: str | None = None
+    for line in markdown.split("\n"):
+        marker = _SNAPSHOT_FENCE_RE.match(line.strip())
+        if marker:
+            if fence is None:
+                fence = marker.group(1)
+            elif marker.group(1) == fence:
+                fence = None
+            out.append(line)
+            continue
+        out.append(line if fence is not None else unwrap_label(line))
+    return "\n".join(out)
 
 
 def own_table_ids(state: SessionState, markdown: str) -> tuple[str, list[str], int, int]:

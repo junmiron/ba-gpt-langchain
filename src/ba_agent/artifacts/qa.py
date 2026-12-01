@@ -57,6 +57,23 @@ _PAGE_CITE_RE = re.compile(r"(From Page|Continue on Page)\s+(\d+)")
 #: `<use>` has ink the profile cannot price — recorded rather than hidden (Q3).
 _USE_RE = re.compile(r"<use\b")
 
+#: Diagram line-break markup that reached the reader instead of staying inside the figure. The tolerant
+#: pattern is not paranoia: the PDF text layer breaks the tag itself. A live deliverable prints 96 of them
+#: and a literal `<br/>` scan finds 57, because 39 come out as `<br/` plus a line break plus `>` — so the
+#: count comes from the tag as written, not from one spelling
+#: (docs/baseline/17-live-oracle-leg-findings.md §4, openspec/changes/fix-diagram-label-markup-in-reader-text).
+LINE_BREAK_LEAK_RE = re.compile(r"<br\s*/?\s*>", re.I)
+
+#: Diagram source the deliverable shows on purpose. It has to leave the page *before* the leak scan: the
+#: HTML audit strips tags and then unescapes what is left, so the escaped source inside a disclosure block
+#: would come back as exactly the markup this rule hunts, and every wrapped-label deliverable would fail on
+#: its own source listing. The Typst/PDF lane needs no carve-out — fenced Mermaid is dropped from the body
+#: before it renders (tests/test_artifact_rendering.py).
+SHOWN_SOURCE_RE = re.compile(
+    r'<details[^>]*class="[^"]*mermaid-src[^"]*".*?</details>|<pre\b.*?</pre>|<code\b.*?</code>',
+    re.I | re.S,
+)
+
 #: Emphasis markers that reached the reader. Bounded by word boundaries so `snake_case` and `FR_001` — one
 #: underscore each — do not read as a leak, while `_TBD: needs sponsor input_` does (CR-06).
 _UNRENDERED_EMPHASIS_RE = re.compile(r"(?<!\w)_[^_\n]{2,80}_(?![\w_])")
@@ -182,6 +199,11 @@ def _page_resources(pdf_path: Path) -> dict[str, Any]:
 def _text_leaks(text: str) -> list[str]:
     """Markdown, emphasis or renderer source that reached the reader instead of being typeset."""
     leaks = [marker for marker in MARKDOWN_LEAKS if marker in text]
+    breaks = LINE_BREAK_LEAK_RE.findall(text)
+    if breaks:
+        # One entry per document, carrying the count: the warning line is what a human reads, and "96" is the
+        # finding — a list of ten identical tags is noise.
+        leaks.append(breaks[0] if len(breaks) == 1 else f"<br/> x{len(breaks)}")
     leaks += [m.group(0).strip()[:80] for m in _PIPE_ROW_RE.finditer(text)][:10]
     leaks += [m.group(0)[:80] for m in _UNRENDERED_EMPHASIS_RE.finditer(text)][:10]
     for pattern in _SOURCE_LEAK_RES:
@@ -213,9 +235,11 @@ def audit_html(html_path: Path) -> dict:
     svg_ids = re.findall(r'<svg[^>]*\sid="([^"]+)"', text) + re.findall(r'&lt;svg[^"]*?id=\\&quot;([^&]+)', text)
     duplicated = sorted({svg_id for svg_id in svg_ids if svg_ids.count(svg_id) > 1})
     # Tags are stripped before the leak scan so `<em>` does not read as emphasis and `raw(` in an attribute
-    # (a filename, say) is judged on the text the reader actually sees.
+    # (a filename, say) is judged on the text the reader actually sees. Shown diagram source leaves the region
+    # first, and before the unescape, or its escaped `<br/>` would unescape into the leak this rule reports.
     body = re.search(r"<main><article>(.*)</article></main>", text, re.S)
-    visible = re.sub(r"<[^>]+>", " ", body.group(1) if body else text)
+    region = SHOWN_SOURCE_RE.sub(" ", body.group(1) if body else text)
+    visible = re.sub(r"<[^>]+>", " ", region)
     leaks = _text_leaks(html.unescape(visible))
 
     checks: dict[str, Any] = {
