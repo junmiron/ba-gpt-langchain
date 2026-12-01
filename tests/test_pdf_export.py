@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -20,12 +21,15 @@ from ba_agent.artifacts.typst import (
     MAX_DIAGRAM_HEIGHT_PT,
     MIN_BAND_FRACTION,
     MIN_PAGE_SHRINK,
+    SPLIT_FIGURE_CAP_PT,
     _column_widths,
     _ink_profile,
     _root_viewbox,
+    _shape_bboxes,
     _window_weight,
     cut_ink,
     element_boxes,
+    figures_to_typst,
     find_typst,
     markdown_to_typst,
     prepare_diagrams,
@@ -106,7 +110,11 @@ def test_tall_svg_bands_and_short_svg_does_not(tmp_path: Path):
     assert len(figures[0].files) > 1, "a diagram taller than the page box must be split into bands"
     assert len(figures[1].files) == 1
     assert len(figures[0].captions) == len(figures[0].files)
-    assert "part 1 of" in figures[0].captions[0]
+    # A banded figure is one figure across several pages: the number is the diagram's, the pagination is
+    # the figure's own, and the document page numbers come only from the continuation lines (WP3 step 16).
+    assert figures[0].captions[0] == "Figure 1 — Claim intake — page 1 of 3"
+    assert figures[0].captions[-1] == "Figure 1 — Claim intake — page 3 of 3"
+    assert figures[1].captions[0] == "Figure 2 — Short"
 
 
 def test_table_cells_keep_emphasis_without_leaking_markdown():
@@ -174,7 +182,17 @@ def test_band_cuts_tile_the_diagram_and_each_band_contains_its_ink(tmp_path: Pat
     nominal = 1600.0 / len(figure.files)
     for lower, upper in itertools.pairwise(cuts):
         assert upper - lower >= MIN_BAND_FRACTION * nominal - 1e-6, f"sliver band: {cuts}"
+        # The band *count* and the span are held to the page box; the continuation lines are paid for by the
+        # fit instead, which is the `drawn` assertion below (WP3 step 13).
         assert (upper - lower) * scale <= MAX_DIAGRAM_HEIGHT_PT + 1e-6, f"band over the page box: {cuts}"
+
+    # The packing has to stay balanced: cleanliness may buy a lopsided split, but not a stack of slivers. The
+    # bound is what the DP's own per-band limits allow at worst, so a regression in the balance term of
+    # `_pack_band_cuts` (measured reference: oracle 321 → 269, 11-27-D 271 → 112) shows up here.
+    imbalance = sum(abs((upper - lower) * scale - nominal) for lower, upper in itertools.pairwise(cuts))
+    assert imbalance <= (len(cuts) - 1) * (1.0 - MIN_BAND_FRACTION) * nominal + 1e-6, (
+        f"band heights are lopsided: {imbalance:.0f} pt of imbalance over {len(cuts) - 1} cuts"
+    )
 
     assert any(box_width < 400.0 for _ox, _oy, box_width, _bh in viewboxes), (
         "a band must be trimmed to its ink: the parent box is 400 units wide and the drawing is not"
@@ -183,10 +201,10 @@ def test_band_cuts_tile_the_diagram_and_each_band_contains_its_ink(tmp_path: Pat
         zip(viewboxes, figure.widths, strict=True)
     ):
         drawn = (box_height * CONTENT_WIDTH_PT / box_width) * (width / 100.0)
-        assert drawn <= MAX_DIAGRAM_HEIGHT_PT + 1.0, "a band may not overflow the page box"
+        assert drawn <= SPLIT_FIGURE_CAP_PT + 1.0, "a band may not overflow the annotated page box"
         assert 0 < width <= 100.0
         span_at_full = (cuts[index + 1] - cuts[index]) * CONTENT_WIDTH_PT / 400.0
-        untrimmed_pct = min(100.0, MAX_DIAGRAM_HEIGHT_PT / span_at_full * 100.0)
+        untrimmed_pct = min(100.0, SPLIT_FIGURE_CAP_PT / span_at_full * 100.0)
         assert width <= untrimmed_pct / MIN_PAGE_SHRINK + 1e-6, (
             f"band {index + 1}: trimming may not upscale past 1/{MIN_PAGE_SHRINK} of the untrimmed fit "
             f"(width {width:.1f}%, untrimmed {untrimmed_pct:.1f}%)"
@@ -339,37 +357,179 @@ def test_qa_names_the_render_error_instead_of_blaming_a_missing_renderer(tmp_pat
     assert "no Mermaid renderer available" not in failure
 
 
-def test_qa_reports_a_bad_band_cut(tmp_path: Path, monkeypatch):
-    """If a cut slices ink, QA must say so — a silent ugly PDF is the whole reason the gate exists."""
-    svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="2400" viewBox="0 0 900 2400">'
-        '<rect x="100" y="1100" width="700" height="200" fill="#111827"/>'
-        "</svg>"
-    )
-    monkeypatch.setattr("ba_agent.artifacts.typst._ink_profile", lambda _svg, rows=1200: [20] * rows)
-    report = audit_pdf(tmp_path / "none.pdf", "## A\nFR-001 text", [{"title": "flow", "svg": svg}])
-    assert report["checks"]["band_cut_weight"] == 20
-    assert any("band cut slices through ink" in warning for warning in report["warnings"])
+def test_qa_reports_a_bad_band_cut(tmp_path: Path):
+    """If a cut slices ink, QA must say so and name the element — a silent ugly PDF is why the gate exists.
 
-
-def test_qa_warns_at_the_threshold_and_not_below_it(tmp_path: Path, monkeypatch):
-    """The gate moves from "above 6" to "3 or more", and the line between them is measured.
-
-    A cut that halves a wrapped decision label on ba-20261127-184925-8978b1 scores exactly 6 with the
-    repaired scan, and a cut between two label rows scores 3 — both shipped with `band_cut_weight` recorded
-    and no warning under the old gate.
+    The old fixture faked a high profile; the gate no longer reads the profile, it reads which elements the
+    slice passes through, so this diagram makes a crossing unavoidable: one node box spans the whole canvas,
+    so no packing of cuts can miss it.
     """
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="2400" viewBox="0 0 900 2400">'
-        '<rect x="100" y="1100" width="700" height="200" fill="#111827"/>'
+        '<rect id="tall-node" x="100" y="0" width="700" height="2400" fill="#111827"/>'
         "</svg>"
     )
-    for weight, should_warn in ((3, True), (2, False)):
-        monkeypatch.setattr("ba_agent.artifacts.qa.cut_ink", lambda _svg, _cuts, rows=4, w=weight: w)
-        report = audit_pdf(tmp_path / f"weight-{weight}.pdf", "## A\nFR-001 text", [{"title": "flow", "svg": svg}])
-        assert report["checks"]["band_cut_weight"] == weight, report["checks"]
+    report = audit_pdf(tmp_path / "sliced.pdf", "## A\nFR-001 text", [{"title": "flow", "svg": svg}])
+    assert (report["checks"]["band_cut_weight"] or 0) >= 3, report["checks"]
+    assert any("band cut slices through ink" in warning for warning in report["warnings"])
+    cuts = report["checks"]["diagram_cuts"]
+    assert cuts, "a banded diagram must leave a per-cut record"
+    sliced = [item for record in cuts for item in record["straddlers"] if item["weight"] >= 3]
+    assert sliced, cuts
+    assert {item["id"] for item in sliced} == {"tall-node"}, "QA names the element by its SVG identity"
+
+
+def test_a_figure_declares_how_it_reached_the_page(tmp_path: Path):
+    """`mode` is what renderers and QA branch on, not `len(files) > 1` (tasks 5.5).
+
+    A source-level split (Change B) also produces several files for one figure without being a band, so page
+    count cannot be the discriminator.
+    """
+    figures = prepare_diagrams(
+        [{"title": "Claim intake", "svg": TALL_SVG}, {"title": "Short", "svg": SHORT_SVG}],
+        tmp_path,
+    )
+    assert figures[0].mode == "band" and len(figures[0].files) > 1
+    assert figures[1].mode == "single" and len(figures[1].files) == 1
+    assert figures[0].diagram_index == 1 and figures[1].diagram_index == 2, "the index is the deliverable order"
+    assert len(figures[0].band_boxes) == len(figures[0].files), "every band page reports its box"
+    assert not figures[1].band_boxes, "a single figure has no band boxes"
+
+
+def test_the_profile_is_a_projection_of_the_scan(tmp_path: Path):
+    """One scan, two views: the row the picker calls clean must be the row QA scores (tasks 4.1, D1).
+
+    Before this, `_ink_profile` walked its own legacy loop while `element_boxes` walked the repaired one, and the
+    two disagreed about node boxes — a "clean" cut sliced a decision node at
+    `docs/baseline/assets/16-diagram-band-cuts/`.
+    """
+    svg = (FIXTURES / "tall_flowchart.svg").read_text(encoding="utf-8")
+    boxes = element_boxes(svg)
+    assert _shape_bboxes(svg) == [(box.y_min, box.y_max, box.weight) for box in boxes]
+    profile = _ink_profile(svg, rows=120)
+    assert len(profile) == 120
+    # Every box's own weight has to show up somewhere in the profile: a view that dropped element kinds
+    # (labels, blocks) would silently price a cut through a label as free.
+    heaviest = max(boxes, key=lambda box: box.weight)
+    assert max(profile) >= heaviest.weight
+
+
+def test_a_doubled_figure_page_breaks_the_citation_check():
+    """The arithmetic is the point: two figure pages on one sheet must fail the check, not pass it.
+
+    Fabricated page text, because making Typst double a 636 pt band up would need a fixture the pixel review
+    would have to re-verify. This is the negative control for WP3 step 23.
+    """
+    pages = [
+        "Figure 2 — Claim intake — page 1 of 3\nContinue on Page 3",
+        "From Page 1\nFigure 2 — Claim intake — page 2 of 3\nContinue on Page 4\n"
+        "From Page 3\nFigure 2 — Claim intake — page 3 of 3",
+    ]
+    mismatches = qa._continuation_mismatches(pages)
+    assert mismatches, "a page holding two figure pages cannot satisfy both cites"
+    assert any("PDF page 2" in line and "Figure 2 page 3 of 3" in line for line in mismatches), mismatches
+    # And the honest case passes.
+    assert (
+        qa._continuation_mismatches(
+            [
+                "Figure 2 — Claim intake — page 1 of 2\nContinue on Page 2",
+                "From Page 1\nFigure 2 — Claim intake — page 2 of 2",
+            ]
+        )
+        == []
+    )
+
+
+def test_band_pages_share_a_figure_number_and_anchor_absolute_pages(tmp_path: Path):
+    """One figure across N pages: the number is the diagram's, and the cites resolve to document pages.
+
+    Typst's own figure counter would number each band as a new figure, so the template turns it off and the
+    caption carries the number instead. The anchors are what make "Continue on Page 8" survive a re-flow:
+    Typst resolves them after layout, and the assertion here is on the emitted source because the citation
+    arithmetic itself is checked against a rendered PDF in the Typst lane below (WP3 steps 17-18).
+    """
+    figures = prepare_diagrams(
+        [{"title": "Claim intake", "svg": TALL_SVG}, {"title": "Short", "svg": SHORT_SVG}],
+        tmp_path,
+    )
+    source = figures_to_typst(figures)
+    assert "#set figure(numbering: none)" in source, "Typst must not count the bands as separate figures"
+    assert f"<diagram-{figures[0].diagram_index}-page-2>" in source, "each figure page needs its own anchor"
+    assert f"#context counter(page).at(<diagram-{figures[0].diagram_index}-page-1>).first()" in source, (
+        "the cite must resolve after layout, and .first() because the page counter is per-level"
+    )
+    assert "From Page" in source and "Continue on Page" in source
+    numbers = {
+        match.group(1)
+        for match in re.finditer(r"caption: \[Figure (\d+) — Claim intake — page (\d+) of (\d+)\]", source)
+    }
+    assert numbers == {str(figures[0].diagram_index)}, f"one figure number across all band pages: {numbers}"
+    pages = {
+        int(match.group(2))
+        for match in re.finditer(r"caption: \[Figure (\d+) — Claim intake — page (\d+) of (\d+)\]", source)
+    }
+    assert pages == set(range(1, len(figures[0].files) + 1)), pages
+    assert f"Figure {figures[1].diagram_index} — Short" in source, "the second diagram gets its own number"
+    assert "breakable: false" in source, "a figure page must not split its cite away from its drawing"
+
+
+def test_qa_records_every_figure_page_with_its_box(tmp_path: Path):
+    """The per-page record: which figure page, how it was drawn, and how big its box is on the page (6.2)."""
+    figures = prepare_diagrams([{"title": "Claim intake", "svg": TALL_SVG}], tmp_path)
+    report = audit_pdf(
+        _render_typst_or_skip(tmp_path, [{"title": "Claim intake", "svg": TALL_SVG}]),
+        "## A\nFR-001 text",
+        [{"title": "Claim intake", "svg": TALL_SVG}],
+    )
+    pages = report["checks"]["diagram_pages"]
+    assert len(pages) == len(figures[0].files) == report["checks"]["diagram_bands"], pages
+    for record in pages:
+        assert record["mode"] == "band"
+        assert set(record["box_pt"]) == {"x_min", "y_min", "x_max", "y_max"}
+        assert 0 < record["box_pt"]["y_max"] <= SPLIT_FIGURE_CAP_PT + 1.0, record
+        assert 0 < record["box_pt"]["x_max"] <= CONTENT_WIDTH_PT + 1.0, record
+        assert 0.0 <= record["shrink_pct"] < 100.0, record
+
+
+def _render_typst_or_skip(tmp_path: Path, diagrams: list[dict]) -> Path:
+    """Render with Typst, skipping the test when the binary is absent (the offline lane must stay green)."""
+    if not find_typst():
+        pytest.skip("typst binary not available")
+    result = render_spec_pdf(
+        SPEC, tmp_path / "qa-records.pdf", title="Claims Portal", version="1.2", diagrams=diagrams, working_dir=tmp_path
+    )
+    assert result["ok"] and result["engine"] == "typst", result
+    return tmp_path / "qa-records.pdf"
+
+
+def test_qa_warns_at_the_threshold_and_not_below_it(tmp_path: Path):
+    """The gate moves from "above 6" to "3 or more", and it scores a slice *through* an element.
+
+    Measured on the stored corpus: a cut that halves a wrapped decision label on ba-20261127-184925-8978b1
+    reaches weight 3 and four of the five diagrams at or above it shipped with `band_cut_weight` recorded and
+    no warning. The number is now the worst element the slice passes through (`straddling_weight`), not the
+    ink near it, so a band that merely passes two scan rows from a label no longer warns.
+    """
+    crossed = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="2400" viewBox="0 0 900 2400">'
+        '<rect x="100" y="0" width="700" height="2400" fill="#111827"/>'
+        "</svg>"
+    )
+    clean = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="2400" viewBox="0 0 900 2400">'
+        + "".join(
+            f'<rect x="120" y="{y}" width="340" height="70" fill="#111827"/>'
+            f'<text x="140" y="{y + 40}">Stage {index} label</text>'
+            for index, y in enumerate(range(60, 2300, 210))
+        )
+        + "</svg>"
+    )
+    for name, svg, should_warn in (("crossed", crossed, True), ("clean", clean, False)):
+        report = audit_pdf(tmp_path / f"{name}.pdf", "## A\nFR-001 text", [{"title": "flow", "svg": svg}])
+        weight = report["checks"]["band_cut_weight"]
+        assert (weight or 0) >= 3 if should_warn else (weight or 0) < 3, (name, weight, report["checks"])
         warned = any("band cut slices through ink" in warning for warning in report["warnings"])
-        assert warned == should_warn, (weight, report["warnings"])
+        assert warned == should_warn, (name, weight, report["warnings"])
 
 
 def test_a_stored_sequence_fixture_is_scanned_at_its_drawn_rows():
@@ -481,6 +641,19 @@ def test_banded_diagram_typst_pdf_is_complete(tmp_path: Path):
     assert (report["checks"]["band_cut_weight"] or 0) >= 0, "a band cut sliced through a node box"
     assert report["checks"]["contents_links"] >= report["checks"]["outline_entries"]
     assert not report["warnings"]
+    # The citation arithmetic, on the resolved numbers Typst printed: every figure page but the first cites
+    # the sheet before it, every figure page but the last cites the sheet after it (WP3 step 18).
+    pages = [(page.extract_text() or "") for page in __import__("pypdf").PdfReader(tmp_path / "tall.pdf").pages]
+    cited = [
+        (number, word, int(target))
+        for number, page_text in enumerate(pages, start=1)
+        for word, target in re.findall(r"(From Page|Continue on Page) (\d+)", page_text)
+    ]
+    assert cited, "a banded figure must print its continuation lines"
+    for physical_page, word, target in cited:
+        expected = physical_page - 1 if word == "From Page" else physical_page + 1
+        assert target == expected, f"PDF page {physical_page}: {word} {target}, expected {expected}"
+    assert not report["checks"]["continuation_errors"], report["checks"]["continuation_errors"]
 
 
 def test_reportlab_fallback_used_when_typst_is_absent(tmp_path: Path, monkeypatch):
@@ -783,6 +956,12 @@ def test_reportlab_fallback_draws_banded_diagrams_as_vector(tmp_path: Path):
     text = " ".join(
         page.get_contents().get_data().decode("latin-1") for page in __import__("pypdf").PdfReader(pdf).pages
     )
+    # The fallback has no page anchors, so it must stay with figure-relative pagination and print no
+    # document page citations at all (WP3 step 19).
+    rendered = "\n".join((page.extract_text() or "") for page in __import__("pypdf").PdfReader(pdf).pages)
+    assert f"Intake — part 1 of {len(bands)}" in rendered, rendered[:400]
+    assert "Continue on Page" not in rendered and "From Page" not in rendered
+    assert report["checks"]["continuation_errors"] == [], report["checks"]["continuation_errors"]
     assert "flowchart" not in text, "the Mermaid source must not appear as text in the PDF"
     assert " re" in text or " c" in text, "the diagram must be drawn as vector paths"
 

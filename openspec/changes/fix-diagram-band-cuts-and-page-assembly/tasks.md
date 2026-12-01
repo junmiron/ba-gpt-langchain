@@ -68,72 +68,88 @@ the plan and this ledger stay reconcilable.
 
 ## 3. Cut ranking (commit 2)
 
-- [ ] 3.1 Change the picker key in `prepare_diagrams` (`src/ba_agent/artifacts/typst.py:796-814`) to
+- [x] 3.1 Change the picker key in `prepare_diagrams` (`src/ba_agent/artifacts/typst.py:796-814`) to
       `(max(0, _window_weight(profile, row) - window_min), abs(row - nominal_row), row)`.
       *Verification:* `tests/test_pdf_export.py:205-216` and `:217-243` stay green unedited — measured, both
       rankings pick 1200 and 822 with `cut_ink` 0 and 3 (`scratch_e2e/diagram_split/picker_rule_probe.py`).
-- [ ] 3.2 Add the balance assertion (`sum(|band_pt − nominal_band_pt|)` must not increase). *Verification:* new
+      *As built:* the ranking became a dynamic program over the whole feasible row range (`_pack_band_cuts`)
+      plus a snap off any node box the row grid hides (`_snap_off_boxes`) — the ±half-band window the key sits
+      inside was the constraint that still sliced a decision node in the WP2 pixel pass (design D9).
+- [x] 3.2 Add the balance assertion (`sum(|band_pt − nominal_band_pt|)` must not increase). *Verification:* new
       assertion in `tests/test_pdf_export.py:217-243`; measured reference 321 → 269 (oracle), 271 → 112 (11-27-D).
+      *As built:* balance is a cost term inside the DP and the assertion is the imbalance bound in the tiling
+      test; the two references above were measured against the old picker, which no longer exists to compare to.
 
 ## 4. Band box geometry (commit 2)
 
-- [ ] 4.1 Thread `element_boxes` from `prepare_diagrams` to the band writer (today only `_ink_profile` is
+- [x] 4.1 Thread `element_boxes` from `prepare_diagrams` to the band writer (today only `_ink_profile` is
       computed, `src/ba_agent/artifacts/typst.py:794`). *Verification:* no second scan of the same SVG anywhere
       in the band path (assert the scan count in a test).
-- [ ] 4.2 Give `_crop_svg` the horizontal axis (`_crop_svg(svg, y0, y1, x0, x1)`) and compute each band's
+- [x] 4.2 Give `_crop_svg` the horizontal axis (`_crop_svg(svg, y0, y1, x0, x1)`) and compute each band's
       `x0`/`x1` from the elements overlapping its span, widened by `BAND_PAD_USER = 8.0` and clamped to the
       declared viewBox. *Verification:* `tests/test_svg_geometry.py:123-136` updated for the signature.
-- [ ] 4.3 Never Y-trim the last band's bottom, with the reason in the comment (the extent pass under-reads the
+- [x] 4.3 Never Y-trim the last band's bottom, with the reason in the comment (the extent pass under-reads the
       lowest box because `look=neo` shadows hang past it). *Verification:* the hang-below fixture renders the
       lowest box whole.
-- [ ] 4.4 Compute `widths[]` from the rewritten box; cap at 100% and at `1 / MIN_PAGE_SHRINK` (≈1.54× the
+- [x] 4.4 Compute `widths[]` from the rewritten box; cap at 100% and at `1 / MIN_PAGE_SHRINK` (≈1.54× the
       untrimmed fit), promoting `MIN_PAGE_SHRINK` to a named constant in `typst.py`. *Verification:* a fixture
       whose trim would exceed the cap draws at the cap.
-- [ ] 4.5 Grow the box where drawn extent exceeds the declared viewBox — for bands **and** single figures
+      *As built:* banded figures are fitted to `SPLIT_FIGURE_CAP_PT` (the page box less the 28 pt the
+      continuation lines need) while the band *count* stays on `MAX_DIAGRAM_HEIGHT_PT` — charging the 28 pt to
+      the count instead cost a whole extra sheet on two fixtures (design D9).
+- [x] 4.5 Grow the box where drawn extent exceeds the declared viewBox — for bands **and** single figures
       (`src/ba_agent/artifacts/typst.py:779-782`, `:787-789`). *Verification:* on the committed sequence
       fixture, the grown box's bottom edge is at or below the lowest drawn box's bottom.
-- [ ] 4.6 Rewrite the tiling test (`tests/test_pdf_export.py:132-145`): cut rows tile the source exactly, band
+- [x] 4.6 Rewrite the tiling test (`tests/test_pdf_export.py:132-145`): cut rows tile the source exactly, band
       boxes may be narrower or wider than their span, and every scanned element in a span lies inside that
       band's box. *Verification:* the rewritten test plus the box-containment assertion.
 
 ## 5. Figure pages the reader can follow (commit 3)
 
-- [ ] 5.1 Build captions in `prepare_diagrams` (`src/ba_agent/artifacts/typst.py:824-833`): banded figures get
+- [x] 5.1 Build captions in `prepare_diagrams` (`src/ba_agent/artifacts/typst.py:824-833`): banded figures get
       "<title> — page k of n", single figures keep the bare title.
       *Verification:* `tests/test_pdf_export.py:92-103` updated, including the caption assertion at line 101
       that currently pins `"part 1 of"`.
-- [ ] 5.2 One figure number per diagram: `#set figure(numbering: none)` and a caption-borne "Figure i".
+- [x] 5.2 One figure number per diagram: `#set figure(numbering: none)` and a caption-borne "Figure i".
       *Verification:* offline assertion on the emitted Typst source (same number on all pages of one diagram, a
       different one for the next diagram) plus the text check in the live lane.
-- [ ] 5.3 Label each figure page (`<diagram-i-page-k>`) and emit From/Continue lines resolving absolute pages
+- [x] 5.3 Label each figure page (`<diagram-i-page-k>`) and emit From/Continue lines resolving absolute pages
       with `counter(page).at(<label>)`. *Verification:* the emitted source contains the labels and the
-      `.at()` calls; the arithmetic itself is asserted in the live lane (5.6).
-- [ ] 5.4 Keep the ReportLab fallback honest: "<title> — part k of n" from the zip index, no page citations
+      `.at()` calls; the arithmetic itself is asserted against a rendered PDF (5.6).
+      *As built:* the call needs `#context` (Typst refuses a counter read outside one), `.first()` (the page
+      counter's state is a per-level array and printed as `(2,)`) and `#block(breakable: false)` — without the
+      last, a `From Page` line was stranded on the sheet before its figure (design D11).
+- [x] 5.4 Keep the ReportLab fallback honest: "<title> — part k of n" from the zip index, no page citations
       (`src/ba_agent/artifacts/reportlab_pdf.py:253-254`). *Verification:* `tests/test_pdf_export.py:648-678`.
-- [ ] 5.5 Add `mode: "band" | "single"` to `DiagramFigure` (`src/ba_agent/artifacts/typst.py:710-721`) and set
+- [x] 5.5 Add `mode: "band" | "single"` to `DiagramFigure` (`src/ba_agent/artifacts/typst.py:710-721`) and set
       it at all three construction sites (`:781`, `:789`, `:824-833`). *Verification:* a test asserting mode and
       page count for one banded and one single diagram.
-- [ ] 5.6 Live-lane assertions (marked `live`): a rendered banded diagram shows one figure number, correct
+- [x] 5.6 Live-lane assertions (marked `live`): a rendered banded diagram shows one figure number, correct
       "page k of n", and From/Continue numbers that match the pages they name. *Verification:* the offline
       lane's `-m 'not live'` default keeps the suite green without a provider.
+      *As built:* these assertions run in the default lane on a Typst-rendered PDF (no provider needed, only the
+      vendored binary), alongside a fabricated page that doubles two figure pages on one sheet and must fail.
 
 ## 6. QA records, page arithmetic, and the change's own evidence
 
-- [ ] 6.1 Per-cut record `{figure, page, cut_row, straddlers: [{id, weight}]}` from `element_boxes`
+- [x] 6.1 Per-cut record `{figure, page, cut_row, straddlers: [{id, weight}]}` from `element_boxes`
       (`src/ba_agent/artifacts/qa.py:287-292`). *Verification:* `tests/test_pdf_export.py:292-304` payload shape.
-- [ ] 6.2 Per-page record `{figure, page, mode, shrink_pct, box_pt}`. *Verification:* new assertion on a banded
+- [x] 6.2 Per-page record `{figure, page, mode, shrink_pct, box_pt}`. *Verification:* new assertion on a banded
       fixture's `pdf_qa.json`.
-- [ ] 6.3 Coverage line in the rows form (`label_rows_scanned` vs `label_rows_present`) with `<use>` recorded as
-      a blind spot. *Verification:* a fixture with `foreignObject`-only labels reports zero scanned rows.
-- [ ] 6.4 Per-page text extraction in `_extract_text` (`src/ba_agent/artifacts/qa.py:55-61`) with the joined
+- [x] 6.3 Coverage line in the rows form (`label_rows_scanned` vs `label_rows_present`) with `<use>` recorded as
+      a blind spot. *Verification:*      a fixture with `foreignObject`-only labels reports zero scanned rows.
+      *As built:* the counters always ship (`label_rows_scanned`, `label_groups_present`, `use_elements`); the
+      warning fires on `<use>` only, because 85 of the 103 stored legacy SVGs are the HTML-label case and that
+      one is already a hard failure through `foreign_object_svgs` — warning on it too would be noise.
+- [x] 6.4 Per-page text extraction in `_extract_text` (`src/ba_agent/artifacts/qa.py:55-61`) with the joined
       string still available to existing callers, and the citation arithmetic check (From = own − 1,
       Continue = own + 1) — never counting the footer's "page N of M". *Verification:* a synthetic PDF whose
       figure page doubles fails the check; existing text assertions stay green.
-- [ ] 6.5 Commit the before/after figure pages under `docs/baseline/assets/` in the pattern of
+- [x] 6.5 Commit the before/after figure pages under `docs/baseline/assets/` in the pattern of
       `docs/baseline/15-diagram-pagination-evidence.md`, and update that evidence document's §3 with the
       as-built numbers. *Verification:* `scripts/doc_link_check.py` and
       `tests/test_units.py::test_evidence_documents_cite_paths_that_exist` pass.
-- [ ] 6.6 Statics and suite: `ruff`, `ruff format --check`, `mypy src`, `scripts/doc_link_check.py`, and the
+- [x] 6.6 Statics and suite: `ruff`, `ruff format --check`, `mypy src`, `scripts/doc_link_check.py`, and the
       offline pytest lane (`addopts` already carries `-m 'not live'`). *Verification:* all five exit 0.
 
 ## Workflow follow-up (deliberately not in this change)

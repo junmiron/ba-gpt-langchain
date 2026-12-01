@@ -30,7 +30,13 @@ from pathlib import Path
 from typing import Any, cast
 
 from ..sanitize import strip_title_block
-from .typst import BUNDLED_FONT_FAMILIES, cut_ink, prepare_diagrams
+from .typst import (
+    BUNDLED_FONT_FAMILIES,
+    CONTENT_WIDTH_PT,
+    element_boxes,
+    prepare_diagrams,
+    straddling_weight,
+)
 
 MARKDOWN_LEAKS = ("|---|", "```", "**")
 
@@ -39,6 +45,17 @@ MARKDOWN_LEAKS = ("|---|", "```", "**")
 #: missing, so the check looks for the shape, not for that one string. Two or more cells are required, so a
 #: pair of pipes inside a sentence stays legal.
 _PIPE_ROW_RE = re.compile(r"^\s*\|[^|\n]+\|(?:[^|\n]+\|)+\s*$", re.M)
+
+#: A band page's own caption: "Figure 3 — tall flowchart — page 2 of 5". The figure number and the
+#: figure's own pagination, never a document page number - that is what the continuation lines cite.
+_FIGURE_PAGE_RE = re.compile(r"Figure\s+(\d+)[^\n]*?page\s+(\d+)\s+of\s+(\d+)")
+#: The continuation lines Typst resolves from the band anchors. A citation that disagrees with the page it
+#: was printed on means the anchor->page mapping broke, which is exactly the failure the mechanism exists
+#: to make visible (WP3 step 23).
+_PAGE_CITE_RE = re.compile(r"(From Page|Continue on Page)\s+(\d+)")
+#: Labels pulled in by reference. The scan sees no coordinates for them, so a diagram that labels with
+#: `<use>` has ink the profile cannot price — recorded rather than hidden (Q3).
+_USE_RE = re.compile(r"<use\b")
 
 #: Emphasis markers that reached the reader. Bounded by word boundaries so `snake_case` and `FR_001` — one
 #: underscore each — do not read as a leak, while `_TBD: needs sponsor input_` does (CR-06).
@@ -52,14 +69,22 @@ _SOURCE_LEAK_RES = (
 )
 
 
-def _extract_text(pdf_path: Path) -> str:
+def _extract_pages(pdf_path: Path) -> list[str]:
+    """The PDF text, one entry per page, in page order.
+
+    QA needs page identity for anything that cites a page: a band continuation line is only checkable against
+    the page it was printed on, and a joined string cannot answer that (WP3 step 23).
+    """
     try:
         from pypdf import PdfReader
 
-        reader = PdfReader(str(pdf_path))
-        return "\n".join((page.extract_text() or "") for page in reader.pages)
+        return [(page.extract_text() or "") for page in PdfReader(str(pdf_path)).pages]
     except Exception:  # noqa: BLE001 - QA must not crash the deliverable
-        return ""
+        return []
+
+
+def _extract_text(pdf_path: Path) -> str:
+    return "\n".join(_extract_pages(pdf_path))
 
 
 def _outline_titles(pdf_path: Path) -> list[str]:
@@ -219,6 +244,31 @@ def audit_html(html_path: Path) -> dict:
     return {"ok": ok, "checks": checks, "warnings": warnings}
 
 
+def _continuation_mismatches(pages: list[str]) -> list[str]:
+    """Where a band page's continuation line disagrees with the sheet it was printed on.
+
+    The citation arithmetic is checkable only against a rendered PDF: Typst resolves the anchors, and the
+    result is wrong exactly when a figure page moves or doubles up. A page that carries two figure pages
+    breaks the naive "own number plus one" reading for the second of them, which is the failure mode this
+    records rather than hides (WP3 step 23).
+    """
+    mismatches: list[str] = []
+    for physical_page, page_text in enumerate(pages, start=1):
+        captions = _FIGURE_PAGE_RE.findall(page_text)
+        if not captions:
+            continue
+        # Name every figure page on the sheet: when two figure pages share one sheet, blaming the first
+        # caption for the second one's cite sends the reader to the wrong band.
+        where = "; ".join(f"Figure {figure} page {band} of {total}" for figure, band, total in captions)
+        for word, cited in _PAGE_CITE_RE.findall(page_text):
+            expected = physical_page - 1 if word == "From Page" else physical_page + 1
+            if int(cited) != expected:
+                mismatches.append(
+                    f'{where} (PDF page {physical_page}): "{word} {cited}" should read "{word} {expected}"'
+                )
+    return mismatches
+
+
 def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engine: str | None = None) -> dict:
     """Return a QA report. ``ok`` is False for structural failures — including a missing, blank or stale diagram.
 
@@ -265,6 +315,17 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         "diagram_bands": 0,
         "diagram_render_failures": [],
         "band_cut_weight": None,
+        # Per-cut and per-figure-page records: what a cut went near, and how much of the column each band
+        # fills. `page` here is the band page *within the figure*, never the document page - the document
+        # numbers live in the rendered PDF and are checked in `continuation_errors` below.
+        "diagram_cuts": [],
+        "diagram_pages": [],
+        "continuation_errors": [],
+        # What the label scan actually saw versus what the diagram claims to draw: the gap is the blind spot,
+        # and `<use>` is the one mechanism the scan cannot price (a referenced label has no coordinates here).
+        "label_rows_scanned": 0,
+        "label_groups_present": 0,
+        "use_elements": 0,
         "foreign_object_svgs": [],
         "stale_svgs": [],
         "label_free_svgs": [],
@@ -279,6 +340,10 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
     except Exception:  # noqa: BLE001 - page count is informational
         pass
 
+    # The continuation lines must cite the page they are on, plus or minus one. Read from the rendered text,
+    # so it checks Typst's resolved numbers rather than the source it was handed.
+    checks["continuation_errors"] = _continuation_mismatches(_extract_pages(pdf_path))
+
     resources = _page_resources(pdf_path)
     checks["fonts"] = resources["fonts"]
     checks["form_objects"] = resources["form_objects"]
@@ -288,8 +353,51 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
     with tempfile.TemporaryDirectory(prefix="ba_qa_") as working:
         for figure in prepare_diagrams(diagrams or [], Path(working)):
             checks["diagram_bands"] += len(figure.files)
-            if figure.cuts:
-                checks["band_cut_weight"] = max(checks["band_cut_weight"] or 0, cut_ink(figure.source_svg, figure.cuts))
+            scanned = sum(1 for box in element_boxes(figure.source_svg) if box.kind == "label")
+            checks["label_rows_scanned"] += scanned
+            checks["label_groups_present"] += figure.source_svg.count('class="label"')
+            checks["use_elements"] += len(_USE_RE.findall(figure.source_svg))
+            if not figure.cuts:
+                continue
+            boxes = element_boxes(figure.source_svg)
+            # The gate scores what a reader sees: the worst element a slice actually passes *through*. The
+            # picker optimises the nearby-ink window instead, because proximity ranks candidate rows well when
+            # choosing; as a gate it misfires — a clean cut that merely passes within two scan rows of a wrapped
+            # label scored 3 and warned, on a band the pixel review shows whole
+            # (`docs/baseline/assets/16-diagram-band-cuts/`, wrapped fixture band 2).
+            checks["band_cut_weight"] = max(
+                checks["band_cut_weight"] or 0, straddling_weight(figure.source_svg, figure.cuts)
+            )
+            for band_number, cut in enumerate(figure.cuts, start=1):
+                checks["diagram_cuts"].append(
+                    {
+                        "figure": figure.title,
+                        "page": band_number,
+                        "cut_row": round(cut, 1),
+                        "straddlers": [
+                            {"id": box.ident, "weight": box.weight} for box in boxes if box.y_min < cut < box.y_max
+                        ],
+                    }
+                )
+            for band_number, (band_box, width) in enumerate(zip(figure.band_boxes, figure.widths, strict=True), 1):
+                y0, y1, x0, x1 = band_box
+                # Points on the fitted page: the box's user-unit size, scaled by the column width and by the
+                # width this band is actually drawn at — the box alone would report the pre-shrink size.
+                scale = CONTENT_WIDTH_PT * (width / 100.0) / (x1 - x0) if x1 > x0 else 0.0
+                checks["diagram_pages"].append(
+                    {
+                        "figure": figure.title,
+                        "page": band_number,
+                        "mode": figure.mode,
+                        "shrink_pct": round(100.0 - width, 1),
+                        "box_pt": {
+                            "x_min": 0.0,
+                            "y_min": 0.0,
+                            "x_max": round((x1 - x0) * scale, 1),
+                            "y_max": round((y1 - y0) * scale, 1),
+                        },
+                    }
+                )
 
     # A diagram with code but no SVG means the figure is silently missing from the PDF. Name the real reason: a
     # parse error is a code problem, not a missing renderer, and telling the user to install mermaid-cli when it
@@ -352,6 +460,23 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
     # 3, not 6: the repaired scan scores a cut that halves a wrapped decision label at exactly 6, and four of
     # the five stored diagrams whose worst cut reaches 3 produced no warning at all while still reporting
     # "ok": true (docs/baseline/15-diagram-pagination-evidence.md, band_cut_weight census).
+    if checks["use_elements"]:
+        # The one labelling mechanism the scan cannot price: a `<use>` reference carries no coordinates here,
+        # so its ink is invisible to the picker and to the gate. Recorded in the coverage line always; named
+        # only when a diagram actually uses it. (HTML labels are not a blind spot — `foreign_object_svgs`
+        # already fails the deliverable outright, and 85 of the 103 stored legacy SVGs are that case.)
+        warnings.append(
+            f"{checks['use_elements']} `<use>` element(s) reference labels the ink scan cannot price "
+            f"({checks['label_rows_scanned']} label rows scanned across "
+            f"{checks['label_groups_present']} declared label groups)"
+        )
+    if checks["continuation_errors"]:
+        # A band page whose continuation line points at the wrong sheet sends the reader to the wrong place;
+        # the caption alone cannot show it, because the caption only counts the figure's own pages.
+        warnings.append(
+            f"{len(checks['continuation_errors'])} diagram continuation line(s) cite the wrong page: "
+            + "; ".join(checks["continuation_errors"][:4])
+        )
     if (checks["band_cut_weight"] or 0) >= 3:
         warnings.append(
             f"diagram band cut slices through ink (weight {checks['band_cut_weight']}) — "

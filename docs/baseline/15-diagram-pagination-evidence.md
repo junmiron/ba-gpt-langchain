@@ -255,6 +255,66 @@ that class; the box has to be allowed to grow to the drawn extent.
 The label-crossing-lifeline behaviour is Mermaid's own message placement, not the deliverable's layout, and no
 shipped metric sees it.
 
+## 8. As built — what shipped, and what it measures now
+
+Everything below is produced by shipped product code (`prepare_diagrams`, `element_boxes`,
+`straddling_weight`) over the corpus defined in §3, plus the committed fixtures in
+`tests/fixtures/diagrams/`. No probe geometry.
+
+### The scan, on stored diagrams
+
+| diagram | bands | cut rows (user units) | worst cut *through* an element | worst cut *near* an element | label rows | label blocks | boxes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `ba-20261130-203440-1f8f3c` d1 (oracle) | 4 | 589, 1230, 1848 | 2 | 2 | 80 | 29 | 160 |
+| `ba-20261130-203440-1f8f3c` d2 | 1 | — | 0 | 0 | 15 | 0 | 34 |
+| `ba-20261127-184925-8978b1` d1 | 3 | 897, 1994 | 1 | 3 | 163 | 35 | 260 |
+| `ba-20261127-064608-690046` d1 | 3 | 491, 1047 | 1 | 2 | 0 | 0 | 23 |
+| `ba-20261127-064608-690046` d2 | 1 | — | 0 | 0 | 17 | 0 | 40 |
+
+Across all 38 stored sources (22 of them banded): **1** diagram has a band cut that passes through a node box
+or label, while **13** would be flagged by the nearby-ink score the picker uses to rank rows. That gap is why
+the gate scores crossings and the picker scores proximity (`docs/designs/2026-12-01-pdf-diagram-split-and-ink-aware-banding.md`
+D10) — the stored `pdf_qa.json` census in §5 used the proximity number at a `> 6` threshold and warned once.
+
+Two scan bugs found only by pixels, both fixed in the shared scan:
+
+- an element's own `transform` was ignored, so every Mermaid decision node —
+  `<polygon points="122,0 244,-122 122,-244 0,-122" transform="translate(-121.5, 122)">` — was scored 122 units
+  above where it is painted. The picker then cut a diamond it believed was elsewhere;
+- `<defs>`/`<marker>` subtrees and Mermaid's zero-size placeholder `<rect/>`s were scored as ink, which put
+  weight 3 on node-origin rows across the whole profile.
+
+### The committed fixtures (`tests/fixtures/diagrams/cuts.json`)
+
+| fixture | bands | cut rows | label rows | label blocks |
+| --- | --- | --- | --- | --- |
+| `sequence_labels.svg` | 1 (fits one page) | — | 15 | 0 |
+| `tall_flowchart.svg` | 5 | 287.4, 746.2, 1187.1, 1633.4 | 87 | 18 |
+| `wrapped_label_flowchart.svg` | 3 | 897.1, 1993.9 | 163 | 35 |
+
+### The rendered figure pages
+
+`docs/baseline/assets/16-diagram-band-cuts/fixtures-after-wp3.pdf` — 11 pages, three committed fixtures
+rendered by the product. Vision pass over the band pages:
+
+- every node rectangle and diamond closed with all four vertices at both seams of every band; the only things a
+  seam interrupts are connector strokes and an arrowhead stub;
+- no text line sliced mid-height, on the wrapped labels as well as the single-row ones;
+- band heights 374/598/574/581/663 pt on the tall fixture, inside the 664 pt page box, and the drawings back to
+  55–75 % of page width after the horizontal trim (they were 40–45 % hugging one margin before WP2);
+- a band page reads `From Page 4` above the drawing, `Figure 2 — tall flowchart — page 2 of 5` under it and
+  `Continue on Page 6` below that — the document numbers Typst resolved from the anchors, one apart from the
+  sheet the page is actually on. QA re-checks that arithmetic against the extracted text
+  (`checks.continuation_errors`), and a fabricated doubled figure page fails it
+  (`tests/test_pdf_export.py::test_a_doubled_figure_page_breaks_the_citation_check`).
+
+The QA records from that run:
+
+```json
+{"figure": "Triage", "page": 2, "mode": "band", "shrink_pct": 13.0,
+ "box_pt": {"x_min": 0.0, "y_min": 0.0, "x_max": 408.1, "y_max": 636.0}}
+```
+
 ## Reproducing
 
 | script | what it measures |

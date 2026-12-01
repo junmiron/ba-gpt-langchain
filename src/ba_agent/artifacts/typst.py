@@ -36,6 +36,12 @@ CONTENT_WIDTH_PT = 469.0
 CONTENT_HEIGHT_PT = 706.0
 DIAGRAM_CAP_PT = 42.0  # room for the figure caption
 MAX_DIAGRAM_HEIGHT_PT = CONTENT_HEIGHT_PT - DIAGRAM_CAP_PT
+
+#: A banded figure pays for its page-continuation lines out of the drawing budget, not out of the page: the
+#: "From Page" / "Continues on Page" lines are set in the text flow above and below the image, so the band
+#: itself must fit the smaller box (D6). Measured: 28 pt covers both lines at the shipped body size.
+ANNOTATION_PT = 28.0
+SPLIT_FIGURE_CAP_PT = MAX_DIAGRAM_HEIGHT_PT - ANNOTATION_PT
 GLYPH_ADVANCE_PT = 6.5
 CELL_PAD_PT = 10.0
 
@@ -972,6 +978,7 @@ def _snap_off_boxes(
     rows: int,
     height: float,
     min_band_rows: int,
+    max_band_rows: int,
 ) -> list[int]:
     """Move each slice off a node box, staying inside the band-height bounds.
 
@@ -987,7 +994,10 @@ def _snap_off_boxes(
     previous = 0
     for index, row in enumerate(cut_rows):
         following = cut_rows[index + 1] if index + 1 < len(cut_rows) else rows
-        low, high = previous + min_band_rows // 4, following - min_band_rows // 4
+        # Both neighbours keep their bounds: the snap may not turn a band into a sliver or push one past the
+        # page box, which is the constraint the picker just satisfied.
+        low = max(previous + min_band_rows, following - max_band_rows)
+        high = min(following - min_band_rows, previous + max_band_rows)
         y = row * height / rows
         if not _box_straddles(boxes, y):
             snapped.append(row)
@@ -1038,7 +1048,7 @@ def _pack_bands(
         chosen = _pack_band_cuts(profile, bands, max_band_rows, min_band_rows)
         if not chosen:
             continue
-        chosen = _snap_off_boxes(chosen, boxes, profile, profile_rows, height, min_band_rows)
+        chosen = _snap_off_boxes(chosen, boxes, profile, profile_rows, height, min_band_rows, max_band_rows)
         cut_values = [row * height / profile_rows for row in chosen]
         straddlers = sum(
             1 for box in boxes if box.weight >= 3 and any(box.y_min < cut < box.y_max for cut in cut_values)
@@ -1156,6 +1166,15 @@ class DiagramFigure:
     # The exact SVG these cuts were computed from. Matching a figure back to its source by title is
     # unsafe — two diagrams can share a title — so the figure carries its own source.
     source_svg: str = ""
+    # How the figure reached the page: sliced into bands, or drawn whole. Change B will add its own value;
+    # renderers branch on this rather than on `len(files) > 1`, which a source-level split also satisfies.
+    mode: str = "single"
+    # 1-based position in the deliverable, so the caption and the From/Continue anchors carry a figure
+    # number that survives a re-band (the same figure keeps its number across its pages).
+    diagram_index: int = 0
+    # The box each band was drawn from, in SVG user units (y0, y1, x0, x1). QA turns it into the box on the
+    # page, which is the only way a reader can see how much of the column a band actually fills.
+    band_boxes: list[tuple[float, float, float, float]] = field(default_factory=list)
 
 
 #: Half-width, in profile rows, of the slice QA inspects at a band cut. The picker optimises this same
@@ -1166,6 +1185,22 @@ CUT_WINDOW_SPAN = 2
 def _window_weight(profile: list[int], row: int, span: int = CUT_WINDOW_SPAN) -> int:
     """Worst ink weight in the `span` rows straddling `row` — exactly what QA measures at a cut."""
     return max(profile[max(0, row - span) : min(len(profile), row + span + 1)] or [0])
+
+
+def straddling_weight(svg: str, cut_rows: list[float]) -> int:
+    """Worst weight among the elements a slice actually passes through — what the reader sees.
+
+    Distinct from `cut_ink`, which scores the ink *near* a cut: that is the right number for ranking candidate
+    rows (proximity discriminates when no row is empty) and the wrong number for a gate, because a clean cut
+    that merely passes two scan rows from a wrapped label scores 3 on it and warned on bands the pixel review
+    shows whole. QA gates on this one.
+    """
+    if not cut_rows:
+        return 0
+    return max(
+        (box.weight for box in element_boxes(svg) for cut in cut_rows if box.y_min < cut < box.y_max),
+        default=0,
+    )
 
 
 def cut_ink(svg: str, cut_rows: list[float], rows: int = 4) -> int:
@@ -1196,6 +1231,21 @@ def cut_ink(svg: str, cut_rows: list[float], rows: int = 4) -> int:
     return worst
 
 
+def _single_caption(index: int, title: str) -> str:
+    """`Figure 2 — Renewal handling` for a diagram that fits one page."""
+    return f"Figure {index} — {title}"
+
+
+def _band_caption(index: int, title: str, band: int, total: int) -> str:
+    """The same figure number on every page of a banded diagram, with the figure's own page count.
+
+    "page k of n" is the figure's pagination, never the document's: the document page numbers come from the
+    From/Continue lines, which Typst resolves from labels (`D3`), so a caption cannot go stale when a figure
+    page is pushed to another sheet.
+    """
+    return f"Figure {index} — {title} — page {band} of {total}"
+
+
 def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[DiagramFigure]:
     """Write each Mermaid diagram to disk, banding anything taller than one page.
 
@@ -1217,7 +1267,16 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
             stale.unlink(missing_ok=True)
         if not size:
             path.write_text(svg, encoding="utf-8")
-            figures.append(DiagramFigure(title=title, files=[path], widths=[100.0], captions=[title], source_svg=svg))
+            figures.append(
+                DiagramFigure(
+                    title=title,
+                    files=[path],
+                    widths=[100.0],
+                    captions=[_single_caption(position, title)],
+                    source_svg=svg,
+                    diagram_index=position,
+                )
+            )
             continue
         width, height = size
         # Figures are laid out at full content width; a diagram taller than the page box gets banded so that
@@ -1228,9 +1287,21 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
             # A figure that fits the page box never enters the band path, so this is the only place its own
             # viewBox can be corrected when the drawing hangs outside it.
             path.write_text(_grow_to_drawn_extent(svg, element_boxes(svg)), encoding="utf-8")
-            figures.append(DiagramFigure(title=title, files=[path], widths=[100.0], captions=[title], source_svg=svg))
+            figures.append(
+                DiagramFigure(
+                    title=title,
+                    files=[path],
+                    widths=[100.0],
+                    captions=[_single_caption(position, title)],
+                    source_svg=svg,
+                    diagram_index=position,
+                )
+            )
             continue
 
+        # The band *count* is set by the page box, the annotation lines are paid for by the *fit*: a band a
+        # few points too tall shrinks rather than buying another sheet (WP3 step 13, measured: charging the
+        # 28 pt to the count pushed `tall_flowchart` from 5 bands to 6 and the §-fixture page from 3 to 4).
         bands = max(2, math.ceil((height * scale) / MAX_DIAGRAM_HEIGHT_PT))
         profile = _ink_profile(svg, rows=min(1200, int(height)))
         profile_rows = len(profile)
@@ -1245,6 +1316,7 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
 
         files: list[Path] = []
         widths: list[float] = []
+        band_boxes: list[tuple[float, float, float, float]] = []
         band_count = len(cut_rows) - 1
         for band_index in range(band_count):
             span_top, span_bottom = cut_rows[band_index], cut_rows[band_index + 1]
@@ -1254,35 +1326,81 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
             band_path = directory / f"process_diagram_{position}_band_{band_index + 1}.svg"
             band_path.write_text(_crop_svg(svg, top, bottom, x0, x1), encoding="utf-8")
             files.append(band_path)
+            band_boxes.append((top, bottom, x0, x1))
             # Drawn from the rewritten box, not the nominal span: a trimmed band is a shorter image and may
             # use more of the column, but never more than MIN_PAGE_SHRINK allows it to be upscaled to.
             drawn_at_full = (bottom - top) * CONTENT_WIDTH_PT / (x1 - x0) if x1 > x0 else 0.0
             span_at_full = (span_bottom - span_top) * CONTENT_WIDTH_PT / width if width else 0.0
-            fitted_pct = min(100.0, MAX_DIAGRAM_HEIGHT_PT / drawn_at_full * 100.0) if drawn_at_full else 100.0
-            untrimmed_pct = min(100.0, MAX_DIAGRAM_HEIGHT_PT / span_at_full * 100.0) if span_at_full else 100.0
+            fitted_pct = min(100.0, SPLIT_FIGURE_CAP_PT / drawn_at_full * 100.0) if drawn_at_full else 100.0
+            untrimmed_pct = min(100.0, SPLIT_FIGURE_CAP_PT / span_at_full * 100.0) if span_at_full else 100.0
             widths.append(max(20.0, min(fitted_pct, untrimmed_pct / MIN_PAGE_SHRINK)))
         figures.append(
             DiagramFigure(
                 title=title,
                 files=files,
                 widths=widths,
-                captions=[f"{title} (part {band_index + 1} of {len(files)})" for band_index in range(len(files))],
+                captions=[
+                    _band_caption(position, title, band_index + 1, len(files)) for band_index in range(len(files))
+                ],
                 cuts=cut_rows[1:-1],
                 source_svg=svg,
+                mode="band",
+                diagram_index=position,
+                band_boxes=band_boxes,
             )
         )
     return figures
 
 
 def figures_to_typst(figures: list[DiagramFigure], *, with_heading: bool = True) -> str:
+    """Emit the figures, with page-continuation semantics for a banded diagram (WP3).
+
+    The figure number is not Typst's: `#set figure(numbering: none)` plus "Figure *i*" in the caption, because
+    all pages of one banded diagram must read as one figure and Typst would count each band as its own.
+    Each band page carries an anchor and the neighbouring page cites it with `counter(page).at(...)`, so the
+    cited number is the document page Typst actually put that band on — correct even when a page shifts.
+    """
     if not figures:
         return ""
     blocks: list[str] = ["#pagebreak()", "== Process Diagrams", ""] if with_heading else [""]
+    blocks.append("#set figure(numbering: none)")
+    blocks.append("")
     for figure in figures:
-        for band_file, caption, width in zip(figure.files, figure.captions, figure.widths, strict=True):
-            blocks.append(f'#figure(image("{band_file.name}", width: {width:.1f}%), caption: [{_escape(caption)}])')
+        total = len(figure.files)
+        for band_index, (band_file, caption, width) in enumerate(
+            zip(figure.files, figure.captions, figure.widths, strict=True), start=1
+        ):
+            if figure.mode != "band":
+                blocks.append(f'#figure(image("{band_file.name}", width: {width:.1f}%), caption: [{_escape(caption)}])')
+                continue
+            # One block per figure page, so a continuation line can never be left behind on the page before
+            # its figure: the band box is capped so that image + caption + both lines fit one content page,
+            # which is what makes the block unbreakable in practice (measured, 636 + 42 + 28 = 706 pt).
+            lines: list[str] = []
+            if band_index > 1:
+                lines.append(_continuation_line("From Page", figure.diagram_index, band_index - 1))
+            lines.append(
+                f'#figure(image("{band_file.name}", width: {width:.1f}%), caption: [{_escape(caption)}])'
+                f" <diagram-{figure.diagram_index}-page-{band_index}>"
+            )
+            if band_index < total:
+                lines.append(_continuation_line("Continue on Page", figure.diagram_index, band_index + 1))
+            # `breakable: false` is the point: without it a page break can fall between a "From Page" line
+            # and its figure, leaving the note stranded on the previous sheet — which is what QA's citation
+            # arithmetic then reports (measured on the §-fixture band 2 before this was set).
+            blocks.append("#block(breakable: false)[" + " ".join(lines) + "]")
         blocks.append("")
     return "\n".join(blocks)
+
+
+def _continuation_line(word: str, diagram_index: int, cited_band: int) -> str:
+    """A line citing the document page Typst put another band page on.
+
+    `context` is required: the page counter is not known until layout has run, and Typst rejects a `counter`
+    read outside a context expression ("can only be used when context is known"). `.first()` because the page
+    counter's state is a per-level array — printing it raw gives "(2,)" instead of "2".
+    """
+    return f"{word} #context counter(page).at(<diagram-{diagram_index}-page-{cited_band}>).first()"
 
 
 #: The document's own diagram subsection (§ "Process Diagram"), used to anchor the figures in place.

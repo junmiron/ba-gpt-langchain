@@ -286,6 +286,34 @@ apply to every figure it bands, sequence included, because banding is mechanism,
 deliverable parity for the new page semantics (§ "Open questions" Q2); the ReportLab fallback's own paging
 beyond what the shared bander gives it (`src/ba_agent/artifacts/reportlab_pdf.py:238-267`).
 
+**D9 — an extra band is cheaper than a sliced node, and a snapped row is cheaper still (as built).**
+The plan's widened-window packing (`_pack_band_cuts`) plus a snap (`_snap_off_boxes`) settled the band count
+question with measurements rather than with the plan's formula. On the committed `tall_flowchart` fixture the
+nominal 5 bands need only a snap: the DP chose row 417, whose profile window scores 2, while the node box
+`basic label-container#3` runs to y=744.8 and the cut sits at 744.4 — the row grid hides a four-tenths-unit
+slice. Snapping to the next clean row costs nothing. Where no snapping is possible inside the band-height
+bounds, the packer is allowed up to `MAX_EXTRA_BANDS = 2` extra bands: measured on that fixture, 5 and 6 bands
+each still crossed one node box before the snap existed, and 7 crossed none. The ceiling exists so a pathological
+diagram cannot buy pages forever; it falls back to the fewest crossings at the smaller count.
+Charging the annotation budget (D6) to the band *count* instead of to the *fit* was tried and rejected: it pushed
+`tall_flowchart` from 5 to 6 bands and the §-fixture page from 3 to 4. The cap `SPLIT_FIGURE_CAP_PT` therefore
+applies to the drawn fit (`widths[]`), while `max_band_rows` and the count stay on `MAX_DIAGRAM_HEIGHT_PT`.
+
+**D10 — QA gates on what a slice passes through, not on ink near it (as built).**
+`band_cut_weight` is now `straddling_weight(svg, cuts)` — the worst weight among elements the cut actually
+crosses — while the picker keeps optimising the nearby-ink window, because proximity ranks candidate rows well
+when choosing and misfires as a gate: measured over the 38 stored sources re-banded with shipped code, **13**
+diagrams reach nearby-ink 3 or more but only **1** has a cut through a node. The old number warned on bands the
+pixel review shows whole. Both records are written: the per-cut record carries the straddler ids and weights,
+the per-page record carries `mode`, `shrink_pct` and the band's box in points.
+
+**D11 — the Typst cite needs `context`, `.first()` and an unbreakable block (as built).**
+`counter(page).at(<label>)` is rejected outside a context expression ("can only be used when context is known"),
+returns the per-level page array — printed raw as `(2,)` — until `.first()`, and a `#block[…]` holding the
+figure and its cites is breakable by default, which left `From Page 4` stranded at the bottom of the sheet
+before its figure. `#block(breakable: false)` is what makes a figure page move as one unit; QA's citation
+arithmetic caught it (WP3 step 23 doing its job on the first run).
+
 ## Detailed Implementation Plan
 
 One pull request, three commits, in this order. Each commit's tests pass on its own, and each work package's

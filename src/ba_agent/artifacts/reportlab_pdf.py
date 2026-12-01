@@ -250,7 +250,12 @@ def _diagram_block(
         raise ValueError("render_pdf requires a working_dir; band SVGs must not be written to the caller's cwd")
     figures = prepare_diagrams(diagrams or [], working_dir)
     for figure in figures:
-        for band_file, caption in zip(figure.files, figure.captions, strict=True):
+        # The fallback has no page anchors to cite, so it prints its own part-of caption rather than the
+        # Typst form's document page numbers (WP3 step 19): a "Page 7" line that pointed at nothing would be
+        # a worse lie than a pagination that is only relative to the figure.
+        total = len(figure.files)
+        for band_index, band_file in enumerate(figure.files, start=1):
+            caption = f"{figure.title} — part {band_index} of {total}" if total > 1 else figure.title
             story.append(Paragraph(_paragraph(caption), h2))
             drawing = None
             try:
