@@ -6,6 +6,7 @@ the ReportLab path is always exercised, and the QA module is engine-independent.
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 
@@ -17,15 +18,17 @@ from ba_agent.artifacts.qa import audit_html, audit_pdf
 from ba_agent.artifacts.typst import (
     CONTENT_WIDTH_PT,
     MAX_DIAGRAM_HEIGHT_PT,
+    MIN_BAND_FRACTION,
+    MIN_PAGE_SHRINK,
     _column_widths,
     _ink_profile,
+    _root_viewbox,
     _window_weight,
     cut_ink,
     element_boxes,
     find_typst,
     markdown_to_typst,
     prepare_diagrams,
-    svg_native_size,
 )
 
 #: The committed diagram fixtures. Their cut rows are pinned in `cuts.json`, whose label rows and blocks
@@ -134,18 +137,60 @@ def test_pdf_qa_flags_a_table_row_that_the_page_printed_as_text():
     assert list(qa._PIPE_ROW_RE.finditer(prose)) == []
 
 
-def test_band_cuts_tile_the_diagram_and_each_band_fits_one_page(tmp_path: Path):
-    """Bands must reconstruct the diagram exactly, and no band may overflow the page box."""
+def test_band_cuts_tile_the_diagram_and_each_band_contains_its_ink(tmp_path: Path):
+    """The cut rows reconstruct the diagram; the band *boxes* are the ink they hold.
+
+    The shipped code kept every band at its full nominal span, which shipped 13-28% of the column as blank
+    space beside the drawing and drew any over-tall band shrunken. Now the rows tile exactly, a band's box may
+    be narrower or wider than its span, and nothing the scan sees inside a span may fall outside that box.
+    """
     figures = prepare_diagrams([{"title": "Tall", "svg": TALL_SVG}], tmp_path)
     figure = figures[0]
-    sizes = [svg_native_size(f.read_text(encoding="utf-8")) for f in figure.files]
-    assert all(sizes)
-    heights = [size[1] for size in sizes if size]
-    assert abs(sum(heights) - 1600) < 1e-6, "bands must cover the original height with no gap or overlap"
+    cuts = [0.0, *list(figure.cuts), 1600.0]
+    assert all(upper > lower for lower, upper in itertools.pairwise(cuts)), "cut rows must tile with no gap or overlap"
+
+    viewboxes = [_root_viewbox(f.read_text(encoding="utf-8")) for f in figure.files]
+    assert all(viewboxes), "every band keeps a viewBox"
+    scanned = element_boxes(TALL_SVG)
+    assert scanned, "the scan must see the fixture's boxes and labels"
+    for index, (origin_x, origin_y, box_width, box_height) in enumerate(viewboxes):  # type: ignore[misc]
+        span_top, span_bottom = cuts[index], cuts[index + 1]
+        inside = [box for box in scanned if box.y_max > span_top and box.y_min < span_bottom]
+        assert inside, f"band {index + 1} has no ink in its span"
+        # Node boxes and labels must sit whole inside their band. A connector stroke may cross a cut —
+        # that is the one thing banding is allowed to do, and the picker prices it at weight 1.
+        whole = [box for box in inside if box.weight >= 3]
+        assert whole, f"band {index + 1} has no node or label ink in its span"
+        assert min(box.y_min for box in whole) >= origin_y - 0.01, "the top edge must not cut a node or label"
+        assert max(box.y_max for box in whole) <= origin_y + box_height + 0.01, "the bottom edge must not cut one"
+        assert min(box.x_min for box in whole) >= origin_x - 0.01, "the left edge must not cut one"
+        assert max(box.x_max for box in whole) <= origin_x + box_width + 0.01, "the right edge must not cut one"
+        if index == len(viewboxes) - 1:
+            assert origin_y + box_height >= 1600.0 - 0.01, "the last band's bottom is never trimmed"
+
+    # The packing constraint the ranking is allowed to trade cleanliness against: every band fits the page
+    # box before any shrink arithmetic, and no band is a sliver bought with a clean cut.
     scale = CONTENT_WIDTH_PT / 400.0
-    for height, width in zip(heights, figure.widths, strict=False):
-        assert height * scale * (width / 100.0) <= MAX_DIAGRAM_HEIGHT_PT + 1.0
+    nominal = 1600.0 / len(figure.files)
+    for lower, upper in itertools.pairwise(cuts):
+        assert upper - lower >= MIN_BAND_FRACTION * nominal - 1e-6, f"sliver band: {cuts}"
+        assert (upper - lower) * scale <= MAX_DIAGRAM_HEIGHT_PT + 1e-6, f"band over the page box: {cuts}"
+
+    assert any(box_width < 400.0 for _ox, _oy, box_width, _bh in viewboxes), (
+        "a band must be trimmed to its ink: the parent box is 400 units wide and the drawing is not"
+    )
+    for index, ((_origin_x, _origin_y, box_width, box_height), width) in enumerate(
+        zip(viewboxes, figure.widths, strict=True)
+    ):
+        drawn = (box_height * CONTENT_WIDTH_PT / box_width) * (width / 100.0)
+        assert drawn <= MAX_DIAGRAM_HEIGHT_PT + 1.0, "a band may not overflow the page box"
         assert 0 < width <= 100.0
+        span_at_full = (cuts[index + 1] - cuts[index]) * CONTENT_WIDTH_PT / 400.0
+        untrimmed_pct = min(100.0, MAX_DIAGRAM_HEIGHT_PT / span_at_full * 100.0)
+        assert width <= untrimmed_pct / MIN_PAGE_SHRINK + 1e-6, (
+            f"band {index + 1}: trimming may not upscale past 1/{MIN_PAGE_SHRINK} of the untrimmed fit "
+            f"(width {width:.1f}%, untrimmed {untrimmed_pct:.1f}%)"
+        )
 
 
 def test_pdf_rendering_produces_a_readable_pdf(tmp_path: Path):

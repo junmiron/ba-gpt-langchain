@@ -39,6 +39,29 @@ MAX_DIAGRAM_HEIGHT_PT = CONTENT_HEIGHT_PT - DIAGRAM_CAP_PT
 GLYPH_ADVANCE_PT = 6.5
 CELL_PAD_PT = 10.0
 
+#: SVG user units of breathing space between a band's drawn extent and its crop box. A
+#: breathing-space constant, not a measurement: 8 units on a ~1000-unit diagram is under a
+#: point of printed page width, enough that a stroke or a node border is not the edge.
+BAND_PAD_USER = 8.0
+
+#: How many bands the packer may add to the page-box minimum to buy a cut that crosses no
+#: node or label. Measured: one extra band clears every crossing on the tall fixture.
+MAX_EXTRA_BANDS = 2
+
+#: A band may be no shorter than this fraction of the nominal band height. Without it, a
+#: picker optimising cleanliness can buy a clean cut with a sliver band.
+MIN_BAND_FRACTION = 0.6
+
+#: Multiplier on the cut-cost term for ink. It dwarfs the band-height deviation term (at most
+#: `rows/bands` units) on purpose: a cut through a node is a defect, an uneven band is only untidy.
+CUT_CLEANNESS_WEIGHT = 100_000
+
+#: A band is never drawn smaller than this fraction of the size its untrimmed span would
+#: have been drawn at: shrinking past it turns a 14 px label into an 9 px one. Q1 of
+#: docs/designs/2026-12-01-pdf-diagram-split-and-ink-aware-banding.md asks whether this
+#: should become a font-size rule instead; it does not gate the fit arithmetic here.
+MIN_PAGE_SHRINK = 0.65
+
 #: The font families the template asks for, and where they live. Typst silently substitutes a fallback face
 #: when a family is missing, so a deliverable can end up typeset in Libertinus Serif while looking intentional
 #: (CR-10). QA reads the font list back out of the produced PDF against this.
@@ -594,6 +617,10 @@ _TEXT_BODY_RE = re.compile(r"[^<]*")
 #: Rough glyph advance as a fraction of the font size — enough to stop an X-trim clipping a long edge label.
 _GLYPH_WIDTH_RATIO = 0.6
 
+#: Subtrees that are never painted at their own coordinates: arrowhead markers, styles, clips. Scanning
+#: them as ink is how the old profile got phantom weight in the middle of nowhere.
+_NON_RENDERING_TAGS = ("defs", "marker", "style", "clippath", "symbol", "pattern", "filter", "title", "lineargradient")
+
 
 def _resolve_length(raw: str, font_size: float) -> float | None:
     """An SVG length in user units: `em`/`ex` are multiples of the font size they apply to.
@@ -673,10 +700,22 @@ def element_boxes(svg_text: str) -> list[ElementBox]:
     text_size: list[float] = []
     text_ident: list[str] = []
     ordinals: dict[str, int] = {}
+    # Depth inside a `<defs>`-like subtree. A marker path in `<defs>` is not painted at its own y, and
+    # Mermaid puts every arrowhead there: counting them added phantom ink all over the profile.
+    in_defs = 0
 
     for match in _TAG_RE.finditer(svg_text):
         closing, tag, raw_attributes = match.group(1), match.group(2), match.group(3)
         attributes = dict(_ATTR_RE.findall(raw_attributes))
+
+        if tag in _NON_RENDERING_TAGS:
+            if closing:
+                in_defs = max(0, in_defs - 1)
+            elif not raw_attributes.rstrip().endswith("/"):
+                in_defs += 1
+            continue
+        if in_defs:
+            continue
 
         if tag == "g":
             if closing:
@@ -709,6 +748,13 @@ def element_boxes(svg_text: str) -> list[ElementBox]:
             continue
 
         transform = stack[-1]
+        # An element's own `transform` counts too: Mermaid draws every decision node as
+        # `<polygon points="122,0 244,-122 …" transform="translate(-121.5, 122)">`, and reading only the group
+        # transform parked the diamond 122 units above where it is painted - which is how a band cut went
+        # through a node the scan believed was elsewhere.
+        own_transform = attributes.get("transform", "")
+        if own_transform:
+            transform = _apply_transform(own_transform, transform)
         ident = attributes.get("id") or ""
         if not ident:
             key = attributes.get("class") or tag
@@ -769,6 +815,10 @@ def element_boxes(svg_text: str) -> list[ElementBox]:
             left, top = _attribute_number(attributes, "x"), _attribute_number(attributes, "y")
             right = left + _attribute_number(attributes, "width")
             bottom_edge = top + _attribute_number(attributes, "height")
+            if right == left or bottom_edge == top:
+                # A `<rect/>` with no size is a placeholder Mermaid emits inside label groups; it paints
+                # nothing, and treating it as ink put weight 3 on every node origin row.
+                continue
             xs = [_transform_x(transform, left, top), _transform_x(transform, right, bottom_edge)]
             ys = [_transform_y(transform, left, top), _transform_y(transform, right, bottom_edge)]
             weight = 3
@@ -820,7 +870,13 @@ def element_boxes(svg_text: str) -> list[ElementBox]:
 
 
 def _shape_bboxes(svg_text: str) -> list[tuple[float, float, int]]:
-    """The scan's (y_min, y_max, weight) projection — kept because the profile and the tests speak it."""
+    """The scan's `(y_min, y_max, weight)` projection, derived from `element_boxes`.
+
+    One scan, two views: the picker, `cut_ink` and QA's `band_cut_weight` all read this, so the row the
+    picker calls clean is the row QA scores. An earlier version kept a separate legacy loop here, and the
+    two disagreed about node boxes — which is how a "clean" cut sliced a decision node at
+    `docs/baseline/assets/16-diagram-band-cuts/`.
+    """
     return [(box.y_min, box.y_max, box.weight) for box in element_boxes(svg_text)]
 
 
@@ -841,31 +897,245 @@ def _ink_profile(svg_text: str, rows: int) -> list[int]:
         return max(0, min(rows - 1, int((value - origin_y) / height * rows)))
 
     for y_min, y_max, weight in _shape_bboxes(svg_text):
-        for row in range(row_of(min(y_min, y_max)), row_of(max(y_min, y_max)) + 1):
+        first_row, last_row = row_of(min(y_min, y_max)), row_of(max(y_min, y_max))
+        if first_row == last_row:
+            # A box thinner than one scan row still covers it: the old `max(top, bottom)` scored a
+            # zero-height box as if it covered every row between its own two edges.
+            profile[first_row] += weight
+            continue
+        for row in range(first_row, last_row + 1):
             profile[row] += weight
     return profile
 
 
-def _crop_svg(svg_text: str, y0: float, y1: float) -> str:
-    """A horizontal band of an SVG, still vector (labels stay selectable text in the PDF).
+def _pack_band_cuts(profile: list[int], bands: int, max_band_rows: int, min_band_rows: int) -> list[int]:
+    """Rows to slice at, so every band fits the page box and the worst cut is as clean as available.
 
-    The root element's viewBox *and* its width/height are both rewritten: Typst derives the aspect ratio from
-    the viewBox, but a stale height attribute would make the band render at the whole diagram's proportions.
-    `y0`/`y1` are rows measured from the top of the box, so they are offset by the viewBox origin here — a
-    sequenceDiagram's `-10` origin was dropped, which shifted the band and skipped it entirely for the old
-    `[0-9.]+` patterns (CR-02).
+    The cost per boundary is `weight*weight + weight + |band_height - nominal|`. Squaring the cleanliness
+    term is what makes one cut through a node (weight 3+) cost more than two cuts through connector strokes,
+    which is the ordering a reader sees. The band-height bounds stop a clean row being bought with a sliver
+    band or with a band taller than the page box: the shipped picker searched only ±half a nominal band, and
+    on a busy diagram that window has no clean row at all, which is how a decision diamond lost its top
+    vertex at two cuts in `docs/baseline/assets/16-diagram-band-cuts/`.
+    """
+    rows = len(profile)
+    if rows <= 0 or bands < 2 or max_band_rows < min_band_rows:
+        return []
+    nominal = rows / bands
+    weights = [_window_weight(profile, row) for row in range(rows + 1)]
+    previous: dict[int, float] = {0: 0.0}
+    parents: list[dict[int, int]] = []
+    for band in range(1, bands + 1):
+        current: dict[int, float] = {}
+        parent: dict[int, int] = {}
+        last_row = rows if band == bands else band * max_band_rows
+        for row in range(band * min_band_rows, min(rows, last_row) + 1):
+            best_cost = float("inf")
+            best_previous = -1
+            for previous_row in range(max(0, row - max_band_rows), row - min_band_rows + 1):
+                base = previous.get(previous_row)
+                if base is None:
+                    continue
+                value = (
+                    base
+                    + CUT_CLEANNESS_WEIGHT * (weights[row] * weights[row] + weights[row])
+                    + abs(row - previous_row - nominal)
+                )
+                if value < best_cost:
+                    best_cost = value
+                    best_previous = previous_row
+            if best_previous >= 0:
+                current[row] = best_cost
+                parent[row] = best_previous
+        if not current or (band == bands and rows not in current):
+            return []
+        previous = current
+        parents.append(parent)
+    row = rows
+    cuts: list[int] = []
+    for band in range(bands, 0, -1):
+        row = parents[band - 1][row]
+        if row:
+            cuts.append(row)
+    return sorted(cuts)
+
+
+def _box_straddles(boxes: list[ElementBox], y: float) -> int:
+    """How many node boxes or labels the slice at user-space `y` passes through."""
+    return sum(1 for box in boxes if box.weight >= 3 and box.y_min < y < box.y_max)
+
+
+def _snap_off_boxes(
+    cut_rows: list[int],
+    boxes: list[ElementBox],
+    profile: list[int],
+    rows: int,
+    height: float,
+    min_band_rows: int,
+) -> list[int]:
+    """Move each slice off a node box, staying inside the band-height bounds.
+
+    The profile quantises y to scan rows, so a row can be clean in the profile and still sit a fraction of
+    a unit inside a box: measured on the `tall_flowchart` fixture, the slice at row 417 scored window 2
+    while the box `basic label-container#3` ran to y=744.8, four tenths past the cut — a node border
+    drawn in both bands. The snap is bounded so it cannot buy cleanliness with a sliver band.
+    """
+    if not rows or not cut_rows:
+        return list(cut_rows)
+    reach = max(4, int(rows * 0.05))
+    snapped: list[int] = []
+    previous = 0
+    for index, row in enumerate(cut_rows):
+        following = cut_rows[index + 1] if index + 1 < len(cut_rows) else rows
+        low, high = previous + min_band_rows // 4, following - min_band_rows // 4
+        y = row * height / rows
+        if not _box_straddles(boxes, y):
+            snapped.append(row)
+            previous = row
+            continue
+        best_row: int | None = None
+        best_key: tuple[int, int, int] | None = None
+        for offset in range(reach + 1):
+            for candidate in (row - offset, row + offset) if offset else (row,):
+                if not low <= candidate <= high:
+                    continue
+                candidate_y = candidate * height / rows
+                key = (
+                    _box_straddles(boxes, candidate_y),
+                    _window_weight(profile, candidate),
+                    abs(candidate - row),
+                )
+                if best_key is None or key < best_key:
+                    best_row, best_key = candidate, key
+            if best_key is not None and best_key[0] == 0 and best_key[1] == 0:
+                break
+        chosen = best_row if best_row is not None else row
+        snapped.append(chosen)
+        previous = chosen
+    return snapped
+
+
+def _pack_bands(
+    profile: list[int],
+    boxes: list[ElementBox],
+    base_bands: int,
+    max_band_rows: int,
+    profile_rows: int,
+    height: float,
+) -> tuple[int, list[float]]:
+    """Band count and cut rows together: a cut through a node is a defect, an extra page is not.
+
+    Measured on the committed `tall_flowchart` fixture: at its nominal 5 bands the cleanest packing still
+    slices one decision node, while at 6 bands no node or label is crossed at all
+    (`scratch_e2e/diagram_split/band_count_sweep.py`). So the nominal count is tried first, then up to
+    `MAX_EXTRA_BANDS` more, and the first packing that leaves every weight-3 element whole wins. If none
+    does, the fewest crossings wins, at the smaller band count.
+    """
+    best: tuple[int, int, list[int]] | None = None
+    for extra in range(MAX_EXTRA_BANDS + 1):
+        bands = base_bands + extra
+        min_band_rows = max(1, int(MIN_BAND_FRACTION * profile_rows / bands))
+        chosen = _pack_band_cuts(profile, bands, max_band_rows, min_band_rows)
+        if not chosen:
+            continue
+        chosen = _snap_off_boxes(chosen, boxes, profile, profile_rows, height, min_band_rows)
+        cut_values = [row * height / profile_rows for row in chosen]
+        straddlers = sum(
+            1 for box in boxes if box.weight >= 3 and any(box.y_min < cut < box.y_max for cut in cut_values)
+        )
+        if best is None or straddlers < best[0] or (straddlers == best[0] and bands < best[1]):
+            best = (straddlers, bands, chosen)
+        if straddlers == 0:
+            break
+    if best is None:
+        return base_bands, [step * height / base_bands for step in range(base_bands + 1)]
+    _straddlers, bands, chosen = best
+    cut_rows: list[float] = [0.0]
+    for row in chosen:
+        cut_rows.append(max(cut_rows[-1] + 1.0, min(float(height), row * height / profile_rows)))
+    cut_rows.append(float(height))
+    return bands, cut_rows
+
+
+def _band_box(
+    boxes: list[ElementBox],
+    y0: float,
+    y1: float,
+    viewbox: tuple[float, float, float, float],
+    *,
+    first: bool,
+    last: bool,
+) -> tuple[float, float, float, float]:
+    """The absolute (x0, top, x1, bottom) a band should be drawn from, in viewBox coordinates.
+
+    The band is trimmed to the ink it contains and grown when the ink lies outside the declared box — the
+    measured dead width was 13-28% on banded flowcharts and *negative* (-6 to -12%) on figures whose drawn
+    extent exceeds their own viewBox. The last band's bottom is never trimmed: the extent pass under-reads
+    the lowest box because Mermaid's `look=neo` drop shadows hang past the shape, so trimming there clips a
+    border that is on the page.
+    """
+    origin_x, origin_y, width, _height = viewbox
+    span_top, span_bottom = origin_y + y0, origin_y + y1
+    inside = [box for box in boxes if box.y_max > span_top and box.y_min < span_bottom]
+    if not inside:
+        return origin_x, span_top, origin_x + width, span_bottom
+
+    # Trim to the ink, and grow past the declared box when the ink sits outside it: one expression does
+    # both, because an extent beyond the canvas drags its edge with it.
+    x0 = min(box.x_min for box in inside) - BAND_PAD_USER
+    x1 = max(box.x_max for box in inside) + BAND_PAD_USER
+    extent_top = min(box.y_min for box in inside) - BAND_PAD_USER
+    extent_bottom = max(box.y_max for box in inside) + BAND_PAD_USER
+    top = extent_top if first else max(extent_top, span_top)
+    bottom = max(extent_bottom, span_bottom) if last else min(extent_bottom, span_bottom)
+    return x0, min(top, bottom - 1.0), x1, max(bottom, top + 1.0)
+
+
+def _grow_to_drawn_extent(svg_text: str, boxes: list[ElementBox]) -> str:
+    """Rewrite a figure's own viewBox outward when its ink sits outside it.
+
+    Measured on a *single-page* sequence diagram: a participant box at the foot of the figure lost its
+    bottom border, because the declared box was 6-12% narrower and shorter than the drawing inside it. A
+    figure that fits the page box never enters the band path, so this is the only place that fix can live.
+    """
+    box = _root_viewbox(svg_text)
+    if not box or not boxes:
+        return svg_text
+    origin_x, origin_y, width, height = box
+    x0 = min(origin_x, min(b.x_min for b in boxes) - BAND_PAD_USER)
+    y0 = min(origin_y, min(b.y_min for b in boxes) - BAND_PAD_USER)
+    x1 = max(origin_x + width, max(b.x_max for b in boxes) + BAND_PAD_USER)
+    y1 = max(origin_y + height, max(b.y_max for b in boxes) + BAND_PAD_USER)
+    if (x0, y0, x1, y1) == (origin_x, origin_y, origin_x + width, origin_y + height):
+        return svg_text
+    replaced = re.sub(
+        r'viewBox="[-\d.]+ [-\d.]+ [-\d.]+ [-\d.]+"',
+        lambda _match: f'viewBox="{x0} {y0} {x1 - x0} {y1 - y0}"',
+        svg_text,
+        count=1,
+    )
+    return normalize_svg_root(replaced)
+
+
+def _crop_svg(svg_text: str, y0: float, y1: float, x0: float, x1: float) -> str:
+    """A rectangular crop of an SVG, still vector (labels stay selectable text in the PDF).
+
+    All four edges are absolute viewBox coordinates — `_band_box` computes them from the drawn extent of the
+    elements in the band's span. The root element's viewBox *and* its width/height are both rewritten: Typst
+    derives the aspect ratio from the viewBox, but a stale height attribute would make the band render at the
+    whole diagram's proportions. Keeping the parent's width was the old behaviour and it is what shipped
+    13-28% of the column as blank space beside every band.
     """
     box = _root_viewbox(svg_text)
     if not box:
         return svg_text
-    origin_x, origin_y, width, _height = box
     band_height = y1 - y0
-    if band_height <= 0:
+    band_width = x1 - x0
+    if band_height <= 0 or band_width <= 0:
         return svg_text
-    top = origin_y + y0
     replaced = re.sub(
         r'viewBox="[-\d.]+ [-\d.]+ [-\d.]+ [-\d.]+"',
-        lambda _m: f'viewBox="{origin_x} {top} {width} {band_height}"',
+        lambda _match: f'viewBox="{x0} {y0} {band_width} {band_height}"',
         svg_text,
         count=1,
     )
@@ -917,7 +1187,9 @@ def cut_ink(svg: str, cut_rows: list[float], rows: int = 4) -> int:
     scale = len(profile) / height
     worst = 0
     for cut in cut_rows:
-        centre = int(cut * scale)
+        # round(), not int(): the same cut measured 6 and 1 on either side of a row boundary, because the
+        # window is only +/- 2 rows and truncation moved the centre by a whole row.
+        centre = round(cut * scale)
         window = profile[max(0, centre - rows // 2) : centre + rows // 2 + 1]
         if window:
             worst = max(worst, max(window))
@@ -951,43 +1223,44 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
         # Figures are laid out at full content width; a diagram taller than the page box gets banded so that
         # each band fits on one page, instead of being shrunk until its labels are unreadable.
         scale = CONTENT_WIDTH_PT / width
+        declared = _root_viewbox(svg) or (0.0, 0.0, width, height)
         if height * scale <= MAX_DIAGRAM_HEIGHT_PT:
-            path.write_text(svg, encoding="utf-8")
+            # A figure that fits the page box never enters the band path, so this is the only place its own
+            # viewBox can be corrected when the drawing hangs outside it.
+            path.write_text(_grow_to_drawn_extent(svg, element_boxes(svg)), encoding="utf-8")
             figures.append(DiagramFigure(title=title, files=[path], widths=[100.0], captions=[title], source_svg=svg))
             continue
 
         bands = max(2, math.ceil((height * scale) / MAX_DIAGRAM_HEIGHT_PT))
-        band_height = height / bands
         profile = _ink_profile(svg, rows=min(1200, int(height)))
         profile_rows = len(profile)
-        cut_rows: list[float] = [0.0]
-        for band in range(1, bands):
-            nominal = band * band_height
-            # Snap the cut to the quietest row inside a half-band window on either side of the nominal
-            # break, so it lands in a gap between node boxes rather than slicing one in half.
-            if profile:
-                window = max(1, int(band_height / 2 * profile_rows / height))
-                centre = max(0, min(profile_rows - 1, int(nominal / height * profile_rows)))
-                lower = max(int(cut_rows[-1] / height * profile_rows) + 1, centre - window)
-                upper = min(int((band + 1) * band_height / height * profile_rows) - 1, centre + window)
-                if lower <= upper:
-                    # Minimise the window QA will actually score, not the single row: a cut one row away
-                    # from a node box is still a cut through that box.
-                    best = min(
-                        range(lower, upper + 1), key=lambda row: (_window_weight(profile, row), abs(row - centre))
-                    )
-                    nominal = best * height / profile_rows
-            cut_rows.append(max(cut_rows[-1] + 1.0, min(float(height), nominal)))
-        cut_rows.append(float(height))
+        # One scan per banded SVG: the profile chooses the cuts and this list rewrites each band's box and
+        # feeds QA's per-cut record. Threading it is a decision, not an accident (D1).
+        boxes = element_boxes(svg)
+        if profile_rows:
+            max_band_rows = max(1, int((MAX_DIAGRAM_HEIGHT_PT / scale) / height * profile_rows))
+            bands, cut_rows = _pack_bands(profile, boxes, bands, max_band_rows, profile_rows, height)
+        else:
+            cut_rows = [band * height / bands for band in range(bands + 1)]
 
         files: list[Path] = []
         widths: list[float] = []
-        for band_index in range(len(cut_rows) - 1):
+        band_count = len(cut_rows) - 1
+        for band_index in range(band_count):
+            span_top, span_bottom = cut_rows[band_index], cut_rows[band_index + 1]
+            x0, top, x1, bottom = _band_box(
+                boxes, span_top, span_bottom, declared, first=band_index == 0, last=band_index == band_count - 1
+            )
             band_path = directory / f"process_diagram_{position}_band_{band_index + 1}.svg"
-            band_path.write_text(_crop_svg(svg, cut_rows[band_index], cut_rows[band_index + 1]), encoding="utf-8")
+            band_path.write_text(_crop_svg(svg, top, bottom, x0, x1), encoding="utf-8")
             files.append(band_path)
-            rendered_height = (cut_rows[band_index + 1] - cut_rows[band_index]) * scale
-            widths.append(min(100.0, MAX_DIAGRAM_HEIGHT_PT / rendered_height * 100.0 if rendered_height else 100.0))
+            # Drawn from the rewritten box, not the nominal span: a trimmed band is a shorter image and may
+            # use more of the column, but never more than MIN_PAGE_SHRINK allows it to be upscaled to.
+            drawn_at_full = (bottom - top) * CONTENT_WIDTH_PT / (x1 - x0) if x1 > x0 else 0.0
+            span_at_full = (span_bottom - span_top) * CONTENT_WIDTH_PT / width if width else 0.0
+            fitted_pct = min(100.0, MAX_DIAGRAM_HEIGHT_PT / drawn_at_full * 100.0) if drawn_at_full else 100.0
+            untrimmed_pct = min(100.0, MAX_DIAGRAM_HEIGHT_PT / span_at_full * 100.0) if span_at_full else 100.0
+            widths.append(max(20.0, min(fitted_pct, untrimmed_pct / MIN_PAGE_SHRINK)))
         figures.append(
             DiagramFigure(
                 title=title,

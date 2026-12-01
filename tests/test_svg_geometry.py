@@ -12,7 +12,9 @@ from __future__ import annotations
 from ba_agent.artifacts.typst import (
     IDENTITY_TRANSFORM,
     _apply_transform,
+    _band_box,
     _crop_svg,
+    _grow_to_drawn_extent,
     _ink_profile,
     _path_points,
     _resolve_length,
@@ -123,19 +125,42 @@ def test_ink_profile_without_a_viewbox_is_empty_not_a_crash():
 
 
 def test_crop_rewrites_the_viewbox_and_the_root_size_together():
+    """All four edges are absolute viewBox coordinates now: a band is a rectangle, not a row span."""
     svg = _svg('<rect x="0" y="200" width="600" height="50"/>', height=400)
-    cropped = _crop_svg(svg, 190.0, 260.0)
-    assert 'viewBox="0.0 190.0 600.0 70.0"' in cropped
+    cropped = _crop_svg(svg, 190.0, 260.0, 40.0, 460.0)
+    assert 'viewBox="40.0 190.0 420.0 70.0"' in cropped
     assert 'height="70.0"' in cropped
-    assert 'width="600.0"' in cropped
+    assert 'width="420.0"' in cropped
 
     # Without a viewBox there is nothing to rewrite; returning the input unchanged is the safe answer.
-    assert _crop_svg("<svg><rect/></svg>", 1, 2) == "<svg><rect/></svg>"
+    assert _crop_svg("<svg><rect/></svg>", 1, 2, 0, 10) == "<svg><rect/></svg>"
 
     # A root element with no explicit width gets one added, otherwise Typst guesses the aspect ratio.
     bare = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400"><rect/></svg>'
-    cut = _crop_svg(bare, 100.0, 150.0)
+    cut = _crop_svg(bare, 100.0, 150.0, 0.0, 600.0)
     assert 'width="600.0"' in cut and 'height="50.0"' in cut
+
+
+def test_a_band_box_trims_dead_width_and_never_trims_the_last_bottom():
+    """The box is the ink in the span, plus the pad: 13-28% of the column used to ship as blank space."""
+    boxes = element_boxes(
+        _svg('<rect x="100" y="100" width="200" height="40"/><rect x="120" y="300" width="80" height="30"/>', width=600)
+    )
+    viewbox = (0.0, 0.0, 600.0, 400.0)
+    x0, top, x1, bottom = _band_box(boxes, 0.0, 200.0, viewbox, first=True, last=False)
+    assert (x0, x1) == (92.0, 308.0), "extent 100..300 widened by the 8-unit pad"
+    assert (top, bottom) == (92.0, 148.0), "trimmed to the ink at both ends of the span"
+
+    _x0, top, _x1, bottom = _band_box(boxes, 200.0, 400.0, viewbox, first=False, last=True)
+    assert top == 292.0, "the last band trims its dead top but never reaches over its cut (200.0)"
+    assert bottom == 400.0, "the last band keeps the declared bottom: shadows hang past the lowest box"
+
+
+def test_a_figure_whose_ink_exceeds_its_viewbox_is_grown_not_clipped():
+    """Measured on a single-page sequence diagram: a participant box lost its bottom border."""
+    svg = _svg('<rect x="0" y="0" width="100" height="100"/>', width=200, height=60)
+    grown = _grow_to_drawn_extent(svg, element_boxes(svg))
+    assert 'viewBox="-8.0 -8.0 208.0 116.0"' in grown, grown[:200]
 
 
 def test_native_size_is_read_before_banding_decisions():

@@ -73,10 +73,10 @@
     {
       "bands": 5,
       "cut_rows": [
-        448.1,
-        762.3,
-        1137.2,
-        1756.6
+        287.4,
+        746.2,
+        1187.1,
+        1633.4
       ],
       "fixture": "tall_flowchart.svg",
       "label_blocks": [
@@ -508,8 +508,8 @@
     {
       "bands": 3,
       "cut_rows": [
-        1157.0,
-        1952.9
+        897.1,
+        1993.9
       ],
       "fixture": "wrapped_label_flowchart.svg",
       "label_blocks": [
