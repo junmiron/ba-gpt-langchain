@@ -257,6 +257,15 @@ honest denominator is the 8 that captured something:
 **0 of 8 clear the floors, and the one session that ever reached `done` misses all four.** The medians across those
 runs are 17 FR / 7 NFR / 1 metrics row / 3 categories, against floors of 25 / 12 / 5 / 8.
 
+**Correction (2026-12-02), and it changes 6.4's argument.** That sentence held for the 119-session store set as of
+2026-11-25. The leg preserved in §5.13 — `ba-20261201-170611-f4d40c`, finished end to end — clears all four
+(36 / 60 / 77 / 12 of 19, `-> none`), so the refreshed `docs/baseline/10-floor-reachability.json` reads **1 of 9**
+substantive sessions clearing every floor, with per-kind misses FR 7/9, NFR 8/9, metrics 6/9, categories 6/9. What does
+not change is the shape of the argument: one leg out of nine, on a footing no other session shares, and that leg clears
+the floors on row counts its own lint calls 86 near-duplicate pairs (§5.13). Floors 25/12/5/8 are therefore **reachable**,
+which retires the "guarantee that every run ends blocked" reading, and they are still not a **quality gate**, because a
+volume-heavy run passes them.
+
 Two readings, and they pull in different directions, which is why this is a decision rather than a fix.
 
 * **The conjunction is what blocks, not any single floor.** Per-kind misses: FR 7/8, NFR 8/8, metrics 6/8, categories
@@ -599,6 +608,60 @@ exactly that shape; an out-of-family brief would measure topic fit rather than t
 index it ran. And a critical sponsor is not free: a `changes` verdict costs a clarify→summary round trip, and `c6` spent
 1,463.8 s of its 2,400 s in `review`, so legs that model the sign-off need the 50-minute cap, not 40.
 
+### 5.13 The first leg that clears every floor — and the one instrument that cannot see the witness
+
+_Replayed offline from the leg's own store and bundle; no model call. Artifacts moved out of prunable temp to
+`scratch_e2e/arms/c1-oracle-dec1/` (`ba_agent.db` + `-wal` + `-shm`, `ba_agent.log`, the leg's `config.yaml`, and the
+whole `outputs/` bundle), which is where the two instruments below were pointed._
+
+`ground-interview-questions-and-coverage` task 6.2 stalled for a week on a precondition no arm met: a run that reaches
+sign-off and leaves a `metadata.json` for `scripts/elicitation_measure.py` to read. One exists. It is not an arm leg — it
+is the deliverable-lane oracle run of `docs/baseline/17-*` — but it meets the footing 6.5 asked for, so it is recorded here
+as evidence rather than re-run.
+
+| what | reading |
+|---|---|
+| session / verdict | `ba-20261201-170611-f4d40c`, `phase=done status=done`, 24 questions, 888 ledger entries |
+| footing | provider `strata`, lane `127.0.0.1:47831/v1` serving `iq3_s`; `--persona oracle` (`persona_hash.txt a09f41beeefee1c7`); `--simulate-all --brief-index 0` (brief 186 chars); cap 210 min, wall **8,421.8 s** (140.4 min), `model_seconds` 7,938.1, calls 72, failures 14 |
+| the 6.5 test | `model_overrides: {default: iq3_s, human: iq3_s, approver: iq3_s}` — the sponsor lane signed, so the only scripted product input was the brief paragraph. n=1, brief 0 |
+| corpus | `metrics["corpus"]`: `required: True, indexed: 21, chunks: 594, promised_chunks: 594, skipped: 0, failed: 0, blocked: False` |
+| owned register | `elicitation_measure.py`: **ids printed 180 = ids owned 180** (FR 36 / NFR 60 / KPI 77 / INT 7); `floor_reachability.py --ids`: 192 ledger rows = 192 document ids, the extra 12 being `DAT` rows. The two agree once `DAT` is counted |
+| floors | FR 36≥25, NFR 60≥12, KPI 77≥5, categories **12/19 ≥ 8** → **no floor missed**. The first and so far only such session on this machine |
+| provenance census | `claim_provenance`: `said 299 / confirmed 4 / standard 11` — 15 of 314 non-`said`. Task 5.2's letter ("a run where every row is `said` is a failure") now passes on a finished run |
+
+Two things the numbers do not mean, and one gap they exposed in the instrumentation:
+
+* **The provenance labels did not come from the answer path.** The `confirmed` rows are the confirmation session's
+  `decision: confirmed` stories (`metadata.json.final_gate`, round 2), and the `standard` rows are export-time mints
+  stamped by `src/ba_agent/spec.py` (`provenance="standard"` beside `source_channel="engine"`). Nothing in the
+  witness→triage path set one, which is what WP5 intends. 5.2's wording passes; its intent is still unproven.
+* **Clearing the floors is not the same as covering the project.** The same `metadata.json` carries 25 lint findings
+  including `near_duplicate_register_rows` — 86 pairs at content-word overlap ≥ 0.80, `KPI-003~KPI-017` and
+  `FR-008~FR-020` both at 1.00 — `too_many_tbd` (118 gap notes), `kpi_rows_uncaptured` for five section-10 metric
+  groups, and 15 `metric_row_incomplete`. A `true` `enforce_targets` on this population gates volume, not coverage.
+* **The witness block is not counted anywhere, so no arm can prove it.** The counted entry is
+  `KnowledgeService.answer_context` (`src/ba_agent/knowledge.py:1123`, `prefix = f"knowledge_{kind}"`), and its counters
+  are live on this leg: `knowledge_gaps_queries 2 / _chars 3186 / _empty 0 / _refused 0` and
+  `knowledge_critic_queries 4 / _chars 4772 / 0 / 0`. But `roles/interview.py:46` builds the ask-side block through
+  `services.knowledge.context_block(...)` directly, which records nothing — so `scripts/arm_census.py`'s
+  `knowledge_chars` row reads `{questions: 24, zero: 24, nonzero: 0}` on a leg where the corpus was indexed and
+  retrieved from. Treat that row as "not instrumented", not as "the interview ran without the corpus".
+* **The citation column is a diagnostic and reads high.** `elicitation_measure.py` credits 20/24 answers (83.3 %) with
+  ≥ 3 distinct corpus-exclusive terms, mean 6.25 per answer, over an eligible set of 1,292 terms that fills with ordinary
+  English (`abilities`, `accordance`, `achieved`). Its own docstring records three falsifications of this metric as a gate.
+  It is quoted because task 6.2's verify clause asks for the row, not because 83.3 % evidences grounding.
+
+**Corrects one standing bullet in §6.** "`metadata.json` still reports `status: running` on finished runs" no longer
+applies to this leg: it ships `status: done` / `phase: done`, which the later `Phase.FINAL` gate work fixed.
+
+**The twin, in flight while this is written.** A corpus-off leg at this footing — session `ba-20261201-235432-30530a`,
+temp root `C:\Users\junmi\AppData\Local\Temp\ba_leg_off`, 210-min cap, same `--persona oracle --simulate-all
+--brief-index 0`. Its `config.yaml` differs from the c1-oracle leg's by exactly two lines, `corpus_manifest:
+corpus/manifest.arm-off.json` (deliberately absent) and `require_corpus: false`, reproducing §5.4c's single-variable
+check, and it logs c3's signature verbatim: `pinned corpus not indexed: no corpus manifest at
+D:\Code\Ba_gpt\Ba_langchain\corpus\manifest.arm-off.json`. Its registers are the c3 side of the comparison §5.5c
+could only make on non-comparable footings.
+
 ## 6. What is deliberately not claimed
 * The spine probe measures verdicts, not elicitation. Whether the interview asks **better** questions because of the
   checklist is a live-arm measurement (§5), and `docs/baseline/09` §3 is the standing warning that a ±1-row delta on
@@ -607,7 +670,8 @@ index it ran. And a critical sponsor is not free: a `changes` verdict costs a cl
   them: 21 documents / 594 chunks. The checklist is excluded from the index on purpose, so a category name reaching the
   interview comes from the census, not from a retrieved chunk.
 * `metadata.json` still reports `status: running` on finished runs (the defect recorded in `docs/baseline/09` §5). It
-  was not touched by this change and the arm rows above read the run's own event log for status instead.
+  was not touched by this change and the arm rows above read the run's own event log for status instead. **No longer true
+  of the 2026-12-01 leg**, which ships `status: done` (§5.13); the defect is fixed downstream of this change, not by it.
 * The `c2` legs of §5.4 are evidence for that section and **not** clean 6.2 repeats: a leaked driver from an earlier
   chain left two legs writing one arm store at once. They are censused per session because `created_at` separates
   them, and counted as zero clean repeats for everything else.
