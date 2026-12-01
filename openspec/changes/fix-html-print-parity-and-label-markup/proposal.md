@@ -23,8 +23,10 @@ on paper, in the format a sponsor actually prints:
 Separately, the same leg shows diagram label markup reaching readers: `_wrap_label`
 (`src/ba_agent/mermaid_utils.py:145-167`) joins wrapped label segments with `<br/>` so Mermaid stacks them, and those
 labels are re-parsed into prose by `_mermaid_graph` (`src/ba_agent/spec.py:1041-1070`). One deliverable carries 96
-reader-visible occurrences (57 on 4 sheets of the printed PDF, 96 on 3 sheets of the printed HTML), where the 63
-stored deliverables carry zero — a regression introduced by label wrapping, not a legacy wart.
+reader-visible occurrences in **each** printed lane (4 sheets of the Typst PDF, 3 of the Chromium print; the Typst text
+layer reads as 57 only to a literal-string count). The 63 stored deliverables under `e2e_outputs/` carry none, and one
+stored deliverable from 2026-11-24 carries 9 — so label wrapping is the mechanism, not the origin of the defect class.
+Either way the shipped gate reports nothing.
 
 ## What Changes
 

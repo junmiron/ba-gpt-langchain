@@ -38,8 +38,11 @@ and rejoins them with `<br/>` (line 166) because Mermaid turns that into stacked
 narrative (call at 1167) and `status_model_rows` (`spec.py:1304`, call at 1322). The `_cell` sanitizer
 (`spec.py:482-486`) collapses whitespace and escapes pipes but leaves the tag. Measured in one leg: md 112 (96
 reader-visible, 16 inside the fenced Mermaid source), typ 94, HTML 112 escaped (96 outside the source disclosure),
-live Typst PDF text layer 57 on 4 sheets, Chromium print of the same HTML 96 on 3 sheets. Zero across the 63 stored
-deliverables, so this arrived with label wrapping.
+live Typst PDF text layer 96 on 4 sheets (`<br` tokens; a literal-string count returns 57 because 39 markups break
+across text-layer line boundaries), Chromium print of the same HTML 96 on 3 sheets. Across stored deliverables the
+63 under `e2e_outputs/` carry none, but `outputs/ba-20261124-051342-4b9832/deliverable.html` (2026-11-24) carries 9,
+7 of them in swimlane cells — so the mechanism is new (`_wrap_label` first in `c03f48e`, 2026-11-28) and the defect
+class is not. Either way this bundle's readers see the tag in both lanes.
 
 ## 2. D1 — one figure plan, computed in export; and who writes which file
 
@@ -194,7 +197,7 @@ code, and all three of its callers are prose builders. Therefore:
   the scan sees. Which means the Mermaid source disclosure (`html.py:381-382`, `escape(code)` inside `<pre>`) would
   otherwise fail every wrapped-label deliverable on its own source: `details.mermaid-src`, `<pre>` and `<code>`
   contents are removed from the scanned region **before** unescaping. The Typst/PDF lane needs no carve-out — its
-  fenced Mermaid never reaches the PDF text layer (57 visible occurrences in the live PDF, none of them fence text).
+  fenced Mermaid never reaches the PDF text layer (96 label markups on 4 sheets of the live PDF, none of them fence text).
 - Table surfacing: a space, not a line break. Both lanes wrap cell text themselves, and `_cell`'s 160-character limit
   decides cell height, not the tag.
 

@@ -14,7 +14,9 @@ The measurements come from one live, no-fixtures oracle leg recorded in
 `docs/baseline/17-live-oracle-leg-findings.md` (session `ba-20261201-170611-f4d40c`): 102 Typst sheets against 67
 Chromium print sheets of the same content; band-file references `.typ` 3, `.html` 0; a 146 x 452.7 pt printed drawing
 (29 % of the printed column); a figure printed 481.3 pt wide and cut 0.8 pt past the column; 96 reader-visible `<br/>`
-occurrences against zero across the 63 stored deliverables; and an `audit_html` verdict of `ok: true` over all of it.
+occurrences in each printed lane (a literal-string count of the Typst text layer understates this as 57); none in the
+63 stored deliverables under `e2e_outputs/`, and 9 in one stored deliverable from 2026-11-24; and an `audit_html`
+verdict of `ok: true` over all of it.
 
 ## Goals
 
