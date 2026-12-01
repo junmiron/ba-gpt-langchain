@@ -580,19 +580,104 @@ def _attribute_number(attributes: dict[str, str], name: str, default: float = 0.
     return float(match.group(0)) if match else default
 
 
-def _shape_bboxes(svg_text: str) -> list[tuple[float, float, int]]:
-    """(y_min, y_max, weight) for every drawn element, in viewBox coordinates.
+def _transform_x(transform: tuple[float, ...], x: float, y: float) -> float:
+    a, _b, c, _d, e, _f = transform
+    return a * x + c * y + e
+
+
+#: A `font-size: 16` declaration inside a `style` attribute. The scan used to take the *first number in the
+#: style*, which is often something else entirely (`dy`, `stroke-width`), and that is how a 16 px label ended
+#: up priced as a 1.1-unit box.
+_STYLE_FONT_RE = re.compile(r"font-size\s*:\s*([-+]?(?:\d+\.\d+|\d+\.?|\.\d+))")
+#: The text drawn under an opening `<text>`/`<tspan>` tag, used only to estimate how far a label reaches in x.
+_TEXT_BODY_RE = re.compile(r"[^<]*")
+#: Rough glyph advance as a fraction of the font size — enough to stop an X-trim clipping a long edge label.
+_GLYPH_WIDTH_RATIO = 0.6
+
+
+def _resolve_length(raw: str, font_size: float) -> float | None:
+    """An SVG length in user units: `em`/`ex` are multiples of the font size they apply to.
+
+    The shipped reader took the leading number of any length string, so `dy="1.1em"` on a 16 px label read as
+    1.1 user units — a label row about one pixel tall, invisible to a band cut landing inside it.
+    """
+    value = (raw or "").strip()
+    if not value:
+        return None
+    match = _NUMBER_RE.search(value)
+    if not match:
+        return None
+    number = float(match.group(0))
+    unit = value[match.end() :].strip().lower()
+    if unit in ("", "px", "userunit", "userunits"):
+        return number
+    if unit == "em":
+        return number * font_size
+    if unit == "ex":
+        # No font metric here; CSS x-height is roughly half the em.
+        return number * font_size * 0.5
+    if unit == "pt":
+        return number * 96.0 / 72.0
+    # `%` needs the axis' viewport, which the caller knows and this helper does not; treating it as user
+    # units matches the shipped behaviour, and measurement found 0 of 38 stored and 12 re-rendered SVGs
+    # putting a `%` on any shape dimension, so nothing in the corpus depends on it.
+    return number
+
+
+def _effective_font_size(attributes: dict[str, str], parent: float | None) -> float:
+    """Effective font size: own attribute, own `style`, the enclosing `<text>`, else the shipped default."""
+    size = _resolve_length(attributes.get("font-size", ""), 14.0)
+    if size is not None:
+        return size
+    match = _STYLE_FONT_RE.search(attributes.get("style", ""))
+    if match:
+        return float(match.group(1))
+    if parent:
+        return parent
+    return 14.0
+
+
+@dataclass(frozen=True)
+class ElementBox:
+    """One drawn element as the banding scan sees it.
+
+    `kind` is `"shape"` for nodes and strokes, `"label"` for one drawn row of text, and `"label-block"` for
+    the whole of a wrapped label. A band cut that lands between two `"label"` rows of the same block crosses
+    no row box but still splits the label in half on the page — the block box is what makes that cost
+    something (D1c). `ident` is what QA quotes back to a reviewer.
+    """
+
+    y_min: float
+    y_max: float
+    x_min: float
+    x_max: float
+    weight: int
+    ident: str
+    kind: str = "shape"
+
+
+def element_boxes(svg_text: str) -> list[ElementBox]:
+    """Every drawn element's box in viewBox coordinates, with the text branch reading lengths as lengths.
 
     Weight 3 for filled node boxes and text labels — the things a band cut must not slice — and 1 for
     connector strokes, which are acceptable to cross. The tag stream is scanned with a regex and a
     transform stack rather than an XML DOM: Mermaid output is well-formed enough for this, and it keeps
     untrusted model output out of a full parser.
     """
-    boxes: list[tuple[float, float, int]] = []
+    boxes: list[ElementBox] = []
     stack: list[tuple[float, ...]] = [IDENTITY_TRANSFORM]
+    # Per open `<text>`: the rows drawn so far (y top/bottom pairs) and the current baseline cursor, which a
+    # wrapped label advances with `dy` rather than an absolute `y`.
+    text_rows: list[list[tuple[float, float, float, float]]] = []
+    text_cursor: list[float] = []
+    text_size: list[float] = []
+    text_ident: list[str] = []
+    ordinals: dict[str, int] = {}
 
-    for closing, tag, raw_attributes in _TAG_RE.findall(svg_text):
+    for match in _TAG_RE.finditer(svg_text):
+        closing, tag, raw_attributes = match.group(1), match.group(2), match.group(3)
         attributes = dict(_ATTR_RE.findall(raw_attributes))
+
         if tag == "g":
             if closing:
                 if len(stack) > 1:
@@ -600,23 +685,92 @@ def _shape_bboxes(svg_text: str) -> list[tuple[float, float, int]]:
             elif not raw_attributes.rstrip().endswith("/"):
                 stack.append(_apply_transform(attributes.get("transform", ""), stack[-1]))
             continue
+
         if closing:
+            if tag == "text" and text_rows:
+                if len(text_rows[-1]) >= 2:
+                    top = min(row[0] for row in text_rows[-1])
+                    bottom = max(row[1] for row in text_rows[-1])
+                    boxes.append(
+                        ElementBox(
+                            y_min=top,
+                            y_max=bottom,
+                            x_min=min(row[2] for row in text_rows[-1] if len(row) > 2),
+                            x_max=max(row[3] for row in text_rows[-1] if len(row) > 2),
+                            weight=3,
+                            ident=f"{text_ident[-1]}#block",
+                            kind="label-block",
+                        )
+                    )
+                text_rows.pop()
+                text_cursor.pop()
+                text_size.pop()
+                text_ident.pop()
             continue
 
         transform = stack[-1]
+        ident = attributes.get("id") or ""
+        if not ident:
+            key = attributes.get("class") or tag
+            ordinals[key] = ordinals.get(key, 0) + 1
+            ident = f"{key}#{ordinals[key]}"
+
+        if tag == "text" or tag == "tspan":
+            size = _effective_font_size(attributes, text_size[-1] if text_size else None)
+            absolute = _resolve_length(attributes.get("y", ""), size)
+            delta = _resolve_length(attributes.get("dy", ""), size) or 0.0
+            if tag == "text":
+                # `dy` on a `<text>` offsets its first line; Mermaid sequence labels carry `dy="1em"` with
+                # `dominant-baseline="middle"`, so ignoring it parks the box a whole em above the ink.
+                absolute_base = absolute if absolute is not None else 0.0
+                baseline = absolute_base + delta
+                text_rows.append([])
+                text_cursor.append(baseline)
+                text_size.append(size)
+                text_ident.append(ident)
+            else:
+                if not text_rows:
+                    continue
+                baseline = absolute if absolute is not None else text_cursor[-1] + delta
+                if absolute is not None or delta:
+                    text_cursor[-1] = baseline
+                else:
+                    # A `<tspan>` with no vertical move continues the row already open.
+                    if text_rows[-1]:
+                        baseline = text_cursor[-1]
+            size = size or 14.0
+            origin_x = _resolve_length(attributes.get("x", ""), size) or 0.0
+            body = _TEXT_BODY_RE.match(svg_text, match.end())
+            reach = len(body.group(0)) if body else 0
+            left = _transform_x(transform, origin_x, text_cursor[-1])
+            right = _transform_x(transform, origin_x + _GLYPH_WIDTH_RATIO * size * reach, text_cursor[-1])
+            top = _transform_y(transform, 0.0, text_cursor[-1] - size)
+            bottom = _transform_y(transform, 0.0, text_cursor[-1])
+            if text_rows and (tag == "text" or absolute is not None or delta):
+                text_rows[-1].append((min(top, bottom), max(top, bottom), min(left, right), max(left, right)))
+                boxes.append(
+                    ElementBox(
+                        y_min=min(top, bottom),
+                        y_max=max(top, bottom),
+                        x_min=min(left, right),
+                        x_max=max(left, right),
+                        weight=3,
+                        ident=ident,
+                        kind="label",
+                    )
+                )
+            continue
+
         ys: list[float] = []
+        xs: list[float] = []
         weight = 1
 
         if tag == "rect":
             left, top = _attribute_number(attributes, "x"), _attribute_number(attributes, "y")
-            ys = [
-                _transform_y(transform, left, top),
-                _transform_y(
-                    transform,
-                    left + _attribute_number(attributes, "width"),
-                    top + _attribute_number(attributes, "height"),
-                ),
-            ]
+            right = left + _attribute_number(attributes, "width")
+            bottom_edge = top + _attribute_number(attributes, "height")
+            xs = [_transform_x(transform, left, top), _transform_x(transform, right, bottom_edge)]
+            ys = [_transform_y(transform, left, top), _transform_y(transform, right, bottom_edge)]
             weight = 3
         elif tag in ("circle", "ellipse"):
             centre_x, centre_y = _attribute_number(attributes, "cx"), _attribute_number(attributes, "cy")
@@ -625,36 +779,49 @@ def _shape_bboxes(svg_text: str) -> list[tuple[float, float, int]]:
                 or _attribute_number(attributes, "ry")
                 or _attribute_number(attributes, "rx")
             )
+            xs = [
+                _transform_x(transform, centre_x - radius, centre_y),
+                _transform_x(transform, centre_x + radius, centre_y),
+            ]
             ys = [
                 _transform_y(transform, centre_x, centre_y - radius),
                 _transform_y(transform, centre_x, centre_y + radius),
             ]
             weight = 3
         elif tag == "line":
-            ys = [
-                _transform_y(transform, _attribute_number(attributes, "x1"), _attribute_number(attributes, "y1")),
-                _transform_y(transform, _attribute_number(attributes, "x2"), _attribute_number(attributes, "y2")),
-            ]
+            x1, y1 = _attribute_number(attributes, "x1"), _attribute_number(attributes, "y1")
+            x2, y2 = _attribute_number(attributes, "x2"), _attribute_number(attributes, "y2")
+            xs = [_transform_x(transform, x1, y1), _transform_x(transform, x2, y2)]
+            ys = [_transform_y(transform, x1, y1), _transform_y(transform, x2, y2)]
         elif tag in ("polygon", "polyline"):
             numbers = [float(value) for value in _NUMBER_RE.findall(attributes.get("points", ""))]
+            xs = [_transform_x(transform, numbers[i], numbers[i + 1]) for i in range(0, len(numbers) - 1, 2)]
             ys = [_transform_y(transform, numbers[i], numbers[i + 1]) for i in range(0, len(numbers) - 1, 2)]
             weight = 3 if tag == "polygon" else 1
         elif tag == "path":
             raw = attributes.get("d", "")
-            ys = [_transform_y(transform, px, py) for px, py in _path_points(raw)]
+            points = _path_points(raw)
+            xs = [_transform_x(transform, px, py) for px, py in points]
+            ys = [_transform_y(transform, px, py) for px, py in points]
             weight = 3 if "z" in raw.lower() else 1
-        elif tag in ("text", "tspan"):
-            baseline = _attribute_number(attributes, "y")
-            size = _attribute_number(attributes, "font-size") or 0.0
-            if not size:
-                match = _NUMBER_RE.search(attributes.get("style", ""))
-                size = float(match.group(0)) if match else 14.0
-            ys = [_transform_y(transform, 0.0, baseline - size), _transform_y(transform, 0.0, baseline)]
-            weight = 3
 
-        if ys:
-            boxes.append((min(ys), max(ys), weight))
+        if ys and xs:
+            boxes.append(
+                ElementBox(
+                    y_min=min(ys),
+                    y_max=max(ys),
+                    x_min=min(xs),
+                    x_max=max(xs),
+                    weight=weight,
+                    ident=ident,
+                )
+            )
     return boxes
+
+
+def _shape_bboxes(svg_text: str) -> list[tuple[float, float, int]]:
+    """The scan's (y_min, y_max, weight) projection — kept because the profile and the tests speak it."""
+    return [(box.y_min, box.y_max, box.weight) for box in element_boxes(svg_text)]
 
 
 def _ink_profile(svg_text: str, rows: int) -> list[int]:

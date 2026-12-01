@@ -6,45 +6,65 @@ the plan and this ledger stay reconcilable.
 
 ## 1. The scan sees label rows and label blocks, and the gate can see it
 
-- [ ] 1.1 Add a length resolver next to `_attribute_number` (`src/ba_agent/artifacts/typst.py:578-581`) that
-      resolves `px`/`pt`/unitless/`%`/`em`/`ex` against a reference length, resolving em/ex against the
-      effective font size (own attribute → own `style` → enclosing `<text>` → the shipped 14.0 default).
-      *Verification:* `test_svg_geometry.py` unit cases — `dy="1.1em"` at `font-size:16` is 17.6 user units; an
-      unresolvable unit falls back to the shipped leading-number behaviour, never to 0.
-- [ ] 1.2 Replace the text branch of `_shape_bboxes` (`src/ba_agent/artifacts/typst.py:646-653`) so label rows
-      are boxes at their painted extent using that resolver, and add one weight-3 block box per `<text>` with
-      two or more rows spanning first row top to last row bottom; single-row labels get no block box.
-      *Verification:* `tests/test_svg_geometry.py:30-136` updated; the oracle fixture's label boxes fall from
-      165 to 80 and the total from 266 to 181 (`scratch_e2e/diagram_split/shape_fix_repro.py` is the harness
-      that measured it).
-- [ ] 1.3 Introduce `element_boxes(svg) -> list[ElementBox]` carrying element identity (`id` attribute, else
-      class+ordinal, else tag name); `_shape_bboxes` becomes a projection of it, so the picker and QA read one
-      scan. *Verification:* existing `_ink_profile` tests stay green (`tests/test_pdf_export.py:244-257`).
-- [ ] 1.4 Move QA's bad-cut threshold from `> 6` to `>= 3` (`src/ba_agent/artifacts/qa.py:352`) in **this**
-      commit, because the repaired scan scores 11-27-D's worst cut at exactly 6.
-      *Verification:* `tests/test_pdf_export.py:292-304` threshold case; `tests/test_pdf_export.py:202` and
-      `:372` change state as expected and are updated here, not later.
-- [ ] 1.5 Add the stored-shape case: a diagram whose labels carry `dy="1em"` on `<text>` (18 of 38 stored
-      sources have it; 2 of them banded) is scanned at the painted rows. *Verification:* new `test_svg_geometry`
-      case on a committed sequence fixture.
+- [x] 1.1 `_resolve_length(raw, font_size)` sits next to `_attribute_number`
+      (`src/ba_agent/artifacts/typst.py:578-581`): `em` multiplies the effective font size, `ex` half of it,
+      `pt` converts at 96/72, `px`/bare stay user units, and `%` is left as user units on purpose — measured,
+      0 of 38 stored and 12 re-rendered SVGs put a `%` on any shape dimension, so nothing in the corpus
+      depends on the viewport axis. An unparseable value returns `None` and the caller falls back to the
+      shipped default rather than to 0.
+      *Verification:* `test_relative_lengths_resolve_against_the_font_size_they_apply_to`.
+- [x] 1.2 The text branch is replaced, not extended: a label row is a box `[baseline - size, baseline]` at
+      the row's real baseline, where the baseline accumulates `dy`. One correction the plan's probe missed:
+      Mermaid sequence labels carry `dy="1em"` on the `<text>` **itself**, which the probe ignored — the
+      as-built scan applies it, so the row sits on the ink instead of an em above it. A `<text>` of two or
+      more rows also yields one weight-3 block box; a single-row label yields none.
+      *Verification:* `test_a_wrapped_label_is_scanned_as_rows_and_as_one_block`,
+      `test_a_single_row_label_gets_no_block_box`,
+      `test_sequence_dy_offsets_are_read_as_offsets_not_as_unitless_numbers`; with product code only
+      (`scratch_e2e/diagram_split/verify_product_scan.py`) the oracle diagram goes from 165 label slivers to
+      80 label rows + 29 blocks and its cut moves 1370 → 1374 (0 labels sliced), and the 11-27-D flowchart's
+      cut moves 1094 → 1157 with its worst cut score rising 1 → 6.
+- [x] 1.3 `element_boxes(svg) -> list[ElementBox]` carries identity (`id` attribute, else class+ordinal, else
+      tag name), `kind` (`shape` / `label` / `label-block`) and **x extents as well as y**, which WP2's box
+      rewrite needs. `_shape_bboxes` is now a three-tuple projection, so `_ink_profile`, `cut_ink` and QA all
+      read one scan.
+      *Verification:* `test_element_identity_prefers_the_id_then_the_class_then_the_tag`; the profile and crop
+      tests (`tests/test_svg_geometry.py`, `tests/test_pdf_export.py:244-257`) stayed green unedited.
+- [x] 1.4 QA's bad-cut threshold moved from `> 6` to `>= 3` in this commit (`src/ba_agent/artifacts/qa.py:352`),
+      with the measured reason in the comment. The plan predicted that `tests/test_pdf_export.py:202` and
+      `:372` would change state here; measured, they do not — those fixtures' cuts stay clean under the
+      repaired scan — so the threshold is pinned directly instead.
+      *Verification:* `test_qa_warns_at_the_threshold_and_not_below_it` (weight 3 warns, weight 2 does not).
+- [x] 1.5 The stored sequence shape is a committed fixture case, not a synthetic one:
+      `tests/fixtures/diagrams/sequence_labels.svg` carries Mermaid's `dy="1em"` on `<text>` (the pattern 18
+      of 38 stored sources use). *Verification:* `test_a_stored_sequence_fixture_is_scanned_at_its_drawn_rows`.
 
 ## 2. Fixtures and the golden cut manifest
 
-- [ ] 2.1 Commit three diagram SVGs and their Mermaid source under `tests/fixtures/diagrams/`: a wrapped-label
-      flowchart (the 11-27-D shape), the oracle flowchart, a stored sequence diagram with `em` offsets.
-      *Verification:* the fixtures render through `prepare_diagrams` in a test without network or a browser.
-- [ ] 2.2 Generate `tests/fixtures/diagrams/cuts.json` from the first implementation run — per fixture:
-      `bands`, `cut_rows`, `label_rows`, `label_blocks` — and review every row against the rendered fixture
-      page before committing it. *Verification:* a screenshot of each fixture page in the PR description; the
-      assertions compare against the file, never against a re-derived scan.
-- [ ] 2.3 Replace the allow-list line for `tests/fixtures/diagrams/cuts.json` in `docs/.link-check-allow`
-      (delete it once the file exists, per that file's own rule) and drop the stale
-      `src/ba_agent/roles/final_pass.py` line now that the file exists. *Verification:*
-      `scripts/doc_link_check.py` exits 0.
-- [ ] 2.4 Assert the properties on the committed fixtures: no chosen cut clears a manifest label row or block;
-      the band count equals the product's own `max(2, ceil(height*scale / MAX_DIAGRAM_HEIGHT_PT))` formula, so a
-      probe that forces bands cannot leak into acceptance. *Verification:* new
-      `tests/test_pdf_export.py` manifest test.
+- [x] 2.1 Three SVGs and their Mermaid source under `tests/fixtures/diagrams/`: `wrapped_label_flowchart`
+      (the measured `ba-20261127-184925-8978b1` first diagram, re-rendered under the shipped config — copied,
+      not regenerated, so the defect's own geometry is in the repo), `tall_flowchart` and `sequence_labels`
+      (rendered through the product's own `render_svg_local`, i.e. `mmdc` + `VECTOR_MERMAID_CONFIG`).
+      *Verification:* all three are read by `prepare_diagrams` in tests with no network and no browser.
+- [x] 2.2 `tests/fixtures/diagrams/cuts.json` generated from this implementation run by
+      `scratch_e2e/diagram_split/make_manifest.py` (bands, product-formula bands, cut rows, label rows, label
+      blocks) and reviewed against the rendered fixture pages in
+      `docs/baseline/assets/16-diagram-band-cuts/` (`fixtures-after-wp1.pdf`, 11 pages, plus the four page
+      images kept as evidence).
+      *Verification / finding:* the pixel review found a **new defect** the metrics missed — at two cuts a
+      decision node is sliced through its vertex (`pg05-tall-flowchart_part_2_of_5_w.png`,
+      `pg10-wrapped-label-flowchart_part_2_of_3_w.png`) because the picker only searches ±half a nominal band
+      and a busy diagram has no clean row there. That is group 3's widened-window work, and this file is
+      regenerated once the picker changes.
+- [x] 2.3 Both dead allow-list lines are gone: `tests/fixtures/diagrams/cuts.json` (the file now exists) and
+      `src/ba_agent/roles/final_pass.py` (the file has existed since the post-leg change landed).
+      *Verification:* `scripts/doc_link_check.py` reports 0 broken citations over 33 documents, and
+      `tests/test_units.py::test_evidence_documents_cite_paths_that_exist` passes.
+- [x] 2.4 Properties asserted on the committed fixtures: band counts equal the product's own
+      `max(2, ceil(height*scale / MAX_DIAGRAM_HEIGHT_PT))` formula, cuts equal the manifest's, no chosen cut
+      crosses a manifest label row or block, and the scan's label rows/blocks equal the manifest's — so the
+      assertion grades the scan against reviewed pixels rather than against itself. *Verification:*
+      `test_band_cuts_match_the_committed_manifest_and_no_cut_clears_a_label`.
 
 ## 3. Cut ranking (commit 2)
 

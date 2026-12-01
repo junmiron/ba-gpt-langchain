@@ -21,11 +21,16 @@ from ba_agent.artifacts.typst import (
     _ink_profile,
     _window_weight,
     cut_ink,
+    element_boxes,
     find_typst,
     markdown_to_typst,
     prepare_diagrams,
     svg_native_size,
 )
+
+#: The committed diagram fixtures. Their cut rows are pinned in `cuts.json`, whose label rows and blocks
+#: were reviewed against the rendered pages under docs/baseline/assets/16-diagram-band-cuts/.
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "diagrams"
 
 SPEC = """# Claims Portal
 
@@ -300,6 +305,67 @@ def test_qa_reports_a_bad_band_cut(tmp_path: Path, monkeypatch):
     report = audit_pdf(tmp_path / "none.pdf", "## A\nFR-001 text", [{"title": "flow", "svg": svg}])
     assert report["checks"]["band_cut_weight"] == 20
     assert any("band cut slices through ink" in warning for warning in report["warnings"])
+
+
+def test_qa_warns_at_the_threshold_and_not_below_it(tmp_path: Path, monkeypatch):
+    """The gate moves from "above 6" to "3 or more", and the line between them is measured.
+
+    A cut that halves a wrapped decision label on ba-20261127-184925-8978b1 scores exactly 6 with the
+    repaired scan, and a cut between two label rows scores 3 — both shipped with `band_cut_weight` recorded
+    and no warning under the old gate.
+    """
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="2400" viewBox="0 0 900 2400">'
+        '<rect x="100" y="1100" width="700" height="200" fill="#111827"/>'
+        "</svg>"
+    )
+    for weight, should_warn in ((3, True), (2, False)):
+        monkeypatch.setattr("ba_agent.artifacts.qa.cut_ink", lambda _svg, _cuts, rows=4, w=weight: w)
+        report = audit_pdf(tmp_path / f"weight-{weight}.pdf", "## A\nFR-001 text", [{"title": "flow", "svg": svg}])
+        assert report["checks"]["band_cut_weight"] == weight, report["checks"]
+        warned = any("band cut slices through ink" in warning for warning in report["warnings"])
+        assert warned == should_warn, (weight, report["warnings"])
+
+
+def test_a_stored_sequence_fixture_is_scanned_at_its_drawn_rows():
+    """The fixture carries Mermaid's real sequence-label shape: `dy="1em"` on the `<text>` itself.
+
+    18 of 38 stored sources put `em` offsets on `<text>`; the old reader priced those rows as ~1 unit tall,
+    so a cut through a sequence message or note cost nothing in the profile.
+    """
+    svg = (FIXTURES / "sequence_labels.svg").read_text(encoding="utf-8")
+    rows = [box for box in element_boxes(svg) if box.kind == "label"]
+    assert rows, "the fixture must carry real <text> labels, not foreignObject boxes"
+    heights = [box.y_max - box.y_min for box in rows]
+    assert min(heights) >= 12.0, f"label rows are font-tall, not em-count tall: {min(heights):.2f}"
+    assert len(rows) == svg.count("<text ") + svg.count("<text>"), "every label element is scanned"
+
+
+def test_band_cuts_match_the_committed_manifest_and_no_cut_clears_a_label(tmp_path: Path):
+    """The manifest is the reviewed truth; the scan is graded against it, never against itself.
+
+    `tests/fixtures/diagrams/cuts.json` was written from a first implementation run and its label rows and
+    blocks checked against the rendered figure pages (docs/baseline/assets/16-diagram-band-cuts/) before
+    commit. This test is the regression gate: if the scan or the picker moves a cut, or the block rule
+    stops seeing a wrapped label, it fails here.
+    """
+    manifest = json.loads((FIXTURES / "cuts.json").read_text(encoding="utf-8"))
+    for entry in manifest["fixtures"]:
+        svg_path = FIXTURES / entry["fixture"]
+        svg = svg_path.read_text(encoding="utf-8")
+        figure = prepare_diagrams([{"title": svg_path.stem, "code": "", "svg": svg}], tmp_path)
+        assert len(figure[0].files) == entry["bands"], entry["fixture"]
+        assert [round(cut, 1) for cut in figure[0].cuts] == entry["cut_rows"], entry["fixture"]
+        boxes = element_boxes(svg)
+        rows = sorted([round(b.y_min, 1) for b in boxes if b.kind == "label"])
+        blocks = sorted([round(b.y_min, 1) for b in boxes if b.kind == "label-block"])
+        assert rows == sorted(round(row[0], 1) for row in entry["label_rows"]), entry["fixture"]
+        assert blocks == sorted(round(block[0], 1) for block in entry["label_blocks"]), entry["fixture"]
+        for cut in entry["cut_rows"]:
+            crossing = [
+                box.ident for box in boxes if box.kind in ("label", "label-block") and box.y_min < cut < box.y_max
+            ]
+            assert not crossing, f"{entry['fixture']}: cut at {cut} crosses {crossing}"
 
 
 def test_figure_carries_its_own_source_svg(tmp_path: Path):

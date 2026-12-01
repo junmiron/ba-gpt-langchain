@@ -15,7 +15,9 @@ from ba_agent.artifacts.typst import (
     _crop_svg,
     _ink_profile,
     _path_points,
+    _resolve_length,
     _shape_bboxes,
+    element_boxes,
     svg_native_size,
 )
 
@@ -140,3 +142,72 @@ def test_native_size_is_read_before_banding_decisions():
     assert svg_native_size(_svg("")) == (600.0, 400.0)
     assert svg_native_size('<svg viewBox="0 0 800 1200"><rect/></svg>') == (800.0, 1200.0)
     assert svg_native_size("<svg></svg>") is None
+
+
+def test_relative_lengths_resolve_against_the_font_size_they_apply_to():
+    """`1.1em` is 1.1 x font size, not 1.1 user units — the misread that hid a label row."""
+    assert _resolve_length("1.1em", 16.0) == 17.6
+    assert _resolve_length("1em", 16.0) == 16.0
+    assert _resolve_length("-1em", 16.0) == -16.0
+    assert _resolve_length("16px", 14.0) == 16.0
+    assert _resolve_length("14", 14.0) == 14.0
+    assert _resolve_length("1ex", 16.0) == 8.0
+    assert _resolve_length("12pt", 14.0) == 16.0  # 1pt = 96/72 px in SVG user units
+    assert _resolve_length("wide", 14.0) is None
+    assert _resolve_length("", 14.0) is None
+
+
+def test_a_wrapped_label_is_scanned_as_rows_and_as_one_block():
+    """A cut between two rows of one label splits the label, so the block must cost something.
+
+    Measured on ba-20261127-184925-8978b1: the shipped picker cut at row 1094, 0.8 user units above the
+    next row of a wrapped decision label, and the profile scored it clean.
+    """
+    svg = _svg(
+        '<text id="lbl" x="10" y="100">'
+        '<tspan x="10" dy="0">Excluded claim?</tspan>'
+        '<tspan x="10" dy="1.1em">litigation, subrogation</tspan>'
+        "</text>",
+        height=400,
+    )
+    boxes = element_boxes(svg)
+    labels = [b for b in boxes if b.kind == "label"]
+    blocks = [b for b in boxes if b.kind == "label-block"]
+    assert len(labels) == 2, labels
+    assert len(blocks) == 1, blocks
+    assert round(blocks[0].y_min, 1) == 86.0 and round(blocks[0].y_max, 1) == 115.4, blocks[0]
+    assert blocks[0].weight == 3
+    inside = [b for b in blocks if b.y_min < 100.7 < b.y_max]
+    assert inside, "a cut between the two rows sits inside the label as a reader sees it"
+    rows_between = [b for b in labels if b.y_min < 100.7 < b.y_max]
+    assert not rows_between, "which is why the rows alone were not enough"
+
+
+def test_a_single_row_label_gets_no_block_box():
+    svg = _svg('<text y="360" font-size="16">label</text>')
+    boxes = element_boxes(svg)
+    assert [b.kind for b in boxes] == ["label"]
+    assert (boxes[0].y_min, boxes[0].y_max) == (344.0, 360.0)
+
+
+def test_sequence_dy_offsets_are_read_as_offsets_not_as_unitless_numbers():
+    """Stored sequence labels (18 of 38 sources) carry `dy="1em"` on the `<text>` itself."""
+    svg = _svg(
+        '<text x="513" y="132" text-anchor="middle" dominant-baseline="middle" class="noteText" dy="1em" '
+        'style="font-size: 16px; font-weight: 400;">Overdue premium &gt; 30 days</text>',
+        width=900,
+        height=600,
+    )
+    (box,) = [b for b in element_boxes(svg) if b.kind == "label"]
+    assert (box.y_min, box.y_max) == (132.0, 148.0), "y plus one em, and a font tall"
+    assert box.y_max - box.y_min == 16.0, "not the 1.1-unit sliver the old reader produced"
+    assert box.x_min == 513.0 and box.x_max > 640.0, "the label reaches right of its anchor"
+
+
+def test_element_identity_prefers_the_id_then_the_class_then_the_tag():
+    """QA quotes an element by name, so the scan has to keep one."""
+    svg = _svg(
+        '<rect id="node-7" x="0" y="10" width="10" height="10"/><rect class="node" x="0" y="50" '
+        'width="10" height="10"/><line x1="0" y1="100" x2="10" y2="110"/>'
+    )
+    assert [b.ident for b in element_boxes(svg)] == ["node-7", "node#1", "line#1"]

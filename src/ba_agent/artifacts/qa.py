@@ -349,7 +349,10 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         )
     if missing_outline:
         warnings.append(f"{len(missing_outline)} headings have no bookmark entry")
-    if (checks["band_cut_weight"] or 0) > 6:
+    # 3, not 6: the repaired scan scores a cut that halves a wrapped decision label at exactly 6, and four of
+    # the five stored diagrams whose worst cut reaches 3 produced no warning at all while still reporting
+    # "ok": true (docs/baseline/15-diagram-pagination-evidence.md, band_cut_weight census).
+    if (checks["band_cut_weight"] or 0) >= 3:
         warnings.append(
             f"diagram band cut slices through ink (weight {checks['band_cut_weight']}) — "
             "it should land in the gap between nodes"
