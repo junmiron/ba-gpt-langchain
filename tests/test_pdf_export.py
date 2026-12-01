@@ -426,8 +426,13 @@ def test_a_doubled_figure_page_breaks_the_citation_check():
         "From Page 3\nFigure 2 — Claim intake — page 3 of 3",
     ]
     mismatches = qa._continuation_mismatches(pages)
-    assert mismatches, "a page holding two figure pages cannot satisfy both cites"
-    assert any("PDF page 2" in line and "Figure 2 page 3 of 3" in line for line in mismatches), mismatches
+    # PDF page 1 holds one figure page and cites two sheets ahead: that is a wrong cite, named by figure
+    # and sheet. PDF page 2 holds two figure pages, which is legal for short bands: there the arithmetic is
+    # the wrong expectation, so the sheet is recorded rather than accused.
+    assert any("Figure 2 page 1 of 3 (PDF page 1)" in line and "Continue on Page 3" in line for line in mismatches), (
+        mismatches
+    )
+    assert any("PDF page 2 carries 2 figure pages" in line for line in mismatches), mismatches
     # And the honest case passes.
     assert (
         qa._continuation_mismatches(
@@ -471,6 +476,7 @@ def test_band_pages_share_a_figure_number_and_anchor_absolute_pages(tmp_path: Pa
     assert pages == set(range(1, len(figures[0].files) + 1)), pages
     assert f"Figure {figures[1].diagram_index} — Short" in source, "the second diagram gets its own number"
     assert "breakable: false" in source, "a figure page must not split its cite away from its drawing"
+    assert source.count("#pagebreak()") >= len(figures[0].files) - 1, "one figure page per sheet"
 
 
 def test_qa_records_every_figure_page_with_its_box(tmp_path: Path):

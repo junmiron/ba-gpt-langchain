@@ -257,9 +257,18 @@ def _continuation_mismatches(pages: list[str]) -> list[str]:
         captions = _FIGURE_PAGE_RE.findall(page_text)
         if not captions:
             continue
-        # Name every figure page on the sheet: when two figure pages share one sheet, blaming the first
-        # caption for the second one's cite sends the reader to the wrong band.
-        where = "; ".join(f"Figure {figure} page {band} of {total}" for figure, band, total in captions)
+        if len(captions) > 1:
+            # The caption says "page k of n" and the renderer puts one figure page on each sheet, so two on
+            # one sheet means that promise broke — and the cites on the sheet can no longer be read as
+            # "own page plus or minus one" for either of them. Report it as the layout fault it is.
+            listed = ", ".join(f"Figure {figure} page {band} of {total}" for figure, band, total in captions)
+            mismatches.append(
+                f"PDF page {physical_page} carries {len(captions)} figure pages ({listed}): "
+                "a figure page must own its sheet"
+            )
+            continue
+        figure, band, total = captions[0]
+        where = f"Figure {figure} page {band} of {total} (PDF page {physical_page})"
         for word, cited in _PAGE_CITE_RE.findall(page_text):
             expected = physical_page - 1 if word == "From Page" else physical_page + 1
             if int(cited) != expected:

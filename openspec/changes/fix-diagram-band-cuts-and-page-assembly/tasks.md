@@ -2,7 +2,9 @@
 
 Three commits, in group order; every box states what proves it. The step numbers in
 `docs/designs/2026-12-01-pdf-diagram-split-and-ink-aware-banding.md` ("WP1 step 1" …) are kept in brackets so
-the plan and this ledger stay reconcilable.
+the plan and this ledger stay reconcilable. The commit map, since the commit messages name the work packages
+rather than these groups: `746c0c2` = groups 1-2 (WP1), `21b0537` = groups 3-4 (WP2, message cites WP2's step
+numbers), `10911d4` = groups 5-6 (WP3).
 
 ## 1. The scan sees label rows and label blocks, and the gate can see it
 

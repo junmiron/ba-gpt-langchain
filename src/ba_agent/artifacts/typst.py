@@ -1373,9 +1373,11 @@ def figures_to_typst(figures: list[DiagramFigure], *, with_heading: bool = True)
             if figure.mode != "band":
                 blocks.append(f'#figure(image("{band_file.name}", width: {width:.1f}%), caption: [{_escape(caption)}])')
                 continue
-            # One block per figure page, so a continuation line can never be left behind on the page before
-            # its figure: the band box is capped so that image + caption + both lines fit one content page,
-            # which is what makes the block unbreakable in practice (measured, 636 + 42 + 28 = 706 pt).
+            # One block per figure page, and one figure page per sheet: the caption promises "page k of n",
+            # and QA checks the cites against the sheet the page actually landed on, so two figure pages
+            # sharing a sheet would make both claims false. `breakable: false` keeps a line from being left
+            # behind on the previous sheet; the cap on the band box is what makes the block fit at all
+            # (measured: 636 pt drawing + 42 pt caption + 28 pt of cites = the 706 pt content height).
             lines: list[str] = []
             if band_index > 1:
                 lines.append(_continuation_line("From Page", figure.diagram_index, band_index - 1))
@@ -1388,6 +1390,8 @@ def figures_to_typst(figures: list[DiagramFigure], *, with_heading: bool = True)
             # `breakable: false` is the point: without it a page break can fall between a "From Page" line
             # and its figure, leaving the note stranded on the previous sheet — which is what QA's citation
             # arithmetic then reports (measured on the §-fixture band 2 before this was set).
+            if band_index > 1:
+                blocks.append("#pagebreak()")
             blocks.append("#block(breakable: false)[" + " ".join(lines) + "]")
         blocks.append("")
     return "\n".join(blocks)
