@@ -4,17 +4,20 @@ v2 (review-resolved): dispositions in `scratch/goldfish/23-resolution-log.md`.
 
 ## 1. Slice 1 — §7.3/§7.4 attribution (pure offline, zero model lane)
 
-- [ ] 1.0 Simulate D1's actor precedence **before coding** (extend `scripts/swimlane_probe.py`, frozen store
-  read-only): per derived step report which precedence level answers it. Record the measured counts as the §7.3
-  acceptance target for 1.3 (the ≤4 figure from the review round was an ungrounded guess).
-  *Verify: probe output committed in the 1.3 baseline note; no product code touched.*
-- [ ] 1.1 One shared swimlane derivation per design D1: single edge/row pass returning the row set + a
-  deterministic verified `node → row` map (collision: first verified link in emitted order), consumed by
-  `_swimlane_rows` actor precedence (linked row's role/system → node-label role → regex fallback gated to known
-  roles/systems → `Unattributed`), by `swimlane_link_coverage` and by the link emitter — no third copy. Footer
-  **stacks** truncation + verified/dropped-link + actor-source counts. `swimlane_actor_sources` gains
-  `linked_row`/`lane_word`; the dead `["inferred"]` read at `roles/final_pass.py:48-53` is corrected; stale
-  docstrings at `spec.py:1085` **and** `tests/test_units.py:2560-2568` rewritten.
+- [x] 1.0 Simulate D1's actor precedence **before coding** (`scripts/swimlane_probe.py`, frozen store read-only):
+  done 2026-12-02 — measured shipped 3/10/15 (role/label/unnamed) vs simulated **label 6, linked_row 12,
+  linked_row_target 6, lane_word 1, unattributed 3**; the simulation reversed link-first (it demoted
+  label-named rows) and the design D1 now carries the measured order. Acceptance target: `Unattributed` ≤3 on this
+  store, reserved-word actors 0, only suppression `Pre-storage virus`.
+  *Verify: probe committed; design D1 records its numbers.*
+- [ ] 1.1 One shared swimlane derivation per design D1 (the measured precedence): single edge/row pass returning
+  the row set + a deterministic verified `node → row` map (collision: first verified link in emitted order),
+  consumed by `_swimlane_rows` actor precedence (known name in node label → linked row at source node → linked row
+  at target node → gated lane word canonicalised to the known name → `Unattributed`), by `swimlane_link_coverage`
+  and by the link emitter — no third copy. Footer **stacks** truncation + verified/dropped-link + actor-source
+  counts. `swimlane_actor_sources` gains `linked_row`/`linked_row_target`/`lane_word`; the dead `["inferred"]` read
+  at `roles/final_pass.py:48-53` is corrected; stale docstrings at `spec.py:1085` **and**
+  `tests/test_units.py:2560-2568` rewritten.
   *Verify: unit tests updated to the new footer contract where they pin old strings (edit map in the review
   report: test_units ranges 1205-1231, 1270-1297, 2560-2634, 2896-2950; link-verdict and round-trip ranges
   2666-2731, 2766-2784 stay green unchanged) — link-driven actor wins ("Duplicate check result" step linked to an
@@ -25,8 +28,8 @@ v2 (review-resolved): dispositions in `scratch/goldfish/23-resolution-log.md`.
   *Verify: unit test — DECISION-109-class row yields a Canonical table citing it; diagram-only run yields the
   labelled proposed table with the not-human-confirmed note; a stateDiagram case keeps its set canonical.*
 - [ ] 1.3 Zero-lane proof: re-render `ba-20261202-151233-5693eb` (reused store, read-only, no model calls); commit
-  the before/after §7.3/§7.4 diff with the 1.0 target — hard bars: invented actors 0, reserved-word actors 0,
-  every actor sourced from verified link / label / role_map; `Unattributed` drop ≥ the 1.0 simulation's measure.
+  the before/after §7.3/§7.4 diff against the 1.0 target — `Unattributed` 15 → ≤3, reserved-word actors 0, and the
+  renderer's per-row actors must equal `scripts/swimlane_probe.py --detail` output.
 - [ ] 1.4 Back-compat re-render: two archived pre-link stores render the old table shape (no links → precedence
   falls through unchanged); `test_state_load_compat` stays green.
 

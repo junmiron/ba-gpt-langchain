@@ -34,19 +34,27 @@ verified node→row pairs are computed and thrown away. Refactor to **one shared
 plus a deterministic verified `node → row` map (collision rule: first verified link for a node in emitted order);
 `swimlane_link_coverage` (1253-1272) counts from that same pass, and a third copy is not allowed.
 
-Actor precedence per step: (1) **verified node→row link**: the linked ledger row names a known role (or a §6.3
-system — integration-register names) → that actor, origin `linked_row`; (2) role name present in the node label
-(today's rule 1), origin `label`; (3) the `_MMD_ACTOR_RE` fallback **only when its capture is a known role or §6.3
-system** — this deletes the "Duplicate" class by construction, origin `lane_word`; (4) `Unattributed`. Row-actor
-extraction reuses `_stakeholder_roles`/`_story_roles` — no new vocabulary, no new writer. Footer: keeps the 25-row
-truncation disclosure, **stacks** (not replaces) the verified/dropped-link sentence, and gains actor sources:
-`_named by the diagram: n · from the linked register row: m · from the lane word: p · unattributed: k (each
-unattributed step needs a lane owner before delivery)_`. `swimlane_actor_sources` gains `linked_row`/`lane_word`
-keys (additive), and the dead `swimlane_actor_sources["inferred"]` read at `roles/final_pass.py:48-53` is corrected
-in the same commit, as is the stale docstring at `spec.py:1085` ("link data does not exist"). CPU stays 3-5 ms.
+Actor precedence per step — **as measured by `scripts/swimlane_probe.py` (task 1.0, 2026-12-02), which rewrites
+v2's assumed link-first order after it demoted correctly-named rows** ("Claims Desk Officer triages claim in
+portal" became "Claims system"): (1) a known role **or §6.3 system** written in the step's own node label, origin
+`label`; (2) **verified node→row link at either endpoint, source node first**: the linked row's
+title/body/owner/acceptance evidences a known name (exact substring, or every >3-letter word of the name present),
+origins `linked_row`/`linked_row_target`; (3) the `_MMD_ACTOR_RE` capture kept only when its words are a subset of a
+known name — a one-word capture must be a word of a role name — canonicalised to that name, origin `lane_word`;
+(4) `Unattributed`. On the frozen store this measures **`Unattributed` 15 → 3, `Duplicate` 2 → 0, invented-capture
+actors 10 → 1 suppressed** (`Pre-storage virus` — the antivirus system genuinely is not in the register; the 3
+residue rows are the virus-scan trio). Row-name sources: `_stakeholder_roles`/`_story_roles` plus
+`_integration_systems` names — no new vocabulary, no new writer. (Diagram records carry no role_map — re-confirmed
+by the probe's key census — so that tier is gone.) Footer: keeps the 25-row truncation disclosure, **stacks** (not
+replaces) the verified/dropped-link sentence, and gains actor sources: `_named by the step's own wording: n · from
+the linked register row: m · from the lane word: p · unattributed: k (each unattributed step needs a lane owner
+before delivery)_`. `swimlane_actor_sources` gains `linked_row`/`linked_row_target`/`lane_word` keys (additive), and
+the dead `swimlane_actor_sources["inferred"]` read at `roles/final_pass.py:48-53` is corrected in the same commit,
+as is the stale docstring at `spec.py:1085` ("link data does not exist"). CPU stays 3-5 ms.
 
-Why links first: links are the model's own claim about which row authorises the step, already gate-verified at
-render; using them adds no new inference surface.
+Why this order: a name written in the step's own wording is direct evidence of who acts; the verified link is the
+model's claim about which row *authorises* the step, so a role inside that row's prose is weaker — strong enough to
+fill a blank lane (18 of 28 rows), not strong enough to overwrite a named one. The probe measured both orders.
 
 ### D2 — §7.4 separates canonical from proposed, concretely
 
@@ -131,12 +139,12 @@ census that proves links were used.
 
 ## Verification plan (offline first; live lane via a re-arm copy only)
 
-1. **Zero-lane proof (Slice 1):** first extend `scripts/swimlane_probe.py` to *simulate D1's precedence offline*
-   against the frozen store and report which precedence level answers each of the 28 steps — the acceptance target
-   for `Unattributed` is set **from that measurement** (v1's "15 → ≤4" was an ungrounded guess), with hard bars: no
-   invented actors, no reserved-word actors, every actor sourced from a verified link, node label or role_map. Then
-   re-render the frozen store (original, read-only) and diff §7.3/§7.4: §7.4 shows DECISION-109/114/120-sourced
-   canonical rows against the labelled proposed table.
+1. **Zero-lane proof (Slice 1) — simulation done (task 1.0, `scripts/swimlane_probe.py`):** the precedence above
+   was measured on the frozen store before coding; the acceptance target for §7.3 is **`Unattributed` 15 → ≤3 on
+   this store**, reserved-word actors (`Duplicate`) → 0, invented captures suppressed (the only suppression is the
+   honest `Pre-storage virus`), every actor sourced from node label / verified link / gated lane word. The renderer
+   re-render diff (store read-only) must match the probe's table. §7.4 shows DECISION-109/114/120-sourced canonical
+   rows against the labelled proposed table.
 2. **Re-arm copy for the loop (Slice 2):** the engine refuses `resume` on `done` (`runtime.py:450`,
    `ALLOWED_TRANSITIONS[DONE]=∅`), so take a **backup copy** of the frozen store (sqlite backup API, chain-hygiene
    rule), rewind the copy's state to FINAL/awaiting=APPROVAL, and run the remediation loop on the copy against the
