@@ -1399,10 +1399,137 @@ def status_model_rows(state: SessionState) -> tuple[list[tuple[str, list[str], l
     return rows, [flag for flag in flags if flag not in enters]
 
 
+#: Ledger prose that defines a lifecycle: an enumeration of states and/or transition pairs. The final leg
+#: recorded "The claim lifecycle has exactly 9 states: Submitted, ... and Closed." and "Only 11 transitions are
+#: allowed: Submitted -> Intake Validated; ..." — FACT/FR rows the §7.4 renderer used to ignore entirely while
+#: dumping 18 rows of diagram adjacency under a "Canonical" heading (change machine-review-loop... task 1.2).
+_LIFECYCLE_PROSE_RE = re.compile(r"lifecycle|state machine|states?[\s:=]|→|->", re.I)
+_STATE_ENUM_RE = re.compile(r"\bstates?\s*(?:are|:)\s*(.+?)(?:\.|;|$)", re.I | re.S)
+_TRANSITION_PAIR_RE = re.compile(r"([A-Za-z][\w' \-]{1,40}?)\s*(?:→|->)\s*([A-Za-z][\w' \-]{1,40}?)(?=\s*[;.]|$)", re.M)
+
+
+def _recorded_status_model(state: SessionState) -> dict[str, Any] | None:
+    """The state set and transitions the ledger itself records, with the row ids it was read from.
+
+    Deliberately textual: the record only counts as holding a model when its prose enumerates states or names
+    transition pairs — "lifecycle events" or "lifecycle section" prose proves nothing and yields nothing. Every
+    row kind can carry the model (the final leg carried it in FACT and FR rows); the channel of the rows that
+    contributed decides how far the section may call it canonical.
+    """
+    states: list[str] = []
+    enters: dict[str, list[str]] = {}
+    exits: dict[str, list[str]] = {}
+    pairs: set[tuple[str, str]] = set()
+    cited: list[str] = []
+    channels: set[str] = set()
+    for item in state.ledger:
+        text = f"{item.title} {item.body}"
+        if not _LIFECYCLE_PROSE_RE.search(text):
+            continue
+        clean = " ".join(text.replace("**", "").split())
+        contributed = False
+        enum = _STATE_ENUM_RE.search(clean)
+        if enum:
+            for part in re.split(r",|\band\b", enum.group(1)):
+                name = " ".join(part.split()).strip(" .:")
+                if (
+                    1 <= len(name.split()) <= 4
+                    and re.fullmatch(r"[A-Z][A-Za-z][\w' \-]{1,38}", name)
+                    and name not in states
+                ):
+                    states.append(name)
+                    contributed = True
+        for raw_a, raw_b in _TRANSITION_PAIR_RE.findall(clean):
+            a, b = " ".join(raw_a.split()), " ".join(raw_b.split())
+            for name in (a, b):
+                if name not in states:
+                    states.append(name)
+            if (a, b) in pairs:
+                continue  # the same transition restated in another row is one transition, cited once
+            pairs.add((a, b))
+            enters.setdefault(b, []).append(a)
+            exits.setdefault(a, []).append(b)
+            contributed = True
+        if contributed:
+            cited.append(item.id)
+            channels.add(str(item.source_channel))
+    if not states:
+        return None
+    return {
+        "states": states,
+        "enters": enters,
+        "exits": exits,
+        "transitions": len(pairs),
+        "cited": cited,
+        "channels": sorted(channels),
+        "canonical": bool(channels) and channels <= _HUMAN_SOURCE_CHANNELS,
+    }
+
+
 def _canonical_status_block(state: SessionState) -> list[str]:
-    """§7's status-model subsection: the table, and the flags excluded from it, or the honest statement that
-    neither could be read."""
+    """§7's status-model subsection: the recorded model first and channel-disclosed, the figure only ever a
+    comparison against it — or the proposed set, or the honest statement that nothing could be read."""
+    recorded = _recorded_status_model(state)
     rows, flags = status_model_rows(state)
+    if recorded:
+        heading = (
+            "### Canonical Status Model"
+            if recorded["canonical"]
+            else "### Status Model (recorded — awaiting human confirmation)"
+        )
+        lines = [
+            "",
+            heading,
+            "",
+            "| Status | Entered from | Exits to |",
+            "|---|---|---|",
+        ]
+        for status in recorded["states"]:
+            froms = dict.fromkeys(recorded["enters"].get(status, []))
+            tos = dict.fromkeys(recorded["exits"].get(status, []))
+            lines.append(
+                f"| {_cell(status)} | {_cell(', '.join(froms) or '— (entry point)')} "
+                f"| {_cell(', '.join(tos) or '— (terminal)')} |"
+            )
+        table = "\n".join(lines)
+        ids = ", ".join(recorded["cited"])
+        transitions = recorded["transitions"]
+        if recorded["canonical"]:
+            table += (
+                f"\n\n_{len(recorded['states'])} states and {transitions} transitions quoted from ledger rows "
+                f"{ids} — the record the stakeholder stood behind._"
+            )
+        else:
+            table += (
+                f"\n\n_{len(recorded['states'])} states and {transitions} transitions quoted from ledger rows "
+                f"{ids}, recorded through the {'/'.join(recorded['channels'])} channel: the run holds the model, "
+                "but no stakeholder has confirmed it — confirm or replace these rows to make the model canonical._"
+            )
+        if rows:
+            implied = {status for status, _e, _x in rows}
+            never_reached = [s for s in recorded["states"] if s not in implied]
+            unnamed = sorted(implied - set(recorded["states"]))
+            parts = []
+            if never_reached:
+                parts.append(
+                    "recorded states the figure never reaches: "
+                    + ", ".join(map(repr, never_reached[:6]))
+                    + (" …" if len(never_reached) > 6 else "")
+                )
+            if unnamed:
+                parts.append(
+                    "figure states the record does not name: "
+                    + ", ".join(map(repr, unnamed[:6]))
+                    + (" …" if len(unnamed) > 6 else "")
+                )
+            if parts:
+                table += (
+                    "\n\n_The run's figure disagrees with the recorded model — "
+                    + "; ".join(parts)
+                    + " — a finding for the diagram's author, not a second status model._"
+                )
+        return [table, ""]
+
     if not rows:
         return [
             "",
@@ -1411,13 +1538,27 @@ def _canonical_status_block(state: SessionState) -> list[str]:
             f"_{TBD}: no status set could be read from this run's diagram, so no lifecycle can be declared. "
             "Name the states the object passes through, from intake to its final disposition._",
         ]
+
+    is_state_diagram = any(
+        "stateDiagram" in (d.get("code") or "") for d in (state.diagrams or []) if isinstance(d, dict)
+    )
     lines = [
         "",
-        "### Canonical Status Model",
+        # A real stateDiagram is the shape a human-delivered model takes: it keeps the canonical heading.
+        # A flowchart's adjacency does not: it is a proposal until the ledger records states, and the section
+        # says so instead of presenting an inferred table as fact.
+        "### Canonical Status Model"
+        if is_state_diagram
+        else "### Status Model (proposed — derived from the diagram, not yet canonical)",
         "",
-        "| Status | Entered from | Exits to |",
-        "|---|---|---|",
     ]
+    if not is_state_diagram:
+        lines += [
+            f"_{TBD}: no ledger row states the lifecycle, so the set below is derived from the run's figure and "
+            "is a proposal — accept or replace it._",
+            "",
+        ]
+    lines += ["| Status | Entered from | Exits to |", "|---|---|---|"]
     for status, sources, targets in rows:
         lines.append(
             f"| {_cell(status)} | {_cell(', '.join(dict.fromkeys(sources)) or '— (entry point)')} "

@@ -250,3 +250,20 @@ Link verdicts on this store: 36 emitted, 22 register-referencing, **all 22 verif
 Back-compat (task 1.4): nine archived stores whose diagrams carry no links re-render with the old table shape —
 no link footer, precedence falls through (e.g. `live_state_off3` 19 rows / 15 unattributed; `dbg` 3 rows with the
 legacy no-vocabulary path keeping the step's own wording as the actor). `test_state_load_compat` stays green.
+
+## §10. §7.4 status model — the record held it all along (tasks 1.2/1.3, 2026-12-02, zero model lane)
+
+Re-read of the owner's 7.4 defect found the design's own context wrong: DECISION-109 is a maintenance-calendar
+decision and DECISION-120 is not in the ledger. The frozen store **does** record its lifecycle —
+**FACT-453** ("The claim lifecycle has exactly 9 states: Submitted, Intake Validated, Triage Assigned, Claims Desk
+Handoff, Under Review, Exception Held, Decision Recorded, Broker Notified, and Closed") and **FACT-454** ("Only 11
+transitions are allowed: …"), codified in FR-074/075/076 — all on the `simulated` channel, because that leg was a
+simulated interview. §7.4 printed none of it and dumped 18 rows of diagram adjacency under "Canonical Status Model".
+
+After the change (re-render of the same store, read-only): the §7.4 table is the recorded 9×11 model with entered
+from / exits to populated, headed **"Status Model (recorded — awaiting human confirmation)"** and footnoted
+"quoted from ledger rows FACT-453, FACT-454, recorded through the simulated channel … confirm or replace these rows
+to make the model canonical". One comparison finding line records where the figure disagrees with the recorded
+model; adjacency is never the table. A run with nothing recorded gets the proposed heading plus an explicit gap
+line; a real `stateDiagram` keeps the canonical heading; a human-channel recording renders as today's
+"Canonical Status Model". No `awaiting` state is implied by the heading — the completion flow is untouched.

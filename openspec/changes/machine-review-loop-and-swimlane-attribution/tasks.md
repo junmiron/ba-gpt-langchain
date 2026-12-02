@@ -22,14 +22,18 @@ v2 (review-resolved): dispositions in `scratch/goldfish/23-resolution-log.md`.
   report: test_units ranges 1205-1231, 1270-1297, 2560-2634, 2896-2950; link-verdict and round-trip ranges
   2666-2731, 2766-2784 stay green unchanged) — link-driven actor wins ("Duplicate check result" step linked to an
   INT row names the system, not "Duplicate"); regex capture that is not a known role/system is suppressed.*
-- [ ] 1.2 §7.4 per design D2: proposed set stays `status_model_rows` output (flags note intact); new canonical
-  detector (decision/note rows matching `state machine|lifecycle|states:|→`); canonical table cites its row ids;
-  a real `stateDiagram`'s state set is never downgraded to proposed.
-  *Verify: unit test — DECISION-109-class row yields a Canonical table citing it; diagram-only run yields the
-  labelled proposed table with the not-human-confirmed note; a stateDiagram case keeps its set canonical.*
-- [ ] 1.3 Zero-lane proof (§7.3 half done 2026-12-02 — probe/renderer actors equal, recorded in baseline §9;
-  the §7.4 half completes with task 1.2): re-render `ba-20261202-151233-5693eb` (reused store, read-only,
-  no model calls); commit
+- [x] 1.2 §7.4 per the corrected design D2: recorded-model detector (state enumerations + `A -> B` transition
+  pairs from any ledger row kind, citing the row ids read); channel decides the heading (all human/transcript →
+  "Canonical Status Model"; otherwise "Status Model (recorded — awaiting human confirmation)"); when a recorded
+  model exists the figure's state set becomes a one-line comparison finding, never a second table; nothing
+  recorded → proposed heading + explicit gap line; `stateDiagram` transitions are never demoted.
+  *Verify: unit tests — a fact row "lifecycle has exactly 2 states: Drafted, Closed" plus "Drafted -> Closed"
+  renders the recorded table citing those ids; the same rows on the simulated channel yield the
+  awaiting-confirmation heading, not Canonical; a diagram-only run shows the proposed heading and gap line; the
+  stateDiagram fixture keeps the Canonical heading.*
+- [x] 1.3 Zero-lane proof (complete 2026-12-02 — §7.3 in baseline §9, §7.4 in §10; probe/renderer actors equal,
+  recorded 9 states / 11 transitions cited to FACT-453/454): re-render `ba-20261202-151233-5693eb`
+  (reused store, read-only, no model calls); commit
   the before/after §7.3/§7.4 diff against the 1.0 target — `Unattributed` 15 → ≤3, reserved-word actors 0, and the
   renderer's per-row actors must equal `scripts/swimlane_probe.py --detail` output.
 - [x] 1.4 Back-compat re-render: two archived pre-link stores render the old table shape (no links → precedence

@@ -1286,7 +1286,8 @@ def test_a_flow_diagram_declares_the_canonical_status_set_and_excludes_its_gates
         }
     ]
     out = render_process_flow(state)
-    assert "### Canonical Status Model" in out, out
+    assert "### Status Model (proposed — derived from the diagram, not yet canonical)" in out, out
+    assert "no ledger row states the lifecycle" in out, out
     assert "| Status | Entered from | Exits to |" in out, out
     assert "| Claim registered | Claim valid? | — (terminal) |" in out, out
     assert "| Rejection notice | Claim valid? | — (terminal) |" in out, out
@@ -1295,6 +1296,77 @@ def test_a_flow_diagram_declares_the_canonical_status_set_and_excludes_its_gates
     from ba_agent.spec import status_model_rows
 
     assert [row[0] for row in status_model_rows(state)[0]] == ["Claim registered", "Rejection notice"], out
+
+
+def test_a_recorded_lifecycle_is_printed_and_the_channel_decides_the_heading():
+    """Task 1.2 (design D2): the section consumes the model the ledger records, never the adjacency dump.
+
+    Measured basis: the 2026-12-02 final leg recorded its complete lifecycle in FACT-453 (9 states) and
+    FACT-454 (11 transitions) on the `simulated` channel, while §7.4 printed 18 rows of diagram adjacency under
+    "Canonical". The record drives the table; the channel of the rows decides the heading.
+    """
+    from ba_agent.schemas import LedgerItem as LI
+    from ba_agent.spec import render_process_flow
+
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": (
+                "flowchart TD\n"
+                '    A["Broker submits claim"] --> B{"Claim valid?"}\n'
+                '    B -- "yes" --> C["Claim registered"]\n'
+            ),
+        }
+    ]
+    state.ledger.extend(
+        [
+            LI(
+                id="FACT-900",
+                kind="fact",
+                body="The claim lifecycle has exactly 2 states: Drafted, and Closed.",
+                source_channel="human",
+            ),
+            LI(id="FACT-901", kind="fact", body="Allowed transitions: Drafted -> Closed.", source_channel="human"),
+        ]
+    )
+    out = render_process_flow(state)
+    assert "### Canonical Status Model" in out, out
+    assert "| Drafted | — (entry point) | Closed |" in out, out
+    assert "| Closed | Drafted | — (terminal) |" in out, out
+    assert "FACT-900, FACT-901" in out, out
+    # The figure is a comparison against the record now, not a second table.
+    assert out.count("| Status | Entered from | Exits to |") == 1, out
+    assert "figure states the record does not name" in out, out
+
+    # The same rows through the simulated channel: the model is recorded but cannot be called canonical.
+    for item in state.ledger:
+        if item.id in ("FACT-900", "FACT-901"):
+            item.source_channel = "simulated"
+    out2 = render_process_flow(state)
+    assert "### Status Model (recorded — awaiting human confirmation)" in out2, out2
+    assert "no stakeholder has confirmed it" in out2, out2
+    assert "### Canonical Status Model" not in out2, out2
+
+
+def test_a_state_diagram_is_never_demoted_to_proposed():
+    """A stateDiagram is the shape a human-delivered model arrives in: its table keeps the canonical heading."""
+    from ba_agent.spec import render_process_flow
+
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim lifecycle",
+            "code": "stateDiagram-v2\n    [*] --> Drafted\n    Drafted --> Closed: archive\n    Closed --> [*]\n",
+        }
+    ]
+    out = render_process_flow(state)
+    assert "### Canonical Status Model" in out, out
+    assert "not yet canonical" not in out, out
 
 
 def test_wrapped_diagram_labels_reach_prose_as_text_and_not_as_markup():

@@ -56,16 +56,32 @@ Why this order: a name written in the step's own wording is direct evidence of w
 model's claim about which row *authorises* the step, so a role inside that row's prose is weaker — strong enough to
 fill a blank lane (18 of 28 rows), not strong enough to overwrite a named one. The probe measured both orders.
 
-### D2 — §7.4 separates canonical from proposed, concretely
+### D2 — §7.4 consumes the recorded model, and the channel says how far it can go
 
-The proposed set stays `status_model_rows`' output (`spec.py:1310-1348`, flags note intact; entry-only source nodes
-keep joining it as today at 1346). The canonical detector is **new** — neither `_canonical_status_block` (1351-1383)
-nor `status_model_rows` consults the ledger today: decision/note rows whose text matches a state-machine phrase
-(`state machine`, `lifecycle`, `states:`, `→`). When it matches (DECISION-109/114/120 do), the table prints under
-§7.4 with a **Canonical** heading citing its row ids; the diagram-implied set keeps the "Proposed state set — not
-yet canonical" heading plus a "not human-confirmed" note. A model becomes canonical only through rows a human stood
-behind (human/transcript channel, A1 rules). If a diagram is a real `stateDiagram`, its state set is human-delivered
-and is never downgraded to proposed.
+Measured basis, correcting this change's first pass (which claimed DECISION-109/114/120 define the lifecycle —
+re-read disproves it: 109 is a maintenance-calendar decision, 120 is not in the ledger): the frozen store **does**
+record its state model in the ledger — **FACT-453** ("The claim lifecycle has exactly 9 states: Submitted, Intake
+Validated, Triage Assigned, Claims Desk Handoff, Under Review, Exception Held, Decision Recorded, Broker Notified,
+and Closed"), **FACT-454** ("Only 11 transitions are allowed: Submitted -> Intake Validated; …"), codified by
+**FR-074/FR-075/FR-076** — fact/requirement rows, all on the `simulated` channel because the whole leg was a
+simulated interview. §7.4 printed none of it and dumped 18 rows of flow-edge adjacency under "Canonical Status
+Model". Implementation, in order:
+
+1. **Recorded-model detector**: ledger rows whose text states lifecycle states (`states: a, b, and c`) or
+   transitions (`A -> B; C -> D`), on any kind; parsed into a state list plus transition pairs, merged across
+   rows, citing the row ids it used. Neither `status_model_rows` nor `_canonical_status_block` consults the
+   ledger today — this is the new part.
+2. **Channel decides the heading**: all citing rows human/transcript → "Canonical Status Model" (today's heading);
+   otherwise → "Status Model (recorded — awaiting human confirmation)" with a note naming the rows and their
+   channel. On the frozen leg the honest output is the 9-state/11-transition table, cited, disclosed as awaiting
+   confirmation — the information exists, so the section must stop pretending it does not.
+3. **The diagram set becomes a comparison, never a second table**: when a recorded model exists, the figure's
+   implied states get one finding line — recorded states the figure never reaches, figure states the record does
+   not name (the 18-vs-9 mismatch made visible instead of silently preferred).
+4. **Nothing recorded**: the diagram-derived set keeps today's table and flags note but heads "Status Model
+   (proposed — derived from the diagram, not yet canonical)" and carries an explicit gap line ("no ledger row
+   states the lifecycle — accept or replace this set"). A real `stateDiagram`'s transitions are never demoted:
+   that shape is how a human-delivered model arrives.
 
 ### D3 — One machine-only remediation loop, inside the FINAL handler
 
@@ -142,9 +158,10 @@ census that proves links were used.
 1. **Zero-lane proof (Slice 1) — simulation done (task 1.0, `scripts/swimlane_probe.py`):** the precedence above
    was measured on the frozen store before coding; the acceptance target for §7.3 is **`Unattributed` 15 → ≤3 on
    this store**, reserved-word actors (`Duplicate`) → 0, invented captures suppressed (the only suppression is the
-   honest `Pre-storage virus`), every actor sourced from node label / verified link / gated lane word. The renderer
-   re-render diff (store read-only) must match the probe's table. §7.4 shows DECISION-109/114/120-sourced canonical
-   rows against the labelled proposed table.
+   honest `Pre-storage virus`), every actor sourced from node label / verified link / gated lane word. The
+   renderer re-render diff (store read-only) must match the probe's table. §7.4 shows the 9-state/11-transition
+   recorded model cited to FACT-453/FACT-454 under the awaiting-confirmation heading, with the figure-vs-record
+   disagreement as one finding line.
 2. **Re-arm copy for the loop (Slice 2):** the engine refuses `resume` on `done` (`runtime.py:450`,
    `ALLOWED_TRANSITIONS[DONE]=∅`), so take a **backup copy** of the frozen store (sqlite backup API, chain-hygiene
    rule), rewind the copy's state to FINAL/awaiting=APPROVAL, and run the remediation loop on the copy against the
