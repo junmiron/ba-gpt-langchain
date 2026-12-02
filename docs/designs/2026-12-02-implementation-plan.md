@@ -46,7 +46,8 @@ model's own list (`roles/analysis.py:586`) and the deterministic fallback — ra
 Outcome either way: `tasks.md` gains dated Status notes, and 2.5 gets ticked with the test that already exists
 (`tests/test_pinned_corpus.py::test_retrieval_on_a_closed_store_is_counted_as_a_refusal`).
 
-**A3. Apply the ruling and archive** *(no model lane; ~45 min)*
+**A3. Apply the ruling and archive** *(no model lane; ~90 min, repriced after the stage-8 re-audit — the prerequisite
+set went from six edits to (a)-(k) across three capabilities, plus the record-supersession lines and the producer print)*
 Dated annotations on 2.5, 5.2, 6.2 (which cells of the 3x2 matrix stay empty, in the strong form — `c2` never reached
 `done` at any footing or cap — and what that leaves unproven), 6.4 and 6.5 (explicit deferral). 6.4's gate text says
 "archive only if 6.2/6.3 were run": **6.3 is already ticked** (`docs/baseline/09-elicitation-and-coverage.md` + `.json`,
@@ -64,23 +65,62 @@ against `add-reviewer-confirmation-session`, the other open change editing
 `functional-specification-document`. Gates afterwards: `openspec validate --all --strict`,
 `scripts/doc_link_check.py`, the full suite.
 
-**A3-pre — a promote blocker found after the review wave, and it must be settled before the archive, not after.** Two of
-the five `interview-elicitation` delta requirements assert a witness lane that design D4B removes by construction: the
-scenario "the rendered witness prompt **carries a labelled reference-conventions block**"
-(`specs/interview-elicitation/spec.md:68-83`) and the trigger "**WHEN** the witness confirms a retrieved reference
-convention" (`:85-98`). The tree renders the stakeholder prompt with no such block (`workflow.py:529-545`) and
-`tests/test_elicitation_prompts.py:114` asserts `knowledge_context` is not a field of the `human` prompt contract;
-`tests/test_claim_provenance.py:334-352` asserts the lane gets nothing even with a corpus indexed. So the delta text needs
-a fourth amendment — promote the prohibition instead of the mechanism, and re-cut the provenance requirement's trigger to
-the extractor's own origin classification. Full argument in `scratch/goldfish/21-task-6.4-promote-decision-v2.md`
-recommendation (f).
+**A3-pre — the promote blockers, and they must be settled before the archive, not after.** The stage-8 re-audit of the
+decision brief (`scratch/goldfish/21-stage8-zoom_out-v2.md`) found that the first cut of this paragraph aimed at the wrong
+delta. The corrected prerequisite set is in
+`scratch/goldfish/21-task-6.4-promote-decision-v3-amendments.md`, and every item below was re-verified in source:
+
+- **(g) the requirement that actually fails** is the **first** requirement of this change's **`knowledge-retrieval` delta**
+  (`specs/knowledge-retrieval/spec.md:3-13`): "…supply a bounded reference block to … **the stakeholder witness**, the gap
+  analysis and the critic", with scenario "The three answer-side prompts carry a block" (`:9-13`). The tree has no
+  `kind="witness"` call site anywhere in `src/`, `config.py:310-311` ships only `_gaps`/`_critic`, and `config.yaml:152-157`
+  records that `knowledge_block_chars_witness` "had nothing left to size and was **deleted**". Drop the witness from the
+  recipient list and scenario 1; keep scenarios 2 and 3. `interview-elicitation` keeps the witness-lane half (the persona's
+  factuality duty and the prohibition). The promoted main spec is **not** part of this: it never mentions the witness, and
+  its Purpose (`:7`) disclaims ownership of "which prompts consume it".
+- **(h) one word, not a re-cut**, on the provenance requirement: "originates from a **retrieved** reference standard" →
+  "…from **a reference standard the extractor labelled as such**" (`specs/interview-elicitation/spec.md:85-98`). Keep the
+  propose-and-confirm transition — `workflow.py:943-979` puts rows already written `standard` to the stakeholder and
+  `:440-447` restamps them to `confirmed` on acceptance (upgrade-only); §5.13 measures 7 such restamps. It is the only
+  stakeholder-judged provenance event the product has, so the earlier plan to re-cut the trigger to "the extractor
+  classifies its own draft's origin" is withdrawn.
+- **(i) supersession lines on the change's own record**, or the archive will file the deleted witness design as shipped:
+  `tasks.md` 2.1 (`:57-70`) and 2.2 (`:71-83`), the `witness 9 queries / 6,916 chars` metrics line
+  (`openspec/changes/ground-interview-questions-and-coverage/tasks.md:414`), and
+  `design.md` Decisions 1-2 (`:20-37`) all describe the block `9b6615b` (2026-11-28) removed. One dated line each, same
+  commit as (c); annotate, do not rewrite.
+- **(j) the candidate bank is checklist-driven, not retrieval-driven**: reword `specs/interview-elicitation/spec.md:51-55`
+  to "the pinned reference-category checklist and, when the corpus is indexed, its question sets" — `config.py:304-307` keeps
+  `corpus/nfr_categories.yaml` out of the index by design ("a measuring stick, not content to retrieve"), and the corpus-off
+  leg reached 7/19 categories with 0 chunks. Say next to it that the **category axis is largely treatment-independent**,
+  which is what §5.11's opposite-direction pair has been saying.
+- **(k) name the single load-bearing session once, in P1**: `ba-20261201-170611-f4d40c` is the 1-of-10 floor-clearing
+  session, the pair's corpus-on row and `c1`'s only finished leg — three claims, one session, and §5.13 records it as "not
+  an arm leg".
+- **Dedup against the promoted `spec-traceability`**: `openspec/specs/spec-traceability/spec.md:60-78` and `:90-99` already
+  own the three-class claim vocabulary and the claims census in run metadata. The delta states only the new transition; its
+  "The census reports the split" scenario goes, and the wording reconciles against `ORIGIN_FIELD_DESCRIPTION`
+  (`schemas.py:539-543`).
+- **Producer split as an artifact, not prose**: extend `scripts/row_provenance.py` with a producer column and regenerate
+  `docs/baseline/10-row-provenance.txt` over the two December stores (the committed copy is the November pass, no producer
+  column). The split underwrites the 5.2 tick, so it gets printed in the same commit.
+- **E5 (owner, blocks the wording of one requirement)**: the elicitation clause "SHALL … state that the stakeholder has not
+  decided" is forbidden by the persona both December legs ran on (`prompts/personas/human_oracle.md.j2:14`: "Never say 'we
+  have not decided'…"), while the base persona permits it (`prompts/human.md.j2:16`). Author recommends dropping the clause
+  and keeping the no-invention duty; the alternative is scoping the scenario to the base persona and labelling `oracle` an
+  instrument.
 
 **A3b. File the follow-on change** *(no model lane; ~30 min)* — the honest home for what the measurement leaves open:
 question budget against coverage floors, floor re-basing (P5), the citation ambition dropped from the elicitation clause,
 task 6.5's `--simulate-all` brief-index rotation (n=3 per arm) as its first work package, and the provenance instrument: a
 provenance × `source_channel` split in `claim_provenance` (`src/ba_agent/spec.py:5369`), persisted triage `origin`, and a
-decision on the vestigial `knowledge_chars` field (`schemas.py:1176-1179` describes a writer that no longer exists;
-`tests/test_claim_provenance.py:318` and `:349` pin the value at 0 by design).
+decision on the vestigial `knowledge_chars` field (`schemas.py:1179` declares it, **nothing in `src/` assigns it**, which
+makes `tests/test_claim_provenance.py:318`/`:349` tautologies and `:350`'s `knowledge_witness_queries` lookup read a key no
+production code writes — retire it with `tests/test_config_audit.py::test_no_config_field_is_dead` as the precedent, and pin
+the prohibition with the assertions that can actually fail: `tests/test_elicitation_prompts.py:114` and the absent
+`kind="witness"` call site). Also: route the asking side's block through `answer_context(kind="interview")` —
+`roles/interview.py:46` calls `context_block` directly and records nothing, so the delta's "the asking side keeps what it
+already had" scenario is currently untelemetered.
 
 **A4** *(model lane, ~4-7 lane-hours per pair, not 3.5 h)*: the `c2` enforce-on twin pair, a second leg per arm, or 6.5's
 rotation. Only if the review rejects P1's "waive 6.2" move; the dec-1 pair is already leg 1 of 6.5's plan.

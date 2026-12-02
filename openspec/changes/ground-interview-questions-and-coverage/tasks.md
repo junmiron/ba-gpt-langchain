@@ -528,8 +528,9 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   claim rows carry anything but `said`), which is another reason an archive would be wrong. *[Superseded 2026-12-02: 5.2
   was ruled and ticked the same day — the census now reads 36 of 659 claim-kind rows not `said`, with the limitation named
   in that box's note — so this particular reason no longer stands. The other two reasons in this note are bounded rather
-  than withdrawn: see `scratch/goldfish/21-task-6.4-promote-decision-v2.md`, whose recommendation is now to promote with
-  prerequisite edits (a)-(f) and which is awaiting the owner's decision.]*
+  than withdrawn: see `scratch/goldfish/21-task-6.4-promote-decision-v2.md` and the stage-8 replacements in
+  `scratch/goldfish/21-task-6.4-promote-decision-v3-amendments.md` — the recommendation is to promote with prerequisite edits
+  **(a)-(k)**, none of which needs a model leg, and it awaits the owner's decision.]*
   `openspec validate --all --strict` with these annotations: 5 passed / 0 failed.
 - [ ] 6.5 Take 6.2's repeat legs on a footing where the only scripted product input is the brief. *Added 2026-11-25 after
   the owner asked why the live test was scripted; built, gated, and **not yet run against a model**.*
