@@ -64,9 +64,23 @@ against `add-reviewer-confirmation-session`, the other open change editing
 `functional-specification-document`. Gates afterwards: `openspec validate --all --strict`,
 `scripts/doc_link_check.py`, the full suite.
 
+**A3-pre — a promote blocker found after the review wave, and it must be settled before the archive, not after.** Two of
+the five `interview-elicitation` delta requirements assert a witness lane that design D4B removes by construction: the
+scenario "the rendered witness prompt **carries a labelled reference-conventions block**"
+(`specs/interview-elicitation/spec.md:68-83`) and the trigger "**WHEN** the witness confirms a retrieved reference
+convention" (`:85-98`). The tree renders the stakeholder prompt with no such block (`workflow.py:529-545`) and
+`tests/test_elicitation_prompts.py:114` asserts `knowledge_context` is not a field of the `human` prompt contract;
+`tests/test_claim_provenance.py:334-352` asserts the lane gets nothing even with a corpus indexed. So the delta text needs
+a fourth amendment — promote the prohibition instead of the mechanism, and re-cut the provenance requirement's trigger to
+the extractor's own origin classification. Full argument in `scratch/goldfish/21-task-6.4-promote-decision-v2.md`
+recommendation (f).
+
 **A3b. File the follow-on change** *(no model lane; ~30 min)* — the honest home for what the measurement leaves open:
 question budget against coverage floors, floor re-basing (P5), the citation ambition dropped from the elicitation clause,
-and task 6.5's `--simulate-all` brief-index rotation (n=3 per arm) as its first work package.
+task 6.5's `--simulate-all` brief-index rotation (n=3 per arm) as its first work package, and the provenance instrument: a
+provenance × `source_channel` split in `claim_provenance` (`src/ba_agent/spec.py:5369`), persisted triage `origin`, and a
+decision on the vestigial `knowledge_chars` field (`schemas.py:1176-1179` describes a writer that no longer exists;
+`tests/test_claim_provenance.py:318` and `:349` pin the value at 0 by design).
 
 **A4** *(model lane, ~4-7 lane-hours per pair, not 3.5 h)*: the `c2` enforce-on twin pair, a second leg per arm, or 6.5's
 rotation. Only if the review rejects P1's "waive 6.2" move; the dec-1 pair is already leg 1 of 6.5's plan.

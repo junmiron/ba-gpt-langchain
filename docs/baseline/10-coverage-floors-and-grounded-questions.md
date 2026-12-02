@@ -634,10 +634,22 @@ as evidence rather than re-run.
 
 Two things the numbers do not mean, and one gap they exposed in the instrumentation:
 
-* **The provenance labels did not come from the answer path.** The `confirmed` rows are the confirmation session's
-  `decision: confirmed` stories (`metadata.json.final_gate`, round 2), and the `standard` rows are export-time mints
-  stamped by `src/ba_agent/spec.py` (`provenance="standard"` beside `source_channel="engine"`). Nothing in the
-  witness→triage path set one, which is what WP5 intends. 5.2's wording passes; its intent is still unproven.
+* **The provenance labels are not witness-origin — and an earlier revision of this bullet named the wrong producers.**
+  Corrected 2026-12-02 after two Goldfish lenses re-derived it per row, because the sentence below was repeated into the
+  6.4 decision brief and the 5.2 ruling brief before it was checked. Over the pair, in `claim_provenance`'s own scope
+  (`_CLAIM_KINDS`), the 36 non-`said` rows are: **24 `standard` from the answer→triage extractor**
+  (`roles/analysis.py`, `provenance=draft.origin`, each with a `source_q`), **4 `standard` from the summary-review gate**
+  (`workflow.py:713`), **7 `confirmed` from the `confirm_ids` restamp** (`workflow.py:445-446`, upgrade-only: it is
+  guarded on `provenance == "standard"`, so it can never overwrite a witness row), and **1 `confirmed` keyword-minted** by
+  `_coerce_origin` (`schemas.py:553-554`). `spec.py:2435` contributes **nothing in this scope** — it mints
+  `kind="requirement"` rows, which are the 40 register `standard` rows, outside the census. So the triage path **does**
+  assign labels, which is what 5.1 shipped and what makes 5.2 tick; what it does not do is source them from the corpus.
+  The labels come from word-matching the model's own prose (`_coerce_origin`, `schemas.py:546-555`:
+  `standard|convention|policy|regulator|industry|best practice` → `standard`), every one of the 36 carries
+  `source_channel="simulated"`, and the **corpus-off leg minted more of them than the corpus-on leg: 17 against 11**, on a
+  store with 0 chunks against 594. 5.2's wording passes; what its intent assumed — a retrieved convention becoming a
+  labelled row — has never happened, and on the current design cannot (see the bullet above on the retrieval-free answer
+  lane).
 * **Clearing the floors is not the same as covering the project.** The same `metadata.json` carries 25 lint findings
   including `near_duplicate_register_rows` — 86 pairs at content-word overlap ≥ 0.80, `KPI-003~KPI-017` and
   `FR-008~FR-020` both at 1.00 — `too_many_tbd` (118 gap notes), `kpi_rows_uncaptured` for five section-10 metric
@@ -714,6 +726,12 @@ What the pair supports, and what it does not:
   say, in **either** arm, is anything about a convention in front of an answer. That is a second, independent reason the
   12-vs-7 category reading is not a corpus effect size, and §5.9's 15-of-15 witness-path result belongs to the tree before
   `9b6615b`.
+* **One lever moves two metrics, so the census cannot be read as grounding.** `_claim_is_grounded` (`spec.py:5338-5353`)
+  returns True whenever `provenance != "said"`, and `lint_spec`'s ungrounded-claim finding (`spec.py:5251`) reads the same
+  rule. Measured from each leg's own `metadata.json` → `spec_stats`: `claims_grounded == claims_total` on **both** legs
+  (314/314 and 345/345) and `claims_ungrounded = 0`. The same self-classification that makes the provenance census
+  non-trivial also silences the check that would question it. The cheap fix, which needs no leg, is a
+  provenance × `source_channel` split in `claim_provenance` (`spec.py:5369`).
 * **The 12/19 and 7/19 category readings come from the ledger census, not the bundle instrument.** They are
   `scripts/floor_reachability.py --ids` output, i.e. `spec.nfr_category_census` over the 19 catalogue titles in
   `corpus/nfr_categories.yaml`. `scripts/elicitation_measure.py` has a different category column and it was wrong in
