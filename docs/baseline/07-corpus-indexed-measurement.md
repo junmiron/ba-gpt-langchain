@@ -113,7 +113,8 @@ Token census for the record: at 900 the corpus median is 81 tokens/chunk with **
 
 ## 4b. The sweep re-run on a state directory that was **not** deleted — 2026-12-02
 
-_Closes the second half of `openspec/changes/ground-interview-questions-and-coverage/tasks.md` task 2.5's verify clause.
+_Closes the second half of task 2.5's verify clause, in the archived change
+`openspec/changes/archive/2026-12-02-ground-interview-questions-and-coverage/tasks.md`._
 `scripts/corpus_audit.py`, three sizes against **one** state directory, `scratch_e2e/wp1_sweep_20261202/state`, created by
 the first size and reused untouched by the other two — the condition the November note left outstanding, because the
 first version of this sweep crashed twice on a reused directory with `ProgrammingError: Cannot operate on a closed

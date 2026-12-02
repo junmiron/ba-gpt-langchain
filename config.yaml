@@ -150,7 +150,9 @@ knowledge:
   # index, not on vectors - `local-embed` is optional, so BM25-only is a reported degrade).
   require_corpus: true
   # Retrieved blocks for the gap analyst and the critic. Ledger extraction deliberately gets none -
-  # "Ledger extraction stays free of retrieved text", openspec/changes/ground-interview-questions-and-coverage/specs/knowledge-retrieval/spec.md.
+  # "Ledger extraction stays free of retrieved text", archived requirement in
+  # openspec/changes/archive/2026-12-02-ground-interview-questions-and-coverage/specs/knowledge-retrieval/spec.md (promoted
+  # into openspec/specs/knowledge-retrieval/spec.md).
   # The stakeholder lane has no block since design D4 (option B,
   # docs/designs/2026-11-28-deliverables-latency-and-agents-redesign.md): the thin-answer problem (docs/baseline/08
   # 3) is fixed by the persona plus the last eight question/answer pairs, not by showing the simulator retrieved

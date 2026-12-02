@@ -86,7 +86,7 @@ delta. The corrected prerequisite set is in
   classifies its own draft's origin" is withdrawn.
 - **(i) supersession lines on the change's own record**, or the archive will file the deleted witness design as shipped:
   `tasks.md` 2.1 (`:57-70`) and 2.2 (`:71-83`), the `witness 9 queries / 6,916 chars` metrics line
-  (`openspec/changes/ground-interview-questions-and-coverage/tasks.md:414`), and
+  (`openspec/changes/archive/2026-12-02-ground-interview-questions-and-coverage/tasks.md:414`), and
   `design.md` Decisions 1-2 (`:20-37`) all describe the block `9b6615b` (2026-11-28) removed. One dated line each, same
   commit as (c); annotate, do not rewrite.
 - **(j) the candidate bank is checklist-driven, not retrieval-driven**: reword `specs/interview-elicitation/spec.md:51-55`
