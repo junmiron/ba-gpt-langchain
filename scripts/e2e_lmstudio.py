@@ -667,6 +667,26 @@ def main() -> int:
                 f"(discarded={len(discarded)}) proposed={len(final_gate.get('proposed_fixes') or [])} "
                 f"applied={len(final_gate.get('applied_fixes') or [])} acknowledged={len(final_gate.get('acknowledged') or [])}"
             )
+            # Machine review loop (archived change 2026-12-02-machine-review-loop-and-swimlane-attribution;
+            # owner instruction 2026-12-02: every oracle leg doubles as a leg for the loop). The loop must
+            # have recorded itself, and the review lane must have queried the corpus at least once - the
+            # corpus is a leg precondition, so zero retrieval is a regression, not a clean run.
+            loop = final_gate.get("machine_remediation")
+            if loop is None:
+                failures.append("machine loop: metadata carries no final_gate.machine_remediation record")
+            else:
+                metrics = meta.get("metrics") or {}
+                log(
+                    f"machine loop: rounds={loop.get('rounds')} applied={len(loop.get('applied') or [])} "
+                    f"conflicts={len(loop.get('conflicts') or [])} stop={loop.get('stop')} "
+                    f"knowledge_review={metrics.get('knowledge_review_queries', 0)}q/"
+                    f"{int(metrics.get('knowledge_review_chars', 0))}c"
+                )
+                if not metrics.get("knowledge_review_queries", 0):
+                    failures.append(
+                        "machine loop: knowledge_review_queries=0 - the final-gate/remediation lane never "
+                        "queried the corpus"
+                    )
             # M13 cross-check: a discarded story must surface as the named gap in section 14, not vanish.
             if discarded and delivered:
                 for story_id in discarded[:5]:
