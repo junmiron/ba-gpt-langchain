@@ -659,8 +659,9 @@ applies to this leg: it ships `status: done` / `phase: done`, which the later `P
 
 _Corpus-off leg `ba-20261201-235432-30530a`, preserved at `scratch_e2e/arms/c3-oracle-dec1/` (store + WAL, `leg.log`,
 `config.yaml`, full `outputs/`). Same `--persona oracle --simulate-all --brief-index 0`, same 210-min cap; its
-`config.yaml` differs from the c1 leg's by exactly two lines — `corpus_manifest: corpus/manifest.arm-off.json`
-(deliberately absent) and `require_corpus: false` — reproducing §5.4c's single-variable check, and it logged c3's
+`config.yaml` differs from the c1 leg's by two treatment lines — `corpus_manifest: corpus/manifest.arm-off.json`
+(deliberately absent) and `require_corpus: false` — plus four lines that are the arm's own scratch paths, keeping the
+treatment itself single-variable per §5.4c, and it logged c3's
 signature verbatim: `pinned corpus not indexed: no corpus manifest at
 D:\Code\Ba_gpt\Ba_langchain\corpus\manifest.arm-off.json`. Its store has `kb_chunks = 0`. Both legs reached
 `done`; §5.5c's comparison could previously only be made between non-comparable footings._
@@ -679,10 +680,16 @@ D:\Code\Ba_gpt\Ba_langchain\corpus\manifest.arm-off.json`. Its store has `kb_chu
 
 What the pair supports, and what it does not:
 
-* **The corpus leads on exactly the axis this change builds.** Category coverage is 12/19 with the corpus and 7/19
-  without it — the only floor either arm misses is the corpus-off arm's category floor, and categories are what the
-  checklist and the gap candidate bank are for. That is the first corpus effect this project has measured in the
-  designed direction rather than in the noise band.
+* **The category axis favours the corpus in this pair, and that direction is not settled.** Category coverage is 12/19
+  with the corpus and 7/19 without it, and the only floor either leg misses is the corpus-off leg's category floor —
+  categories are what the checklist and the gap candidate bank are for. But §5.11's earlier unblocked pair reads the
+  other way: `c4` with the corpus indexed covered **8 of 19** categories and 0 `NFR-…` rows, while `c6` with the corpus
+  off covered **15 of 19** and 14 `NFR-…` rows. Two unblocked pairs, one leg per side, opposite directions. What survives
+  is *the mechanism fires and the category floor discriminates between finished legs*, not *the corpus raises category
+  coverage*. **Withdrawn:** the previous revision of this bullet called the 12-vs-7 reading "the first corpus effect
+  measured in the designed direction"; §5.11 is counter-evidence the same document already carried, and this section
+  failed to cite it. What separates the pairs is elicitation time — 4,321 s against 975 s here, 390 s of it in `c4`
+  there — which is the confound §5.11 named and which task 6.5's brief-index rotation is built to break.
 * **Volume moves the other way, and that difference is not attributable to the treatment.** Corpus-off printed more
   owned ids (251 vs 180) and far more FR rows (80 vs 36), but the two legs spent their clocks differently — 975 s of
   interview against 4,321 s — and both finished, so nothing forced that allocation. One leg per arm with that much

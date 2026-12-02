@@ -35,22 +35,36 @@ model's own list (`roles/analysis.py:586`) and the deterministic fallback — ra
   21 of 345 on the corpus-off leg, with two `confirm`-kind questions per leg and the restamp producer at
   `workflow.py:936-960` / `schemas.py:1181`. The wrinkle the ruling has to face: every non-`said` row carries
   `source_channel="simulated"`, so the confirming stakeholder was a model.
-- **6.4 (promote / split / spend / stay open).** Wave 1 is already running; then `comprehension` + `style`, then
-  `egm-resolve`. My recommendation on the table is P1 (promote the eight delta requirements, keep
-  `coverage.enforce_targets: false`, archive with named waivers on 6.2's unfilled cells), with P2 (split the
-  coverage-floor requirement into its own change) as the strongest alternative.
+- **6.4 (promote / split / spend / stay open).** Wave 1 ran (`zoom_out`, `structural`, `design_critic`); it beat my
+  recommendation on three points, recorded in `scratch/goldfish/21-resolution-log.md` and folded into the decision brief
+  **v2** (`scratch/goldfish/21-task-6.4-promote-decision-v2.md`): the elicitation delta's citation clause is narrowed
+  (0 of 37 live gap asks carry the catalogue stem), the coverage requirement's **title** is renamed from "The register
+  *meets* coverage floors" to "The register *is checked against* coverage floors" (its body was always check-and-warn),
+  and **P5** — re-basing the floors themselves — joins the option set. P1 (promote, keep `coverage.enforce_targets:
+  false`, archive with named waivers on 6.2's unfilled cells) still stands; P2 (split) is rejected because the coverage
+  requirement is a check-and-report contract that every measured leg satisfied.
 Outcome either way: `tasks.md` gains dated Status notes, and 2.5 gets ticked with the test that already exists
 (`tests/test_pinned_corpus.py::test_retrieval_on_a_closed_store_is_counted_as_a_refusal`).
 
-**A3. Apply the ruling and archive** *(no model lane; ~30 min)*
-Dated annotations on 5.2, 6.2 (which cells of the 3x2 matrix stay empty and what that leaves unproven) and 6.4,
-then `openspec archive ground-interview-questions-and-coverage -y` if the verdict is promote. That creates a new `interview-elicitation` capability under `openspec/specs/`
-(6 requirements), and adds to `knowledge-retrieval`
-(2) and `functional-specification-document` (1). Gates afterwards: `openspec validate --all --strict`,
+**A3. Apply the ruling and archive** *(no model lane; ~45 min)*
+Dated annotations on 2.5, 5.2, 6.2 (which cells of the 3x2 matrix stay empty, in the strong form — `c2` never reached
+`done` at any footing or cap — and what that leaves unproven), 6.4 and 6.5 (explicit deferral), then the delta edits the
+review produced (the (b) clause narrowing and the (a) title rename), then
+`openspec archive ground-interview-questions-and-coverage -y` if the verdict is promote. The eight delta requirements
+count out as `interview-elicitation` 5 (new capability, with its own `## Purpose`), `knowledge-retrieval` 2,
+`functional-specification-document` 1 — v1 of the decision brief had the last two the wrong way round. Two archive-time repairs ride in the same commit: rewrite
+`openspec/specs/knowledge-retrieval/spec.md`'s **Purpose**, which today ends by naming this change as "the open gap it
+does not yet reach" (`:8-11`) — `openspec archive` ignores a delta Purpose once the capability has one — and sequence
+against `add-reviewer-confirmation-session`, the other open change editing
+`functional-specification-document`. Gates afterwards: `openspec validate --all --strict`,
 `scripts/doc_link_check.py`, the full suite.
 
-Optional A4 *(model lane, ~3.5 h per pair)*: the `c2` enforce-on twin pair, or a second leg per arm. Only if the
-review rejects P1's "waive 6.2" move.
+**A3b. File the follow-on change** *(no model lane; ~30 min)* — the honest home for what the measurement leaves open:
+question budget against coverage floors, floor re-basing (P5), the citation ambition dropped from the elicitation clause,
+and task 6.5's `--simulate-all` brief-index rotation (n=3 per arm) as its first work package.
+
+**A4** *(model lane, ~4-7 lane-hours per pair, not 3.5 h)*: the `c2` enforce-on twin pair, a second leg per arm, or 6.5's
+rotation. Only if the review rejects P1's "waive 6.2" move; the dec-1 pair is already leg 1 of 6.5's plan.
 
 ## Track B — the four captured explorations, in the order the briefs argued for
 
