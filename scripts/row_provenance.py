@@ -48,7 +48,13 @@ def main() -> int:
     per_store: dict[str, dict[str, int]] = {}
     for arg in sys.argv[1:]:
         conn = sqlite3.connect(f"file:{Path(arg).as_posix()}?mode=ro", uri=True)
-        arm = Path(arg).parts[-3] if len(Path(arg).parts) >= 3 else arg
+        # The arm label is the store's own directory. `parts[-3]` looked like the right pick and was not: for
+        # `scratch_e2e/arms/<arm>/ba_agent.db` it returns the literal `arms`, so two stores collapsed onto one key and
+        # the per-store line silently reported the last store's tally as if it were the pair's. The summed block below
+        # was always correct; only the per-store breakdown lied.
+        arm = Path(arg).parts[-2] if len(Path(arg).parts) >= 2 else arg
+        if arm in per_store:  # same-named parent dirs: never merge two stores into one label
+            arm = Path(arg).resolve().as_posix()
         tally: dict[str, int] = defaultdict(int)
         for (state_json,) in conn.execute("select state_json from sessions"):
             state = SessionState.model_validate_json(state_json)
