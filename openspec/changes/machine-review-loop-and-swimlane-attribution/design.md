@@ -8,6 +8,10 @@ scratch_e2e/final_oracle_review_20261202/):
 - §7.3 shipped: 28 derived steps, 25 printed, 15 `Unattributed`, actor `"Duplicate"` (regex artifact); same store
   holds diagram links (`diagrams[0]["links"]`, 22 entries, e.g. `submit→FR-001`) that `_step_link_verdicts`
   (`spec.py:1151`) already verifies at render time but `_swimlane_rows` (`spec.py:1107`) never consults.
+  Freeze probe (2026-12-02, `scratch_e2e/final_oracle_review_20261202/freeze_check.py`): all 22 verdict
+  **verified**, 0 unverified, and `unlinked=0` — every one of the 28 derived steps touches a verified-link node,
+  so D1 can attempt link attribution for the full table; the §7.3 fix ceiling is set by whether the linked rows
+  *name a role/system*, not by missing links.
 - Review budget exhausted at 3 rounds → 4 blockers shipped unresolved; 2 of the 4 KPI-row fixes the final gate did
   apply were pure register-internal derivations (FIX-001..004) — machine-resolvable work that the human-shaped cap
   starved.
@@ -91,7 +95,8 @@ at all. Lint `swimlane_link_coverage` stays the census that proves links were us
 ## Verification plan
 
 1. **Zero-lane proof (Slice 1):** offline re-render of `ba-20261202-151233-5693eb` with the patched renderer;
-   diff the §7.3/§7.4 output — target: `Unattributed` 15 → ≤4, no invented actors, §7.4 labelled proposed.
+   diff the §7.3/§7.4 output — target: `Unattributed` 15 → ≤4 (the freeze probe's `unlinked=0` says the ceiling is
+  row-wording coverage, not link coverage), no invented actors, §7.4 labelled proposed.
 2. **Resume leg (Slice 2, owner go):** `scripts/e2e_lmstudio.py --resume ba-20261202-151233-5693eb` so the machine
    loop runs on the real 4 blockers with the real corpus; census records `knowledge_review_*` > 0 and machine-closed
    vs human-listed blocker counts in `docs/baseline/11-*`.
