@@ -3,7 +3,10 @@
 One structured call over the *assembled markdown* after the diagram phase: it reads the document with its
 lint findings, the interview answers, the story register and the ledger, and returns a fix register for the
 post-assembly gate. It never mutates anything — applying a fix is the sponsor's decision at the gate
-(docs/designs/2026-11-30-post-leg-defect-fixes.md, M1: no vision, no RAG, no PDF mutation, no second critic).
+(docs/designs/2026-11-30-post-leg-defect-fixes.md, M1: no vision, no PDF mutation, no second critic).
+The one M1 limit the owner lifted afterwards: the machine lanes — this pass and the remediation rounds that
+re-run it — read the reference corpus too (owner ruling, 2026-12-02: the post-interview loops "should have
+ALL the information collected available including the RAG"), counted as `knowledge_review_*`.
 """
 
 from __future__ import annotations
@@ -62,6 +65,16 @@ async def run_final_pass(
     ]
     story_lines = [f"{s.id} — {s.role}: {s.story} (source: {s.source_fr})" for s in state.generated_stories]
     lint_lines = [finding.line() for finding in findings]
+    # Design D5: the review kind of retrieval is scoped to these machine passes (the critique block keeps
+    # `kind="critic"` so its measured census stays comparable), and there is exactly one corpus block per
+    # call — never two stacked blocks in the same prompt.
+    review_query = " ".join(lint_lines[:6] + ledger_lines[:8])[:400]
+    knowledge_block = await services.knowledge.answer_context(
+        state,
+        review_query,
+        kind="review",
+        max_chars=services.config.knowledge.knowledge_block_chars_review,
+    )
     system, user = render(
         "final_pass",
         document=_window(document, budget),
@@ -70,7 +83,11 @@ async def run_final_pass(
         ledger=ledger_lines or ["(none)"],
         stories=story_lines or ["(none)"],
         swimlane_summary=f"{unattributed} step(s) fall back to inference" if unattributed else "all steps attributed",
-        stats=f"sections={stats.get('sections', '?')} requirements={stats.get('requirements', '?')}",
+        knowledge_context=knowledge_block,
+        stats=(
+            f"sections={stats.get('sections', '?')} requirements={stats.get('requirements', '?')} "
+            f"swimlane_links={stats.get('swimlane_link_sources') or {}} actor_sources={stats.get('swimlane_actor_sources') or {}}"
+        ),
     )
     result = await services.gateway.structured(
         FinalPassReport,

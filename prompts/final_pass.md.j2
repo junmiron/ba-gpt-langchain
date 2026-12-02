@@ -46,6 +46,14 @@ Derived user stories (never sponsor-captured):
 - {{ line }}
 {% endfor %}
 
+{% if knowledge_context %}
+Reference corpus — what comparable platforms treat as normal (facts here may ground a `value`, with the corpus
+named in `evidence`; a corpus convention is never evidence of what THIS stakeholder decided):
+"""
+{{ knowledge_context }}
+"""
+{% endif %}
+
 Swimlane: {{ swimlane_summary }}
 Document stats: {{ stats }}
 

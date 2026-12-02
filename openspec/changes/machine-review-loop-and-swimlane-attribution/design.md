@@ -36,7 +36,9 @@ plus a deterministic verified `node → row` map (collision rule: first verified
 
 Actor precedence per step — **as measured by `scripts/swimlane_probe.py` (task 1.0, 2026-12-02), which rewrites
 v2's assumed link-first order after it demoted correctly-named rows** ("Claims Desk Officer triages claim in
-portal" became "Claims system"): (1) a known role **or §6.3 system** written in the step's own node label, origin
+portal" became "Claims system"): (1) a known role **or integration-register system** (the register names from
+`_integration_items`/`_integration_name`, rendered in §2.3/§11 — an earlier draft mis-cited §6.3, which is
+Dependencies) written in the step's own node label, origin
 `label`; (2) **verified node→row link at either endpoint, source node first**: the linked row's
 title/body/owner/acceptance evidences a known name (exact substring, or every >3-letter word of the name present),
 origins `linked_row`/`linked_row_target`; (3) the `_MMD_ACTOR_RE` capture kept only when its words are a subset of a
@@ -92,9 +94,11 @@ published document is rendered there, not later. Remediation therefore runs **af
 shipped file. It never sets `awaiting` and never asks; human-class findings it discovers route through
 `_append_open_question` (`workflow.py:1463` — ledger `open_question`, engine channel; §14 lists only user-kind items
 carrying `question_for_user`, and raw `open_issues` is cleared/overwritten each cycle at `workflow.py:1259,1311`).
-The `_step_budget` guard (`workflow.py:1911-1942`) gains a machine-round term or the loop hits the documented
-"running with nothing scheduled" stall. The end-of-questioning note (D6) precedes the whole machine section so the
-UI shows that no input is needed.
+The `_step_budget` guard (`workflow.py:1911-1942`) needs no machine-round term — measured at implementation:
+it bounds `advance()`'s per-call step loop, and remediation lives inside one approval-driven step, bounded in
+that step by `machine_rounds` plus the no-progress rule (the `test_step_cap_stall` machine-rounds case shows a
+novel-fill spin ending at the cap with the run still DONE, never "running with nothing scheduled"). The
+end-of-questioning note (D6) precedes the whole machine section so the UI shows that no input is needed.
 
 ### D4 — Budget split, honest exhaustion, bounded write surface
 
@@ -108,7 +112,10 @@ new `resolvable: "machine" | "human" | ""` field on review issues — `Issue.kin
 (`schemas.py:805-811`) stay untouched, and default `""` behaves as human today — plus one added prompt line in
 `prompts/critic.md.j2` (no extra model call). Machine-class = a `WRITABLE_FIELDS` fill the register already
 evidences (owner/cadence from sibling rows). The run log and §14 state the cause: "machine remediation exhausted
-(machine_rounds=12, progress stopped at round N)" — never "the human stopped answering".
+(machine_rounds=12, progress stopped at round N)" — never "the human stopped answering". Counter ownership:
+`state.review_rounds` keeps owning the review loop exactly as today (user asks and internal fixes share it);
+`machine_rounds` caps **only** the remediation loop's own round counter inside `state.machine_remediation` — one
+counter per loop, no lane silently spends another's budget.
 
 ### D5 — Remediation and final-gate passes hold the full record
 
@@ -123,14 +130,16 @@ prohibition is about answer channels (KR spec), and D5 widens machine channels o
 ### D6 — Hand-off message
 
 When the interview question phase closes — budget exhausted or coverage reached — the engine emits one
-stakeholder-facing note on the channel the UI actually renders for stakeholder copy: pin the event type + payload
-contract against `static/app.js` in the implementation task **before** any test asserts it (`EventType.LOG` is
-documented as free-form debug — do not assume it renders). The owner places this message at interview end, and the
+stakeholder-facing note on the channel the UI actually renders for stakeholder copy. Pinned at implementation
+(2026-12-02): `EventType.SESSION` with `{event: "interview_handoff", message}` — `session` is already in the app.js
+`STREAM_EVENT_TYPES` allow-list and the session handler gained a rendering branch; `EventType.LOG` was rejected as
+free-form debug. Emitted at every interview exit (question budget, no subjects left, late budget exhaustion,
+transcript-mode). The owner places this message at interview end, and the
 honest remainder (summary confirmation, approval, any review-gate question may still come) is carried by the wording
-itself, not by delaying the note. Draft (owner's wording, polished): "That's all the questions I have for you now.
-Next I'll confirm the summary and scope with you, then I'll draft the functional specification and run the full
-review and quality checks — several of them against sources rather than you. That part runs on its own and may take
-a while. You'll hear from me as soon as the specification is ready to review." The completion notification is
+itself, not by delaying the note. Shipped wording (2026-12-02, owner's intent polished): "The interview rounds are
+finished. Any remaining clarification gaps are asked now; after that the review and fix passes run on their own,
+filling in everything the record already evidences, and anything only you can decide will be listed for sign-off in
+the final document." The completion notification is
 unchanged.
 
 ### D7 — Provenance invariants (guard rails from A1)

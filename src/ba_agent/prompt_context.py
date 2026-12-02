@@ -208,6 +208,7 @@ class FinalPassContext(_Contract):
     ledger: list[str] = Field(default_factory=list)
     stories: list[str] = Field(default_factory=list)
     swimlane_summary: str = ""
+    knowledge_context: str = ""
     stats: str = ""
 
 

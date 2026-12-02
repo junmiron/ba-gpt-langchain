@@ -98,6 +98,8 @@ review:
   # parks at the final gate with the fresh lint's placeholder/KPI-trace findings plus story and fix
   # decisions. Off = legacy behaviour, the diagram phase goes straight to deliver.
   final_gate: true
+  # machine-only remediation cap after all human loops close (owner ruling 2026-12-02)
+  machine_rounds: 12
 
 final_pass:
   # The one read-only LLM pass over the assembled markdown at the final gate (R5). Off = the gate still
@@ -162,6 +164,10 @@ knowledge:
   # conventions - so the old `knowledge_block_chars_witness` knob had nothing left to size and was deleted.
   knowledge_block_chars_gaps: 1600
   knowledge_block_chars_critic: 1200
+  # Change `machine-review-loop-and-swimlane-attribution` (D5): the final-gate pass and the machine remediation
+  # rounds read the corpus too — owner ruling 2026-12-02, the post-interview loops "should have ALL the
+  # information collected available including the RAG".
+  knowledge_block_chars_review: 1200
 
 
 paths:

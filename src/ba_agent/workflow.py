@@ -847,10 +847,12 @@ class WorkflowEngine:
             )
             if still_open:
                 self._goto(state, Phase.INTERVIEW)
-            elif gaps:
-                self._goto(state, Phase.CLARIFY)
             else:
-                self._goto(state, Phase.SUMMARY)
+                await self._end_interview(state, emit)
+                if gaps:
+                    self._goto(state, Phase.CLARIFY)
+                else:
+                    self._goto(state, Phase.SUMMARY)
             await emit(
                 EventType.SESSION,
                 {
@@ -871,6 +873,27 @@ class WorkflowEngine:
 
         self._goto(state, Phase.INTERVIEW)
 
+    async def _end_interview(self, state: SessionState, emit: Emitter) -> None:
+        """Tell the stakeholder the interview is over and what runs next, unprompted and un-blocked.
+
+        Owner ruling, 2026-12-02: after the interview the BA says it will now run the review and fix
+        loops on its own, with the completion notification unchanged afterwards. This is the human-facing
+        seam between the questioning half and the machine half; the card is rendered by the `session`
+        handler in web/app.js (`interview_handoff`).
+        """
+        await emit(
+            EventType.SESSION,
+            {
+                "event": "interview_handoff",
+                "message": (
+                    "The interview rounds are finished. Any remaining clarification gaps are asked now; "
+                    "after that the review and fix passes run on their own, filling in everything the "
+                    "record already evidences, and anything only you can decide will be listed for "
+                    "sign-off in the final document."
+                ),
+            },
+        )
+
     async def _step_interview(self, state: SessionState, emit: Emitter) -> None:
         cfg = self.config.interview
 
@@ -886,11 +909,13 @@ class WorkflowEngine:
                 if not subject.closed:
                     subject.status = "skipped"
                     subject.notes = subject.notes or "budget exhausted"
+            await self._end_interview(state, emit)
             self._goto(state, Phase.CLARIFY)
             return
 
         target = state.next_subject()
         if target is None:
+            await self._end_interview(state, emit)
             self._goto(state, Phase.CLARIFY)
             return
 
@@ -928,6 +953,7 @@ class WorkflowEngine:
         if asked is None:  # budget consumed between the check above and here
             target.status = "skipped"
             target.notes = "question budget exhausted"
+            await self._end_interview(state, emit)
             self._goto(state, Phase.CLARIFY)
 
     async def _propose_confirm(
@@ -1788,6 +1814,13 @@ class WorkflowEngine:
             )
             return
 
+        # Machine-only remediation (design D3/D4): the hold check above means every human loop has now
+        # closed — questions, summary, approval, review, and this gate. The loop fills register fields the
+        # record already evidences, re-renders and re-lints, and stops on green, on the cap, on no-progress
+        # or on a missing model lane. It never sets `awaiting` and never emits a question.
+        await self._remediate(state, emit)
+        await self._list_loop_findings(state, emit)
+
         state.error = None
         state.awaiting = AwaitKind.NONE
         await emit(
@@ -1803,6 +1836,102 @@ class WorkflowEngine:
         )
         await self._publish_spec(state, emit)
         self._goto(state, Phase.DELIVER)
+
+    async def _list_loop_findings(self, state: SessionState, emit: Emitter) -> None:
+        """Findings still open after remediation are listed for sign-off, never asked.
+
+        They join the durable open-question register (rendered in section 14) rather than raw
+        `open_issues`, which the next review cycle clears — and the engine channel stamp keeps a machine
+        listing distinguishable from a human attestation (A1 rules, design D7).
+        """
+        for item in self._gate_open_items(state):
+            if self._append_open_question(state, f"Final-gate finding for sign-off: {item}", "machine remediation"):
+                await emit(
+                    EventType.LEDGER,
+                    {"action": "open_question", "subject": "machine remediation", "text": item[:300]},
+                )
+
+    async def _remediate(self, state: SessionState, emit: Emitter) -> dict[str, Any]:
+        """The machine-only remediation loop — one bounded while-loop inside the FINAL step, never a park.
+
+        Each round re-runs the read-only final pass over the current document and applies only writes inside
+        `WRITABLE_FIELDS` (the same guard the gate's fix application uses) whose value differs from what the
+        register holds today — that is what *progress* means, and a round without it ends the loop, so 12
+        rounds can never be burned restating the same fill. The record of rounds, applied fixes with their
+        evidence, and the stop cause lands in `state.machine_remediation` and the event log; §14 and the run
+        log say which cause it was (design D4: machine exhaustion, never "the human stopped answering").
+
+        The loop lives inside one engine step, so `_step_budget` needs no term for it: the guard counts
+        iterations, and there is exactly one here — the bound that matters is `review.machine_rounds` plus
+        the no-progress rule.
+        """
+        cfg = self.config.review
+        items = {item.id: item for item in state.requirements()}
+        # A gate fix the sponsor already applied (or skipped) is settled: re-proposing it is not progress.
+        seen: set[tuple[str, str]] = {
+            (str(fix.get("item_id", "")), str(fix.get("field", ""))) for fix in state.final_fixes
+        }
+        applied: list[dict[str, str]] = []
+        rounds = 0
+        stop = "clean_first_pass"
+        while True:
+            if not self.config.final_pass.enabled:
+                stop = "final_pass_disabled"
+                break
+            if rounds >= cfg.machine_rounds:
+                stop = f"machine_rounds={cfg.machine_rounds}"
+                break
+            findings = lint_spec(
+                state,
+                min_functional_requirements=cfg.min_functional_requirements,
+                document=state.spec_markdown or "",
+                **self._coverage_kwargs(),
+            )
+            open_blockers = [f for f in findings if f.severity == "blocker"]
+            if not open_blockers and not self._gate_open_items(state):
+                stop = "green" if applied else "clean_first_pass"
+                break
+            rounds += 1
+            report, _observations, succeeded = await final_pass_role.run_final_pass(
+                self.services, state, findings, document=state.spec_markdown or "", emit=emit
+            )
+            if report is None or not succeeded:
+                stop = "no_model_lane"
+                break
+            progress = False
+            for fix in report.fixes:
+                key = (fix.item_id, fix.field)
+                target = items.get(fix.item_id)
+                # The same write surface the gate applies (roles/final_pass.WRITABLE_FIELDS): the loop
+                # fills evidenced register fields, it never rewrites a signed requirement.
+                if target is None or key in seen or fix.field not in final_pass_role.WRITABLE_FIELDS:
+                    continue
+                seen.add(key)
+                if str(getattr(target, fix.field, "")) == str(fix.value):
+                    continue  # a restatement is not a fix; counting it would keep the loop spinning
+                setattr(target, fix.field, fix.value)
+                applied.append(
+                    {
+                        "id": f"MFIX-{len(applied) + 1:03d}",
+                        "item_id": fix.item_id,
+                        "field": fix.field,
+                        "value": fix.value,
+                        "evidence": fix.evidence,
+                    }
+                )
+                progress = True
+            # The loop's work has to reach the published document, and the re-lint decides what is still open.
+            state.spec_markdown = assemble_spec(state)
+            self._refresh_gate_items(state)
+            if not progress:
+                stop = "no_progress"
+                break
+        state.machine_remediation = {"rounds": rounds, "applied": applied, "stop": stop}
+        await emit(
+            EventType.SESSION,
+            {"event": "machine_remediation", "rounds": rounds, "applied": len(applied), "stop": stop},
+        )
+        return state.machine_remediation
 
     async def _step_deliver(self, state: SessionState, emit: Emitter) -> None:
         # Reassemble when the spec is missing (a post-delivery ledger edit clears it) so the bundle always

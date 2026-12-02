@@ -767,6 +767,10 @@ async function handleEvent(event) {
             <li>${stats.words || 0} words · ${stats.functional || 0} functional / ${stats.non_functional || 0} non-functional requirements</li>
             <li>${(payload.artifacts || []).map((a) => escapeHtml(a.name)).join(", ")}</li></ul>`;
         pushCard(el);
+      } else if (payload.event === "interview_handoff") {
+        const { el, body } = card({ role: "engine", time: event.ts, tags: [{ text: "review begins", cls: "ok" }] });
+        body.innerHTML = `<p>${escapeHtml(payload.message || "")}</p>`;
+        pushCard(el);
       } else if (payload.event === "transcript_mode") {
         // Safe: subject names are escapeHtml'd, counts are server-side integers.
         const { el, body } = card({ role: "engine", kind: "question", time: event.ts, tags: [{ text: "transcript", cls: "ok" }] });

@@ -156,6 +156,10 @@ def write_deliverables(services: Services, state: SessionState) -> list[WrittenA
         "applied_fixes": state.applied_fixes,
         "gate_items": state.gate_items,
         "acknowledged": state.gate_acknowledgements,
+        # The machine-only remediation that ran after this gate closed (change
+        # `machine-review-loop-and-swimlane-attribution`, D4): rounds spent, the fills applied with their
+        # evidence, and the honest stop cause. Absent/empty on runs predating the loop.
+        "machine_remediation": state.machine_remediation,
     }
     written.append(_write(directory, "metadata.json", json.dumps(metadata, ensure_ascii=False, indent=2)))
 

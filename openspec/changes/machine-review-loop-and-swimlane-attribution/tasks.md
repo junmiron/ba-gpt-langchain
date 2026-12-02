@@ -41,41 +41,54 @@ v2 (review-resolved): dispositions in `scratch/goldfish/23-resolution-log.md`.
 
 ## 2. Slice 2 — machine remediation loop
 
-- [ ] 2.1 Config: `review.machine_rounds` default 12, **config-only (not UI-settable)** — SETTABLE/BOUNDS/app.js
+- [x] 2.1 Config: `review.machine_rounds` default 12, **config-only (not UI-settable)** — SETTABLE/BOUNDS/app.js
   untouched; `config.yaml` comment names the owner ruling of 2026-12-02. `_step_budget` (`workflow.py:1911-1942`)
-  gains the machine-round term.
+  needs no term (measured: it bounds `advance()`'s step loop; the remediation loop sits inside one step — design
+  D3 amended).
   *Verify: `test_config_audit` green (field live, parity checks untouched); `test_step_cap_stall.py` extended with
-  a machine-rounds case.*
-- [ ] 2.2 Finding triage per D4: new `resolvable: "machine" | "human" | ""` field on review issues (default `""`
+  a machine-rounds case (novel-fill spin ends at `machine_rounds=2`, run DONE, no stall).*
+- [x] 2.2 Finding triage per D4: new `resolvable: "machine" | "human" | ""` field on review issues (default `""`
   behaves human; `Issue.kind` and `schemas.py:805-811` coercion untouched) + one prompt line in
   `prompts/critic.md.j2`; no extra model call. Classification rides the review payload into the event log.
   *Verify: unit test — a KPI owner/cadence blocker (FIX-001 class) triages machine; "no privacy regime stated"
   triages human; old payloads without the field load unchanged.*
-- [ ] 2.3 Remediation loop per D3/D4 **inside the FINAL handler, after the hold check and before
+- [x] 2.3 Remediation loop per D3/D4 **inside the FINAL handler, after the hold check and before
   `_publish_spec`**: writable surface exactly `WRITABLE_FIELDS` (`roles/final_pass.py:21`); progress only when an
   applied fix changes a value (dedupe per `(item_id, field)` per run); each round ends with
   reassemble → gate-lint refresh → republish; human-class findings route via `_append_open_question`
   (`workflow.py:1463`) to §14, never asked, never raw-appended to `open_issues`; `awaiting` never set by the loop.
   *Verify: spine test — a session with 2 machine + 1 human blocker ends with the 2 machine fields filled in the
   **published** document, the human one listed in §14, remediation rounds in metrics, and no `awaiting=answer`.*
-- [ ] 2.4 Ordering guarantee: existing human loops (interview questions, gap rounds, summary rejections, review
+  *Done 2026-12-02: `tests/test_machine_remediation.py` spine (2 evidenced fills land in the published document,
+  `stop=no_progress`, no `awaiting`); the §14 route is the `_list_loop_findings` unit test (engine-channel
+  `open_question` rows, idempotent); the loop carries the `WRITABLE_FIELDS` guard in code as well as schema.*
+- [x] 2.4 Ordering guarantee: existing human loops (interview questions, gap rounds, summary rejections, review
   question budget, final-gate acknowledgement) all complete before the loop starts.
   *Verify: spine test asserts the phase/event order; no question event after the remediation start event.*
+  *Done 2026-12-02: `test_the_machine_half_runs_after_the_human_halves_and_asks_nothing_there` drives the scripted
+  full run — every question/answer event precedes the `machine_remediation` session event.*
 
 ## 3. Slice 3 — all-information rule + hand-off message
 
-- [ ] 3.1 Remediation rounds and the final-gate story pass receive full register + D1 link verdicts +
+- [x] 3.1 Remediation rounds and the final-gate story pass receive full register + D1 link verdicts +
   `answer_context(kind="review")` (new counters `knowledge_review_{queries,chars,empty}`); the critique block stays
   `kind="critic"`; no call carries two corpus blocks. Witness/stakeholder retrieval stays absent
   (`rg 'kind="witness"' src/` empty; KR prohibition untouched).
   *Verify: unit test asserts `knowledge_review_queries > 0` after a remediation round with corpus present and
   `knowledge_witness_queries == 0`; `critic` counters still increment for critique; existing retrieval-free tests
   green.*
-- [ ] 3.2 Interview hand-off message per D6: first pin the stakeholder-rendered channel + payload contract against
+  *Done 2026-12-02: `test_the_machine_remediation_lane_retrieves_under_its_own_kind` (block reaches the final-pass
+  prompt, labelled reference material, counters per kind); both `run_final_pass` call sites are machine passes, so
+  `kind="review"` covers gate + remediation; the critique block stays `kind="critic"`; one block per call.*
+- [x] 3.2 Interview hand-off message per D6: first pin the stakeholder-rendered channel + payload contract against
   `static/app.js` (LOG is debug — pick/confirm what renders), emit when the interview question phase closes (owner
   placement; the wording itself carries the remaining confirmations); completion notification unchanged.
   *Verify: spine test sees the note event with the exact contract wording before any remediation event; events-API
   payload shape asserted.*
+  *Done 2026-12-02: pinned contract is `session` + `{event: "interview_handoff", message}` — `session` is already in
+  `STREAM_EVENT_TYPES`, a new branch in the app.js session handler renders the card; emitted at all four interview
+  exits; the ordering test asserts hand-off before `machine_remediation`. Wording keeps the gap-round caveat so it
+  never claims more than the phase guarantees.*
 
 ## 4. Landing
 

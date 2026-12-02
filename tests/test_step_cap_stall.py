@@ -156,3 +156,75 @@ def test_a_stalled_session_can_be_resumed_until_it_finishes(services):
         f"{resumes} resumes did not finish the run; stuck at phase={final.phase.value} status={final.status.value}"
     )
     assert resumes >= 2, "a stalled run should need more than one resume to reach the end"
+
+
+def test_the_machine_remediation_cap_bounds_the_loop_without_stalling_the_run(services):
+    """Tasks 2.1/2.4: `review.machine_rounds` is the anti-infinite-loop cap the owner asked for ("a cap can
+    be set up to avoid infinite loop but should it be high"). The loop runs inside the final-approval step,
+    so it never consumes the per-advance step budget — even a final pass that keeps proposing novel fills
+    is cut off at the cap, records the honest stop cause, and the run still ends DONE."""
+
+    from ba_agent.models import StructuredResult
+    from ba_agent.schemas import FinalFixItem, FinalPassReport
+    from ba_agent.spec import assemble_spec
+
+    class EndlessFixer(FakeGateway):
+        def __init__(self) -> None:
+            super().__init__()
+            self.pass_calls = 0
+
+        async def structured(self, schema, **kwargs):  # type: ignore[no-untyped-def]
+            if kwargs.get("role") == "final_pass":
+                self.pass_calls += 1
+                self.usage["calls"] += 1
+                # Rotate the (item, field) pair: a re-proposal of a pair the gate already saw is a
+                # restatement, not progress — the spin needs genuinely novel fills to reach the cap.
+                field = ("owner", "cadence", "baseline")[(self.pass_calls - 1) % 3]
+                return StructuredResult(
+                    parsed=FinalPassReport(
+                        fixes=[
+                            FinalFixItem(
+                                item_id="FR-001",
+                                field=field,
+                                value=f"desk shift {self.pass_calls}",
+                                evidence="rotating",
+                            )
+                        ],
+                        observations=[],
+                    ),
+                    raw_text="{}",
+                    method="test",
+                    attempts=1,
+                    model="scripted",
+                )
+            return await super().structured(schema, **kwargs)
+
+    services = _services(services, machine_rounds=2, min_functional_requirements=1)
+    services.gateway = EndlessFixer()
+    engine = WorkflowEngine(services)
+    state = services.store.create_session(brief=BRIEF)
+    events: list[tuple[str, dict]] = []
+    asyncio.run(_drive(engine, state, events))
+
+    assert state.phase is Phase.DONE, f"phase={state.phase.value} error={state.error}"
+    assert not any("stalled" in payload.get("message", "").lower() for _, payload in events)
+
+    # The scripted register is lint-clean at the gate, so the driven run's loop stopped clean on its first
+    # check. Force the spinning case directly: a defective document plus a final pass that never runs out of
+    # novel fills — the cap is what ends it, not the human and not the step budget.
+    state.phase = Phase.FINAL
+    services.config.review.min_functional_requirements = 50
+    state.spec_markdown = assemble_spec(state)
+
+    async def _spin() -> None:
+        async def emit(_event_type: str, _payload: dict | None = None) -> None:
+            return None
+
+        await engine._remediate(state, emit)
+
+    asyncio.run(_spin())
+    metrics = state.machine_remediation
+    assert metrics["rounds"] == 2, metrics
+    assert metrics["stop"] == "machine_rounds=2", metrics
+    assert len(metrics["applied"]) == 2, metrics
+    assert state.awaiting is not AwaitKind.ANSWER, "the cap must not park the run on a person"

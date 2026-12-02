@@ -814,6 +814,25 @@ class Issue(_Strict):
         default="internal",
         description="'internal' = the writer can fix it alone; 'user' = only the stakeholder can answer it.",
     )
+
+    #: Who can close this issue without a person being asked (task 2.2, change
+    #: `machine-review-loop-and-swimlane-attribution`): `machine` = a register field the record already
+    #: evidences (owner/cadence/baseline readable from sibling rows); `human` = an undecided position only
+    #: the stakeholder can take. The default `""` — and every payload written before the field — behaves
+    #: exactly as today: nobody classified it. `Issue.kind` and its coercion above stay untouched; this is
+    #: routing for the remediation loop and §14, never a gate.
+    resolvable: Literal["machine", "human", ""] = Field(default="", description="machine | human | '' (unclassified)")
+
+    @field_validator("resolvable", mode="before")
+    @classmethod
+    def _lenient_resolvable(cls, value: Any) -> str:
+        text = str(value or "").strip().lower()
+        if text.startswith("mach") or text in {"auto", "writer", "fix", "fixable"}:
+            return "machine"
+        if text.startswith("hum") or text in {"user", "stakeholder", "ask"}:
+            return "human"
+        return ""
+
     severity: Literal["blocker", "warning"] = "warning"
 
     @field_validator("severity", mode="before")
@@ -1298,6 +1317,10 @@ class SessionState(BaseModel):
     story_decisions: dict[str, str] = Field(default_factory=dict)
     #: Final-pass fix ids the sponsor applied (ledger fields written from the register).
     applied_fixes: list[str] = Field(default_factory=list)
+    #: The post-gate machine-only remediation loop's record: rounds spent, fills applied (each with its
+    #: evidence), and the honest stop cause — `green`, `no_progress`, `machine_rounds=N`, `no_model_lane`
+    #: or `final_pass_disabled`. Never "the human stopped answering" (design D4).
+    machine_remediation: dict[str, Any] = Field(default_factory=dict)
     #: The fix register as the final pass returned it, stable across gate re-presentations.
     final_fixes: list[dict[str, Any]] = Field(default_factory=list)
     #: The derived story rows presented at the gate, stable across re-presentations.
