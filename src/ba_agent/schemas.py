@@ -820,7 +820,7 @@ class Issue(_Strict):
     #: evidences (owner/cadence/baseline readable from sibling rows); `human` = an undecided position only
     #: the stakeholder can take. The default `""` — and every payload written before the field — behaves
     #: exactly as today: nobody classified it. `Issue.kind` and its coercion above stay untouched; this is
-    #: routing for the remediation loop and §14, never a gate.
+    #: triage the post-gate machine passes and §14 listings ride — it never gates anything by itself.
     resolvable: Literal["machine", "human", ""] = Field(default="", description="machine | human | '' (unclassified)")
 
     @field_validator("resolvable", mode="before")

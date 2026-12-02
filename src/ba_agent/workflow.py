@@ -886,10 +886,10 @@ class WorkflowEngine:
             {
                 "event": "interview_handoff",
                 "message": (
-                    "The interview rounds are finished. Any remaining clarification gaps are asked now; "
-                    "after that the review and fix passes run on their own, filling in everything the "
-                    "record already evidences, and anything only you can decide will be listed for "
-                    "sign-off in the final document."
+                    "The interview rounds are finished. Any remaining clarification gaps are asked now, and "
+                    "the summary and scope still get your confirmation; after that the review and fix passes "
+                    "run on their own, filling in everything the record already evidences, and anything only "
+                    "you can decide will be listed for sign-off in the final document."
                 ),
             },
         )
@@ -1630,11 +1630,22 @@ class WorkflowEngine:
 
         state.final_fixes = []
         if self.config.final_pass.enabled:
-            report, _observations, _succeeded = await final_pass_role.run_final_pass(
+            report, _gate_observations, _succeeded = await final_pass_role.run_final_pass(
                 self.services, state, findings, document=document, emit=emit
             )
             if report is not None:
                 state.final_fixes = final_pass_role.fixes_as_dicts(report)
+            if _gate_observations:
+                # Keep the gate pass's own human-class observations: the loop's record and §14 carry them
+                # (review 24, design-critic F4 — an unasked finding must never be a discarded return value).
+                state.machine_remediation = {
+                    **state.machine_remediation,
+                    "observations": list(
+                        dict.fromkeys(
+                            list(state.machine_remediation.get("observations", [])) + list(_gate_observations)
+                        )
+                    ),
+                }
         # `final_pass.enabled = False` is not a recorded gate item: the pass was never promised, so its
         # absence holds nothing back — the gate still runs on lint findings and story decisions.
 
@@ -1844,11 +1855,22 @@ class WorkflowEngine:
         `open_issues`, which the next review cycle clears — and the engine channel stamp keeps a machine
         listing distinguishable from a human attestation (A1 rules, design D7).
         """
-        for item in self._gate_open_items(state):
-            if self._append_open_question(state, f"Final-gate finding for sign-off: {item}", "machine remediation"):
+        listed: list[str] = [f"Final-gate finding for sign-off: {item}" for item in self._gate_open_items(state)]
+        record = state.machine_remediation
+        for conflict in record.get("conflicts", []):
+            listed.append(
+                f"Proposed fill for {conflict.get('item_id', '?')}.{conflict.get('field', '')} "
+                f"('{conflict.get('proposed', '')}') conflicts with the recorded value "
+                f"('{conflict.get('recorded', '')}') — confirm or replace to change it "
+                f"(evidence: {conflict.get('evidence', '')})."
+            )
+        for observation in record.get("observations", []):
+            listed.append(f"Final-pass observation for sign-off: {observation}")
+        for text in listed:
+            if self._append_open_question(state, text, "machine remediation"):
                 await emit(
                     EventType.LEDGER,
-                    {"action": "open_question", "subject": "machine remediation", "text": item[:300]},
+                    {"action": "open_question", "subject": "machine remediation", "text": text[:300]},
                 )
 
     async def _remediate(self, state: SessionState, emit: Emitter) -> dict[str, Any]:
@@ -1867,13 +1889,21 @@ class WorkflowEngine:
         """
         cfg = self.config.review
         items = {item.id: item for item in state.requirements()}
+        # The gate's single pass (in `_step_final`) already produced observations; they ride into the loop's
+        # record so `_list_loop_findings` lists them for sign-off instead of them being discarded.
+        observations_seen: list[str] = list(state.machine_remediation.get("observations", []))
         # A gate fix the sponsor already applied (or skipped) is settled: re-proposing it is not progress.
         seen: set[tuple[str, str]] = {
             (str(fix.get("item_id", "")), str(fix.get("field", ""))) for fix in state.final_fixes
         }
         applied: list[dict[str, str]] = []
+        # A proposed fill that clashes with a value the register already holds is a human decision, never a
+        # machine overwrite (D7): collected here, listed for sign-off by `_list_loop_findings`.
+        conflicts: list[dict[str, str]] = []
         rounds = 0
         stop = "clean_first_pass"
+        open_blockers: list = []
+        thin_rows: list = []
         while True:
             if not self.config.final_pass.enabled:
                 stop = "final_pass_disabled"
@@ -1887,17 +1917,26 @@ class WorkflowEngine:
                 document=state.spec_markdown or "",
                 **self._coverage_kwargs(),
             )
-            open_blockers = [f for f in findings if f.severity == "blocker"]
-            if not open_blockers and not self._gate_open_items(state):
+            # An acknowledged gate item is the sponsor's decision, not an open blocker (the gate's own hold
+            # filter at `_R3_GATE_CODES` respects the same acknowledgement).
+            open_blockers = [
+                f for f in findings if f.severity == "blocker" and f.line() not in state.gate_acknowledgements
+            ]
+            # The owner/cadence/baseline class the loop exists for is a *warning* (`metric_row_incomplete`),
+            # so warning-only thinness still wakes it — otherwise the owner's "as many loops as the record
+            # supports" never starts on a lint-green document (review 24, design-critic F1).
+            thin_rows = [f for f in findings if f.code == "metric_row_incomplete"]
+            if not open_blockers and not thin_rows and not self._gate_open_items(state):
                 stop = "green" if applied else "clean_first_pass"
                 break
             rounds += 1
-            report, _observations, succeeded = await final_pass_role.run_final_pass(
+            report, observations, succeeded = await final_pass_role.run_final_pass(
                 self.services, state, findings, document=state.spec_markdown or "", emit=emit
             )
             if report is None or not succeeded:
                 stop = "no_model_lane"
                 break
+            observations_seen.extend(observations)
             progress = False
             for fix in report.fixes:
                 key = (fix.item_id, fix.field)
@@ -1907,8 +1946,22 @@ class WorkflowEngine:
                 if target is None or key in seen or fix.field not in final_pass_role.WRITABLE_FIELDS:
                     continue
                 seen.add(key)
-                if str(getattr(target, fix.field, "")) == str(fix.value):
+                current = str(getattr(target, fix.field, "") or "")
+                if current == str(fix.value):
                     continue  # a restatement is not a fix; counting it would keep the loop spinning
+                if current.strip():
+                    # Non-empty means somebody (or an earlier pass) already stated a value. The machine does
+                    # not silently overwrite the record — the conflict is listed for the human to decide.
+                    conflicts.append(
+                        {
+                            "item_id": fix.item_id,
+                            "field": fix.field,
+                            "recorded": current[:120],
+                            "proposed": fix.value[:120],
+                            "evidence": fix.evidence[:200],
+                        }
+                    )
+                    continue
                 setattr(target, fix.field, fix.value)
                 applied.append(
                     {
@@ -1923,10 +1976,26 @@ class WorkflowEngine:
             # The loop's work has to reach the published document, and the re-lint decides what is still open.
             state.spec_markdown = assemble_spec(state)
             self._refresh_gate_items(state)
+            await emit(
+                EventType.SESSION,
+                {"event": "machine_remediation_round", "round": rounds, "applied": len(applied)},
+            )
             if not progress:
                 stop = "no_progress"
                 break
-        state.machine_remediation = {"rounds": rounds, "applied": applied, "stop": stop}
+        state.machine_remediation = {
+            "rounds": rounds,
+            "applied": applied,
+            "conflicts": conflicts,
+            "observations": list(dict.fromkeys(observations_seen)),
+            "stop": stop,
+        }
+        if stop not in {"green", "clean_first_pass"} and (open_blockers or thin_rows or self._gate_open_items(state)):
+            # D4's honest-exhaustion line: §14 and the run log say which cause ended the loop, so a
+            # machine-stopped run is never mistaken for "the human stopped answering".
+            self._append_open_question(
+                state, f"Machine remediation ended without closing every finding (cause: {stop})", "machine remediation"
+            )
         await emit(
             EventType.SESSION,
             {"event": "machine_remediation", "rounds": rounds, "applied": len(applied), "stop": stop},

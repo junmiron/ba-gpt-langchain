@@ -235,7 +235,7 @@ class ReviewConfig(BaseModel):
     #: information exist, a cap can be set up to avoid infinite loop but should it be high". 12 is that high
     #: cap; the everyday exit is the no-progress stop, not this number. Config-only in v1: deliberately
     #: absent from the BA_* overrides map and the settings UI, so SETTABLE/BOUNDS/app.js parity are untouched.
-    machine_rounds: int = 12
+    machine_rounds: int = Field(default=12, ge=1, le=50)
     min_functional_requirements: int = 5
     require_acceptance_criteria: bool = True
     #: The single post-assembly gate (docs/designs/2026-11-30-post-leg-defect-fixes.md): after the diagram
@@ -325,10 +325,6 @@ class KnowledgeConfig(BaseModel):
     #: (change `machine-review-loop-and-swimlane-attribution`, design D5). Owner ruling 2026-12-02: the
     #: post-interview machine loops "should have ALL the information collected available including the RAG".
     knowledge_block_chars_review: int = 1200
-    #: Size of the corpus block handed to the read-only passes that hunt holes rather than draft: the review
-    #: critic (retired per D3) and the final pass / machine remediation rounds (change
-    #: `machine-review-loop-and-swimlane-attribution`, design D5). Owner ruling 2026-12-02: the post-interview
-    #: machine loops "should have ALL the information collected available including the RAG".
     #: WP1 precondition: `advance()` refuses to plan an interview while the pinned corpus is not in the
     #: index. The measured state before this phase was a live run that indexed 1 document / 281 bytes and
     #: asked 26 questions against it (docs/baseline/03-corpus-and-quality-gap.md). The rule is on the

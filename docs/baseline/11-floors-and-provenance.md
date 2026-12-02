@@ -306,3 +306,37 @@ deliberately **not** booked as `source_channel="human"` ledger rows in any sessi
 asked them and inventing that carriage would be the same falsification 7.1 refused. Closing 7.1 needs a human
 posting into a live session, not a transcription after the fact.
 
+## 12. Review 24 remediations, and the crafted live spin (2026-12-02)
+
+Both #24 reviewers (implementation-readiness, design-critic; `scratch/goldfish/24-*.md`) returned the same verdict
+shape: safe, bounded, park-proof — but the loop **only wakes on lint blockers**, its triage field was inert
+telemetry with an over-promising prompt, the gate pass's own `observations` were discarded, and a fill could
+overwrite a recorded value. All four landed as code fixes (commit after 89d85a0):
+
+- **Wake on the thin-row class**: `metric_row_incomplete` is a *warning*, so warning-only register thinness now
+  wakes the loop too; acknowledged gate blockers no longer do.
+- **Empty-fields-only fills (D7 as reconciled)**: a proposed value for a non-empty field becomes a `conflicts`
+  record listed for sign-off — never a machine overwrite. Pinned by
+  `tests/test_machine_remediation.py::test_a_recorded_value_is_never_machine_overwritten_and_the_clash_is_listed`.
+- **Findings listed**: the passes' `observations`, the conflicts, and an honest exhaustion line
+  ("Machine remediation ended without closing every finding (cause: …)") all land as engine-channel §14 rows via
+  `_list_loop_findings` — an unasked finding is never a discarded return value.
+- **Visibility + bounds**: one `machine_remediation_round` session event per round rendered by the web client, and
+  `machine_rounds` is now a bounded pydantic field (1..50).
+
+Leg C (`scratch_e2e/rearm4_20261202`, live local lane, no fixtures) — the crafted spin the reviewers required:
+KPI-070/KPI-071 owner+cadence blanked on the copy (the pairs the *original* leg's gate had evidenced — the
+evidence rides the shipped document and sibling rows), gate register cleared, re-armed at the approval seam.
+Measured: round 1 **applied=4** (both pairs re-filled, values equal to the original gate's: "IT service manager",
+"weekly in the weekly claims performance report"), round 2 the live pass restated the same pairs → **no progress**
+→ stop at round 2 (`no_progress`, never the cap); `knowledge_review_queries=2, chars=2386, empty=0, refused=0`;
+12 §14 rows listed (observations + cause line), `awaiting` never set; doc shipped with the fills present.
+A first attempt of the same leg (`rearm3_20261202`) shows the honest variance of the local model: the pass saw
+the same blanks, *declined* to fill and filed baseline-semantics observations instead — the loop woke, counted
+that round as no-progress and stopped at round 1, listing all five observations for sign-off. Same protocol, two
+outcomes, both ends correct.
+
+Carrier caveat (both reviews, nit): the re-arm legs used a script emitter, so their session events live in the leg
+logs and `metadata.json`, not in the copy's `events` table (that carrier is the server's manager emitter, exercised
+by the API tests). §11/§12 numbers read from state + metadata accordingly.
+

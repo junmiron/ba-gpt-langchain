@@ -88,41 +88,51 @@ Model". Implementation, in order:
 ### D3 — One machine-only remediation loop, inside the FINAL handler
 
 Phase chain unchanged: `interview → clarify → summary → approval → draft → review → diagram → final`. Inside FINAL
-the shipped order is hold check → reassemble → gate refresh → **publish** → DELIVER (`workflow.py:1774-1805`) — the
+the shipped order is hold check → reassemble → gate refresh → **publish** → DELIVER (inside `_apply_final_approval`) — the
 published document is rendered there, not later. Remediation therefore runs **after the hold check and before
 `_publish_spec`**, repeating `apply fixes → reassemble → refresh the gate lint → republish`, so its work reaches the
 shipped file. It never sets `awaiting` and never asks; human-class findings it discovers route through
-`_append_open_question` (`workflow.py:1463` — ledger `open_question`, engine channel; §14 lists only user-kind items
-carrying `question_for_user`, and raw `open_issues` is cleared/overwritten each cycle at `workflow.py:1259,1311`).
-The `_step_budget` guard (`workflow.py:1911-1942`) needs no machine-round term — measured at implementation:
+`_append_open_question` (`workflow.py`, symbol-cited — ledger `open_question`, engine channel; §14 lists only user-kind items
+carrying `question_for_user`, and raw `open_issues` is cleared/overwritten each cycle at `_step_review`'s cycle reset).
+The `_step_budget` guard (`workflow.py` `_step_budget`) needs no machine-round term — measured at implementation:
 it bounds `advance()`'s per-call step loop, and remediation lives inside one approval-driven step, bounded in
 that step by `machine_rounds` plus the no-progress rule (the `test_step_cap_stall` machine-rounds case shows a
 novel-fill spin ending at the cap with the run still DONE, never "running with nothing scheduled"). The
-end-of-questioning note (D6) precedes the whole machine section so the UI shows that no input is needed.
+end-of-questioning note (D6) precedes the whole machine section so the UI shows that no input is needed. Two
+v1 invariants stated as built (review 24): the machine half runs **once per session** (post-delivery ledger edits
+do not re-arm it), and findings the post-loop lint discovers are listed for sign-off, never re-held — a machine
+fill can introduce a fresh defect but cannot re-block the sponsor's approval; each round emits a
+`machine_remediation_round` session event rendered by the web client, so 12 heavy calls inside one step are visible,
+not silent.
 
 ### D4 — Budget split, honest exhaustion, bounded write surface
 
 `review.machine_rounds = 12` (default; **not UI-settable** in v1 — config-only, so SETTABLE/BOUNDS/app.js parity are
 untouched). The real stop is **no-progress**: a round counts progress only when it applies a fix whose value differs
 from the current value (deduped per `(item_id, field)` per run); a full round without one ends the loop. The v1
-remediation writable surface is exactly `WRITABLE_FIELDS = {baseline, owner, cadence}` (`roles/final_pass.py:21`,
-the same guard the final gate applies at `workflow.py:1767`); structural blockers, section-narrative gaps and
+remediation writable surface is exactly `WRITABLE_FIELDS = {baseline, owner, cadence}` (`roles/final_pass.py` `WRITABLE_FIELDS`,
+the same guard the final gate applies in `_apply_final_approval`); structural blockers, section-narrative gaps and
 boundary questions are human-class by definition and leave through the `_append_open_question` route. Triage is a
 new `resolvable: "machine" | "human" | ""` field on review issues — `Issue.kind` and its coercion
-(`schemas.py:805-811`) stay untouched, and default `""` behaves as human today — plus one added prompt line in
+(`schemas.py` `Issue._lenient_kind`) stay untouched, and default `""` behaves as human today — plus one added prompt line in
 `prompts/critic.md.j2` (no extra model call). Machine-class = a `WRITABLE_FIELDS` fill the register already
-evidences (owner/cadence from sibling rows). The run log and §14 state the cause: "machine remediation exhausted
-(machine_rounds=12, progress stopped at round N)" — never "the human stopped answering". Counter ownership:
+evidences (owner/cadence from sibling rows). When the loop ends with findings still open, §14 gains an engine-channel
+line naming the cause (`Machine remediation ended without closing every finding (cause: <stop>)`) and
+`metadata.json.final_gate.machine_remediation.stop` carries it — never "the human stopped answering". A
+`(item_id, field)` pair the gate already saw — proposed **or** sponsor-skipped — is settled for the run. Counter ownership:
 `state.review_rounds` keeps owning the review loop exactly as today (user asks and internal fixes share it);
 `machine_rounds` caps **only** the remediation loop's own round counter inside `state.machine_remediation` — one
 counter per loop, no lane silently spends another's budget.
 
 ### D5 — Remediation and final-gate passes hold the full record
 
-The remediation rounds and the final-gate story pass receive: full register rows (not title-only where budget
-allows — same truncation ladder as today), the link verdicts from D1's single derivation, and
-`answer_context(kind="review")` from the pinned corpus — new counters `knowledge_review_{queries,chars,empty}` via
-the generic per-kind machinery (census-readable already). `kind="review"` is scoped to **exactly these passes**:
+The remediation rounds and the final-gate story pass receive: the ledger lines (id, category, title and the three
+writable fields per row — the surface fills operate on), the interview pairs, the story register, the lint findings,
+the swimlane **tallies** from D1's single derivation (link sources + actor sources on the stats line, not the
+per-node verdict map), and one `answer_context(kind="review")` block over the pinned corpus (query composed from
+the open findings plus the ledger heads, sized by `knowledge_block_chars_review`) — new counters
+`knowledge_review_{queries,chars,empty,refused}` via the generic per-kind machinery (census-readable already).
+Per-finding corpus blocks are a v2 idea, not what v1 ships (review 24, design-critic F5). `kind="review"` is scoped to **exactly these passes**:
 the existing critique block keeps `kind="critic"` (its 4q/4772c stays comparable across legs), and no call ever
 carries two corpus blocks. The stakeholder/witness lane stays retrieval-free — the promoted knowledge-retrieval
 prohibition is about answer channels (KR spec), and D5 widens machine channels only.
@@ -137,16 +147,19 @@ free-form debug. Emitted at every interview exit (question budget, no subjects l
 transcript-mode). The owner places this message at interview end, and the
 honest remainder (summary confirmation, approval, any review-gate question may still come) is carried by the wording
 itself, not by delaying the note. Shipped wording (2026-12-02, owner's intent polished): "The interview rounds are
-finished. Any remaining clarification gaps are asked now; after that the review and fix passes run on their own,
-filling in everything the record already evidences, and anything only you can decide will be listed for sign-off in
-the final document." The completion notification is
+finished. Any remaining clarification gaps are asked now, and the summary and scope still get your confirmation;
+after that the review and fix passes run on their own, filling in everything the record already evidences, and
+anything only you can decide will be listed for sign-off in the final document." The completion notification is
 unchanged.
 
 ### D7 — Provenance invariants (guard rails from A1)
 
-Remediation writes only `WRITABLE_FIELDS` values it can cite (sibling row / verified link / corpus hit; the citation
-stays in the fix payload as today), stamps `source_channel="engine"`, never writes `source_channel=human` content,
-never sets a claim `said/confirmed`, and restamps only `standard → confirmed` (`ClaimOrigin.is_restamp_allowed`).
+Remediation writes only **empty** `WRITABLE_FIELDS` values it can cite (sibling row / verified link / corpus hit;
+the citation rides the fix payload into `machine_remediation.applied`). It never overwrites a non-empty field: a
+clash is collected as a `conflicts` entry and listed for sign-off (§14) — changing a stated value is a human
+decision (review 24, design-critic F2). No fill creates a ledger row, so no row restamp is involved; the listings
+it does create carry `source_channel="engine"`. It never writes `source_channel=human` content, never sets a claim
+`said/confirmed`, and restamps only `standard → confirmed` (`ClaimOrigin.is_restamp_allowed`).
 Render-time derivations (lane actors) never write to the ledger at all. Lint `swimlane_link_coverage` stays the
 census that proves links were used.
 
@@ -171,12 +184,14 @@ census that proves links were used.
    renderer re-render diff (store read-only) must match the probe's table. §7.4 shows the 9-state/11-transition
    recorded model cited to FACT-453/FACT-454 under the awaiting-confirmation heading, with the figure-vs-record
    disagreement as one finding line.
-2. **Re-arm copy for the loop (Slice 2):** the engine refuses `resume` on `done` (`runtime.py:450`,
+2. **Re-arm copy for the loop (Slice 2):** the engine refuses `resume` on `done` (`runtime.py` `resume`,
    `ALLOWED_TRANSITIONS[DONE]=∅`), so take a **backup copy** of the frozen store (sqlite backup API, chain-hygiene
-   rule), rewind the copy's state to FINAL/awaiting=APPROVAL, and run the remediation loop on the copy against the
-   real 4 blockers with the real corpus. Record: rounds spent, machine-class vs human-class findings, what the
-   re-lint closed, `knowledge_review_* > 0`, and that `awaiting` was never set. The original store is never opened
-   for write. Census lines land in `docs/baseline/11-*`.
+   rule), rewind the copy's state to FINAL/awaiting=APPROVAL, and run the remediation loop on the copy with the
+   real corpus. The frozen store's four gate blockers were already resolved by the original leg, so the plain
+   re-arm measures the *clean* path only (`clean_first_pass`, baseline §11) — the crafted spin (review 24) blanks
+   two evidenced owner/cadence pairs on the copy and re-arms, so the loop wakes on the thin-row warnings. Record:
+   rounds spent, machine-class vs human-class findings, what the re-lint closed, `knowledge_review_* > 0`, and that
+   `awaiting` was never set. The original store is never opened for write. Census lines land in `docs/baseline/11-*`.
 3. Counter test: a remediation round on the pinned corpus increments `knowledge_review_queries` and leaves
    `knowledge_witness_queries` at 0; the critique block stays `kind="critic"`.
 4. Ordering test: questioning-closed ⇒ hand-off note in the event log **before** any remediation event; remediation

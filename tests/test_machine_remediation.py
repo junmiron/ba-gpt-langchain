@@ -239,3 +239,90 @@ async def test_the_machine_half_runs_after_the_human_halves_and_asks_nothing_the
     assert metrics["rounds"] <= services.config.review.machine_rounds
     # D5 rode the round even on this corpus-less fixture lane: the retrieval was asked (and honestly counted).
     assert state.metrics.get("knowledge_review_queries", 0) >= 1, state.metrics
+
+
+@pytest.mark.asyncio
+async def test_a_recorded_value_is_never_machine_overwritten_and_the_clash_is_listed(services) -> None:
+    """Review 24 (design-critic F2, D7 as reconciled): fills target empty fields only. The stakeholder said the
+    owner is the Claims Manager; a machine pass proposing "Claims Desk Officer" must NOT rewrite it — the clash
+    is listed for sign-off on the engine channel instead."""
+
+    class ClashGateway(FakeGateway):
+        def __init__(self) -> None:
+            super().__init__()
+            self.pass_calls = 0
+
+        async def structured(self, schema, **kwargs):  # type: ignore[no-untyped-def]
+            if kwargs.get("role") == "final_pass":
+                self.pass_calls += 1
+                self.usage["calls"] += 1
+                return StructuredResult(
+                    parsed=FinalPassReport(
+                        fixes=[
+                            FinalFixItem(
+                                item_id="KPI-001",
+                                field="owner",
+                                value="Claims Desk Officer",
+                                evidence="sibling KPI-002",
+                            )
+                        ],
+                        observations=["section 11 never names the email-fallback boundary"],
+                    ),
+                    raw_text="{}",
+                    method="test",
+                    attempts=1,
+                    model="scripted",
+                )
+            return await super().structured(schema, **kwargs)
+
+    from ba_agent.schemas import LedgerItem
+
+    services.gateway = ClashGateway()
+    state = services.store.create_session(brief=BRIEF)
+    engine = WorkflowEngine(services)
+    state.phase = Phase.FINAL
+    state.spec_markdown = "# Functional Specification\n\n## 1. Introduction\n\n" + "x" * 400
+    state.ledger.extend(
+        [
+            LedgerItem(
+                id="KPI-001",
+                kind="requirement",
+                title="Claim intake volume",
+                body="The system shall report claims received per week.",
+                category=RequirementCategory.REPORTING,
+                owner="Claims Manager",  # a stated value: the machine must not touch it
+            ),
+            LedgerItem(
+                id="KPI-002",
+                kind="requirement",
+                title="Claim exception ageing",
+                body="The system shall report ageing of exception-held claims.",
+                category=RequirementCategory.REPORTING,
+                owner="Claims Desk Officer",
+                cadence="monthly",
+            ),
+        ]
+    )
+
+    events: list[tuple[str, dict]] = []
+
+    async def emit(event_type: str, payload: dict | None = None) -> None:
+        events.append((event_type, payload or {}))
+
+    await engine._apply_final_approval(state, True, "", emit=emit)
+
+    kpi1 = next(item for item in state.ledger if item.id == "KPI-001")
+    assert kpi1.owner == "Claims Manager", "a machine fill overwrote a recorded value"
+    metrics = state.machine_remediation
+    assert metrics["applied"] == [], metrics
+    assert metrics["stop"] == "no_progress", metrics
+    assert metrics["conflicts"] and metrics["conflicts"][0]["recorded"] == "Claims Manager", metrics
+    rows = [
+        item.body for item in state.ledger if item.kind == "open_question" and item.subject == "machine remediation"
+    ]
+    assert any("conflicts with the recorded value" in b and "Claims Desk Officer" in b for b in rows), rows
+    # The pass's own human-class observation rides the same listing route — never a discarded return value.
+    assert any("email-fallback" in b for b in rows), rows
+    # And the exhaustion line names its cause (D4).
+    assert any("cause: no_progress" in b for b in rows), rows
+    assert state.phase is Phase.DELIVER

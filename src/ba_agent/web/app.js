@@ -767,6 +767,16 @@ async function handleEvent(event) {
             <li>${stats.words || 0} words · ${stats.functional || 0} functional / ${stats.non_functional || 0} non-functional requirements</li>
             <li>${(payload.artifacts || []).map((a) => escapeHtml(a.name)).join(", ")}</li></ul>`;
         pushCard(el);
+      } else if (payload.event === "machine_remediation_round") {
+        const { el, body } = card({ role: "engine", time: event.ts, tags: [{ text: `machine pass ${payload.round || 1}` }] });
+        body.innerHTML = `<p class="muted small">Machine remediation round ${payload.round || 1} — ` +
+          `${payload.applied || 0} field(s) filled so far. No input needed from you.</p>`;
+        pushCard(el);
+      } else if (payload.event === "machine_remediation") {
+        const { el, body } = card({ role: "engine", time: event.ts, tags: [{ text: "machine passes done", cls: "ok" }] });
+        body.innerHTML = `<p class="muted">Machine review passes finished — ` +
+          `${payload.applied || 0} field(s) filled in ${payload.rounds || 0} round(s); what remains is listed for sign-off.</p>`;
+        pushCard(el);
       } else if (payload.event === "interview_handoff") {
         const { el, body } = card({ role: "engine", time: event.ts, tags: [{ text: "review begins", cls: "ok" }] });
         body.innerHTML = `<p>${escapeHtml(payload.message || "")}</p>`;

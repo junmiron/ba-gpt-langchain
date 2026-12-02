@@ -92,12 +92,12 @@ v2 (review-resolved): dispositions in `scratch/goldfish/23-resolution-log.md`.
 
 ## 4. Landing
 
-- [ ] 4.1 Offline gates on each commit: `ruff check`, `ruff format --check`, `mypy src`, full offline `pytest -q`,
+- [x] 4.1 Offline gates on each commit: `ruff check`, `ruff format --check`, `mypy src`, full offline `pytest -q`,
   `scripts/doc_link_check.py`, `openspec validate --all --strict`.
 - [x] 4.2 Re-arm-copy verification (owner go-ahead recorded 2026-12-02; the engine refuses `resume` on `done`):
   sqlite backup **copy** of `ba-20261202-151233-5693eb`, rewind the copy to FINAL/awaiting=APPROVAL, run the loop
   on the copy; census `knowledge_review_*` > 0, rounds spent, machine-closed vs §14-listed counts, §7.3/§7.4 as
-  rendered; append to `docs/baseline/11-floors-and-provenance.md`. **Done 2026-12-02 (baseline §11):** both legs on backup copies, original store
+  rendered; append to `docs/baseline/11-floors-and-provenance.md`. **Done 2026-12-02 (baseline §11-§12 incl. the review-24 crafted spin on `rearm4_20261202` — applied=4, stop=no_progress, knowledge_review 2q/2386c):** both legs on backup copies, original store
   never opened for write; counters and rendered tables recorded; the honest gap (no live spin — no archived store still
   holds gate-open machine-closable fields) stated there. The original store is never opened for write.
 - [x] 4.3 Record the A3b 7.1 human-lane note interaction from this leg's review in the baseline doc (the owner's
