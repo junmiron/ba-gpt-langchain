@@ -694,6 +694,14 @@ What the pair supports, and what it does not:
   above. Leave-one-out exclusivity moves with which arms are in the pass, and the eligible set fills with ordinary
   English (`abilities`, `accordance`, `achieved`). Fourth falsification, recorded: this column may be reported, never
   gated on, and never quoted from a single-arm pass.
+* **The 12/19 and 7/19 category readings come from the ledger census, not the bundle instrument.** They are
+  `scripts/floor_reachability.py --ids` output, i.e. `spec.nfr_category_census` over the 19 catalogue titles in
+  `corpus/nfr_categories.yaml`. `scripts/elicitation_measure.py` has a different category column and it was wrong in
+  two ways, now fixed and the committed pair artifact regenerated: it scraped every YAML line containing a colon, so
+  the denominator read **167** (the keys `page`, `pdf`, `number` counted as categories), and with the 19 titles read
+  the way the engine reads them it reports **19/19 on both arms** — because an FSD template names every category
+  somewhere in its headings and glossary. The column is relabelled `named_in_document` with an inline note, and the
+  table header reads `cats named in doc`, so it cannot be mistaken for the floor. The floors count ledger rows.
 
 ## 6. What is deliberately not claimed
 * The spine probe measures verdicts, not elicitation. Whether the interview asks **better** questions because of the
