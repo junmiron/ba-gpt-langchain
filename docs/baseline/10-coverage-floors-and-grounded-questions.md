@@ -470,6 +470,8 @@ deliver 108.1, draft 95.6, diagram 55.6, approval 25.1, done 6.3.
 
 The witness path is real and it fires. `knowledge_chars` is non-zero on **15 of 15 questions**, 1,193 each, 17,895
 characters total — against zero on all 30 questions of the 75-minute enforced leg and all 72 of the `c1` legs (§5.7).
+**That sentence is dated to this tree, and §5.13c supersedes it:** `da5cdbb` put the marker there, `9b6615b` took it back
+out.
 Every answer carries `answer_source='simulated'`; the canned table never fired, so §5.6's nine-rule ceiling is off this
 leg.
 
@@ -701,6 +703,17 @@ What the pair supports, and what it does not:
   above. Leave-one-out exclusivity moves with which arms are in the pass, and the eligible set fills with ordinary
   English (`abilities`, `accordance`, `achieved`). Fourth falsification, recorded: this column may be reported, never
   gated on, and never quoted from a single-arm pass.
+* **Neither arm of this pair put a corpus passage in front of an answer — by design.** `knowledge_chars` is 0 on **53 of
+  53 questions** (24 + 29), with `answer_source="simulated"` on all 53, even though the corpus-on store holds 21 documents
+  and 594 chunks. That is not a broken instrument: `workflow.py:529-540` answers the stakeholder lane from the persona,
+  because the factuality fix "is fixed on the persona, not by handing the witness retrieved conventions", and
+  `tests/test_claim_provenance.py:318` and `:349` pin both halves — `knowledge_chars == 0` and
+  `knowledge_witness_queries == 0` ("design D4 puts [it] out of the lane"). Nothing in `src/` writes a non-zero value
+  today. Retrieval reached the other lanes on the corpus-on leg — critic 4,772 characters, gaps 3,186 — so what this pair
+  can say about the corpus is about the plan, the next question, the critic, the gap bank and the writer. What it cannot
+  say, in **either** arm, is anything about a convention in front of an answer. That is a second, independent reason the
+  12-vs-7 category reading is not a corpus effect size, and §5.9's 15-of-15 witness-path result belongs to the tree before
+  `9b6615b`.
 * **The 12/19 and 7/19 category readings come from the ledger census, not the bundle instrument.** They are
   `scripts/floor_reachability.py --ids` output, i.e. `spec.nfr_category_census` over the 19 catalogue titles in
   `corpus/nfr_categories.yaml`. `scripts/elicitation_measure.py` has a different category column and it was wrong in
