@@ -1231,6 +1231,28 @@ def test_section_7_reads_the_swimlane_lanes_off_its_own_diagram():
     assert swimlane_unattributed_steps(state) == 2
 
 
+def test_the_pdf_lane_recognises_only_the_exact_disclosure_row():
+    """The PDF renderer lifts the swimlane truncation row out of the grid by matching the emitter's shape.
+
+    Matcher and template live in spec.py together so they cannot drift; a near-miss row (a real
+    `…` row with content, or an amended note) must stay exactly where it is.
+    """
+    from ba_agent.spec import is_swimlane_disclosure_row, swimlane_truncation_note
+
+    note = swimlane_truncation_note(27)
+    assert note == "_truncated at 25 of 27 steps — see the diagram in section 7.2._"
+    assert is_swimlane_disclosure_row(["…", "", "", note])
+    # Every row the emitter actually emits is recognised, cell split included.
+    emitted_cells = [cell.strip() for cell in f"| … | | | {note} |".strip().strip("|").split("|")]
+    assert is_swimlane_disclosure_row(emitted_cells)
+    # Near-misses are left alone.
+    assert not is_swimlane_disclosure_row(["…", "", "", "_truncated at 25 steps — see the diagram in section 7.2._"])
+    assert not is_swimlane_disclosure_row(["…", "Unattributed", "", note])
+    assert not is_swimlane_disclosure_row(["…", "", "", note + " (and see the appendix)"])
+    assert not is_swimlane_disclosure_row(["…", "", "", note, "fifth cell"])
+    assert not is_swimlane_disclosure_row(["FR-001", "", "", note])
+
+
 def test_a_truncated_swimlane_table_says_how_much_it_dropped():
     """A generated table that stops early owes the reader the total, or the gap is invisible.
 

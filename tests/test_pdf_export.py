@@ -22,6 +22,7 @@ from ba_agent.artifacts.typst import (
     MIN_BAND_FRACTION,
     MIN_PAGE_SHRINK,
     SPLIT_FIGURE_CAP_PT,
+    _cells,
     _column_widths,
     _ink_profile,
     _root_viewbox,
@@ -236,6 +237,80 @@ def test_typst_pdf_has_a_linked_outline(tmp_path: Path):
 
     text = "".join(page.extract_text() or "" for page in PdfReader(str(tmp_path / "t.pdf")).pages)
     assert "FR-001" in text  # requirement rows are real, extractable text, not a rasterised image
+
+
+#: A 27-step swimlane table truncated at 25: the disclosure row the Markdown lane emits, and
+#: the page-break victim this whole change is about (the `…` row orphaned alone under a
+#: repeated header on the continuation page, review 25).
+SWIMLANE_TABLE = "\n".join(
+    ["| Stage | Actor | System Action | Status |", "|---|---|---|---|"]
+    + [
+        f"| Intake {i} | Claims clerk | Validate the submission, match it to the open policy record, "
+        f"and log the outcome for audit step {i} | Confirmed |"
+        for i in range(1, 26)
+    ]
+    + ["| … | | | _truncated at 25 of 27 steps — see the diagram in section 7.2._ |"]
+)
+
+
+def test_the_disclosure_row_becomes_a_caption_above_the_typst_grid():
+    """The PDF lane lifts the truncation disclosure out of the data grid — the Markdown lanes keep it."""
+    src = markdown_to_typst("## 7. Process Flow\n\n" + SWIMLANE_TABLE + "\n")
+    caption = "_truncated at 25 of 27 steps — see the diagram in section 7.2._"
+    assert src.count(caption) == 1  # once, in the caption slot — not a second time as a row
+    assert src.index(caption) < src.index("#table(")
+    assert "…" not in src  # the grid no longer carries the `…` row at all
+    # The column widths still account for the disclosure row: dropping it before the width pass
+    # would narrow the fourth column and move every page break in the document.
+    table_lines = SWIMLANE_TABLE.splitlines()
+    with_disclosure = [_cells(table_lines[0])] + [_cells(line) for line in table_lines[2:]]
+    expected = "  columns: (" + ", ".join(f"{w}%" for w in _column_widths(with_disclosure)) + "),"
+    columns_line = next(line for line in src.splitlines() if line.strip().startswith("columns:"))
+    assert columns_line == expected, columns_line
+
+
+def test_a_long_swimlane_table_ships_no_orphaned_continuation_row(tmp_path: Path):
+    """End-to-end: the disclosure renders with the table's first page, and the geometry lane sees no orphan."""
+    if not find_typst():
+        pytest.skip("typst binary not available")
+    markdown = SPEC + "\n## 7. Process Flow\n\n### 7.3 Process Swimlane\n\n" + SWIMLANE_TABLE + "\n"
+    result = render_spec_pdf(markdown, tmp_path / "s.pdf", title="Claims Portal", working_dir=tmp_path)
+    assert result["ok"] and result["engine"] == "typst"
+    report = audit_pdf(tmp_path / "s.pdf", markdown, [])
+    checks = report["checks"]
+    assert checks["table_geometry"] == "measured"
+    assert checks["table_orphan_rows"] == [], checks
+    from pypdf import PdfReader
+
+    pages = [page.extract_text() or "" for page in PdfReader(str(tmp_path / "s.pdf")).pages]
+    caption_pages = [index for index, page in enumerate(pages) if "truncated at 25 of 27 steps" in page]
+    assert caption_pages, "the disclosure sentence must still reach the page"
+    grid_pages = [index for index, page in enumerate(pages) if "System Action" in page]
+    assert caption_pages[0] == min(grid_pages), "the caption travels with the table's start"
+
+
+def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
+    """The detector itself, on synthetic rule stacks: an orphan, a mid-cell cut, and silence."""
+
+    def rules(ys: list[float], x2: float = 533.0) -> list[tuple[float, float, float, float]]:
+        return [(62.0, y, x2, y) for y in ys]
+
+    pages = [
+        # p1: a full table (header + 16 rows) that ends at a row boundary near the bottom.
+        rules([68.0, 84.0] + [124.0 + 40.0 * k for k in range(16)]),
+        # p2: its continuation — repeated header and one data row, alone. The defect review 25 names.
+        rules([68.0, 84.0, 127.0]),
+        # p3/p4: a row whose cell text Typst split mid-page (x-extent differs from the table above).
+        rules([68.0, 124.0], x2=400.0),
+        rules([68.0, 124.0, 154.0], x2=400.0),
+        # p5: a new table starting mid-page — never a continuation, never an orphan.
+        rules([267.0, 283.0, 299.0, 315.0]),
+    ]
+    findings = qa._pagination_findings(qa._page_fragments(pages))
+    assert findings["orphans"] == ["page 2: continuation fragment with 2 row(s) (x 62-533pt)"], findings
+    assert findings["cuts"] == [
+        "page 3 to 4: row cut mid-cell across the break (last rule 650pt above the page bottom, x 62-400pt)"
+    ], findings
 
 
 def test_typst_cover_renders_instead_of_printing_its_own_source(tmp_path: Path):

@@ -14,6 +14,9 @@ Checks (all evidence-based, read from the actual file):
      was rendered from the code that ships (hash match), and any banded figure's cut rows contain no dark ink
   6. the page reports the fonts and objects it embedded, so "the diagram is missing" and "the labels are blank"
      are distinguishable from each other
+  7. table pagination geometry, read from the content stream's stroked rules (report-only): a continuation
+     fragment with a single data row, and a row cut mid-cell across a page break, are recorded so a
+     one-row orphan can never again read as a clean sheet
 
 Items in 5 and 6 are hard failures where the old gate stayed silent: a deliverable that ships a blank diagram
 or an SVG of a superseded revision is worse than one that admits it could not render, because the reader
@@ -22,8 +25,10 @@ cannot tell the difference from the page (CR-12).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import html
+import itertools
 import re
 import tempfile
 from pathlib import Path
@@ -302,6 +307,233 @@ def _continuation_mismatches(pages: list[str]) -> list[str]:
     return mismatches
 
 
+# -----------------------------------------------------------------------------------------------
+# Table pagination geometry (report-only). Every check above reads extracted text, which is blind to
+# where a line falls on a page: when a long table broke across a page boundary it could strand a
+# one-row orphan fragment — a repeated header plus a single continuation row — on the next page, and
+# the text lane called it clean (review 25 found exactly that at §7.3, page 41 of a 105-page leg).
+# This reads the geometry Typst actually emitted instead: cell rules are *stroked* segments in the
+# content stream (Typst draws zero `re` rectangles), so the CTM stack is tracked and the stroked path
+# points are transformed into page coordinates. Two fragments with the same x-extent, one reaching
+# the bottom of page P and one starting at the top of page P+1, are the same table continuing; a
+# continuation fragment holding at most one data row besides the repeated header is an orphan, and a
+# table that continues while the previous fragment stops well short of the page bottom had a row cut
+# mid-cell (its closing rule never printed). If the streams yield no rules at all, every number
+# reports `not measured` rather than a silent zero — an absence of evidence is not evidence of
+# pagination health.
+# -----------------------------------------------------------------------------------------------
+
+_PAGE_TOP_PT = 68.0  # A4 841.89pt less the 2.4cm top margin the Typst template sets
+_PAGE_BOTTOM_PT = 774.0  # 841.89 - 68.0, measured top-down; the frozen leg saw content at 758.8
+_EDGE_TOL_PT = 2.5  # x-extent match between a fragment and its continuation
+_AT_PAGE_TOP_PT = 30.0  # a continuation fragment starts within this of the content top
+_NEAR_BOTTOM_PT = 60.0  # a break at a row boundary leaves little slack (measured 0-42pt)
+_CUT_MIN_GAP_PT = 150.0  # a row cut mid-cell leaves its band open to the page edge (measured 566pt)
+_FRAGMENT_GAP_PT = 90.0  # rule-free gap separating two tables (inter-table gap measured 140pt;
+# the widest row band in the frozen leg is 55pt, so the two regimes do not meet here)
+_MAX_ROW_BAND_PT = 200.0  # a diagram band spans hundreds of pt; a table row band does not
+_MIN_RULE_PT = 25.0  # shorter strokes are marks and hyphens, not cell rules
+
+
+def _mat_mul(m1: tuple[float, ...], m2: tuple[float, ...]) -> tuple[float, float, float, float, float, float]:
+    a1, b1, c1, d1, e1, f1 = m1
+    a2, b2, c2, d2, e2, f2 = m2
+    return (
+        a1 * a2 + b1 * c2,
+        a1 * b2 + b1 * d2,
+        c1 * a2 + d1 * c2,
+        c1 * b2 + d1 * d2,
+        e1 * a2 + f1 * c2 + e2,
+        e1 * b2 + f1 * d2 + f2,
+    )
+
+
+def _stroke_segments(data: bytes, box_height: float) -> list[tuple[float, float, float, float]]:
+    """Stroked straight segments ``(x1, y1_top_down, x2, y2_top_down)`` from one content stream.
+
+    A small hand-written interpreter: graphics-state save/restore, ``cm`` CTM composition,
+    path construction (``m``/``l``/``h``/curves) and the painting operators. Fills are ignored
+    deliberately — a zebra stripe is a fill, a cell rule is a stroke, and only the rules
+    describe the grid.
+    """
+    token_re = re.compile(rb"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?|[A-Za-z*'\"n]+")
+    ctm = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    stack: list[tuple[float, float, float, float, float, float]] = []
+    nums: list[float] = []
+    subs: list[list[tuple[float, float, bool]]] = []
+    segs: list[tuple[float, float, float, float]] = []
+
+    def device(pair: tuple[float, float, bool]) -> tuple[float, float]:
+        x, y, _curve = pair
+        a, b, c, d, e, f = ctm
+        return (a * x + c * y + e, b * x + d * y + f)
+
+    def emit(sub: list[tuple[float, float, bool]], closed: bool) -> None:
+        pairs = list(itertools.pairwise(sub))
+        if closed and len(sub) > 2:
+            pairs.append((sub[-1], sub[0]))
+        for p1, p2 in pairs:
+            if p2[2]:  # a curve endpoint is not a straight rule
+                continue
+            d1, d2 = device(p1), device(p2)
+            segs.append((d1[0], box_height - d1[1], d2[0], box_height - d2[1]))
+
+    for match in token_re.finditer(data):
+        token = match.group(0)
+        if token[:1].isdigit() or token[:1] in b"+-.":
+            with contextlib.suppress(ValueError):
+                nums.append(float(token))
+            continue
+        op = token.decode()
+        if op == "q":
+            stack.append(ctm)
+        elif op == "Q":
+            if stack:
+                ctm = stack.pop()
+        elif op == "cm" and len(nums) >= 6:
+            ctm = _mat_mul(nums[-6:], ctm)  # type: ignore[arg-type]
+        elif op == "m" and len(nums) >= 2:
+            subs = [[(nums[-2], nums[-1], False)]]
+        elif op == "l" and len(nums) >= 2 and subs:
+            subs[-1].append((nums[-2], nums[-1], False))
+        elif op in ("c", "v", "y") and subs:
+            if len(nums) >= 2:
+                subs[-1].append((nums[-2], nums[-1], True))
+        elif op == "h" and subs:
+            subs[-1].append(subs[-1][0])
+        elif op in ("S", "s", "B", "B*"):
+            for sub in subs:
+                emit(sub, closed=op in ("s", "B", "B*"))
+            subs = []
+        elif op in ("f", "F", "f*", "n", "re"):
+            subs = []
+        nums = []
+    return segs
+
+
+def _stroke_hlines(segs: list[tuple[float, float, float, float]]) -> list[tuple[float, float, float]]:
+    """The horizontal members of a segment list: ``(x1, y, x2)``, cell rules only."""
+    out: list[tuple[float, float, float]] = []
+    for x1, y1, x2, y2 in segs:
+        if abs(y1 - y2) > 0.5:
+            continue
+        lo, hi = sorted((x1, x2))
+        if hi - lo < _MIN_RULE_PT:
+            continue
+        out.append((lo, (y1 + y2) / 2.0, hi))
+    return out
+
+
+def _page_fragments(pages: list[list[tuple[float, float, float, float]]]) -> list[list[dict[str, Any]]]:
+    """Per page, the table fragments implied by stacked rules: same x-extent, contiguous rule rows.
+
+    Two tables that share a width (both full-column, which is most of them) land in one x-cluster,
+    so a cluster is split into fragments wherever the rules stop stacking for more than
+    ``_FRAGMENT_GAP_PT`` — the gap between the end of one table and the start of the next.
+    """
+    result: list[list[dict[str, Any]]] = []
+    for segs in pages:
+        clusters: list[dict[str, Any]] = []
+        for x1, y, x2 in sorted(_stroke_hlines(segs), key=lambda s: (s[0], s[2], s[1])):
+            for cluster in clusters:
+                if abs(cluster["x1"] - x1) <= _EDGE_TOL_PT and abs(cluster["x2"] - x2) <= _EDGE_TOL_PT:
+                    cluster["ys"].append(y)
+                    break
+            else:
+                clusters.append({"x1": x1, "x2": x2, "ys": [y]})
+        fragments = []
+        for cluster in clusters:
+            ys: list[float] = []
+            for y in sorted(cluster["ys"]):
+                if not ys or y - ys[-1] > 1.2:
+                    ys.append(y)
+            group = [ys[0]] if ys else []
+            for y in ys[1:]:
+                if y - group[-1] > _FRAGMENT_GAP_PT:
+                    if len(group) >= 2:
+                        fragments.append({"x1": cluster["x1"], "x2": cluster["x2"], "ys": group})
+                    group = [y]
+                else:
+                    group.append(y)
+            if len(group) >= 2:
+                if any(group[k + 1] - group[k] > _MAX_ROW_BAND_PT for k in range(len(group) - 1)):
+                    continue  # band-scale strokes belong to figure frames, not tables
+                fragments.append({"x1": cluster["x1"], "x2": cluster["x2"], "ys": group})
+        result.append(fragments)
+    return result
+
+
+def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any]:
+    """Orphan continuation fragments and mid-cell row cuts across each adjacent page pair.
+
+    A pair only classifies when the right fragment is flush to the content top and an
+    x-matching left fragment reaches near the page bottom (a break at a row boundary, measured
+    slack 0-42pt) or leaves a huge open band (a row cut mid-cell, measured 566pt). Gaps between
+    those regimes stay unclassified rather than guessed.
+    """
+    orphans: list[str] = []
+    cuts: list[str] = []
+    seen_orphan: set[tuple[int, tuple[int, ...]]] = set()
+    seen_cut: set[int] = set()
+    for index in range(len(fragments) - 1):
+        if not fragments[index] or not fragments[index + 1]:
+            continue
+        for right in fragments[index + 1]:
+            if right["ys"][0] - _PAGE_TOP_PT > _AT_PAGE_TOP_PT:
+                continue  # not flush to the top of the page: a new table, not a continuation
+            left = next(
+                (
+                    cand
+                    for cand in fragments[index]
+                    if abs(cand["x1"] - right["x1"]) <= _EDGE_TOL_PT
+                    and abs(cand["x2"] - right["x2"]) <= _EDGE_TOL_PT
+                    and len(cand["ys"]) >= 2
+                ),
+                None,
+            )
+            if left is None:
+                continue
+            gap_below = _PAGE_BOTTOM_PT - max(left["ys"])
+            rows = len(right["ys"]) - 1
+            signature = tuple(round(y) for y in right["ys"])
+            span = f"x {left['x1']:.0f}-{left['x2']:.0f}pt"
+            if gap_below >= _CUT_MIN_GAP_PT:
+                if index not in seen_cut:
+                    seen_cut.add(index)
+                    cuts.append(
+                        f"page {index + 1} to {index + 2}: row cut mid-cell across the break "
+                        f"(last rule {gap_below:.0f}pt above the page bottom, {span})"
+                    )
+            elif gap_below <= _NEAR_BOTTOM_PT and rows <= 2 and (index + 2, signature) not in seen_orphan:
+                seen_orphan.add((index + 2, signature))
+                orphans.append(f"page {index + 2}: continuation fragment with {rows} row(s) ({span})")
+    return {"orphans": orphans, "cuts": cuts}
+
+
+def _table_pagination_audit(pdf_path: Path) -> dict[str, Any]:
+    """Geometry pass over one PDF: measured segments, orphan fragments, cut rows."""
+    from pypdf import PdfReader
+
+    reader = PdfReader(str(pdf_path))
+    pages: list[list[tuple[float, float, float, float]]] = []
+    for page in reader.pages:
+        try:
+            contents = page.get_contents()
+            data = contents.get_data() if contents is not None else b""
+        except Exception:  # noqa: BLE001 - a page we cannot read must not sink the audit
+            data = b""
+        box = page.mediabox
+        pages.append(_stroke_segments(data, float(box[3]) - float(box[1])))
+    total_segments = sum(len(segs) for segs in pages)
+    findings = _pagination_findings(_page_fragments(pages))
+    return {
+        "measured": bool(total_segments),
+        "stroke_segments": total_segments,
+        "orphans": findings["orphans"],
+        "cuts": findings["cuts"],
+    }
+
+
 def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engine: str | None = None) -> dict:
     """Return a QA report. ``ok`` is False for structural failures — including a missing, blank or stale diagram.
 
@@ -357,6 +589,11 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         # what stops the audit treating "bands" as "pages" - in every stored record the two differ.
         "diagram_figures": [],
         "continuation_errors": [],
+        # Table pagination geometry, read from the content stream (report-only): see
+        # _table_pagination_audit. `not measured` until the streams are actually parsed.
+        "table_geometry": "not measured",
+        "table_orphan_rows": [],
+        "table_rows_split_across_pages": [],
         # What the label scan actually saw versus what the diagram claims to draw: the gap is the blind spot,
         # and `<use>` is the one mechanism the scan cannot price (a referenced label has no coordinates here).
         "label_rows_scanned": 0,
@@ -379,6 +616,17 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
     # The continuation lines must cite the page they are on, plus or minus one. Read from the rendered text,
     # so it checks Typst's resolved numbers rather than the source it was handed.
     checks["continuation_errors"] = _continuation_mismatches(_extract_pages(pdf_path))
+
+    # The geometry lane (see the block comment above): report-only findings on where table rules
+    # actually fall, so an orphaned continuation fragment can never again be a clean sheet.
+    try:
+        pagination = _table_pagination_audit(pdf_path)
+        checks["table_geometry"] = "measured" if pagination["measured"] else "not measured"
+        checks["table_stroke_segments"] = pagination["stroke_segments"]
+        checks["table_orphan_rows"] = pagination["orphans"]
+        checks["table_rows_split_across_pages"] = pagination["cuts"]
+    except Exception:  # noqa: BLE001 - QA must not crash the deliverable
+        pass
 
     resources = _page_resources(pdf_path)
     checks["fonts"] = resources["fonts"]

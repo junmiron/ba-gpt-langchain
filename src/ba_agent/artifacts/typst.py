@@ -28,6 +28,7 @@ from typing import Any
 
 from ..mermaid_utils import normalize_svg_root
 from ..sanitize import ensure_table_separators, strip_title_block
+from ..spec import is_swimlane_disclosure_row
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -378,10 +379,33 @@ def _table_to_typst(lines: list[str]) -> list[str]:
     # overflow instead of widening the table (CR-10).
     rows = [row[: len(header)] + [""] * max(0, len(header) - len(row)) for row in rows]
     widths = _column_widths([header, *rows])
+    # The swimlane truncation disclosure is prose about the table, not a data row: left in the grid, a
+    # table long enough to split across pages strands it as an orphaned one-row fragment on the
+    # continuation page (review 25). The PDF lane renders its sentence verbatim in the caption slot
+    # above the grid — never a floating row, and only here: the Markdown and HTML lanes keep the row
+    # byte-for-byte. The widths above were computed with the row present on purpose: its note cell is
+    # one of the widest fourth-column strings, and dropping it before the width pass would narrow the
+    # grid and move every page break in the document.
+    caption = ""
+    kept: list[list[str]] = []
+    for row in rows:
+        if not caption and is_swimlane_disclosure_row(row):
+            caption = row[3].strip()
+        else:
+            kept.append(row)
+    rows = kept
     # `render_title()` emits a headerless `| | |` metadata table, and an all-blank header drew a solid black
     # bar across the page in both deliverables (CR-09).
     has_header = any(cell for cell in header)
-    out = ["#table(", f"  columns: ({', '.join(f'{w}%' for w in widths)}),", '  stroke: 0.4pt + rgb("#d0d5dd"),']
+    # `_…_` is Typst's own emphasis, so the sentence renders verbatim and italic, flush against the
+    # table's first page — the caption travels with the grid rather than being emitted after it.
+    out: list[str] = []
+    if caption:
+        out.append(caption)
+        out.append("")
+    out.append("#table(")
+    out.append(f"  columns: ({', '.join(f'{w}%' for w in widths)}),")
+    out.append('  stroke: 0.4pt + rgb("#d0d5dd"),')
     # Typst's `/` is floating-point division, so `y / 2 * 2 == y` was true for every row `y` and painted
     # every body row grey (CR-05).
     if has_header:

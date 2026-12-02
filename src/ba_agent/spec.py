@@ -1285,6 +1285,43 @@ def swimlane_unattributed_steps(state: SessionState) -> int:
     return unattributed if rows else 0
 
 
+#: The swimlane table's truncation disclosure, as one shared shape instead of a string
+#: that two modules must each guess at. The PDF lane recognises the emitted `…` row by
+#: exactly this (artifacts/typst.py lifts it out of the data grid — an orphaned
+#: one-row fragment on a continuation page, review 25), so the matcher and the emitter
+#: live here together: the template builds the row, the recogniser matches it, and a
+#: near-miss (`…`, empty cells, but no truncation sentence, or any cell carrying a QA
+#: register id) is left exactly where it is.
+SWIMLANE_DISCLOSURE_ROW = (
+    "…",
+    "",
+    "",
+    "_truncated at {shown} of {total} steps — see the diagram in section 7.2._",
+)
+_SWIMLANE_TRUNCATED_NOTE_RE = re.compile(r"^_truncated at \d+ of \d+ steps — see the diagram in section 7\.2\._$")
+#: Any id the deliverable QA expects to find in the PDF (mirrors artifacts/qa.py's
+#: requirement sweep): a row that carries an id is never a disclosure row, no matter
+#: how well its other cells fit the shape.
+_SWIMLANE_ID_GUARD_RE = re.compile(
+    r"\b(?:FR|NFR|INT|DAT|KPI|REQ|FACT|RISK|CONSTRAINT|ASSUMPTION|DECISION|OPEN|ASM|DEC|REP|Q)-\d{1,3}\b"
+)
+
+
+def swimlane_truncation_note(total: int, shown: int = 25) -> str:
+    """The disclosure sentence itself, with the row counts it must state."""
+    return SWIMLANE_DISCLOSURE_ROW[3].format(shown=shown, total=total)
+
+
+def is_swimlane_disclosure_row(cells: Sequence[str]) -> bool:
+    """True exactly for the truncation row this module emits — four cells, three of them
+    the fixed shape, the fourth the truncation sentence, and no id anywhere."""
+    if len(cells) != 4 or tuple(cells[:3]) != SWIMLANE_DISCLOSURE_ROW[:3]:
+        return False
+    if not _SWIMLANE_TRUNCATED_NOTE_RE.match(cells[3].strip()):
+        return False
+    return not any(_SWIMLANE_ID_GUARD_RE.search(cell) for cell in cells)
+
+
 def render_swimlane_summary(state: SessionState) -> str:
     """Section 7's closing subsection: the lanes the diagram actually draws.
 
@@ -1310,8 +1347,10 @@ def render_swimlane_summary(state: SessionState) -> str:
         lines.append(f"| {_cell(stage)} | {_cell(actor)} | {_cell(action)} | {_cell(status)} |")
     if len(rows) > 25:
         # A swimlane table longer than this stops being a summary. The reader is owed how much was dropped: a note
-        # that says only "truncated at 25" cannot tell a process of 27 steps from one of 200.
-        lines.append(f"| … | | | _truncated at 25 of {len(rows)} steps — see the diagram in section 7.2._ |")
+        # that says only "truncated at 25" cannot tell a process of 27 steps from one of 200. The row's exact shape
+        # is shared with the PDF lane (`is_swimlane_disclosure_row`), which renders the sentence above the grid
+        # instead of shipping the `…` row to a continuation page alone.
+        lines.append(f"| … | | | {swimlane_truncation_note(len(rows))} |")
     table = "\n".join(lines)
     if unattributed:
         table += (
