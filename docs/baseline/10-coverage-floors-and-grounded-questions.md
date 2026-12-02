@@ -259,8 +259,9 @@ runs are 17 FR / 7 NFR / 1 metrics row / 3 categories, against floors of 25 / 12
 
 **Correction (2026-12-02), and it changes 6.4's argument.** That sentence held for the 119-session store set as of
 2026-11-25. The leg preserved in §5.13 — `ba-20261201-170611-f4d40c`, finished end to end — clears all four
-(36 / 60 / 77 / 12 of 19, `-> none`), so the refreshed `docs/baseline/10-floor-reachability.json` reads **1 of 9**
-substantive sessions clearing every floor, with per-kind misses FR 7/9, NFR 8/9, metrics 6/9, categories 6/9. What does
+(36 / 60 / 77 / 12 of 19, `-> none`), and its corpus-off twin (§5.13b) clears three of four (80 / 55 / 101, categories
+7/19), so the refreshed `docs/baseline/10-floor-reachability.json` reads **1 of 10** substantive sessions clearing every
+floor, with per-kind misses FR 7/10, NFR 8/10, metrics 6/10, categories 7/10. What does
 not change is the shape of the argument: one leg out of nine, on a footing no other session shares, and that leg clears
 the floors on row counts its own lint calls 86 near-duplicate pairs (§5.13). Floors 25/12/5/8 are therefore **reachable**,
 which retires the "guarantee that every run ends blocked" reading, and they are still not a **quality gate**, because a
@@ -646,21 +647,53 @@ Two things the numbers do not mean, and one gap they exposed in the instrumentat
   `services.knowledge.context_block(...)` directly, which records nothing — so `scripts/arm_census.py`'s
   `knowledge_chars` row reads `{questions: 24, zero: 24, nonzero: 0}` on a leg where the corpus was indexed and
   retrieved from. Treat that row as "not instrumented", not as "the interview ran without the corpus".
-* **The citation column is a diagnostic and reads high.** `elicitation_measure.py` credits 20/24 answers (83.3 %) with
-  ≥ 3 distinct corpus-exclusive terms, mean 6.25 per answer, over an eligible set of 1,292 terms that fills with ordinary
-  English (`abilities`, `accordance`, `achieved`). Its own docstring records three falsifications of this metric as a gate.
-  It is quoted because task 6.2's verify clause asks for the row, not because 83.3 % evidences grounding.
+* **The citation column is a diagnostic, and this row was an artifact.** Measured over the corpus-on leg alone it
+  credited 20/24 answers (83.3 %); measured over the pair in one pass (§5.13b) the same leg credits 4/24 (16.7 %). The
+  eligible term set fills with ordinary English (`abilities`, `accordance`, `achieved`) and shifts with which arms are in
+  the pass. Reported because task 6.2's verify clause asks for the row; never evidence of grounding.
 
 **Corrects one standing bullet in §6.** "`metadata.json` still reports `status: running` on finished runs" no longer
 applies to this leg: it ships `status: done` / `phase: done`, which the later `Phase.FINAL` gate work fixed.
 
-**The twin, in flight while this is written.** A corpus-off leg at this footing — session `ba-20261201-235432-30530a`,
-temp root `C:\Users\junmi\AppData\Local\Temp\ba_leg_off`, 210-min cap, same `--persona oracle --simulate-all
---brief-index 0`. Its `config.yaml` differs from the c1-oracle leg's by exactly two lines, `corpus_manifest:
-corpus/manifest.arm-off.json` (deliberately absent) and `require_corpus: false`, reproducing §5.4c's single-variable
-check, and it logs c3's signature verbatim: `pinned corpus not indexed: no corpus manifest at
-D:\Code\Ba_gpt\Ba_langchain\corpus\manifest.arm-off.json`. Its registers are the c3 side of the comparison §5.5c
-could only make on non-comparable footings.
+### 5.13b The twin landed: the first corpus on/off pair run at one footing
+
+_Corpus-off leg `ba-20261201-235432-30530a`, preserved at `scratch_e2e/arms/c3-oracle-dec1/` (store + WAL, `leg.log`,
+`config.yaml`, full `outputs/`). Same `--persona oracle --simulate-all --brief-index 0`, same 210-min cap; its
+`config.yaml` differs from the c1 leg's by exactly two lines — `corpus_manifest: corpus/manifest.arm-off.json`
+(deliberately absent) and `require_corpus: false` — reproducing §5.4c's single-variable check, and it logged c3's
+signature verbatim: `pinned corpus not indexed: no corpus manifest at
+D:\Code\Ba_gpt\Ba_langchain\corpus\manifest.arm-off.json`. Its store has `kb_chunks = 0`. Both legs reached
+`done`; §5.5c's comparison could previously only be made between non-comparable footings._
+
+| measure | c1 corpus **on** | c3 corpus **off** |
+|---|---|---|
+| session | `ba-20261201-170611-f4d40c` | `ba-20261201-235432-30530a` |
+| questions / ledger entries | 24 / 888 | 29 / 1128 |
+| owned ids (`elicitation_measure`) | 180 = 180 printed | 251 = 251 printed |
+| FR / NFR / KPI / INT | 36 / 60 / 77 / 7 | **80** / 55 / **101** / 15 |
+| NFR categories (floor 8 of 19) | **12** ✓ | 7 ✗ |
+| floors missed | none | `nfr_categories` |
+| claims `said / confirmed / standard` | 299 / 4 / 11 | 324 / 4 / 17 |
+| lint blockers | 0 | 1 — `drafted_identifiers_invented: NFR-01 (use_cases)` |
+| interview seconds / wall | 4,320.7 / 8,421.8 | 975.0 / 5,537.2 |
+
+What the pair supports, and what it does not:
+
+* **The corpus leads on exactly the axis this change builds.** Category coverage is 12/19 with the corpus and 7/19
+  without it — the only floor either arm misses is the corpus-off arm's category floor, and categories are what the
+  checklist and the gap candidate bank are for. That is the first corpus effect this project has measured in the
+  designed direction rather than in the noise band.
+* **Volume moves the other way, and that difference is not attributable to the treatment.** Corpus-off printed more
+  owned ids (251 vs 180) and far more FR rows (80 vs 36), but the two legs spent their clocks differently — 975 s of
+  interview against 4,321 s — and both finished, so nothing forced that allocation. One leg per arm with that much
+  freedom in the middle is a direction, not an effect size; §5.5c's ±3 FR ceiling at one leg per treatment still applies
+  to anything this pair says about counts.
+* **The citation column is not a signal and is now visibly unstable.** Measured over this pair in one pass
+  (`docs/baseline/10-elicitation-oracle-pair.json`), the corpus-**on** leg scores 4/24 = **16.7 %** and the
+  corpus-**off** leg 20/29 = **69.0 %** — the same corpus-on leg that scored 83.3 % when it was measured alone
+  above. Leave-one-out exclusivity moves with which arms are in the pass, and the eligible set fills with ordinary
+  English (`abilities`, `accordance`, `achieved`). Fourth falsification, recorded: this column may be reported, never
+  gated on, and never quoted from a single-arm pass.
 
 ## 6. What is deliberately not claimed
 * The spine probe measures verdicts, not elicitation. Whether the interview asks **better** questions because of the
