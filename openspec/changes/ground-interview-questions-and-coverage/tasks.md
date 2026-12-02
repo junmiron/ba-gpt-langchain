@@ -136,11 +136,19 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   condition into a recorded outcome instead of a traceback: `_load_index` (`knowledge.py:926`), `search`
   (`knowledge.py:995`) and `status()` catch it and set `_retrieval_refusal` (`knowledge.py:546`),
   `_enforce_single_embedding_model` refuses to write or delete on a closed connection (`knowledge.py:855`), and
-  `answer_context` counts `metrics["knowledge_<kind>_refused"]` **separately from** `..._empty`, so a closed store
+  `metrics["knowledge_<kind>_refused"]` **separately from** `..._empty`, so a closed store
   can never be read as "the corpus had nothing to say". Four tests in `tests/test_pinned_corpus.py` (retrieval,
   search, the embedding-model guard, double close) fail 4/4 against the pre-fix `store.py` — confirmed by stashing
   the two source files — and 13/13 pass with the fix. Outstanding: re-run the WP1 chunk-size-sweep legs without
-  deleting the state dir first, and record the outcome here.
+  deleting the state dir first, and record the outcome here.*
+  *Status 2026-12-02 — checked rather than ticked, and left open on purpose.* The **unit half of the verify clause is met**:
+  `tests/test_pinned_corpus.py::test_retrieval_on_a_closed_store_is_counted_as_a_refusal` and its three siblings pin the
+  typed `StoreClosedError` (`store.py:193`), `_require_open()` (`store.py:230`), and the refusal counter kept separate from
+  `..._empty` — and `tests/test_pinned_corpus.py` names this box in its header. The **sweep half is not met**: it needs the
+  WP1 chunk-size legs re-run without deleting the state dir, which is ~3 legs of the single reserved model lane (owner
+  budget, see `docs/designs/2026-12-02-implementation-plan.md` A4). The box stays unticked on that ground alone; it does
+  **not** gate the 6.4 promote decision, because the guard ships regardless and the failure it prevents is a crash
+  (`ProgrammingError` killing 2 of 3 legs), not a coverage claim.*
 
 ## 3. Coverage floors
 
@@ -311,9 +319,14 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   in the suite noticed. 7 tests in `tests/test_claim_provenance.py`; `tests/test_units.py` and
   `tests/test_elicitation_prompts.py` (which already asserted `row.provenance == "said"` for an undecided answer)
   still pass.*
-- [ ] 5.2 `claim_provenance`'s census is asserted to be non-trivial on a live run (not all `"said"`).
+- [x] 5.2 `claim_provenance`'s census is asserted to be non-trivial on a live run (not all `"said"`).
   *Verify: reported in `docs/baseline/09-elicitation-and-coverage.json`; a run where every row is `"said"` is reported
   as a failure of this task, not as a pass.*
+  *Verify amended 2026-12-02: the artifact named above is `elicitation_measure.py`'s corpus A/B table and has never held
+  this census (the 2026-11-25 note below already relocated the report). The census is reported in
+  `docs/baseline/10-arms-c1-oracle-dec1.json`, `docs/baseline/10-arms-c3-oracle-dec1.json` and each leg's `metadata.json` →
+  `spec_stats.claims_by_provenance`. The rule itself is unchanged and was applied: a run where every row is `"said"` was
+  reported as a failure twice, not as a pass.*
   *Measured 2026-11-24 on both phase-3 arms: `ba-20261124-221602-a0a6be` 61/61 and `ba-20261124-223458-449791` 90/90
   rows `"said"`, 0 `confirmed`, 0 `standard` — so **this task fails as specified**. Nothing in the shipped path sets
   `origin`, and 5.1 is untouched.*
@@ -340,6 +353,30 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   `requirement` rows — 219 `said`, 5 `confirmed`, **0 `standard`** — and 1,383 ledger rows overall with only those two
   labels ever used. It also settles the vocabulary question raised above: there is no `non_functional` row kind, so the
   `NFR-…` ids the coverage floors count ride on `requirement` rows, which is precisely the kind `_CLAIM_KINDS` excludes.*
+  *Ruled 2026-12-02 — Goldfish wave on `scratch/goldfish/22-task-5.2-provenance-ruling.md`, resolved under `egm-resolve`:
+  **passes, with the limitation named** (reading R2), and the instrument gap filed as its own box (R5). In this census's own
+  scope (`_CLAIM_KINDS`) the December pair reads **36 of 659 rows not `said`** — 15 of 314 on the corpus-on leg
+  `ba-20261201-170611-f4d40c`, 21 of 345 on the corpus-off leg `ba-20261201-235432-30530a` — against 0 of 208 on the
+  2026-11-25 arms. What those labels are, measured per row (three lenses re-derived it, and so did the author, twice, each
+  time correcting the previous claim): **25** written by the answer→triage extractor (`roles/analysis.py`,
+  `provenance=draft.origin`), **7** by the `confirm_ids` restamp (`workflow.py:445-446`, upgrade-only — guarded on
+  `provenance == "standard"`, so it can never erase a witness row), **4** by the summary-review gate (`workflow.py:713`),
+  **0** by the export mint (`spec.py:2435` mints `kind="requirement"` rows, outside this scope), and **0** from a
+  human-sourced answer: every one of the 36 carries `source_channel="simulated"`. They are **word-matched, not
+  corpus-derived** — `_coerce_origin` (`schemas.py:546-555`) maps `standard|convention|policy|regulator|industry|best
+  practice` onto the bucket — and the corpus-**off** leg minted **more** `standard` claim rows than the corpus-on leg
+  (**17 against 11**), on stores of 0 chunks against 594. One lever moves two metrics: `_claim_is_grounded`
+  (`spec.py:5338-5353`) calls any non-`said` provenance grounded and `lint_spec`'s ungrounded finding (`spec.py:5251`)
+  reads the same rule, which is why both legs report `claims_grounded == claims_total` (314/314, 345/345). Filed to the
+  follow-on change (work package list in `docs/designs/2026-12-02-implementation-plan.md` A3b): a provenance ×
+  `source_channel` split in `claim_provenance` (`spec.py:5369`, one dict, no leg needed), persisted triage `origin`
+  (0 of 513 events in the corpus-on store mention it), one leg with a human-sourced answer, and a decision on the vestigial
+  `knowledge_chars` field (`schemas.py:1176-1179` still describes a writer that `9b6615b` removed). **R4 — counting
+  `requirement` rows — was proposed by the author and rejected on review**: 37 of those 40 `standard` rows are export
+  mints, so widening the census would measure only the exporter. Trace: `scratch/goldfish/22-goldfish_review_report.md`.
+  A separate promote blocker surfaced here and lives with 6.4, not with this box: two `interview-elicitation` delta
+  requirements describe a witness lane that design D4B removes by construction (`workflow.py:529-545`,
+  `tests/test_elicitation_prompts.py:114`, `tests/test_claim_provenance.py:334-352`) — see plan A3-pre.*
 
 ## 6. Gate, live proof, record
 
