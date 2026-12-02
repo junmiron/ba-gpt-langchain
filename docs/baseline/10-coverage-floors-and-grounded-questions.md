@@ -261,7 +261,9 @@ runs are 17 FR / 7 NFR / 1 metrics row / 3 categories, against floors of 25 / 12
 2026-11-25. The leg preserved in §5.13 — `ba-20261201-170611-f4d40c`, finished end to end — clears all four
 (36 / 60 / 77 / 12 of 19, `-> none`), and its corpus-off twin (§5.13b) clears three of four (80 / 55 / 101, categories
 7/19), so the refreshed `docs/baseline/10-floor-reachability.json` reads **1 of 10** substantive sessions clearing every
-floor, with per-kind misses FR 7/10, NFR 8/10, metrics 6/10, categories 7/10. What does
+floor, with per-kind misses FR 7/10, NFR 8/10, metrics 6/10, categories 7/10. *(Superseded 2026-12-02 by §5.14: that
+denominator is six stores chosen in November; over every store on the machine the figure is **2 distinct clearing sessions
+out of 20 substantive sessions recorded since the floors shipped**.)* What does
 not change is the shape of the argument: one leg out of nine, on a footing no other session shares, and that leg clears
 the floors on row counts its own lint calls 86 near-duplicate pairs (§5.13). Floors 25/12/5/8 are therefore **reachable**,
 which retires the "guarantee that every run ends blocked" reading, and they are still not a **quality gate**, because a
@@ -765,4 +767,50 @@ What the pair supports, and what it does not:
   split on a real witness-path run is `said 54 / confirmed 0 / standard 0` — the §5.7 schema ceiling, reproduced with
   retrieval in front of the stakeholder. What stays unclaimed is the *distribution*: §5.9 and §5.11 are one session per
   side of the corpus on/off pair, taken at different caps (50 min, which `c4` finished inside; 40 min, which cut `c6`
-  mid-draft), so the pair says the corpus did not raise coverage there — it does not size the effect either way.
+  mid-draft), so the pair says the corpus did not raise coverage there — it does not size the effect either way.*
+
+  ### 5.14 Reachability re-measured over **every** store on the machine — 2026-12-02 (no model call)
+
+  Every floor number in this document so far was measured over a handful of stores picked at the time. The instrument was
+  then pointed at **all 35 session stores on this disk**:
+  `scripts/floor_reachability.py --json docs/baseline/10-floor-reachability-all.json $(every ba_agent.db outside .venv)`.
+  The artifact is committed; 215 sessions, replayed from each store's `state_json`, no model call, nothing re-run.
+
+  | population | sessions | substantive (≥ 1 register row) | clear all four floors |
+  |---|---|---|---|
+  | every store, any date | 215 | 100 | 3 records / **2 distinct sessions** |
+  | recorded since the floors shipped (≥ 2026-11-24) | — | 20 | **2** |
+  | finished (`phase: done`) since the floors shipped | — | 11 | **2** |
+
+  The two sessions that clear, and only these two in the repository's history:
+
+  | session | FR | NFR | KPI | cats | brief | corpus | store |
+  |---|---|---|---|---|---|---|---|
+  | `ba-20261201-170611-f4d40c` (§5.13) | 36 | 60 | 77 | **12/19** | 186 ch | on (21 / 594) | `scratch_e2e/arms/c1-oracle-dec1/` |
+  | `ba-20261130-203440-1f8f3c` (**not in this change's evidence before today**) | 123 | 99 | 117 | **9/19** | 971 ch | on (21 / 594) | `scratch_e2e/e2e_oracle_20261130/` |
+
+  The third clearing *record* is `ba-20261201-170611-f4d40c` again, at `phase: deliver` in
+  `scratch_e2e/diagram_split/rerender_fixed/ba_agent.db` — the same session re-loaded for the diagram re-render, not a third
+  clearing run. Per-kind readings over the 20 post-floor substantive sessions: FR median 17 (14/20 under 25), NFR median 10
+  (12/20 under 12), KPI median 2 (13/20 under 5), categories median 8 (8/20 under 8).
+
+  **What that does to the 6.4 argument, in both directions.**
+
+  - The base rate improves and the finished-leg sample more than doubles: 2 of the 11 finished legs since the floors shipped
+    clear them, so `enforce_targets: true` would have blocked **9 of 11** — not "every run". That strengthens P1's
+    "reachable, but not yet a quality gate" reading and retires the "guarantee that every run ends blocked" reading for
+    good.
+  - **The binding floor is `nfr_categories`, and it is not a volume problem.** Three legs with large registers miss
+    *only* categories: `ba-20261127-100910-1744d3` 115 / 92 / 23 at 7/19, `ba-20261127-184925-8978b1` 83 / 106 / 18 at 7/19,
+    and the corpus-off twin (§5.13b) 80 / 55 / 101 at 7/19. Meanwhile the thinnest registers clear categories and nothing
+    else: `ba-20261127-170103-004a03` 1 FR / 16 categories, `ba-20261127-064608-690046` 2 FR / 14 categories. A floor set
+    whose hardest constraint is breadth, and which a 1-row register can satisfy on breadth alone, is mis-specified — that is
+    the case for **P5 (re-base the floors)**, now on a 20-session population instead of 10.
+  - **The brief axis is no longer hypothetical.** The two clearing legs read 186-character and 971-character briefs, and the
+    stores on disk carry briefs of 46, 59, 186, 655 and 971 characters. Task 6.5's `--brief-index` rotation was designed to
+    break the one-brief confound; the legs already run for that rotation are the six of 2026-11-25 in
+    `scratch_e2e/b3_on_{0,1,2}.log` and `b3_off_{0,1,2}.log` (sessions `…-2f1af3`, `…-aa88bc`, `…-667b7c`, `…-a1fcf5`,
+    `…-b80351`, `…-c21662`) — **logs only**: the chain script wipes its own state directory per leg, so their stores are
+    gone, and all six stopped at `summary`, never `done`. They cannot fill a 6.2 cell, and never could; that is the honest
+    reason the rotation was ever on the table, and equally the reason a re-run is an *optional* follow-on rather than a
+    promote gate.

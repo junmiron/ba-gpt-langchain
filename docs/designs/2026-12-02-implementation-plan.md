@@ -112,7 +112,10 @@ delta. The corrected prerequisite set is in
 
 **A3b. File the follow-on change** *(no model lane; ~30 min)* — the honest home for what the measurement leaves open:
 question budget against coverage floors, floor re-basing (P5), the citation ambition dropped from the elicitation clause,
-task 6.5's `--simulate-all` brief-index rotation (n=3 per arm) as its first work package, and the provenance instrument: a
+task 6.5's `--simulate-all` brief-index rotation — whose first work package is **making those legs survive** (the
+2026-11-25 rotation legs `b3_on_{0,1,2}` / `b3_off_{0,1,2}` exist only as logs because the chain script wipes each leg's
+state directory, and all six stopped at `summary`: census the store with `scripts/arm_census.py` before the wipe, then run
+n=3 per arm), and the provenance instrument: a
 provenance × `source_channel` split in `claim_provenance` (`src/ba_agent/spec.py:5369`), persisted triage `origin`, and a
 decision on the vestigial `knowledge_chars` field (`schemas.py:1179` declares it, **nothing in `src/` assigns it**, which
 makes `tests/test_claim_provenance.py:318`/`:349` tautologies and `:350`'s `knowledge_witness_queries` lookup read a key no
@@ -122,8 +125,35 @@ the prohibition with the assertions that can actually fail: `tests/test_elicitat
 `roles/interview.py:46` calls `context_block` directly and records nothing, so the delta's "the asking side keeps what it
 already had" scenario is currently untelemetered.
 
-**A4** *(model lane, ~4-7 lane-hours per pair, not 3.5 h)*: the `c2` enforce-on twin pair, a second leg per arm, or 6.5's
-rotation. Only if the review rejects P1's "waive 6.2" move; the dec-1 pair is already leg 1 of 6.5's plan.
+**A4 — withdrawn as a gate, kept as an option** *(model lane, ~4-7 lane-hours per pair; **0 lane-hours for this promote**)*.
+The owner's objection, 2026-12-02: "you keep waiting on runs — use the runs we already have, these points are from November
+and we did a lot of runs since." Checked against disk, that objection is correct and it changes this item. Every session
+store on the machine — **35 stores, 215 sessions** — was replayed offline through `scripts/floor_reachability.py` (no model
+call, minutes), and the artifact is committed as `docs/baseline/10-floor-reachability-all.json`; the reading is
+`docs/baseline/10-coverage-floors-and-grounded-questions.md` §5.14. Consequences:
+
+- **The reachability number the decision was resting on is replaced.** `1 of 10 substantive` (six stores, chosen in
+  November) becomes **2 distinct clearing sessions of 20 substantive sessions recorded since the floors shipped** — one of
+  which (`ba-20261130-203440-1f8f3c`, the 30 Nov deliverable-lane oracle leg: 123 FR / 99 NFR / 117 KPI / 9 of 19 cats on a
+  971-character brief) was never in this change's evidence at all. So `enforce_targets: true` would have blocked **9 of the
+  11 finished legs**, not every run: P1's "reachable but not yet a gate" reading is on firther ground, not weaker ground.
+- **The floor set, not the boolean, is the finding.** Over those 20 sessions the binding floor is `nfr_categories`: three
+  legs with registers of 80-115 ids miss **only** categories (7/19), while two legs with 1-2 FR rows clear categories at
+  14-16/19. That is a mis-specified floor set, and it is now measured on 20 sessions rather than 10 — so **P5 (re-base the
+  floors) moves to the front of the follow-on change (A3b)** instead of trailing it.
+- **6.5's rotation does not need to be re-run to be understood.** The rotation already ran on 2026-11-25 — six legs,
+  briefs 0/1/2 × corpus on/off (`scratch_e2e/b3_on_{0,1,2}.log`, `b3_off_{0,1,2}.log`; sessions `-2f1af3`, `-aa88bc`,
+  `-667b7c`, `-a1fcf5`, `-b80351`, `-c21662`) — and the chain script wipes each leg's state dir, so only the logs survive
+  and all six stopped at `summary`. That is the actual reason those legs cannot fill a 6.2 cell, and it is a harness
+  defect, not a missing measurement. A3b's first work package is therefore **"make the rotation's legs survive"** (stop
+  wiping; census the store before it goes, with `scripts/arm_census.py`), and only then n=3 per arm — at which point the
+  existing b3 logs set the ceiling on what a repeat buys.
+- **E4 is closed at zero cost.** Task 2.5's outstanding half was a `scripts/corpus_audit.py` chunk-size sweep, not a model
+  leg: three sizes over one reused state directory, exit 0 each, every cell reproducing the 2026-11-24 table to three
+  decimals. Ticked; reading in `docs/baseline/07-corpus-indexed-measurement.md` §4b.
+
+New legs are now spent only where an existing store cannot answer the question, which for this change means one thing:
+a leg with a **human**-sourced answer (5.2's residue, A3b's instrument).
 
 ## Track B — the four captured explorations, in the order the briefs argued for
 

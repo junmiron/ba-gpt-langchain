@@ -119,7 +119,7 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   *Done 2026-11-24.* `tests/test_elicitation_prompts.py::test_ledger_extraction_still_gets_no_corpus_block` asserts the
   triage contract has no such field while the three answer-side contracts do; the grep over `roles/analysis.py` shows
   `knowledge_context=` only at the `render("gaps"…)` call (`roles/analysis.py:368`).
-- [ ] 2.5 A closed store must not crash the retrieval path. Observed in the WP1 chunk-size sweep: two of three legs
+- [x] 2.5 A closed store must not crash the retrieval path. Observed in the WP1 chunk-size sweep: two of three legs
   died inside `KnowledgeService._embed` (`knowledge.py:846`) → `_enforce_single_embedding_model` (`knowledge.py:826`,
   called at `knowledge.py:856`) → `SQLiteStore.get_setting` (`store.py:620`) with
   `sqlite3.ProgrammingError: Cannot operate on a closed database`,
@@ -149,6 +149,16 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   budget, see `docs/designs/2026-12-02-implementation-plan.md` A4). The box stays unticked on that ground alone; it does
   **not** gate the 6.4 promote decision, because the guard ships regardless and the failure it prevents is a crash
   (`ProgrammingError` killing 2 of 3 legs), not a coverage claim.*
+  *Closed 2026-12-02 — ticked, with the sweep half now actually re-run.* The outstanding re-run needed no model lane: it is
+  `scripts/corpus_audit.py` at three `chunk_size`s over the pinned corpus, whose embedder is the CPU ONNX producer, not the
+  chat provider. Three sizes (900/140, 700/110, 500/80) ran against **one** state directory,
+  `scratch_e2e/wp1_sweep_20261202/state`, created by the first size and reused untouched by the other two — the condition
+  the note above asked for. Exit 0 at each size, no `Cannot operate on a closed database`, and every recall/MRR cell
+  reproduced the 2026-11-24 table in `docs/baseline/07-corpus-indexed-measurement.md` §4 to the third decimal (the rows are
+  reprinted in that document's new §4b). The manifest-promise mismatch at 700 and 500 is now reported as a NOTE rather than
+  compared silently, which is §5 defect 2 of the same document staying closed. Committed evidence:
+  `docs/baseline/07-corpus-indexed-measurement.md` §4b; the per-size JSONs are scratch-only, and the committed pins
+  `corpus/audit-summary-*.json` read by `tests/test_corpus_quality.py` were left untouched on purpose.*
 
 ## 3. Coverage floors
 
