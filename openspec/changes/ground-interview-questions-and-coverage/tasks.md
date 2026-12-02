@@ -81,7 +81,7 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   confirmation" plus the unchanged no-invention sentence are in the rendered prompt) and
   `test_a_not_decided_answer_still_becomes_a_ledger_row` (a "not decided … the trade-off is …" answer survives
   `merge_triage` as a row with `provenance == "said"`).
-- [ ] 2.3 Raise the gap-round ask budget: `interview.max_gap_questions_per_round` and a per-subject follow-up allowance
+- [x] 2.3 Raise the gap-round ask budget: `interview.max_gap_questions_per_round` and a per-subject follow-up allowance
   for gap rounds, leaving `interview.max_total_questions: 40` as the absolute ceiling.
   *Verify: a unit test drives a session whose subject exhausted its first-pass budget and shows a gap-round question is
   still asked, and that the 40-question ceiling stops the loop.*
@@ -97,6 +97,20 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   `services.llm` instead. Duplicate-asking is already policed elsewhere (`tests/test_question_repeat.py`: related but
   distinct survives, adjacent duplicates get suppressed), and no test pins the numeric caps
   (`grep -rn max_questions_per_subject tests/` is empty) — so the 2.3 claim that 5/3 lands **more distinct ledger rows**
+    than 3/2 remains untested.
+    *Done 2026-12-02 — `tests/test_gap_round_allowance.py` (3 tests, 21 s; full suite 887 passed / 1 deselected).* The
+    verify clause is met behaviourally, offline against `FakeGateway`, driving the pipeline through `WorkflowEngine`:
+    (1) `test_a_spent_subject_does_not_end_the_asking` — one subject, one question each, so the first-pass allowance is
+    spent immediately, and a `purpose="gap"` question with `round >= 1` is still recorded; (2)
+    `test_the_gap_round_spends_the_raised_allowance_not_the_old_one` — same fixture at `max_gap_questions_per_round` 3
+    versus 5, asserting the 5 setting records **strictly more** gap questions and that every extra one is distinct, so the
+    assertion fails if the knob does nothing; (3) `test_the_total_ceiling_still_stops_the_gap_loop` — with the ceiling at
+    3 the run never exceeds it, the ceiling bites with a `budget` warning, the asks it refuses land in the
+    `open_question` ledger, and clarify is exited rather than looped. Scope limit, stated rather than papered over: these
+    exercise the round allowance, which bounds both the analyst's own list (`roles/analysis.py:586`) and the deterministic
+    fallback (`_deterministic_items` with the same cap), but they say nothing about whether a *live* analyst spends the
+    allowance — the 4.5 note above (`16 of 37` name a category, `2 of 37` cite a source) is still the live evidence, and
+    the citation half of the elicitation scenario is a separate, known failure being handled at 6.4.
   than 3/2 remains untested.
 - [x] 2.4 Keep ledger extraction free of retrieved text.
   *Verify: `"knowledge_context" not in TriageContext.model_fields` asserted in a test, and
