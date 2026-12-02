@@ -1,0 +1,93 @@
+{
+  "arm": "final-oracle-dec2",
+  "database": "D:\\Code\\Ba_gpt\\Ba_langchain\\scratch_e2e\\final_oracle_review_20261202\\state\\ba_agent.db",
+  "sessions": [
+    {
+      "claims_by_provenance": {
+        "confirmed": 3,
+        "said": 294,
+        "standard": 15
+      },
+      "claims_grounded": 294,
+      "claims_total": 312,
+      "created_at": "2026-12-02T15:12:33+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories"
+      ],
+      "knowledge_counters": {
+        "knowledge_critic_chars": 4772.0,
+        "knowledge_critic_empty": 0.0,
+        "knowledge_critic_queries": 4.0,
+        "knowledge_critic_refused": 0.0,
+        "knowledge_gaps_chars": 3186.0,
+        "knowledge_gaps_empty": 0.0,
+        "knowledge_gaps_queries": 2.0,
+        "knowledge_gaps_refused": 0.0,
+        "knowledge_interview_chars": 5779.0,
+        "knowledge_interview_empty": 0.0,
+        "knowledge_interview_queries": 3.0,
+        "knowledge_interview_refused": 0.0
+      },
+      "ledger_by_provenance": {
+        "confirmed": 5,
+        "said": 1011,
+        "standard": 24
+      },
+      "ledger_kinds": {
+        "assumption": 63,
+        "constraint": 82,
+        "decision": 118,
+        "fact": 478,
+        "open_question": 3,
+        "requirement": 247,
+        "risk": 49
+      },
+      "ledger_rows": 1040,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "done",
+      "phase_seconds": {
+        "approval": 18.8,
+        "clarify": 2373.7,
+        "deliver": 9.4,
+        "diagram": 39.7,
+        "draft": 612.1,
+        "final": 40.7,
+        "intake": 7.9,
+        "interview": 1013.6,
+        "review": 854.7,
+        "summary": 194.2
+      },
+      "phase_steps": {
+        "approval": 4,
+        "clarify": 14,
+        "deliver": 1,
+        "diagram": 1,
+        "draft": 2,
+        "final": 2,
+        "intake": 1,
+        "interview": 12,
+        "review": 12,
+        "summary": 2
+      },
+      "questions": 21,
+      "review_rounds": 3,
+      "session": "ba-20261202-151233-5693eb",
+      "status": "done",
+      "updated_at": "2026-12-02T16:39:03+00:00",
+      "warnings": [
+        {
+          "count": 1,
+          "message": "gap-round budget (2) exhausted \u2014 2 remaining gap(s) recorded as open questions"
+        },
+        {
+          "count": 1,
+          "message": "review round budget (3) reached \u2014 4 unresolved blocker(s) are listed in the deliverable"
+        }
+      ]
+    }
+  ]
+}

@@ -130,11 +130,18 @@ candidate; re-running the 3×2 rotation as a *floors* measurement is unnecessary
 corpus/effect question, and it is cheaper to answer that by censusing future legs with 6.1 in place than by replaying the
 wiped 2026-11-25 set.
 
-## §6. Human-lane leg (7.1) — *pending, owner/human channel required*
+## §6. Human-lane leg (7.1) — *still open after the 2026-12-02 final leg; needs a human-typed note*
 
-No new model leg run. The only leg this change still asks for is a human-sourced answer/note so `claim_provenance`'s
-class×channel split has a real human-channel observation (`workflow.py` confirm/restamp path can stamp `confirmed` with
-`source_channel="human"`; no measured leg has used that path). When run, commit the arm artifact as `docs/baseline/11-arms-human-lane.json.pending-7.1` (reserved name; real file created only when 7.1 runs) and record the non-zero human-channel count here. **Not faked offline.**
+The 2026-12-02 final oracle leg (`ba-20261202-151233-5693eb`, `scratch_e2e/final_oracle_review_20261202/`, bundle
+`scratch_e2e/live_leg_bundle_ba-20261202-151233-5693eb/`) ran with `--simulate-all`, so all 21 answers are
+`source_channel="simulated"`. Its census (`docs/baseline/11-arms-final-oracle-dec2.json`,
+`docs/baseline/11-row-provenance-final-oracle-dec2.txt`) does show **2 human-channel claim rows** — DECISION-117/118,
+subject `chat` — but they were minted by the **harness's scripted post-delivery chat probe**, whose *content* was
+model-authored (the chat agent called `add_ledger_note`, which defaults to the human channel — the channel records
+who *typed* the chat lane, and the probe typed on a script's behalf). That is not the human attestation 7.1 asks
+for, and the census says so honestly rather than booking it: `row_provenance`'s human-lane line stays 0. 7.1 closes
+when a human types a note/answer into the session's chat lane and the re-census (`docs/baseline/11-arms-human-lane.json`)
+shows a human-channel row whose content is that person's. **Not faked offline.**
 
 ## §7. Before/after census (8.1, offline slices landed 2026-12-02)
 
@@ -190,11 +197,31 @@ remains retrieval-free (`rg 'kind="witness"' src/` empty) and is pinned by `test
 `knowledge_interview_{queries,chars,empty,refused}` separately from gap/critic lanes. Verified by
 `tests/test_pinned_corpus.py::test_interview_plan_records_ask_side_retrieval_counters`.
 
+### Live confirmation (final oracle leg 2026-12-02, `ba-20261202-151233-5693eb`, E2E PASS)
+
+`--persona oracle --simulate-all --brief-index 0 --provider strata`, 16:12→17:39 (86 min wall), log
+`scratch_e2e/final_oracle_review_20261202/leg.log`, bundle `scratch_e2e/live_leg_bundle_ba-20261202-151233-5693eb/`.
+
+| A3b item | live observation from this leg | instrument |
+|---|---|---|
+| A1 class×channel census | claims 312: `said` simulated=287/brief=5/human=2(chat-probe), `confirmed` simulated=3, `standard` simulated=15, `claims_self_labelled=True`; 18 ungrounded | `docs/baseline/11-arms-final-oracle-dec2.json`, `docs/baseline/11-row-provenance-final-oracle-dec2.txt` |
+| A1 producer split | claim-kinds labelled-by: extractor=14, propose-and-confirm restamp=2, approval-notes lane=2 | `scripts/row_provenance.py` |
+| A2 origin in events | LEDGER payloads carry provenance/source_channel; event log has 19 ledger events | `scripts/arm_census.py` (updated offline: `knowledge_chars` retired, now lane counters) |
+| A3 retirement | `arm_census.py` still read the deleted `knowledge_chars` and crashed on this store — fixed to `knowledge_*` metric counters; no product code reads the field | `scripts/arm_census.py` |
+| A4 interview counters | `knowledge_interview_queries=3, chars=5779, empty=0` recorded live, separate from gaps(2)/critic(4) | same census JSON |
+| floors | 79 FR / 28 NFR / 94 KPI / 7 cats → clears re-based 17/10/2/7 (and old 25/12/5/8) | `scripts/floor_reachability.py` → `scratch_e2e/final_oracle_review_20261202/floor.json` |
+| oracle honesty | 21/21 answers committed, 0 undecided-shaped; 2 propose-and-confirm questions both accepted | `interview.jsonl` census |
+| deliverable QA | `pdf_qa.json` ok (125p, 295/295 requirements, 0 render failures, 4 bands); html lane ok; vision pass on bands 1-3 + sequence figure: no sliced nodes/labels, no clipped words | `pdf_qa.json`, `scratch_e2e/final_oracle_review_20261202/vision/` |
+| honest gaps | 4 blockers + 8 warnings open in the document; 123 TBD gap-notes; review budget closed at 3 rounds; sign-off simulated (3 events) | `metadata.json.open_issues`, leg log `sign-off:` |
+
 ## §8. State of the world (2026-12-02)
 
 - **Landed/committed:** A1 class×channel+grounding (`c96d793`), A floor re-base 17/10/2/7 (`4bbf640`), A3b change filed (`0d010c5`),
   archives `2026-12-02-ground-interview-questions-and-coverage` and `2026-12-02-add-reviewer-confirmation-session`.
-- **Landed in working tree, pending commit:** A2 origin persistence in LEDGER events, A3 `knowledge_chars` retirement, A4 interview
-  ask-side retrieval counters, 8.1 baseline record update.
-- **Open (owner/lane):** 7.1 human-sourced answer/note leg — the only new lane this change asks for; not runnable offline.
-- **No new model lane spent** for A1-A4, 5.1-5.3, 6.1-6.3, 8.1; evidence reused from committed stores/artifacts.
+- **Landed:** A2 origin persistence in LEDGER events, A3 `knowledge_chars` retirement, A4 interview ask-side retrieval
+  counters, 8.1 baseline record + FSD strict fix — committed as `b2af36e`.
+- **Open (owner/lane):** 7.1 human-sourced answer/note — the only thing still missing for this change. The 2026-12-02
+  final oracle leg (`ba-20261202-151233-5693eb`, §7 table) exercised every other A3b instrument live and passed
+  end-to-end; the one human-channel row pair it shows is a scripted harness chat probe, not a human attestation (§6).
+- **No new model lane spent** for A1-A4, 5.1-5.3, 6.1-6.3, 8.1; the 2026-12-02 final leg was run on the owner's explicit
+  instruction for the product test, and it doubles as live confirmation of the offline slices.

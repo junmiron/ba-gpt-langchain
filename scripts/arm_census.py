@@ -77,7 +77,7 @@ def census(db: Path) -> dict[str, object]:
         # labelled two requirements reads as 0 non-`said` in the spine metric and the discrepancy looks like a bug here.
         kinds = Counter(item.kind for item in state.ledger)
         ledger_provenance = Counter(str(item.provenance or "said") for item in state.ledger)
-        kchars = [int(q.knowledge_chars or 0) for q in state.questions]
+        kcount = {str(k): v for k, v in state.metrics.items() if str(k).startswith("knowledge_")}
         seconds, steps = _phase_seconds(cur, row["id"])
         duplicates = Counter(
             item.body.strip() for item in state.ledger if item.kind == "open_question" and item.body.strip()
@@ -98,13 +98,7 @@ def census(db: Path) -> dict[str, object]:
                 "claims_grounded": spine["claims_grounded"],
                 "ledger_by_provenance": dict(ledger_provenance),
                 "empty_sections": spine["sections_generated"],
-                "knowledge_chars": {
-                    "questions": len(kchars),
-                    "zero": sum(1 for v in kchars if v == 0),
-                    "nonzero": sum(1 for v in kchars if v > 0),
-                    "total": sum(kchars),
-                    "max": max(kchars) if kchars else 0,
-                },
+                "knowledge_counters": dict(kcount),
                 "open_question_duplicates": {
                     "rows_duplicated": sum(n - 1 for n in duplicates.values() if n > 1),
                     "texts_duplicated": sum(1 for n in duplicates.values() if n > 1),
@@ -139,7 +133,7 @@ def main() -> int:
             f"questions={s['questions']} ledger={s['ledger_rows']} claims={s['claims_by_provenance']}"
         )
         print(f"    phase_seconds={s['phase_seconds']}")
-        print(f"    knowledge_chars={s['knowledge_chars']} dup_open_questions={s['open_question_duplicates']}")
+        print(f"    knowledge_counters={s['knowledge_counters']} dup_open_questions={s['open_question_duplicates']}")
         for w in s["warnings"]:
             print(f"    x{w['count']} {w['message']}")
     return 0

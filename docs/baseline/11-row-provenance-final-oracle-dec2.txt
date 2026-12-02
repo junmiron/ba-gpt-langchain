@@ -1,0 +1,34 @@
+ledger rows by provenance, every kind, per store
+  state: said=1011  standard=24  confirmed=5
+
+register rows (the kinds the coverage floors count) by provenance
+  said=236  standard=9  confirmed=2
+
+all rows by kind and provenance (kind: provenance=n)
+  fact                   said=478
+  requirement            said=236  standard=9  confirmed=2
+  decision               said=111  standard=6  confirmed=1
+  constraint             said=74  standard=7  confirmed=1
+  assumption             said=61  standard=1  confirmed=1
+  risk                   said=48  standard=1
+  open_question          said=3
+
+register rows carrying anything other than `said`: 11
+
+non-`said` rows, by the code path that SET the label (then by the path that WROTE the row)
+  labelled by  all kinds   answer triage (extractor)=18  export-time mint=5  propose-and-confirm restamp=4  approval-notes lane=2
+  labelled by  claim kinds answer triage (extractor)=14  propose-and-confirm restamp=2  approval-notes lane=2
+  written by   all kinds   answer triage (extractor)=22  export-time mint=5  approval-notes lane=2
+  written by   claim kinds answer triage (extractor)=16  approval-notes lane=2
+
+reading: `answer triage (extractor)` labels its OWN draft through `provenance=draft.origin`, coerced by 
+`_coerce_origin` (`schemas.py:546-555`) from the model's own wording; `propose-and-confirm restamp` moves 
+`standard` to `confirmed` on stakeholder acceptance and is guarded so it can never touch a `said` row; 
+the `human lane` line is the only producer that would evidence a person, and it is 0 on every leg measured.
+
+claim-kind rows by provenance × channel (A1-aligned)
+  said       simulated=287  brief=5  human=2
+  confirmed  simulated=3
+  standard   simulated=15
+  claims_self_labelled=True
+{"register_split": {"said": 236, "confirmed": 2, "standard": 9}, "producer_split_all": {"propose-and-confirm restamp": 4, "answer triage (extractor)": 18, "approval-notes lane": 2, "export-time mint": 5}, "producer_split_claims": {"propose-and-confirm restamp": 2, "answer triage (extractor)": 14, "approval-notes lane": 2}, "claim_provenance_by_channel": {"said": {"brief": 5, "simulated": 287, "human": 2}, "confirmed": {"simulated": 3}, "standard": {"simulated": 15}}, "claims_self_labelled": true}
