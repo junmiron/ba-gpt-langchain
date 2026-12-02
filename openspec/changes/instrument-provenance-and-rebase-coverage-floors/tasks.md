@@ -21,23 +21,23 @@ needs no model lane, `lane` does.
 
 ## 2. Persist the origin the extractor assigns *(offline)*
 
-- [ ] 2.1 The answer→rows pass writes the assigned `origin` into the session events (`roles/analysis.py`, event emission in
+- [x] 2.1 The answer→rows pass writes the assigned `origin` into the session events (`roles/analysis.py`, event emission in
   `workflow.py`), so the classification survives without a re-run. Today: 0 of 513 events in the corpus-on store mention
   `origin`.
   *Verify: a unit test advances one question through triage with a scripted reply that names a convention, then asserts the
   event log carries the origin for the rows written; and that `scripts/arm_census.py` can read the split back from the
-  store.*
-- [ ] 2.2 Decide, in writing, whether the origin label is allowed to be re-derived at render time or is fixed at write time.
-  *Verify: a dated note in the change record naming the choice and the code path that enforces it.*
+  store.* Done 2026-12-02: `analysis.triage/analyze_turn` emit LEDGER payloads include `provenance`+`source_channel`; `tests/test_claim_provenance.py::test_triage_event_log_carries_origin_and_channel`.
+- [x] 2.2 Decide, in writing, whether the origin label is allowed to be re-derived at render time or is fixed at write time.
+  *Verify: a dated note in the change record naming the choice and the code path that enforces it.* Done 2026-12-02: **origin is fixed at write time.** The extractor stamps `provenance=draft.origin` when a row is minted (`roles/analysis.py merge_triage`, lines writing `LedgerItem.provenance`) and the only permitted mutation is the propose-and-confirm restamp `standard -> confirmed` guarded by `item.provenance == "standard"` in `workflow.py` (`confirm_ids` path). Render/export (`spec._source_label`, `claim_provenance`, lint) read the stored field and never re-derive it from text; `scripts/row_provenance.py` and `arm_census.py` read stored rows/events. Re-deriving at render would let the same row change class across exports and would erase the audit trail 2.1 now persists.
 
 ## 3. Retire or wire the vestigial retrieval marker *(offline)*
 
-- [ ] 3.1 `knowledge_chars` (`src/ba_agent/schemas.py:1179`) is either assigned by a lane that can earn it or deleted along
+- [x] 3.1 `knowledge_chars` (`src/ba_agent/schemas.py:1179`) is either assigned by a lane that can earn it or deleted along
   with the two tautological pins (`tests/test_claim_provenance.py:318`, `:349`) and the unread metric key
   (`knowledge_witness_queries`, `tests/test_claim_provenance.py:350`).
   *Verify: no test asserts a value that no code path can produce; `tests/test_config_audit.py::test_no_config_field_is_dead`
   is the precedent for the retirement path.*
-- [ ] 3.2 The stakeholder lane stays retrieval-free in the spec **and** in the tests that can fail: keep
+- [x] 3.2 The stakeholder lane stays retrieval-free in the spec **and** in the tests that can fail: keep
   `tests/test_elicitation_prompts.py:114` and add an assertion on the absence of a `kind="witness"` call site if the field
   is retired.
   *Verify: `rg 'kind="witness"' src/` stays empty, and the promoted `knowledge-retrieval` scenario stays true for the
@@ -45,7 +45,7 @@ needs no model lane, `lane` does.
 
 ## 4. Count the asking side's retrieval like every other lane *(offline)*
 
-- [ ] 4.1 `roles/interview.py:46` routes through `KnowledgeService.answer_context(kind="interview")` so
+- [x] 4.1 `roles/interview.py:46` routes through `KnowledgeService.answer_context(kind="interview")` so
   `knowledge_interview_queries` / `_chars` / `_empty` are recorded.
   *Verify: a unit test renders a plan against the fixture corpus (`tests/conftest.py::install_mini_corpus`) and asserts the
   counters are non-zero and separate from the gap/critic lanes.*
@@ -89,9 +89,9 @@ needs no model lane, `lane` does.
 
 ## 8. Record and gate
 
-- [ ] 8.1 `docs/baseline/11-floors-and-provenance.md` + `.json`: the re-basing table, the census-before/after, the
+- [x] 8.1 `docs/baseline/11-floors-and-provenance.md` + `.json`: the re-basing table, the census-before/after, the
   rotation-leg census, the human-lane leg.
   *Verify: every cited path resolves (`scripts/doc_link_check.py`, `tests/test_units.py::test_evidence_documents_cite_paths_that_exist`)
-  and each number in the document names the instrument and the store it came from.*
-- [ ] 8.2 Gates on each landing: `ruff check`, `ruff format --check`, `.venv/Scripts/python -m mypy src`, the offline
-  pytest suite, `openspec validate --all --strict`.
+  and each number in the document names the instrument and the store it came from.* Done 2026-12-02: §7 before/after census (floors, provenance/grounding, origin persistence, knowledge_chars retirement, interview retrieval accounting) + §8 state of world; §6 records 7.1 as pending owner/human-channel leg (not faked). 11-arms-human-lane.json remains pending 7.1.
+- [x] 8.2 Gates on each landing: `ruff check`, `ruff format --check`, `.venv/Scripts/python -m mypy src`, the offline
+  pytest suite, `openspec validate --all --strict`. Done 2026-12-02 (this slice): ruff clean, ruff format clean (122 files), mypy clean (41 src files), `scripts/doc_link_check.py` 0 broken (40 docs, 8 allow-listed), full `pytest -q` 892 passed / 1 deselected / 1 warning, `openspec validate --all --strict` 8 passed / 0 failed. FSD req-18 >500-char strict warning resolved by moving floor-justification/enforce_targets text into a scenario.

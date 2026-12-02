@@ -112,6 +112,17 @@ async def test_the_block_is_labelled_reference_material_in_every_answer_side_pro
     # The stakeholder persona is not in this list because it is not given a block at all (design D4, option B):
     # the contract has no variable to put one in, so corpus wording cannot become a stakeholder fact.
     assert "knowledge_context" not in prompt_context.PROMPT_CONTRACTS["human"].model_fields
+    # A3.2: no witness retrieval kind call site in src.
+    from pathlib import Path
+
+    src_root = Path(__file__).resolve().parents[1] / "src" / "ba_agent"
+    hits = []
+    for fp in src_root.rglob("*.py"):
+        txt = fp.read_text(encoding="utf-8", errors="replace")
+        for i, line in enumerate(txt.splitlines(), 1):
+            if 'kind="witness"' in line or "kind='witness'" in line:
+                hits.append(f"{fp}:{i}:{line.strip()}")
+    assert not hits, "witness retrieval kind reintroduced:\n" + "\n".join(hits)
 
     # Without a block the prompts are unchanged apart from the absent section.
     bare_system, bare_user = render(

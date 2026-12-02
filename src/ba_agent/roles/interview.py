@@ -43,7 +43,9 @@ def _fallback_plan(state: SessionState) -> PlanResult:
 async def make_plan(services: Services, state: SessionState, *, emit: Emitter = null_emitter) -> PlanResult:
     cfg = services.config.interview
     knowledge_query = f"{state.seed[:400]}\nfunctional specification interview subjects"
-    knowledge_context = await services.knowledge.context_block(knowledge_query, max_chars=2200)
+    knowledge_context = await services.knowledge.answer_context(
+        state, knowledge_query, kind="interview", max_chars=2200
+    )
 
     system, user = render(
         "plan",
@@ -279,7 +281,9 @@ async def next_question(
             ],
         )
     )[:500]
-    knowledge_context = await services.knowledge.context_block(knowledge_query, max_chars=1800)
+    knowledge_context = await services.knowledge.answer_context(
+        state, knowledge_query, kind="interview", max_chars=1800
+    )
 
     system, user = render(
         "question",

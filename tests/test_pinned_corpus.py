@@ -13,6 +13,8 @@ import asyncio
 import json
 from pathlib import Path
 
+import pytest
+
 import ba_agent.knowledge as knowledge_module
 from ba_agent.config import AppConfig
 from ba_agent.events import EventType
@@ -418,3 +420,28 @@ def test_the_manifest_checker_refuses_a_checklist_that_is_not_on_disk(tmp_path: 
     stripped.pop("checklists")
     scratch.write_text(json.dumps(stripped), encoding="utf-8")
     assert module.check(scratch, REPO / "corpus") == 1, "a manifest with no checklist has nothing to measure with"
+
+
+@pytest.mark.asyncio
+async def test_interview_plan_records_ask_side_retrieval_counters(services):
+    """A4.1: plan/question retrieval goes through answer_context(kind='interview') and is counted."""
+    from ba_agent.roles.interview import make_plan, next_question
+
+    state = services.store.create_session(brief="Rent portal for a small landlord with 8 units.")
+    plan = await make_plan(services, state)
+    assert plan.subjects
+    state.plan = plan
+    from ba_agent.schemas import SubjectState
+
+    state.subjects = [SubjectState(name=s.name, why=s.why, priority=s.priority) for s in plan.subjects]
+    # counters recorded under interview kind
+    assert state.metrics.get("knowledge_interview_queries", 0) >= 1
+    assert "knowledge_interview_chars" in state.metrics
+    assert "knowledge_interview_empty" in state.metrics
+    # distinct from gap/critic counters (not touched)
+    assert state.metrics.get("knowledge_gap_queries", 0) == 0
+    assert state.metrics.get("knowledge_critic_queries", 0) == 0
+
+    # next_question also counts
+    await next_question(services, state, state.subjects[0].name)
+    assert state.metrics.get("knowledge_interview_queries", 0) >= 2

@@ -458,7 +458,6 @@ class WorkflowEngine:
                     question.text,
                     usable,
                     question_id=question.id,
-                    witness_knowledge_chars=question.knowledge_chars,
                     source_channel=channel,
                     emit=emit,
                 )
@@ -470,7 +469,6 @@ class WorkflowEngine:
                     question.text,
                     usable,
                     question_id=question.id,
-                    witness_knowledge_chars=question.knowledge_chars,
                     source_channel=channel,
                     emit=emit,
                 )

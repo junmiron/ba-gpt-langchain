@@ -130,12 +130,71 @@ candidate; re-running the 3×2 rotation as a *floors* measurement is unnecessary
 corpus/effect question, and it is cheaper to answer that by censusing future legs with 6.1 in place than by replaying the
 wiped 2026-11-25 set.
 
-## §6. Human-lane leg (7.1) — *pending, the only new lane leg this change asks for*
+## §6. Human-lane leg (7.1) — *pending, owner/human channel required*
 
-Will record the committed arm artifact `11-arms-human-lane.json` in `docs/baseline/` once a human-sourced answer/note produces a non-zero human-channel
-count in `claim_provenance`'s split.
+No new model leg run. The only leg this change still asks for is a human-sourced answer/note so `claim_provenance`'s
+class×channel split has a real human-channel observation (`workflow.py` confirm/restamp path can stamp `confirmed` with
+`source_channel="human"`; no measured leg has used that path). When run, commit the arm artifact as `docs/baseline/11-arms-human-lane.json.pending-7.1` (reserved name; real file created only when 7.1 runs) and record the non-zero human-channel count here. **Not faked offline.**
 
-## §7. Before/after census (8.1) — *pending*
+## §7. Before/after census (8.1, offline slices landed 2026-12-02)
 
-Will hold the floor-before/after, the `claim_provenance` split before/after (class-only → class×channel; grounded rule
-change), and the re-based values with their justification pointer back to §3.
+### Floors (5.1-5.3, committed `4bbf640`)
+
+| floor | before | after (A) | p-reading (20 post-floor substantive, `10-floor-reachability-all.json`) |
+|---|---:|---:|---|
+| `functional` | 25 | 17 | p50=17 |
+| `non_functional` | 12 | 10 | p50≈9.5→10 |
+| `metrics` | 5 | 2 | p50=2 |
+| `nfr_categories` (of 19) | 8 | 7 | p25=7, kept as breadth gate |
+| `enforce_targets` | false | false | enforcement remains separate choice (FSD spec clarified) |
+
+Effect on the 20-session post-floor substantive population: old floors cleared **3 records / 2 distinct sessions**;
+candidate A clears **6 records / 5 distinct sessions** (`ba-20261124-174452-1744d3`, `ba-20261125-191335-8978b1`,
+`ba-20261130-203440-1f8f3c`, `ba-20261201-170611-f4d40c`, `ba-20261201-235432-30530a`), per measurement-backed
+`tests/test_coverage_floors.py`. Justification: `docs/baseline/11-floors-and-provenance.md` §2-§4 and
+`docs/baseline/10-floor-reachability-all.json`.
+
+### Provenance census / grounding (A1, committed `c96d793`)
+
+Before: `claim_provenance` returned class totals only; `_claim_is_grounded` treated any non-`said` row as grounded, so
+model-labelled rows saturated grounded counts (Dec pair both legs 314/314, 345/345 under old rule; §5.9/§5.13c context).
+
+After: `claim_provenance` (`src/ba_agent/spec.py`) returns `claims_by_provenance`, `claims_by_provenance_channel`,
+`claims_dominant_channel`, `claims_self_labelled`. `_claim_is_grounded` grounds `said` by `source_q` or human/brief/chat/
+summary-review source channel; grounds non-`said` only when `source_channel` is human/transcript; model/simulated/engine
+self-labels are **not** grounded. `lint_spec` ungrounded message updated. Regression guard: saturation reproduced as
+failing case in `tests/test_claim_provenance.py`.
+
+Dec pair re-census via `scripts/row_provenance.py` (offline, A1/A3 instrument; stores `scratch_e2e/arms/c3-oracle-dec1/ba_agent.db`,
+`scratch_e2e/arms/c1-oracle-dec1/ba_agent.db`): claim-kinds labelled-by **answer triage (extractor)=25, propose-and-confirm
+restamp=7, approval-notes lane=4**; written-by **extractor=32, approval-notes=4**. Class×channel: `said brief=10,
+said simulated=613, confirmed simulated=8, standard simulated=28, claims_self_labelled=True`.
+
+### Origin persistence (A2, 2026-12-02, working tree)
+
+`roles/analysis.py` triage/turn LEDGER event payloads now include `provenance` and `source_channel` per added row.
+Decision (2.2, dated 2026-12-02): **origin fixed at write time**. Minted by `merge_triage` at extraction; only mutation
+is `standard -> confirmed` guarded by `item.provenance == "standard"` in `workflow.py` (`confirm_ids`). Render/export/census
+read stored field; never re-derived. `tests/test_claim_provenance.py::test_triage_event_log_carries_origin_and_channel`.
+
+### Retrieval-marker retirement (A3, 2026-12-02, working tree)
+
+`QuestionState.knowledge_chars` removed from `src/ba_agent/schemas.py`; `witness_knowledge_chars` removed from
+`src/ba_agent/prompt_context.py`, `prompts/triage.md.j2`, `prompts/turn.md.j2`, and workflow triage call. Stakeholder lane
+remains retrieval-free (`rg 'kind="witness"' src/` empty) and is pinned by `tests/test_elicitation_prompts.py` and
+`tests/test_claim_provenance.py`. This retires an unread/never-assigned marker rather than fabricating a witness lane (D4).
+
+### Ask-side retrieval accounting (A4, 2026-12-02, working tree)
+
+`roles/interview.py` `make_plan`/`next_question` route through `KnowledgeService.answer_context(kind="interview")`, recording
+`knowledge_interview_{queries,chars,empty,refused}` separately from gap/critic lanes. Verified by
+`tests/test_pinned_corpus.py::test_interview_plan_records_ask_side_retrieval_counters`.
+
+## §8. State of the world (2026-12-02)
+
+- **Landed/committed:** A1 class×channel+grounding (`c96d793`), A floor re-base 17/10/2/7 (`4bbf640`), A3b change filed (`0d010c5`),
+  archives `2026-12-02-ground-interview-questions-and-coverage` and `2026-12-02-add-reviewer-confirmation-session`.
+- **Landed in working tree, pending commit:** A2 origin persistence in LEDGER events, A3 `knowledge_chars` retirement, A4 interview
+  ask-side retrieval counters, 8.1 baseline record update.
+- **Open (owner/lane):** 7.1 human-sourced answer/note leg — the only new lane this change asks for; not runnable offline.
+- **No new model lane spent** for A1-A4, 5.1-5.3, 6.1-6.3, 8.1; evidence reused from committed stores/artifacts.
