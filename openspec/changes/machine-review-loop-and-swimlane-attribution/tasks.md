@@ -10,7 +10,7 @@ v2 (review-resolved): dispositions in `scratch/goldfish/23-resolution-log.md`.
   label-named rows) and the design D1 now carries the measured order. Acceptance target: `Unattributed` ≤3 on this
   store, reserved-word actors 0, only suppression `Pre-storage virus`.
   *Verify: probe committed; design D1 records its numbers.*
-- [ ] 1.1 One shared swimlane derivation per design D1 (the measured precedence): single edge/row pass returning
+- [x] 1.1 One shared swimlane derivation per design D1 (the measured precedence): single edge/row pass returning
   the row set + a deterministic verified `node → row` map (collision: first verified link in emitted order),
   consumed by `_swimlane_rows` actor precedence (known name in node label → linked row at source node → linked row
   at target node → gated lane word canonicalised to the known name → `Unattributed`), by `swimlane_link_coverage`
@@ -27,10 +27,12 @@ v2 (review-resolved): dispositions in `scratch/goldfish/23-resolution-log.md`.
   a real `stateDiagram`'s state set is never downgraded to proposed.
   *Verify: unit test — DECISION-109-class row yields a Canonical table citing it; diagram-only run yields the
   labelled proposed table with the not-human-confirmed note; a stateDiagram case keeps its set canonical.*
-- [ ] 1.3 Zero-lane proof: re-render `ba-20261202-151233-5693eb` (reused store, read-only, no model calls); commit
+- [ ] 1.3 Zero-lane proof (§7.3 half done 2026-12-02 — probe/renderer actors equal, recorded in baseline §9;
+  the §7.4 half completes with task 1.2): re-render `ba-20261202-151233-5693eb` (reused store, read-only,
+  no model calls); commit
   the before/after §7.3/§7.4 diff against the 1.0 target — `Unattributed` 15 → ≤3, reserved-word actors 0, and the
   renderer's per-row actors must equal `scripts/swimlane_probe.py --detail` output.
-- [ ] 1.4 Back-compat re-render: two archived pre-link stores render the old table shape (no links → precedence
+- [x] 1.4 Back-compat re-render: two archived pre-link stores render the old table shape (no links → precedence
   falls through unchanged); `test_state_load_compat` stays green.
 
 ## 2. Slice 2 — machine remediation loop

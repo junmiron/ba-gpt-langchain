@@ -46,11 +46,10 @@ async def run_final_pass(
     budget = critic_budget_chars(None)
     stats = spec_stats(state)
     swimlane = stats.get("swimlane_actor_sources") or {}
-    unattributed = (
-        sum(1 for value in (swimlane.get("inferred") or {}).values() if value)
-        if isinstance(swimlane.get("inferred"), dict)
-        else 0
-    )
+    # Lanes the diagram could not name anyone for. This used to read an `"inferred"` key that never existed —
+    # a dead read of the CR-33 class — while the derivation has always tallied `unnamed` (attribution change,
+    # machine-review-loop-and-swimlane-attribution 1.1).
+    unattributed = int(swimlane.get("unnamed") or 0)
     ledger_lines = [
         f"{item.id} [{item.category.value if item.category else '?'}] {item.title or ''} — "
         f"baseline={item.baseline or '—'} owner={item.owner or '—'} cadence={item.cadence or '—'}"

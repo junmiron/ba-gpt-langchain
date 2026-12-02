@@ -2558,13 +2558,14 @@ def test_glossary_is_a_term_definition_table_and_the_lint_counts_rows():
 
 
 def test_a_swimlane_actor_says_how_it_became_known():
-    """Of 21 steps in leg C, 3 actors come from a captured role, 3 from the node's wording, 15 from nowhere.
+    """How each lane actor is known, and in what order the evidence is weighed.
 
     The sponsor read the `Unattributed` lane and asked why the actor was missing when it is usually derivable. It is
-    derivable two ways here - a role captured in section 6, or the wording of the node - and those are not equally
-    trustworthy. The strong third option, a link from the diagram node to the ledger row that authorised the step, is
-    data this codebase does not carry: diagram records hold code, svg, title and hashes. So the table reports how each
-    name was arrived at, and its numbers are the tally's own rather than a hand-written count.
+    derivable three ways now - a captured role or system name written in the step's own wording, the register row a
+    verified node→row link ties to the step, or a leading "X submits" phrase that matches a captured name - and
+    those are not equally trustworthy. The precedence and its numbers were measured before they were chosen
+    (`scripts/swimlane_probe.py`, task 1.0 of machine-review-loop-and-swimlane-attribution); the table reports how
+    each name was arrived at, and its numbers are the tally's own rather than a hand-written count.
     """
     from ba_agent.schemas import SummaryDoc
     from ba_agent.spec import _swimlane_rows, render_swimlane_summary
@@ -2585,10 +2586,15 @@ def test_a_swimlane_actor_says_how_it_became_known():
     ]
     _rows, _unattributed, sources = _swimlane_rows(state)
     body = render_swimlane_summary(state)
-    assert sources["role"] + sources["label"] + sources["unnamed"] == len(_rows), sources
-    # No stakeholder role is captured in this fixture, so the one named lane is the node's own words.
-    assert sources == {"role": 0, "label": 1, "unnamed": 2}, sources
-    assert f"{sources['role']} of {len(_rows)} actor(s) name a stakeholder role captured in section 6" in body, body
+    named = sources["label"] + sources["linked_row"] + sources["linked_row_target"] + sources["lane_word"]
+    assert named + sources["unnamed"] == len(_rows), sources
+    # No stakeholder role is captured in this fixture, so there is no vocabulary to gate against: the one named
+    # lane is the node's own wording, on the legacy path.
+    assert sources == {"label": 1, "linked_row": 0, "linked_row_target": 0, "lane_word": 0, "unnamed": 2}, sources
+    # Nothing was inherited from links or a matched phrase, so no evidence-strength caveat prints; the honest
+    # note here is the Unattributed lane itself.
+    assert "2 step(s) sit in the `Unattributed` lane" in body, body
+    assert "leading phrase" not in body, body
 
     # A lane where every actor is a captured role needs no caveat, and printing one anyway is how notes get ignored.
     state.diagrams = [
@@ -2601,8 +2607,8 @@ def test_a_swimlane_actor_says_how_it_became_known():
     ]
     state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker — submits claims"])
     _rows2, _un2, sources2 = _swimlane_rows(state)
-    assert sources2["label"] == 0, sources2
-    assert "wording of the node" not in render_swimlane_summary(state), render_swimlane_summary(state)
+    assert sources2["label"] == 1 and sources2["linked_row"] == 0, sources2
+    assert "leading phrase" not in render_swimlane_summary(state), render_swimlane_summary(state)
 
 
 def test_spec_stats_carries_the_swimlane_actor_sources():
@@ -2628,10 +2634,16 @@ def test_spec_stats_carries_the_swimlane_actor_sources():
     ]
     body = render_swimlane_summary(state)
     stats = spec_stats(state)
-    assert stats["swimlane_actor_sources"] == {"role": 0, "label": 1, "unnamed": 2}, stats
+    assert stats["swimlane_actor_sources"] == {
+        "label": 1,
+        "linked_row": 0,
+        "linked_row_target": 0,
+        "lane_word": 0,
+        "unnamed": 2,
+    }, stats
     total = sum(stats["swimlane_actor_sources"].values())
     assert total == 3, stats
-    assert "wording of the node" in body  # the footer and the manifest tell the same story
+    assert "2 step(s) sit in the `Unattributed` lane" in body  # the footer and the manifest tell the same story
 
 
 def test_a_verified_step_link_is_counted_and_the_footer_says_so():
@@ -2661,6 +2673,66 @@ def test_a_verified_step_link_is_counted_and_the_footer_says_so():
     assert stats["rows_cited"] == ["FR-004"], stats
     assert "1 step carries a verified ledger link" in body, body
     assert "FR-004" not in body  # the id is not re-printed in the footer; it is in the manifest
+
+
+def test_lane_actor_precedence_link_fills_blanks_never_overwrites_and_gates_invention():
+    """Task 1.1, the three §7.3 defects of the 2026-12-02 final leg in one fixture.
+
+    The shipped table produced an actor literally named `Duplicate`, left 15 lanes unattributed while its own
+    verified links named the doer, and the probe showed a link-FIRST order would demote correctly-named rows. The
+    measured precedence (script `scripts/swimlane_probe.py`, task 1.0): own wording first, then the linked row at
+    either endpoint, then a leading phrase only when it matches a captured name.
+    """
+    from ba_agent.schemas import LedgerItem as LI
+    from ba_agent.schemas import SummaryDoc
+    from ba_agent.spec import _swimlane_rows
+
+    state = _state_with_sections()
+    state.summary = SummaryDoc(
+        project_name="Claims Portal",
+        stakeholders=["Broker — submits claims", "Claims Desk Officer — triages claims"],
+    )
+    state.ledger.extend(
+        [
+            LI(
+                id="INT-010",
+                kind="requirement",
+                title="Duplicate control",
+                body="The Claims Desk Officer shall resolve duplicate candidates.",
+            ),
+            LI(id="FR-101", kind="requirement", title="Triage", body="The Claims Desk Officer reviews each claim."),
+        ]
+    )
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": (
+                "flowchart TD\n"
+                '    A["Broker submits claim"] --> D["Duplicate check result"]\n'
+                '    D -- "exact duplicate" --> X["Claim blocked"]\n'
+                '    D -- "clean" --> G["Pre-storage virus scan"]\n'
+                '    G --> F["Claim decided"]\n'
+                '    E["Claims Desk Officer triages claim"] --> F\n'
+            ),
+            "links": [
+                {"step_ref": "D", "row_id": "INT-010"},
+                {"step_ref": "E", "row_id": "FR-101"},
+            ],
+        }
+    ]
+    rows, unattributed, sources = _swimlane_rows(state)
+    actors = {stage: actor for stage, actor, _action, _status in rows}
+    # The lane the shipped table called actor "Duplicate" now inherits the doer named by its verified link.
+    assert actors["Duplicate check result — exact duplicate"] == "Claims Desk Officer", rows
+    # A step whose own wording names the doer keeps it: the verified link at E names the same actor, but a
+    # linked row never overwrites a named one — the order the probe measured.
+    assert actors["Claims Desk Officer triages claim"] == "Claims Desk Officer", rows
+    # G's linked row names no captured role/system and its wording matches nothing: the gap stays reported,
+    # and the regex is not allowed to invent "Pre-storage virus" as an actor.
+    assert actors["Pre-storage virus scan"] == "Unattributed", rows
+    assert sources["linked_row"] >= 1 and sources["lane_word"] == 0 and unattributed == 1, sources
 
 
 def test_a_link_covering_a_dedup_dropped_row_is_dropped_never_mapped_twice():
@@ -2943,11 +3015,8 @@ def test_one_state_flows_through_the_link_actor_and_story_surfaces_consistently(
     assert stats["swimlane_link_sources"]["verified"] == 1, stats["swimlane_link_sources"]
     assert stats["swimlane_link_sources"]["rows_cited"] == ["FR-101"], stats
     assert (
-        stats["swimlane_actor_sources"]["role"]
-        + stats["swimlane_actor_sources"]["label"]
-        + stats["swimlane_actor_sources"]["unnamed"]
-        == 1
-    )
+        sum(stats["swimlane_actor_sources"].values()) == 1
+    )  # one step, named by the role in its own wording (this fixture carries the Broker persona)
     assert stats["permission_matrix"]["actions"] >= 2  # both FRs surface in the matrix evidence
 
     stories = render_user_stories_by_role(state)

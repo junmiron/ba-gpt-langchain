@@ -16,6 +16,7 @@ Usage:  python scripts/swimlane_probe.py CONFIG.yaml SESSION_ID [--detail]
 
 from __future__ import annotations
 
+import json
 import sys
 
 from ba_agent.config import load_config
@@ -92,6 +93,7 @@ def main() -> int:
 
     # Re-derive with the D1 precedence, same dedup, per source node.
     tiers = {"linked_row": 0, "linked_row_target": 0, "label": 0, "lane_word": 0, "unattributed": 0}
+    per_row: list[dict[str, str]] = []
     suppressed: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for diagram in state.diagrams or []:
@@ -149,9 +151,12 @@ def main() -> int:
                         suppressed.append((stage, match.group(1).strip()))
                     actor, tier = "", "unattributed"
             tiers[tier] += 1
+            per_row.append({"stage": stage, "actor": actor or _UNATTRIBUTED_LANE, "tier": tier})
             if detail:
                 print(f"  [{tier:17}] {stage[:44]:44} -> {actor or _UNATTRIBUTED_LANE}")
     print(f"D1 simulated precedence: {tiers}")
+    if "--json" in sys.argv:
+        print("PROBE_JSON " + json.dumps(per_row))
     print(f"label-captures the new rule suppresses ({len(suppressed)}): {suppressed}")
     return 0
 

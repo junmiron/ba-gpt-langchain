@@ -225,3 +225,28 @@ remains retrieval-free (`rg 'kind="witness"' src/` empty) and is pinned by `test
   end-to-end; the one human-channel row pair it shows is a scripted harness chat probe, not a human attestation (§6).
 - **No new model lane spent** for A1-A4, 5.1-5.3, 6.1-6.3, 8.1; the 2026-12-02 final leg was run on the owner's explicit
   instruction for the product test, and it doubles as live confirmation of the offline slices.
+
+## §9. §7.3 swimlane attribution — measure-first, then fix (change `machine-review-loop-and-swimlane-attribution`, tasks 1.0/1.1/1.3/1.4, 2026-12-02, zero model lane)
+
+The owner's review of the §7.3 table ("several actors are `Unattributed` or `Duplicate`, doesn't make sense — if the
+information exists it should be corrected") was answered with a measurement before any renderer change:
+`scripts/swimlane_probe.py` replays the frozen final-leg store read-only and reports which evidence level answers
+each derived step.
+
+| precedence level | frozen store (28 derived steps) |
+|---|---|
+| captured role/system name in the step's own wording | 6 |
+| register row tied by a **verified link** at the step's source node | 12 |
+| verified link at the step's target node | 6 |
+| leading lane phrase matching a captured name | 1 |
+| `Unattributed` (honest residue: the virus-scan trio — that system is nowhere in the register) | **3** |
+
+The shipped renderer before the change: role 3 / wording 10 / **unattributed 15**, with the actor literally
+`Duplicate` twice and ten actors the regex invented from node wording. The measurement also reversed the design's
+assumed link-first order — a link at either endpoint is weaker than the step's own wording (it demoted
+"Claims Desk Officer triages claim in portal" to "Claims system") — and design D1 now carries the measured order.
+Link verdicts on this store: 36 emitted, 22 register-referencing, **all 22 verified, `unlinked=0`**.
+
+Back-compat (task 1.4): nine archived stores whose diagrams carry no links re-render with the old table shape —
+no link footer, precedence falls through (e.g. `live_state_off3` 19 rows / 15 unattributed; `dbg` 3 rows with the
+legacy no-vocabulary path keeping the step's own wording as the actor). `test_state_load_compat` stays green.

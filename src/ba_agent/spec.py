@@ -1078,42 +1078,83 @@ def _mermaid_graph(
 _UNATTRIBUTED_LANE = "Unattributed"
 
 
-def _lane_actor_source(label: str, roles: list[str]) -> tuple[str, str]:
-    """Who performs a step, and how strongly that is known: `role`, `label` or `unnamed`.
+def _known_name_in(text: str, names: list[str]) -> str:
+    """The first known role/system name evidenced in `text`: exact substring, or every >3-letter word present.
 
-    The sponsor's question was never "why is this lane blank" but "who does this, and how do you know". A real actor can
-    come from two places only - a stakeholder role captured in section 6, or the wording of the node itself - and the two
-    are not equally trustworthy. The data for a third, a link from a diagram node to the ledger row that authorised it,
-    does not exist: diagram records carry code, svg, title and hashes. So the derivation is reported instead of being
-    dressed up as knowledge.
+    The word test is deliberately narrow: a row that says "the claims desk officer confirms" evidences
+    "Claims Desk Officer", while a row that says only "the system shall" evidences no name at all — and an
+    unattributed lane stays a finding instead of becoming a guess.
     """
+    lowered = text.lower()
+    for name in names:
+        if name.lower() in lowered:
+            return name
+        words = [w for w in name.lower().replace("/", " ").split() if len(w) > 3]
+        if words and all(w in lowered for w in words):
+            return name
+    return ""
+
+
+def _lane_actor_source(
+    label: str, roles: list[str], systems: list[str], linked_rows: list[LedgerItem | None]
+) -> tuple[str, str]:
+    """Who performs a step, and what evidence names them: `label`, `linked_row`, `linked_row_target` or `lane_word`.
+
+    The precedence was measured before it was chosen (`scripts/swimlane_probe.py`, task 1.0 of
+    `machine-review-loop-and-swimlane-attribution`): a captured role or system name written in the step's own
+    wording is direct evidence; the diagram's own node→ledger-row links — whose verdicts are re-derived at render
+    exactly as the design in docs/designs/2026-11-30-swimlane-node-row-link.md requires — fill the lanes the
+    wording leaves blank, strong enough to attribute a lane but never to overwrite a named actor; a leading
+    "Broker submits" phrase counts only when it matches a captured name, which deletes the `Duplicate`-class
+    actors by construction. On the 2026-12-02 final leg this moved 15 unattributed lanes to 3, the only residue
+    being the virus-scan steps whose system genuinely is not in the register. A named lane that says "we do not
+    know" is more useful in a printed table than a placeholder: the gate keys on `_UNATTRIBUTED_LANE`, not on a
+    guess.
+    """
+    known = roles + systems
     lowered = label.lower()
-    for role in roles:
-        if role.lower() in lowered:
-            return role, "role"
+    for name in known:
+        if name.lower() in lowered:
+            return name, "label"
+    for row, origin in zip(linked_rows, ("linked_row", "linked_row_target"), strict=True):
+        if row is None:
+            continue
+        text = " ".join([row.title, row.body, row.owner, " ".join(row.acceptance)])
+        hit = _known_name_in(text, known)
+        if hit:
+            return hit, origin
     match = _MMD_ACTOR_RE.match(label)
     if match:
-        actor = " ".join(match.group(1).split())
-        return actor[:1].upper() + actor[1:], "label"
-    # A named lane that says "we do not know" is more useful in a printed table than a `_TBD_` placeholder, and
-    # `swimlane_actors` still counts the row: the gate keys on this constant, not on the placeholder.
+        capture = " ".join(match.group(1).split()).lower()
+        if not known:
+            # With no captured role or system vocabulary anywhere in the run there is nothing to gate
+            # against; the diagram's own leading phrase is all the document has, and it is the step's
+            # wording, not an invention — the old behaviour stays, origin `label` included.
+            actor = " ".join(match.group(1).split())
+            return actor[:1].upper() + actor[1:], "label"
+        cap_words = set(capture.split())
+        for name in known:
+            words = set(name.lower().replace("/", " ").split())
+            if cap_words and cap_words <= words and (len(cap_words) >= 2 or name in roles):
+                return name, "lane_word"
     return _UNATTRIBUTED_LANE, "unnamed"
 
 
-def _lane_actor(label: str, roles: list[str]) -> str:
-    return _lane_actor_source(label, roles)[0]
+def _swimlane_derivation(state: SessionState) -> dict[str, Any]:
+    """One pass over the run's diagrams: every derived step with its endpoint nodes, the verified node→row map
+    produced by the model's own step links, and how each actor came to be named.
 
-
-def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]], int, dict[str, int]]:
-    """``(stage, actor, system action, status)`` rows, the count naming no actor, and a tally of how each actor is known.
-
-    Deliberately shallow: it reads whatever node labels and edges the Mermaid source carries. A flow it cannot read
-    yields no rows, and the renderer says so rather than inventing a lane.
+    The swimlane table, the link footer and the `swimlane_link_coverage` lint all read this single derivation;
+    the duplicated row-derivation copies this replaced had already drifted. Deliberately shallow: it reads
+    whatever node labels and edges the Mermaid source carries, and a flow it cannot read yields no rows —
+    the renderer says so rather than inventing a lane.
     """
     roles = _stakeholder_roles(state) or _story_roles(state)
-    rows: list[tuple[str, str, str, str]] = []
-    unattributed = 0
-    sources = {"role": 0, "label": 0, "unnamed": 0}
+    systems = [group["name"] for group in _integration_systems(state)]
+    ledger_by_id = {item.id: item for item in state.ledger}
+    entries: list[dict[str, Any]] = []
+    verdicts: list[dict[str, str]] = []
+    node_row: dict[str, LedgerItem] = {}
     seen: set[tuple[str, str]] = set()
     for diagram in state.diagrams or []:
         if not isinstance(diagram, dict) or not (diagram.get("code") or "").strip():
@@ -1121,6 +1162,7 @@ def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]]
         code = diagram.get("code") or ""
         is_state = "stateDiagram" in code
         labels, decisions, edges, triggers = _mermaid_graph(code)
+        start = len(entries)
         for source, branch, target in edges:
             stage = labels.get(source, " ".join(source.split()))
             if branch:
@@ -1132,59 +1174,23 @@ def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]]
             if (stage, action) in seen:
                 continue
             seen.add((stage, action))
-            actor, origin = _lane_actor_source(labels.get(source, ""), roles)
-            sources[origin] += 1
-            if actor == _UNATTRIBUTED_LANE:
-                unattributed += 1
             # Design line 109's swimlane repair: in a flowchart the target node is the state the system is in
             # after this action, exactly as in a state diagram, so the Status column reads from it too. It used
             # to be TBD for every non-stateDiagram row, which left the reference document's fourth column empty
             # on the diagram shape the writer actually produces. A decision node is not a status: it stays
             # marked as the gate it is.
-            rows.append((stage, actor, action, outcome))
-    return rows, unattributed, sources
-
-
-def _pl(n: int, singular: str, plural: str | None = None) -> str:
-    return f"{n} {singular}" if n == 1 else f"{n} {plural or singular + 's'}"
-
-
-def _step_link_verdicts(state: SessionState) -> dict:
-    """The ledger-link verdict for every model-emitted step link in the run's diagrams — re-derived every render.
-
-    The model stores the claim on the diagram record; the verdict is derived in code at assembly time, from the
-    shipped code and the register, exactly as the design (docs/designs/2026-11-30-swimlane-node-row-link.md)
-    requires. A link is verified only when its step_ref names a node that appears in a surviving derived row of
-    the shipped code AND its row_id exists in the ledger. Everything else is dropped and counted — never shipped
-    as verified. Legacy legs carry no links: they report zero verified and simply fall back to inference.
-    """
-    ledger_ids = {item.id for item in state.ledger}
-    seen: set[tuple[str, str]] = set()
-    rows = []
-    verdicts = []
-    for diagram in state.diagrams or []:
-        if not isinstance(diagram, dict):
-            continue
-        links = diagram.get("links") or []
-        code = (diagram.get("code") or "").strip()
-        if not code:
-            continue
-        is_state = "stateDiagram" in code
-        labels, decisions, edges, triggers = _mermaid_graph(code)
-        diagram_rows = []
-        for source, branch, target in edges:
-            stage = labels.get(source, " ".join(source.split()))
-            if branch:
-                stage = f"{stage} — {branch}"
-            state_to = labels.get(target, " ".join(target.split()))
-            outcome = f"{state_to} (decision)" if target in decisions and not is_state else state_to
-            action = triggers.get((source, target)) or outcome
-            if (stage, action) in seen:
-                continue
-            seen.add((stage, action))
-            rows.append({"stage": stage, "action": action, "source": source, "target": target})
-            diagram_rows.append(rows[-1])
-        for link in links:
+            entries.append(
+                {
+                    "stage": stage,
+                    "action": action,
+                    "status": outcome,
+                    "node_label": labels.get(source, ""),
+                    "source": source,
+                    "target": target,
+                }
+            )
+        nodes = {e["source"] for e in entries[start:]} | {e["target"] for e in entries[start:]}
+        for link in diagram.get("links") or []:
             if not isinstance(link, dict):
                 continue
             step_ref = str(link.get("step_ref") or "").strip()
@@ -1193,9 +1199,7 @@ def _step_link_verdicts(state: SessionState) -> dict:
                 verdicts.append(
                     {"step_ref": step_ref, "row_id": row_id, "verdict": "unverified", "reason": "malformed link"}
                 )
-                continue
-            touched = any(r["source"] == step_ref or r["target"] == step_ref for r in diagram_rows)
-            if not touched:
+            elif step_ref not in nodes:
                 verdicts.append(
                     {
                         "step_ref": step_ref,
@@ -1204,7 +1208,7 @@ def _step_link_verdicts(state: SessionState) -> dict:
                         "reason": "step_ref not in shipped code",
                     }
                 )
-            elif row_id not in ledger_ids:
+            elif row_id not in ledger_by_id:
                 verdicts.append(
                     {
                         "step_ref": step_ref,
@@ -1214,13 +1218,58 @@ def _step_link_verdicts(state: SessionState) -> dict:
                     }
                 )
             else:
+                # A node's first verified link in emitted order wins the lane; later claims on the same node
+                # still count as verified, but the actor is attributed from one row only, deterministically.
                 verdicts.append({"step_ref": step_ref, "row_id": row_id, "verdict": "verified", "reason": ""})
-    verified = [v for v in verdicts if v["verdict"] == "verified"]
-    dropped = [v for v in verdicts if v["verdict"] == "unverified"]
-    # A row whose only claim was dropped falls back to inference exactly as a row with no claim does: the
-    # footer's "M steps fall back to inference" must mean "no verified link", never "no claim at all".
+                node_row.setdefault(step_ref, ledger_by_id[row_id])
+    unattributed = 0
+    sources = {"label": 0, "linked_row": 0, "linked_row_target": 0, "lane_word": 0, "unnamed": 0}
+    for entry in entries:
+        actor, origin = _lane_actor_source(
+            entry["node_label"],
+            roles,
+            systems,
+            [node_row.get(entry["source"]), node_row.get(entry["target"])],
+        )
+        entry["actor"] = actor
+        sources[origin] += 1
+        if actor == _UNATTRIBUTED_LANE:
+            unattributed += 1
+    return {
+        "entries": entries,
+        "unattributed": unattributed,
+        "sources": sources,
+        "verified": [v for v in verdicts if v["verdict"] == "verified"],
+        "dropped": [v for v in verdicts if v["verdict"] == "unverified"],
+    }
+
+
+def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]], int, dict[str, int]]:
+    """``(stage, actor, system action, status)`` rows, the count naming no actor, and a tally of how each is known."""
+    derived = _swimlane_derivation(state)
+    rows = [(e["stage"], e["actor"], e["action"], e["status"]) for e in derived["entries"]]
+    return rows, derived["unattributed"], derived["sources"]
+
+
+def _pl(n: int, singular: str, plural: str | None = None) -> str:
+    return f"{n} {singular}" if n == 1 else f"{n} {plural or singular + 's'}"
+
+
+def _step_link_verdicts(state: SessionState) -> dict:
+    """The ledger-link verdict for every model-emitted step link — read from the same derivation the swimlane
+    table renders from, so the footer's counts and the table's actors can never disagree. A link is verified only
+    when its step_ref names a node in a surviving derived row of the shipped code AND its row_id exists in the
+    ledger; everything else is dropped and counted — never shipped as verified. Legacy legs carry no links: they
+    report zero and the table falls back to naming what the steps themselves say.
+    """
+    derived = _swimlane_derivation(state)
+    verified, dropped = derived["verified"], derived["dropped"]
     verified_nodes = {v["step_ref"] for v in verified}
-    unlinked = sum(1 for r in rows if r["source"] not in verified_nodes and r["target"] not in verified_nodes)
+    # A row whose only claim was dropped falls back exactly as a row with no claim does: the footer's
+    # "falls back" count must mean "no verified link", never "no claim at all".
+    unlinked = sum(
+        1 for e in derived["entries"] if e["source"] not in verified_nodes and e["target"] not in verified_nodes
+    )
     return {
         "verified": len(verified),
         "unlinked": unlinked,
@@ -1269,14 +1318,16 @@ def render_swimlane_summary(state: SessionState) -> str:
             f"\n\n_{unattributed} step(s) sit in the `{_UNATTRIBUTED_LANE}` lane: the diagram does not name who performs "
             "them. Each one needs a lane owner before delivery._"
         )
-    if sources["label"]:
-        # The actors that *are* named are not all equally known: one came from a role the sponsor named in section 6,
-        # the other is a phrase the diagram happened to start with. Saying which is which is what makes the column
-        # usable as a checklist instead of as decoration.
+    if sources["linked_row"] or sources["linked_row_target"] or sources["lane_word"]:
+        # Named actors are not all equally known: a captured role or system written into the step's own wording
+        # is direct evidence and needs no caveat (a lane where every actor is of that kind prints nothing here —
+        # that is how notes stop being ignored). The weaker kinds — an actor inherited from the linked register
+        # row, or a leading phrase matched to a captured name — are what this sentence is for.
         table += (
-            f"\n\n_{sources['role']} of {len(rows)} actor(s) name a stakeholder role captured in section 6; "
-            f"{sources['label']} {'' if sources['label'] == 1 else 'are'} the wording of the node "
-            f"{'' if sources['label'] == 1 else 'themselves'}, which is weaker evidence and worth a glance._"
+            f"\n\n_{sources['label']} of {len(rows)} actor(s) name the actor in the step's own wording; "
+            f"{sources['linked_row'] + sources['linked_row_target']} are named by the register row a verified link "
+            f"ties to the step; {sources['lane_word']} rest on a leading phrase that matches a captured name, "
+            "which is weaker evidence and worth a glance._"
         )
     link_stats = _step_link_verdicts(state)
     if link_stats["verified"] or link_stats["unverified"]:
