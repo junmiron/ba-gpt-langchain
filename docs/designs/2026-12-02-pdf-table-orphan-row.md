@@ -42,3 +42,36 @@ table's own truncation note, which is exactly what Typst's `caption`/post-table 
 - Acceptance bar: re-render the frozen store read-only → the §7.3 table pages contain no one-row continuation
   fragment, the disclosure line renders below the table on the page where the table ends, `pdf_qa` reports
   `table_orphan_rows: []`, and the existing `requirements_expected` / footer-counters assertions stay green.
+
+## Review-25 rulings (v2, 2026-12-02 — `scratch/goldfish/25-orphan-row-review.md`)
+
+The design-critic measured the proposal read-only and blocked both parts as written. Dispositions, all adopted:
+
+1. **Note placement reversed (Blocker F1):** a post-grid note cannot fit — measured 15.1 pt free under
+   §7.3's last rule on p40 vs ~25 pt the line needs, and Typst has no keep-with-next. v2 puts the disclosure
+   **above the grid**: the emitter renders the md sentence verbatim as the table's caption slot (paragraph
+   bound to the table start, which Typst keeps with the table), never below it.
+2. **QA check re-based on geometry (Blocker F2):** text-extraction row counting is unimplementable (the audit's
+   attempt recovered 44/71 rows and invented phantom pages). v2 counts horizontal **stroke rules** in the page
+   content stream (measured present: 90 on p40; Typst strokes paths, no `re` ops) with CTM tracking, on the
+   existing pure-stdlib path — no PyMuPDF/pdfplumber. No rules found → the check reports `not measured`,
+   never guesses.
+3. **Orphan class defined, mid-row splits scoped out (F3):** a continuation page's table fragment with exactly
+   one data row is `table_orphan_rows`. A row split mid-cell across pages (measured: p27/p28, requirement [70])
+   is recorded as informational `table_rows_split_across_pages` and is an explicit non-goal for this change.
+4. **Positive control (F4):** the check MUST flag the known p41 fragment on the **pre-fix** PDF and stay silent
+   on the seven legitimate one-row tables; acceptance `table_orphan_rows: []` is scoped to §7.3's pages with a
+   recorded expectation for the other long tables (65 continuation pages exist). Named tests, not phrases:
+   `tests/test_pdf_export.py` (asserts zero warnings at :270 — re-run mandatory), re-render harness precedent
+   = `machine-review-loop-and-swimlane-attribution` tasks 1.3/1.4 on the frozen store, zero model calls.
+5. **Recognition = shared template, not a loose pattern (F5):** the disclosure row is matched only against the
+   exact four-cell template exported as a constant from `spec.py` (`render_swimlane_summary`'s own truncation
+   row); a recognised row is additionally refused if any cell matches the QA requirement-id regex, so the drop
+   can never eat a register id (the QA hard-fails those).
+6. **Widths keep the dropped row (F6):** the disclosure row still feeds `_column_widths` (it is among the
+   longest col-4 cells) while being excluded from emitted rows; acceptance re-measures §7.3's page breaks
+   rather than assuming the current 9/16 split. The md/HTML sentence stays byte-identical and is reused
+   verbatim in the PDF caption (F7).
+9. **Spec home (F9):** the QA addition gets a `deliverable-qa` delta requirement (finding record + coverage
+   disclosure); filed as change `fix-pdf-table-orphan-rows`.
+
