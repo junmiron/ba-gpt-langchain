@@ -230,7 +230,9 @@ byte-for-byte as they are today, line-break markup included: the fix belongs to 
 The specification SHALL be checked against coverage floors for each kind of numbered requirement — functional rows,
 non-functional rows spread across the reference categories, and metric rows carrying a baseline, a target, an owner
 and a cadence — and a shortfall SHALL name the kind and the unmet categories. The floors are configured, and a
-finished session reports the shortfall as a warning unless the session asks for enforcement.
+finished session reports the shortfall as a warning unless the session asks for enforcement. A floor is a coverage
+check, not a quality goal: changing a floor's value records the population and reachability reading it was derived
+from, and enforcement remains a separate choice (`coverage.enforce_targets`).
 
 #### Scenario: Too few non-functional rows for the brief
 

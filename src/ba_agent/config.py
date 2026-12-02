@@ -253,12 +253,16 @@ class CoverageConfig(BaseModel):
     blocking 25 would make ordinary runs unusable. Set the floors to 0 to switch the reports off entirely.
     """
 
-    min_functional: int = 25
-    min_non_functional: int = 12
+    # Re-based 2026-12-02 (candidate A, docs/baseline/11-floors-and-provenance.md §4) from the
+    # 20 post-floor substantive sessions in docs/baseline/10-floor-reachability-all.json: volume floors
+    # at the observed median, nfr_categories kept as a breadth gate. The previous 25/12/5/8 cleared
+    # 2 distinct sessions / blocked 9 of 11 finished post-floor legs.
+    min_functional: int = 17
+    min_non_functional: int = 10
     #: Reporting (KPI-) rows the metrics section needs to have anything measurable in it.
-    min_metrics: int = 5
-    #: How many of the NFR categories the reference catalogue lists a run should touch.
-    min_nfr_categories: int = 8
+    min_metrics: int = 2
+    #: How many of the 19 NFR categories the reference catalogue lists a run should touch.
+    min_nfr_categories: int = 7
     #: False: a shortfall is a `warning` finding for the stakeholder. True: it is a sign-off `blocker`.
     enforce_targets: bool = False
 

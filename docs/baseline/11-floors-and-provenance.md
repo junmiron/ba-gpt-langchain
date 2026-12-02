@@ -99,12 +99,36 @@ question, not the floor question.
 **Decision needed before 5.2 applies anything:** confirm A (17/10/2/7) as the re-base, or pick B/C with a one-line reason.
 The recommendation is A. `enforce_targets` remains `false` under any of these.
 
-## §5. Rotation-leg census (6.2) — *pending*
+## §5. Rotation-leg census (6.2)
 
-The 2026-11-25 brief-rotation legs `b3_on_{0,1,2}` / `b3_off_{0,1,2}` (sessions `-2f1af3`, `-aa88bc`, `-667b7c`,
-`-a1fcf5`, `-b80351`, `-c21662`) exist only as logs under `scratch_e2e/`; the chain script wiped each state dir. All six
-stopped at `summary`. This section will hold the per-leg table (brief index, phase reached, questions asked, measures
-recoverable from logs vs unrecoverable because the store is gone) once 6.2 runs. No re-run is required to write the table.
+Source: `scratch_e2e/b3_chain.log`, `scratch_e2e/b3_on_{0,1,2}.log`, `scratch_e2e/b3_off_{0,1,2}.log` (read 2026-12-02).
+The chain script wiped each leg's live state dir; no `ba_agent.db` / bundle survives for these six legs, so register counts,
+claim provenance, coverage, lint, and retrieval measures are **unrecoverable from stores**. What survives is the phase
+timeline, the outcome, and the session id logged by the harness.
+
+| leg | session | brief | outcome | rc | last phase reached | phases logged | recoverable from logs | unrecoverable (store wiped) |
+|---|---|---:|---|---:|---|---:|---|---|
+| `b3_on_0` | `ba-20261125-123200-2f1af3` | 0 | PASS, full pipeline reached done | 0 | `done` | 31 | session id, phase timeline, PASS marker, 71430-char spec, appendix=True, sections=16 | questions asked, FR/NFR/KPI/category counts, claim_provenance split, lint/gap, retrieval/corpus counters, wall-time breakdown |
+| `b3_on_1` | `ba-20261125-134445-aa88bc` | 1 | PASS, full pipeline reached done | 0 | `done` | 25 | session id, phase timeline, PASS marker, 57354-char spec, appendix=True, sections=16 | same as above |
+| `b3_on_2` | `ba-20261125-144356-667b7c` | 2 | FAIL, deadline (75 min) | 1 | `review` (running) | 25 | session id, phase timeline through review, deadline failure | same as above; no finished bundle |
+| `b3_off_0` | `ba-20261125-155842-a1fcf5` | 0 | FAIL, deadline (75 min) | 1 | `draft` (running) | 38 | session id, phase timeline through draft, deadline failure | same as above; no finished bundle |
+| `b3_off_1` | `ba-20261125-171346-b80351` | 1 | PASS, full pipeline reached done | 0 | `done` | 29 | session id, phase timeline, PASS marker, 62657-char spec, appendix=True, sections=16 | same as above |
+| `b3_off_2` | `ba-20261125-182310-c21662` | 2 | PASS, full pipeline reached done | 0 | `done` | 29 | session id, phase timeline, PASS marker, 59850-char spec, appendix=True, sections=16 | same as above |
+
+**What this can support.** The rotation harness ran all six brief slots and produced 4/6 completed deliverables (2/3 on, 2/3 off).
+The two failures are deadline exits at different phases (`draft` off-0, `review` on-2), so the failure mode is not arm-specific.
+The logs prove the rotation question was exercised, not answered: without stores there is no per-arm count/provenance/corpus
+comparison, so 6.2 records the evidence gap rather than inventing a measurement.
+
+**What this cannot support.** Any claim about FR/NFR/KPI/category floors, claim-provenance split, retrieval counters, or
+corpus-vs-no-corpus effect for these six legs. Those measures require the wiped `state/ba_agent.db` per leg. Task 6.1 is the
+harness fix that prevents this loss on future rotation legs (census to `docs/baseline/` before reuse; archive, don't delete,
+state dirs).
+
+**Decision (6.3, floors question):** 5.1's re-basing already has a 20-session post-floor population and a defensible A
+candidate; re-running the 3×2 rotation as a *floors* measurement is unnecessary. The rotation remains open only as a
+corpus/effect question, and it is cheaper to answer that by censusing future legs with 6.1 in place than by replaying the
+wiped 2026-11-25 set.
 
 ## §6. Human-lane leg (7.1) — *pending, the only new lane leg this change asks for*
 

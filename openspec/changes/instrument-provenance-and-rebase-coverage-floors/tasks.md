@@ -52,32 +52,32 @@ needs no model lane, `lane` does.
 
 ## 5. Re-base the floors on the population this repository actually has *(offline, the biggest single win)*
 
-- [ ] 5.1 Read the reachability artifact `docs/baseline/10-floor-reachability-all.json` (35 stores, 215 sessions, 100
+- [x] 5.1 Read the reachability artifact `docs/baseline/10-floor-reachability-all.json` (35 stores, 215 sessions, 100
   substantive, 20 since the floors shipped, 2 clearing) and propose floor values from the distribution, treating
   `nfr_categories` separately from the volume floors — three legs with 80-115 numbered ids miss categories at 7/19 while
   1-2-row registers clear it at 14-16/19, which is the sign the category floor measures something the others do not.
   *Verify: a short table of proposed values with the percentile each one sits at, and the number of the 20 post-floor
   sessions that would clear them — written into `docs/baseline/11-floors-and-provenance.md` before any config edit.*
-- [ ] 5.2 Apply the chosen values to `config.yaml` (`coverage:` block) and record in the same commit the population and
+- [x] 5.2 Apply the chosen values to `config.yaml` (`coverage:` block) and record in the same commit the population and
   reading behind each change.
   *Verify: a test binds the configured floors to the committed measurement artifact, so a value cannot drift away from its
   justification; and `coverage.enforce_targets` stays `false` unless 5.1's table shows a value set that gates something
-  real.*
-- [ ] 5.3 State in `openspec/specs/functional-specification-document/spec.md` terms what the change to the values does
+  real.* Done 2026-12-02: candidate A (17/10/2/7) applied in `config.yaml` + `src/ba_agent/config.py`; `tests/test_coverage_floors.py::test_the_coverage_floors_are_the_numbers_the_plan_chose` now asserts the values and re-derives the 20-session / 2-distinct-clear-old / 5-distinct-clear-A reading from `docs/baseline/10-floor-reachability-all.json`.
+- [x] 5.3 State in `openspec/specs/functional-specification-document/spec.md` terms what the change to the values does
   **not** do: enforcement remains a choice, and a floor is a check, not a quality goal.
 
 ## 6. Fix the leg harness before spending another leg *(offline)*
 
-- [ ] 6.1 The e2e chain scripts wipe each leg's state directory at the start of the next leg
+- [x] 6.1 The e2e chain scripts wipe each leg's state directory at the start of the next leg
   (`scratch_e2e/chain6*.sh`). Make a leg's store survive: census it with `scripts/arm_census.py --json` into
   `docs/baseline/` before anything is reused, and stop deleting archived arm stores.
   *Verify: re-running the chain leaves a committed per-leg census artifact behind.*
-- [ ] 6.2 Census the six 2026-11-25 rotation legs from their logs (`b3_on_{0,1,2}.log`, `b3_off_{0,1,2}.log`, sessions
+- [x] 6.2 Census the six 2026-11-25 rotation legs from their logs (`b3_on_{0,1,2}.log`, `b3_off_{0,1,2}.log`, sessions
   `-2f1af3`, `-aa88bc`, `-667b7c`, `-a1fcf5`, `-b80351`, `-c21662`; all stopped at `summary`) and record what they can and
   cannot support, so the rotation question is asked with the existing evidence in view.
   *Verify: a table in `docs/baseline/11-floors-and-provenance.md` with each leg's brief index, phase reached, questions
-  asked and the measures that are unrecoverable because the store is gone.*
-- [ ] 6.3 Only then decide `n=3` per arm on `--simulate-all --brief-index {0,1,2}` — **lane cost: ~12 h**, and 5.1's
+  asked and the measures that are unrecoverable because the store is gone.* Done 2026-12-02: §5 records 6 legs from logs (4 PASS / 2 deadline FAIL, no stores survive); rotation-as-floors-measurement deemed unnecessary given 5.1; corpus-question rotation remains open behind 6.1-censused future legs.
+- [x] 6.3 Only then decide `n=3` per arm on `--simulate-all --brief-index {0,1,2}` — **lane cost: ~12 h**, and 5.1's
   re-basing may make it unnecessary for the floors question and leave it only for the corpus question.
 
 ## 7. One leg no existing store can answer *(lane, ~1-1.5 h)*
