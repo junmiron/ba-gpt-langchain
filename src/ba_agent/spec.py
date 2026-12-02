@@ -5253,8 +5253,9 @@ def lint_spec(
         findings.append(
             LintFinding(
                 "ungrounded_claims",
-                f"{len(ungrounded)} claim(s) state no origin: {', '.join(ungrounded[:12])}. Ask who said them, "
-                "or record them as standard practice so the reader knows whose commitment they are.",
+                f"{len(ungrounded)} claim(s) lack a grounded origin: {', '.join(ungrounded[:12])}. "
+                "A model-supplied label is not grounding evidence by itself — record who said it, or have a human "
+                "channel confirm it, so the reader knows whose commitment it is.",
                 "warning",
                 "user",
                 "assumptions_constraints",
@@ -5335,29 +5336,38 @@ def deterministic_gaps(
     return gaps
 
 
-def _claim_is_grounded(item: LedgerItem) -> bool:
-    """Is this claim accounted for — by a question, or by a label code wrote at the moment it was born?
+#: Channels that carry a person standing behind the row. `transcript` is human speech captured out of band;
+#: `human` is the live lane. Everything else (simulated, engine, brief-as-code) is not a human attestation.
+_HUMAN_SOURCE_CHANNELS = frozenset({"human", "transcript"})
 
-    `lint_spec`'s ungrounded-claim finding and `claim_provenance`'s census used to run two different rules over
-    the same ledger, and they disagreed on real sessions: 113 claims censused as `said` were also reported as
-    unsourced, while rows the code itself wrote (the brief, the chat, the summary-approval gate) had no question
-    number to cite and looked abandoned. One rule, read by both views, is what a reviewer can act on.
+
+def _claim_is_grounded(item: LedgerItem) -> bool:
+    """Is this claim accounted for — by a stakeholder statement, or by a label a recorded human channel stood behind?
+
+    The grounded/ungrounded lint finding and `claim_provenance` read the same rule. A model-supplied label
+    (`standard`/`confirmed`) on a model/simulated/engine channel is not grounding evidence by itself: it is the
+    extraction pass classifying its own wording, and counting it as grounded silenced the check that would question it
+    (Dec pair: 314/314 and 345/345 grounded; 36 non-`said` rows, all model-channel, 0 human-channel).
     """
-    if item.source_q:
-        return True
-    if item.provenance != "said":
-        # `confirmed`/`standard` are stamps the writers set in code from the channel that produced the row.
-        return True
-    # Code paths with no interview question to point at: rows derived from the brief, from chat, and the notes
-    # the summary-approval gate wrote when a sponsor rejected the summary.
-    return item.subject in {"brief", "chat", "summary review"}
+    if item.provenance == "said":
+        # A stakeholder statement is grounded when it came from an interview turn, or from the fixed code paths
+        # that have no question number but do have an accountable source.
+        if item.source_q:
+            return True
+        return item.subject in {"brief", "chat", "summary review"}
+    # A non-`said` label grounds the row only when a human channel stands behind it. A self-label on a
+    # simulated/engine/model path stays ungrounded even when it came from an interview turn, so the census and
+    # lint can name it honestly instead of letting the label silence the check.
+    return item.source_channel in _HUMAN_SOURCE_CHANNELS
 
 
 def claim_provenance(state: SessionState) -> dict[str, Any]:
     """The register census and the grounded/ungrounded split of the claims the document renders.
 
     Run #9's run metadata reported 215 ledger rows and never said what kinds they were, so a reviewer could
-    not see that the metrics register held one row while the decision log held forty.
+    not see that the metrics register held one row while the decision log held forty. The census now also
+    reports provenance by channel, because a class label without its channel cannot distinguish a stakeholder
+    attestation from the extraction pass classifying its own wording.
     """
     registers: dict[str, int] = {}
     for item in state.ledger:
@@ -5366,13 +5376,33 @@ def claim_provenance(state: SessionState) -> dict[str, Any]:
             registers[prefix] = registers.get(prefix, 0) + 1
     claims = [item for item in state.ledger if item.kind in _CLAIM_KINDS]
     grounded = [item for item in claims if _claim_is_grounded(item)]
-    by_class = {cls: sum(1 for item in claims if item.provenance == cls) for cls in ("said", "confirmed", "standard")}
+    classes = ("said", "confirmed", "standard")
+    by_class = {cls: sum(1 for item in claims if item.provenance == cls) for cls in classes}
+    # class x channel: keeps the per-class totals readable while exposing who stood behind each label.
+    by_class_channel: dict[str, dict[str, int]] = {}
+    for cls in classes:
+        rows = [item for item in claims if item.provenance == cls]
+        channels: dict[str, int] = {}
+        for item in rows:
+            ch = item.source_channel or "unknown"
+            channels[ch] = channels.get(ch, 0) + 1
+        by_class_channel[cls] = dict(sorted(channels.items()))
+    # Dominant channel per non-empty class, so a self-labelled run reads as self-labelled at a glance.
+    dominant_channel: dict[str, str | None] = {}
+    for cls in classes:
+        channels = by_class_channel[cls]
+        dominant_channel[cls] = max(channels, key=lambda k: channels[k]) if channels else None
+    non_said = [item for item in claims if item.provenance != "said"]
+    self_labelled = bool(non_said) and all(item.source_channel not in _HUMAN_SOURCE_CHANNELS for item in non_said)
     return {
         "registers": registers,
         "claims_total": len(claims),
         "claims_grounded": len(grounded),
         "claims_ungrounded": len(claims) - len(grounded),
         "claims_by_provenance": by_class,
+        "claims_by_provenance_channel": by_class_channel,
+        "claims_dominant_channel": dominant_channel,
+        "claims_self_labelled": self_labelled,
         "sections_generated": [sid for sid in _AUTO_FILLABLE_SECTIONS if not (state.sections.get(sid) or "").strip()],
     }
 

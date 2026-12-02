@@ -5,16 +5,16 @@ needs no model lane, `lane` does.
 
 ## 1. Make the census say who labelled a row *(offline)*
 
-- [ ] 1.1 `claim_provenance` (`src/ba_agent/spec.py:5356`) returns provenance crossed with `source_channel`, keeping the
+- [x] 1.1 `claim_provenance` (`src/ba_agent/spec.py:5356`) returns provenance crossed with `source_channel`, keeping the
   existing per-class totals so current readers do not break.
   *Verify: a unit test feeds a state with `said`/`standard`/`confirmed` rows across two channels and asserts both the class
   totals and the per-channel split.*
-- [ ] 1.2 `_claim_is_grounded` stops treating any non-`said` label as grounded; `lint_spec`'s ungrounded finding follows the
+- [x] 1.2 `_claim_is_grounded` stops treating any non-`said` label as grounded; `lint_spec`'s ungrounded finding follows the
   same rule (`src/ba_agent/spec.py:5338-5353`, `:5251`).
   *Verify: a state whose only non-`said` rows are model-channel labels produces a non-zero ungrounded count, i.e. the
   grounded total is strictly below the claim total — the saturation both December legs showed (314/314, 345/345) is
   reproduced as a failing case, not asserted as a pass.*
-- [ ] 1.3 `scripts/row_provenance.py`'s two-column producer output is folded into the run record or the script is marked as
+- [x] 1.3 `scripts/row_provenance.py`'s two-column producer output is folded into the run record or the script is marked as
   the offline instrument it is, so the two do not drift.
   *Verify: replaying it over `docs/baseline/10-row-provenance-dec-pair.txt`'s stores reproduces 25 / 7 / 4 (labelled by)
   and 32 / 4 (written by) from committed data.*

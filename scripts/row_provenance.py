@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Does any ledger row anywhere carry a provenance other than `said`?
+"""Offline provenance audit: who labelled a row, who wrote it, and what channel stands behind the label.
 
-The `interview-elicitation` delta's fourth requirement wants a row that came from a retrieved reference standard to
-carry provenance naming that origin, and the run record to report the split. `scripts/arm_census.py` answers that only
-for `spec.py._CLAIM_KINDS` (constraint/assumption/decision/risk), which excludes the register rows where the extractor
-has actually been observed to write `confirmed`. This probe reads every ledger row in every session of the given stores
-and reports the split by row kind, so both halves of the question - the census the run reports and the rows it does not
-report - are measurable from one command. Read-only; no model call.
+This is the read-only instrument behind the A1/A3 provenance change. The run record (`spec.claim_provenance` /
+`spec_stats.claims_by_provenance*`) reports class x channel for claim-kind rows; this script reports the deeper
+producer/writer split by code path and can replay committed stores without a model call. The two views must agree on
+class totals and on the fact that a self-labelled row is model-channel unless a human channel stands behind it.
+
+Verify (Dec pair): replaying over the stores named in docs/baseline/10-row-provenance-dec-pair.txt reproduces
+labelled-by claim kinds 25 / 7 / 4 (extractor / restamp / approval-notes) and written-by claim kinds 32 / 4
+(extractor / approval-notes). Read-only; no model call.
 """
 
 from __future__ import annotations
@@ -99,6 +101,7 @@ def main() -> int:
     claim_producers: dict[str, int] = defaultdict(int)
     writers: dict[str, int] = defaultdict(int)
     claim_writers: dict[str, int] = defaultdict(int)
+    channel_split: dict[tuple[str, str, str], int] = defaultdict(int)  # (kind, prov, channel)
     per_store: dict[str, dict[str, int]] = {}
     for arg in sys.argv[1:]:
         conn = sqlite3.connect(f"file:{Path(arg).as_posix()}?mode=ro", uri=True)
@@ -118,7 +121,9 @@ def main() -> int:
                 kind = str(row.kind)
                 data = row.model_dump(mode="json") if hasattr(row, "model_dump") else {}
                 prov = _provenance(data) or "unlabelled"
+                channel = str(data.get("source_channel") or "unknown")
                 split[(kind, prov)] += 1
+                channel_split[(kind, prov, channel)] += 1
                 tally[prov] += 1
                 if prov != "said":
                     who = _producer(data, confirm_ids)
@@ -170,12 +175,28 @@ def main() -> int:
         "\n`standard` to `confirmed` on stakeholder acceptance and is guarded so it can never touch a `said` row; "
         "\nthe `human lane` line is the only producer that would evidence a person, and it is 0 on every leg measured."
     )
+    # A1-aligned view: class x channel for claim-kind rows (same population spec.claim_provenance reports).
+    by_class_channel: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for (kind, prov, channel), n in channel_split.items():
+        if kind in CLAIM_KINDS:
+            by_class_channel[prov][channel] += n
+    print("\nclaim-kind rows by provenance × channel (A1-aligned)")
+    for prov in ("said", "confirmed", "standard"):
+        inner = by_class_channel.get(prov, {})
+        if inner:
+            print(f"  {prov:10s} " + "  ".join(f"{c}={n}" for c, n in sorted(inner.items(), key=lambda kv: -kv[1])))
+    non_said_claims = [(p, c, n) for (k, p, c), n in channel_split.items() if k in CLAIM_KINDS and p != "said"]
+    self_labelled = bool(non_said_claims) and all(c not in {"human", "transcript"} for _, c, _ in non_said_claims)
+    print(f"  claims_self_labelled={self_labelled}")
+
     print(
         json.dumps(
             {
                 "register_split": dict(reg),
                 "producer_split_all": dict(producers),
                 "producer_split_claims": dict(claim_producers),
+                "claim_provenance_by_channel": {p: dict(c) for p, c in by_class_channel.items()},
+                "claims_self_labelled": self_labelled,
             }
         )
     )

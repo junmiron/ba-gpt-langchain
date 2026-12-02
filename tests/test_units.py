@@ -3648,6 +3648,7 @@ def test_an_unsourced_claim_is_named_and_counted():
     )
     state.ledger.append(LedgerItem(id="DECISION-001", kind="decision", body="Ship read-only first"))
     # A note the summary-approval gate wrote is accounted for by its own stamp, not by a question number.
+    # A human-channel label grounds it; a model/simulated self-label does not (A2: grounding rule).
     state.ledger.append(
         LedgerItem(
             id="DECISION-002",
@@ -3655,7 +3656,7 @@ def test_an_unsourced_claim_is_named_and_counted():
             body="The rejected summary dropped the refund path.",
             subject="summary review",
             provenance="standard",
-            source_channel="simulated",
+            source_channel="human",
         )
     )
 
@@ -3665,8 +3666,7 @@ def test_an_unsourced_claim_is_named_and_counted():
     assert "DECISION-002" not in finding.message, finding.message
 
     census = claim_provenance(state)
-    # The census and the finding must agree: DECISION-002 carries a code-written origin, so it is neither
-    # an unsourced claim nor a mystery — it is grounded by its label.
+    # The census and the finding must agree: DECISION-002 carries a human-channel label, so it is grounded.
     assert census["claims_total"] == 4, census
     assert census["claims_grounded"] == 2, census
     assert census["claims_ungrounded"] == 2, census

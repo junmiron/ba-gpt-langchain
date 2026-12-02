@@ -27,7 +27,7 @@ from ba_agent.schemas import (
     SessionState,
     TriageResult,
 )
-from ba_agent.spec import claim_provenance, render_traceability
+from ba_agent.spec import claim_provenance, lint_spec, render_traceability
 from conftest import FakeGateway
 
 
@@ -350,3 +350,111 @@ async def test_a_session_with_an_index_still_gives_the_persona_no_block(services
     assert state.metrics.get("knowledge_witness_queries", 0) == 0, (
         "the stakeholder lane retrieved for the witness, which design D4 puts out of the lane"
     )
+
+
+def test_claim_provenance_reports_class_and_channel_split():
+    """A1: class totals preserved; per-channel split exposes who stood behind each label."""
+    state = _state("s-channel-split")
+    # human said
+    merge_triage(
+        state,
+        TriageResult(
+            requirements=[RequirementDraft(title="Human req", description="Tenant said this.", origin="said")],
+        ),
+        subject_name="S",
+        q_index=1,
+        source_channel="human",
+    )
+    # simulated standard (model self-label)
+    merge_triage(
+        state,
+        TriageResult(
+            risks=[RiskDraft(risk="Sim risk", impact="bad", origin="standard")],
+        ),
+        subject_name="S",
+        q_index=2,
+        source_channel="simulated",
+    )
+    # human confirmed
+    merge_triage(
+        state,
+        TriageResult(
+            constraints=[ConstraintDraft(constraint="Human confirmed constraint", impact="limits", origin="confirmed")],
+        ),
+        subject_name="S",
+        q_index=3,
+        source_channel="human",
+    )
+
+    census = claim_provenance(state)
+    assert census["claims_by_provenance"] == {"said": 0, "confirmed": 1, "standard": 1}
+    # claim kinds only: requirement is not in _CLAIM_KINDS
+    assert census["claims_total"] == 2
+    assert census["claims_by_provenance_channel"]["confirmed"] == {"human": 1}
+    assert census["claims_by_provenance_channel"]["standard"] == {"simulated": 1}
+    assert census["claims_dominant_channel"]["standard"] == "simulated"
+    assert census["claims_self_labelled"] is False  # confirmed row has human channel
+
+
+def test_model_self_labels_do_not_count_as_grounded():
+    """A2: saturation case - model-channel non-said rows are ungrounded, not grounded."""
+    state = _state("s-self-label")
+    merge_triage(
+        state,
+        TriageResult(
+            risks=[
+                RiskDraft(risk="R1", impact="i", origin="standard"),
+                RiskDraft(risk="R2", impact="i", origin="standard"),
+            ],
+            constraints=[ConstraintDraft(constraint="C1", impact="i", origin="confirmed")],
+        ),
+        subject_name="S",
+        q_index=1,
+        source_channel="simulated",
+    )
+
+    census = claim_provenance(state)
+    assert census["claims_total"] == 3
+    assert census["claims_by_provenance"] == {"said": 0, "confirmed": 1, "standard": 2}
+    # All model-channel: none grounded, despite having non-said labels.
+    assert census["claims_grounded"] == 0
+    assert census["claims_ungrounded"] == 3
+    assert census["claims_self_labelled"] is True
+
+    findings = {f.code: f for f in lint_spec(state) if f.code == "ungrounded_claims"}
+    assert "ungrounded_claims" in findings
+    msg = findings["ungrounded_claims"].message
+    assert "RISK-" in msg or "CONSTRAINT-" in msg
+
+
+def test_human_confirmed_non_said_is_grounded_but_simulated_is_not():
+    state = _state("s-mixed-ground")
+    # human-channel confirmed -> grounded
+    state.ledger.append(
+        LedgerItem(
+            id="DECISION-001",
+            kind="decision",
+            body="Human confirmed this.",
+            subject="S",
+            source_q=1,
+            source_channel="human",
+            provenance="confirmed",
+        )
+    )
+    # simulated-channel standard -> ungrounded (self-label)
+    state.ledger.append(
+        LedgerItem(
+            id="DECISION-002",
+            kind="decision",
+            body="Model inferred standard.",
+            subject="S",
+            source_q=2,
+            source_channel="simulated",
+            provenance="standard",
+        )
+    )
+    census = claim_provenance(state)
+    assert census["claims_total"] == 2
+    assert census["claims_grounded"] == 1
+    assert census["claims_ungrounded"] == 1
+    assert census["claims_self_labelled"] is False
