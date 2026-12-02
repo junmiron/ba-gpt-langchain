@@ -1,7 +1,7 @@
 # 11 — The confirmation loop, live: five arms, what closed, and what the budgets really cost
 
 OpenSpec change `add-reviewer-confirmation-session` (design:
-`openspec/changes/add-reviewer-confirmation-session/design.md` — *the one design doc in this repo whose header
+`openspec/changes/archive/2026-12-02-add-reviewer-confirmation-session/design.md` — *the one design doc in this repo whose header
 predates its own code; everything below was written after the code and the runs*). Every number here was read out of
 an arm's output bundle (`scripts/gap_counters.py`, canonical counters incl. `product_tbd_recomputed`) or the arm's
 own SQLite state database (`sessions.state_json`: `questions`, `open_questions`, `confirmation`), never from driver
@@ -111,7 +111,7 @@ remediation pass names sections via `row.target`, and **five writers minted `ope
 the coverage-note, both clarify paths, and the review-ceiling writer (fixed together, "v1"), plus
 `roles/analysis.py`, which turns every answer's `coverage_note` into a new row — the rows the confirmation queue
 actually asks (fixed "v2": `section_id_for_title` for template-title subjects, prose-pattern fallback otherwise;
-shared in `spec.py`). Evidence trail: `openspec/changes/add-reviewer-confirmation-session/arms_findings.md`.
+shared in `spec.py`). Evidence trail: `openspec/changes/archive/2026-12-02-add-reviewer-confirmation-session/arms_findings.md`.
 
 Arm D (first run on v2) proves the plumbing live: **23 of 33 register rows carry a target** (v1 arms: 1/35), the
 confirmation pass **recorded 4 touched sections** after applying answers (C/C′: 0). The mechanism is real; it had

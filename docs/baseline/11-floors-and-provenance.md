@@ -1,0 +1,117 @@
+# 11 — Floor re-basing and provenance-instrument baseline
+
+Covers `openspec/changes/instrument-provenance-and-rebase-coverage-floors/`: task 5.1 (this file, the floor proposal),
+and placeholders for 6.2 and 8.1 that later tasks fill in place. Everything here is derived from stores already on disk;
+no new model leg was run to write it.
+
+## §1. Population and instrument (5.1 input)
+
+Instrument: `scripts/floor_reachability.py --json docs/baseline/10-floor-reachability-all.json $(all ba_agent.db outside .venv)`,
+run 2026-12-02 over **35 stores / 215 sessions**. The artifact is committed at `docs/baseline/10-floor-reachability-all.json`.
+
+- **Substantive** sessions (≥ 1 register row in any of FR/NFR/KPI/categories): **100** of 215.
+- **Post-floor** substantive sessions (recorded on or after 2026-11-24, when the coverage floors shipped): **20**.
+- **Clearing all four floors as currently configured** (FR≥25, NFR≥12, KPI≥5, cats≥8/19, `enforce_targets: false`):
+  **3 records / 2 distinct sessions** — `ba-20261201-170611-f4d40c` (36/60/77, 12/19, the Dec-1 corpus-on leg; its
+  `deliver` record in `scratch_e2e/diagram_split/rerender_fixed/ba_agent.db` is the same session re-loaded for a re-render,
+  not a second clearing leg) and `ba-20261130-203440-1f8f3c` (123/99/117, 9/19, the 2026-11-30 oracle deliverable leg on a
+  971-char brief — never in this change's evidence until the 2026-12-02 replay).
+- **Finished (`phase: done`) since the floors shipped:** 11 sessions; the 2 clearing sessions above are the only clears among
+  them, so `enforce_targets: true` at today's values would have blocked **9 of 11 finished legs**.
+
+This section reproduces the §5.14 reading in `docs/baseline/10-coverage-floors-and-grounded-questions.md`; that document
+remains the narrative source, this one is the re-basing working paper.
+
+## §2. Distribution over the 20 post-floor substantive sessions
+
+Values are the counts `floor_reachability.py` replays from each session's `state_json` (`spec.coverage_counts` / the
+`nfr_category_census` path). Percentiles below are linear-interpolated over the 20 ordered values.
+
+| floor | current | min | p25 | p50 (median) | p75 | max | under current floor | clear current floor |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `functional` | 25 | 1 | 7.25 | 17.0 | 36.0 | 123 | 14/20 | 6/20 |
+| `non_functional` | 12 | 0 | 1.5 | 9.5 | 56.25 | 106 | 12/20 | 8/20 |
+| `metrics` | 5 | 0 | 0.75 | 2.0 | 19.25 | 117 | 13/20 | 7/20 |
+| `nfr_categories` (of 19) | 8 | 2 | 7.0 | 8.0 | 12.0 | 16 | 8/20 | 12/20 |
+
+Raw distributions (value: count): `functional` {1:1,2:1,4:1,5:2,8:2,10:1,16:1,17:2,20:1,21:1,22:1,36:2,80:1,83:1,115:1,123:1};
+`non_functional` {0:5,2:1,5:1,7:1,8:1,9:1,10:1,11:1,12:1,14:1,55:1,60:2,92:1,99:1,106:1};
+`metrics` {0:5,1:2,2:5,4:1,6:1,18:1,23:1,77:2,101:1,117:1};
+`nfr_categories` {2:1,3:1,4:2,7:4,8:3,9:2,11:1,12:2,14:2,15:1,16:1}.
+
+**The category floor is not a volume floor.** Three legs with 80-115 numbered ids miss *only* `nfr_categories` at 7/19
+(`ba-20261127-100910-1744d3` 115/92/23/7, `ba-20261127-184925-8978b1` 83/106/18/7, `ba-20261201-235432-30530a`
+80/55/101/7). Two near-empty registers clear categories and nothing else (`ba-20261127-170103-004a03` 1/0/0/16,
+`ba-20261127-064608-690046` 2/0/0/14). A volume floor can be passed by padding; a category floor cannot, and 1-2-row
+registers already pass it — so the two kinds of floor measure different failures and must not be re-based with the same
+percentile rule.
+
+## §3. Candidate floor sets and how many of the 20 clear them
+
+"Clear" means every kind ≥ its floor. Counts below are **records** in the 20-session population; the distinct-session count
+is given in parentheses where a re-render duplicate is present (`ba-20261201-170611-f4d40c` appears twice, once as `done`,
+once as `deliver` in the re-render store — it is one clearing session).
+
+| candidate | FR | NFR | KPI | cats | clears (records / distinct) | percentile reading | what it gates |
+|---|---:|---:|---:|---:|---:|---|---|
+| **current** | 25 | 12 | 5 | 8 | **3 / 2** | FR≈p62, NFR≈p60, KPI≈p65, cat=p50 | blocks 9 of 11 finished legs; reachable but not a quality gate |
+| **A — median-volume, keep category at 7** | 17 | 10 | 2 | 7 | **6 / 5** | FR≈p50, NFR≈p52, KPI=p50, cat=p25 | the smallest re-base that keeps category as a breadth gate while letting the volume floors sit at the population median |
+| **B — balanced, category at 7** | 15 | 8 | 2 | 7 | **8 / 7** | FR≈p45, NFR≈p40, KPI=p50, cat=p25 | admits two more thin-but-finished legs; cheaper on volume, same breadth bar |
+| **C — p25 floor** | 10 | 3 | 1 | 6 | **11 / 10** | ≈p25 on each | a "not-empty" floor; would pass registers that are obviously under-specified |
+
+Sessions clearing **A (17/10/2/7, 5 distinct)**: `ba-20261127-100910-1744d3` (115/92/23/7, done), `ba-20261127-184925-8978b1`
+(83/106/18/7, done), `ba-20261201-170611-f4d40c` (36/60/77/12, done; + deliver duplicate), `ba-20261201-235432-30530a`
+(80/55/101/7, done, corpus-off), `ba-20261130-203440-1f8f3c` (123/99/117/9, done). The set is exactly the large-register
+legs — it excludes the 1-2-row registers that happen to touch many categories, which is the failure mode C would admit.
+
+Sessions clearing **B but not A** (the two B adds): `ba-20261127-013117-d755d4` (16/10/2/7, done) and `ba-20261125-024434-3f7517`
+(22/8/2/14, review). One is a genuine near-miss on FR; the other is a review-phase leg with low NFR — B admits review-phase
+noise that A filters.
+
+## §4. Proposal (5.1 output) — no config edit yet
+
+**Proposed re-base: candidate A — `functional: 17, non_functional: 10, metrics: 2, nfr_categories: 7`.** `enforce_targets`
+stays **`false`**.
+
+Why A, and not the others:
+
+- **It puts each volume floor at the observed median of the 20-session post-floor population** (FR p50=17, NFR p50≈9.5→10,
+  KPI p50=2). A median floor is a statement about where this product's finished legs actually land today, not a target
+  borrowed from a reference deliverable. The current values sit above p60 on the volume axes, which is why they block 9/11
+  finished legs.
+- **It keeps `nfr_categories` at 7, one step below current, and treats it as a breadth gate.** Dropping to 6 (candidate C)
+  would let through registers whose only virtue is touching categories; keeping at 8 keeps the "1 of 10 → 2 of 20" blocker
+  that triggered this work. 7 is p25 on the category axis but it is the value that separates "large register, narrow
+  coverage" (the 7/19 misses: 115-id, 83-id, 80-id legs) from "large register, broad coverage" — i.e. it is doing the job
+  a category floor is for.
+- **It gates 5 of 20 distinct substantive sessions (4 of 11 finished) rather than 2 of 20 or 10 of 20.** That's a real bar
+  that most unfinished/thin legs miss and that large finished legs clear — which is the point of a warning floor. A floor
+  that 2 sessions clear is a novelty; a floor that 10 clear is decoration.
+- **It does not re-classify the December corpus-off twin as "passing".** `ba-20261201-235432-30530a` clears A (80/55/101/7)
+  — it has volume and exactly the category floor. That is honest: its problem is category breadth, not emptiness, and a
+  breadth floor at 7 names that correctly where a volume floor would have missed it.
+
+**What this proposal does not do.** It does not flip `enforce_targets`. It does not claim A is the right long-term floor —
+it claims A is the floor set justified by the 20-session population this repo has **today**, and task 5.2 must record that
+population in the same commit that edits `config.yaml`. It does not settle 6.3/6.5: those legs are about the corpus
+question, not the floor question.
+
+**Decision needed before 5.2 applies anything:** confirm A (17/10/2/7) as the re-base, or pick B/C with a one-line reason.
+The recommendation is A. `enforce_targets` remains `false` under any of these.
+
+## §5. Rotation-leg census (6.2) — *pending*
+
+The 2026-11-25 brief-rotation legs `b3_on_{0,1,2}` / `b3_off_{0,1,2}` (sessions `-2f1af3`, `-aa88bc`, `-667b7c`,
+`-a1fcf5`, `-b80351`, `-c21662`) exist only as logs under `scratch_e2e/`; the chain script wiped each state dir. All six
+stopped at `summary`. This section will hold the per-leg table (brief index, phase reached, questions asked, measures
+recoverable from logs vs unrecoverable because the store is gone) once 6.2 runs. No re-run is required to write the table.
+
+## §6. Human-lane leg (7.1) — *pending, the only new lane leg this change asks for*
+
+Will record the committed arm artifact `11-arms-human-lane.json` in `docs/baseline/` once a human-sourced answer/note produces a non-zero human-channel
+count in `claim_provenance`'s split.
+
+## §7. Before/after census (8.1) — *pending*
+
+Will hold the floor-before/after, the `claim_provenance` split before/after (class-only → class×channel; grounded rule
+change), and the re-based values with their justification pointer back to §3.
