@@ -48,7 +48,9 @@ Outcome either way: `tasks.md` gains dated Status notes, and 2.5 gets ticked wit
 
 **A3. Apply the ruling and archive** *(no model lane; ~45 min)*
 Dated annotations on 2.5, 5.2, 6.2 (which cells of the 3x2 matrix stay empty, in the strong form — `c2` never reached
-`done` at any footing or cap — and what that leaves unproven), 6.4 and 6.5 (explicit deferral), then the delta edits the
+`done` at any footing or cap — and what that leaves unproven), 6.4 and 6.5 (explicit deferral). 6.4's gate text says
+"archive only if 6.2/6.3 were run": **6.3 is already ticked** (`docs/baseline/09-elicitation-and-coverage.md` + `.json`,
+committed 2026-11-24, verdict written as a negative result), so that gate turns on 6.2 alone. Then the delta edits the
 review produced (the (b) clause narrowing and the (a) title rename), then
 `openspec archive ground-interview-questions-and-coverage -y` if the verdict is promote. The eight delta requirements
 count out as `interview-elicitation` 5 (new capability, with its own `## Purpose`), `knowledge-retrieval` 2,
