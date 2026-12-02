@@ -21,6 +21,24 @@ which lines to run. Model-lane time is marked, because this machine has one serv
 
 Order matters: A1 lands first, A2 needs the EGM verdicts, A3 is the consequence.
 
+**Status — Track A executed on 2026-12-02, the owner's go in the same message as the E3-E5 rulings.**
+
+| step | outcome | commit |
+|---|---|---|
+| A1 | 2.3 ticked with its three assertions and its `FakeGateway` scope limit named | `a680335` |
+| A2 | both waves ran: five lenses + `egm-resolve` + the stage-8 re-audit on 6.4 (`scratch/goldfish/21-*`), three lenses + `egm-resolve` on 5.2 (`scratch/goldfish/22-*`) | — |
+| 5.2 | ruled **R2 + R5** and ticked, with the limitation named in the box; verify clause amended with a dated bracket | `7a260f5` |
+| 2.5 | **closed offline at zero lane cost** — the outstanding sweep half is `corpus_audit.py`, not a model leg (`docs/baseline/07-*` §4b) | `b6eff59` |
+| A3 | prerequisite edits **(a)-(k)** applied as delta edits, plus dated supersession lines on the change's own record, plus the two-column producer print | `e6ac27a` |
+| archive | **archived** as `2026-12-02-ground-interview-questions-and-coverage`: 8 requirements promoted (1 `functional-specification-document`, 5 new capability `interview-elicitation`, 2 `knowledge-retrieval`), with the promoted `knowledge-retrieval` Purpose rewritten in the same commit and the five citations repointed | `c8d709f` |
+| A3b | **filed** as `openspec/changes/instrument-provenance-and-rebase-coverage-floors/` | this commit |
+| A4 | withdrawn as a gate; kept as an option — see the owner's objection handled above | — |
+
+The two rulings that changed the work: **E5** — `prompts/personas/human_oracle.md.j2` is an instrument for end-to-end and
+demo legs and **does not change**; the elicitation requirement was re-cut around it. **E3/E4** — *"use the runs we already
+have"*: replaying the offline instruments over all 35 stores replaced the November denominator (121/10/1 → 215/100/2-of-20,
+`docs/baseline/10-*` §5.14) and closed task 2.5 without a single new leg.
+
 **A1. Commit and tick 2.3** *(no model lane; minutes)*
 Commit `tests/test_gap_round_allowance.py` once the full suite confirms green, and tick 2.3 with a dated note
 naming the three assertions: a subject that spent its first-pass allowance is still asked about in a gap round; a
@@ -110,7 +128,9 @@ delta. The corrected prerequisite set is in
   and keeping the no-invention duty; the alternative is scoping the scenario to the base persona and labelling `oracle` an
   instrument.
 
-**A3b. File the follow-on change** *(no model lane; ~30 min)* — the honest home for what the measurement leaves open:
+**A3b. File the follow-on change** *(no model lane; ~30 min)* — **filed 2026-12-02 as
+`openspec/changes/instrument-provenance-and-rebase-coverage-floors/`** (proposal + tasks + three delta capabilities; validates
+strict). Its work packages: the honest home for what the measurement leaves open:
 question budget against coverage floors, floor re-basing (P5), the citation ambition dropped from the elicitation clause,
 task 6.5's `--simulate-all` brief-index rotation — whose first work package is **making those legs survive** (the
 2026-11-25 rotation legs `b3_on_{0,1,2}` / `b3_off_{0,1,2}` exist only as logs because the chain script wipes each leg's
