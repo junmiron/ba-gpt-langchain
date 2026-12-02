@@ -267,3 +267,42 @@ to make the model canonical". One comparison finding line records where the figu
 model; adjacency is never the table. A run with nothing recorded gets the proposed heading plus an explicit gap
 line; a real `stateDiagram` keeps the canonical heading; a human-channel recording renders as today's
 "Canonical Status Model". No `awaiting` state is implied by the heading — the completion flow is untouched.
+
+## 11. The re-arm-copy legs — the remediation loop measured on a real store (2026-12-02)
+
+Task 4.2 of `machine-review-loop-and-swimlane-attribution` could not resume the frozen leg store
+(`runtime.resume` refuses `done` sessions by design), so the loop was measured on **backup copies**
+(`scratch_e2e/rearm_20261202`, `rearm2_20261202`) rewound to the final step; the original
+`ba-20261202-151233-5693eb` was copied, never opened for write. Model lane: local strata, `iq3_s` — no fixtures.
+
+Leg A (rewind to FINAL/awaiting=approval, the gate decision replayed): the loop started, found no open lint
+blocker and no open gate item, and stopped at **`rounds=0, stop=clean_first_pass`** — zero model calls, zero
+§14 listings. That is the honest shape of this store: its four remediable fields were already filled at the
+original leg's gate. `machine_rounds=12` was not the limiter and no-progress did not have to fire; both paths
+are pinned offline instead (`test_step_cap_stall` cap case, spine `no_progress`). Artifacts re-rendered from the
+copy: the §7.3 table ships label 6 / linked_row 12 / linked_row_target 6 / lane_word 1 / **unnamed 3** —
+identical to the probe's derivation — and §7.4 ships the **recorded 9-state / 11-transition table** headed
+"awaiting human confirmation". No question or answer event followed the `machine_remediation` event.
+
+Leg B (rewind to the start of FINAL, so the final-gate pass itself re-ran on the live lane):
+`knowledge_review_queries=1, chars=1193, empty=0, refused=0` — the review-lane retrieval reached the shipped
+prompt (`metadata.json` carries the counters, and the gate block now carries
+`machine_remediation: {rounds, applied, stop}`). The critic counters stayed **4q/4772c**, untouched by the new
+lane, so the pre/post comparison still reads. The gate pass proposed 6 fills; the replayed decision applied them
+(idempotent no-ops on an already-filled register) and the remediation loop again reported `clean_first_pass`.
+
+What this does **not** show, stated plainly: a live spin. No real store in the archive still has machine-closable
+fields open at the gate, so the loop's fills-land path is carried by the offline spine (2 evidenced fills in the
+**published** document, human-class finding §14-listed on the engine channel, `stop=no_progress`), not by these
+legs. And the hand-off card (D6) is emitted by the engine and rendered by the web client's pinned
+`session/interview_handoff` branch; a fresh full oracle leg to watch it on screen was not run — the owner's
+reuse-existing-runs ruling (E3/E4) stands until they ask for one.
+
+Task 4.3 (the A3b 7.1 human-lane note, recorded honestly): the owner rulings that scoped this change —
+"all human review loop should be completed before the machine only loops", "ALL!!! the information collected
+available including the RAG", the high cap — are genuine human utterances, but they were addressed to the
+**operator's chat**, not to a BA session's chat lane. They are cited verbatim in the change's design.md; they are
+deliberately **not** booked as `source_channel="human"` ledger rows in any session store, because no session
+asked them and inventing that carriage would be the same falsification 7.1 refused. Closing 7.1 needs a human
+posting into a live session, not a transcription after the fact.
+
