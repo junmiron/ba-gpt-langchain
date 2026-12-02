@@ -61,6 +61,12 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   *Verify: a unit test renders each of the three prompts against a mini corpus (via `tests/conftest.py::install_mini_corpus`)
   and asserts the block is present and ≤ its configured size; a second assertion with an empty index asserts it is
   absent.*
+  *[Superseded in part 2026-11-28 by `9b6615b`: the **witness** half of this task no longer describes the product. The
+  stakeholder lane is retrieval-free by design (design D4 option B), the `knowledge_block_chars_witness` knob was deleted
+  (`config.yaml:152-157`), and there is no `kind="witness"` retrieval call site in `src/`. The gaps/critic halves stand.
+  The delta requirement was re-cut to promote that prohibition before the archive — see task 6.4's 2026-12-02 note, work
+  package A3-pre in `docs/designs/2026-12-02-implementation-plan.md`, and `docs/baseline/10-coverage-floors-and-grounded-questions.md`
+  §5.13c. The wording below is left as written because it was true on the tree it measured.]*
   *Done 2026-11-24. `tests/test_elicitation_prompts.py` (8 passed with 2.2's two): block present for witness/gaps/critic against the
   fixture corpus, `len(block)` within the budget asked for, the reference-library label present, and both block and
   label absent when `knowledge.corpus_manifest` points at a missing file. Retrieval is called from the three role
@@ -73,6 +79,11 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   trade-off. No fact may be asserted from a convention alone.
   *Verify: the template text is shown in the commit body's diff; the existing witness tests still pass; a new test
   asserts a not-decided answer still produces a ledger row through triage.*
+  *[Superseded in part 2026-11-28 by `9b6615b`: the labelled block and its three answer shapes left the witness prompt
+  with it — `tests/test_elicitation_prompts.py:114` now asserts `knowledge_context` is **not a field** of the `human`
+  prompt contract, and `tests/test_claim_provenance.py:318`/`:334-352` assert the lane receives nothing even with a corpus
+  indexed. The no-invention duty and the "not decided" exit survive in the **base** persona (`prompts/human.md.j2:12-17`),
+  which is what task 6.4's re-cut requirement promotes.]*
   *Done 2026-11-24.* The system card separates the project's own facts from library material ("do not quote it and do
   not present it as your own situation"), the block moved into the **user** turn directly above the question, and the
   instruction demands one of the three shapes in two to four sentences. `tests/test_human_lane.py` +
@@ -384,6 +395,10 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   `knowledge_chars` field (`schemas.py:1176-1179` still describes a writer that `9b6615b` removed). **R4 — counting
   `requirement` rows — was proposed by the author and rejected on review**: 37 of those 40 `standard` rows are export
   mints, so widening the census would measure only the exporter. Trace: `scratch/goldfish/22-goldfish_review_report.md`.
+  **Printed, 2026-12-02:** the split is no longer prose — `scripts/row_provenance.py` now derives it and the run over this
+  pair is committed as `docs/baseline/10-row-provenance-dec-pair.txt`, in two columns: *labelled by* 25 / 7 / 4 (extractor
+  / propose-and-confirm restamp / approval-notes lane) and *written by* 32 / 4. That closes the bookkeeping question the
+  review left open — the two circulating conventions were answering different questions, not contradicting each other.*
   A separate promote blocker surfaced here and lives with 6.4, not with this box: two `interview-elicitation` delta
   requirements describe a witness lane that design D4B removes by construction (`workflow.py:529-545`,
   `tests/test_elicitation_prompts.py:114`, `tests/test_claim_provenance.py:334-352`) — see plan A3-pre.*
@@ -422,6 +437,9 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   `scratch/.../live_bundle10`. The model-gate fallback fired mid-run (`step 'critic' fell back to json_text after
   function calling failed`) — no crash. `metrics["knowledge"]` counters are **live**:
   `witness 9 queries / 6,916 chars`, `gaps 2 / 2,631`, `critic 3 / 2,470`, 0 empty — against
+  *(the `witness` counters in this line are dated to the pre-`9b6615b` tree; that lane has retrieved nothing since, and
+  `knowledge_chars` now reads 0 on every question of every measured leg — `docs/baseline/10-coverage-floors-and-grounded-questions.md`
+  §5.13c)*
   `metrics["corpus"]` 21 documents / 594 chunks / 594 embedded, producer `local_onnx`
   (`fallback_reason: null`, `reason: null`), model `iq3_s`.
   `scripts/elicitation_measure.py` on that bundle: **printed ids 29 / 2 / 2 / 1** and **owned register rows
@@ -505,9 +523,66 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   +1 FR in the corpus arm, and that delta sits inside the same-config noise band. §4 records what the pair does prove,
   §5 a defect it exposed in the exported `metadata.json` (`status: running` on a finished run, in all seven bundles
   examined).*
-- [ ] 6.4 Decide from the measurement: promote the deltas into `openspec/specs/`, commit, and archive the change only
+- [x] 6.4 Decide from the measurement: promote the deltas into `openspec/specs/`, commit, and archive the change only
   if 6.2/6.3 were run; if a task is left open deliberately, annotate it with a dated Status note as phase 2's task 1.4
   does.
+  *Decided and executed 2026-12-02 — option **P1: promote, with prerequisite edits, keeping
+  `coverage.enforce_targets: false` as the shipped default, and archive with dated waivers on the cells of 6.2 that were
+  never filled.* The decision was taken through an EGM Goldfish wave over a decision brief (`scratch/goldfish/21-*`: five
+  lenses on v1, `egm-resolve`, then the one allowed re-audit against v2, whose replacements are in
+  `scratch/goldfish/21-task-6.4-promote-decision-v3-amendments.md`), and the owner said go.*
+
+  *What the promote rests on.* Shipped code and its tests: the checklist-driven candidate bank, subject closure on
+  evidence, the gap-round ask allowance (3 tests in `tests/test_gap_round_allowance.py`), the store-refusal guard
+  (`tests/test_pinned_corpus.py`), the machine-readable checklist and its precondition, and the provenance labelling
+  **as a labelling mechanism only** — 5.2 is ticked with its limitation named, because the labels come from the model
+  classifying its own draft, never from a retrieved convention, and no measured leg has a human-sourced label
+  (`docs/baseline/10-row-provenance-dec-pair.txt` prints the attribution in two columns). A `coverage.enforce_targets`
+  replayed over **every session store on the machine** — 35 stores, 215 sessions, 100 substantive, 20 recorded since the
+  floors shipped, **2 distinct sessions clearing all four floors** (`docs/baseline/10-*` §5.14 with
+  `docs/baseline/10-floor-reachability-all.json`) — shows the floors are reachable but the wrong gate: enforcement would
+  have blocked **9 of the 11 finished legs**, and the binding floor is `nfr_categories`, which three legs with 80-115
+  numbered ids miss (7 of 19) while 1-2-row registers clear it at 14-16 of 19. Re-basing the floors is filed to the
+  follow-on change rather than fixed here, because the floors' values are configuration and the promoted requirement is a
+  check-and-warn contract.*
+
+  *The one session doing three jobs, stated once.* `ba-20261201-170611-f4d40c` is at once the clearing session, the
+  corpus-on side of the December pair (§5.13b) and the only finished leg in `c1`'s cell of 6.2's matrix — and §5.13 records
+  it as "not an arm leg — it is the deliverable-lane oracle run of `docs/baseline/17-*` … recorded here as evidence rather
+  than re-run". Nothing in the promoted set depends on it being an arm leg; nothing in the promoted set is claimed to be
+  sized by it.*
+
+  *Waivers, deliberately left open rather than smoothed over.* **6.2** asked for 3 arms × ≥ 2 finished legs; 2 of the 6
+  cells have a finished leg and one of those is the borrowed session above. `c2` (floors enforced) has **never** reached
+  `done` at any cap or footing (§5.4, §5.5b), and the six rotation legs of 2026-11-25 — briefs 0/1/2 × corpus on/off,
+  `scratch_e2e/b3_on_{0,1,2}.log`, `b3_off_{0,1,2}.log`, sessions `-2f1af3`, `-aa88bc`, `-667b7c`, `-a1fcf5`, `-b80351`,
+  `-c21662`) survive only as logs because the chain script wipes each leg's state directory, and all six stopped at
+  `summary`. **6.5**'s n=3-per-arm rotation is not run; its first work package is moved to the follow-on change as "make
+  rotation legs survive and census the store before the wipe", which is a harness defect, not a missing measurement.
+  **2.3**'s live half (does a real analyst spend the raised allowance) and **2.5**'s sweep half: 2.5 was closed the same day
+  at zero model cost — `scripts/corpus_audit.py` at 900/140, 700/110 and 500/80 over one reused state directory, exit 0 at
+  each size, every cell reproducing `docs/baseline/07-*` §4 to three decimals (§4b of that document).*
+
+  *Prerequisite edits applied before the archive, as delta edits under `specs/`, not as later edits to `openspec/specs/`.*
+  **(a)** the `functional-specification-document` requirement is renamed "The register **is checked against** coverage
+  floors for every numbered kind" — its body was always check-and-warn, and the title was not. **(b)** the gap-question
+  clause is narrowed to "names the uncovered category": 0 of 37 live gap asks carried the catalogue stem and 2 of 37 cited
+  a source, so the removed words were a promise nothing kept. **(g)** the failing requirement was this change's
+  **`knowledge-retrieval` delta**, which listed the stakeholder witness as a reference-block recipient while the tree has
+  no `kind="witness"` retrieval call site, ships no `_witness` block size (`config.py:310-311`) and documents the knob's
+  deletion (`config.yaml:152-157`); the recipient list is now the gap analyst and the critic, with a scenario pinning the
+  witness lane's emptiness. **(h)** the provenance requirement's "a **retrieved** reference standard" became "a reference
+  standard the extraction pass **labelled as such**", and its accept-or-defer scenario now names the real transition
+  (`workflow.py:943-979` offers, `:440-447` restamps, upgrade-only) — the earlier plan to re-cut that requirement away from
+  the stakeholder was withdrawn after the re-audit showed it is the only stakeholder-judged provenance event the product
+  has. **(E5)** the witness requirement no longer commands an answer shape the measurement persona is instructed to
+  suppress: the owner ruled that `prompts/personas/human_oracle.md.j2` is an instrument for end-to-end legs and demos and
+  **does not change**; the honest exit is the base witness contract's (`prompts/human.md.j2:12-17`), and the oracle persona
+  is named out of that requirement's scope. **(j)** the candidate bank is described as checklist-driven with the question
+  sets conditional on the index, matching `config.py:304-307` ("a measuring stick, not content to retrieve"). **(i)** dated
+  supersession lines were added to tasks 2.1 and 2.2, to the `witness 9 queries / 6,916 chars` metrics line, and to
+  `design.md` Decisions 1-2, so the archived record cannot read as though the witness block still ships. The census
+  scenario was dropped as a duplicate of the promoted `spec-traceability` requirement (`openspec/specs/spec-traceability/spec.md:60-78`, `:90-99`).
   *Verify: `openspec archive` exit code, the archive slug, and `openspec validate --all --strict` afterwards.*
   *Status (2026-11-25, deliberately left open):* **not archived, and the promote decision is taken as "do not promote".**
   `openspec archive` was therefore not run and this change has no archive slug. Three measured reasons. (1) 6.2's

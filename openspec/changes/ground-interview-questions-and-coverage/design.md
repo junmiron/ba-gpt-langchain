@@ -17,6 +17,12 @@ Coverage is separately capped by two mechanisms that retrieval cannot fix: closu
 
 ## Decisions
 
+*[Superseded in part 2026-11-28 by `9b6615b`, design D4 option B: retrieval joins the **gap analyst and the critic** only.
+The witness was taken out of the lane on the evidence in `docs/baseline/08-transplant-b-live-corpus-runs.md` §3 — the
+thin-answer problem is fixed by the persona plus the recent question/answer pairs, not by showing the simulator retrieved
+conventions — and the `knowledge_block_chars_witness` knob was deleted. Decisions 1-2 are kept as written because they are
+the reasoning that led there.]*
+
 **1. Retrieval joins the witness, the gap analysis and the critic — and only those three.** `HumanContext`,
 `GapContext` and `CriticContext` (`prompt_context.py:149`) each gain `knowledge_context: str = ""`, the same optional
 field
@@ -26,7 +32,9 @@ one shared size for all prompts — the witness's whole transcript is short (ans
 Transplant B arms) and a 2,200-char block would dominate it. Revert path: set the three configured sizes to 0 and the
 templates' blocks render empty.
 
-**2. The witness receives conventions, not facts, and its answer shape changes.** `prompts/human.md.j2` currently
+**2. The witness receives conventions, not facts, and its answer shape changes.** *(Superseded 2026-11-28: it receives no
+conventions at all; the three answer shapes and the no-invention rule live on in the base persona, which is what the
+re-cut spec promotes.)* `prompts/human.md.j2` currently
 binds the witness to "facts stated in the project brief and captured facts" and tells it to say unknown otherwise —
 the exact source of the 13-of-16 "Unknown; the brief does not state" answers. The block is labelled
 `Reference conventions (standard practice, NOT statements by this stakeholder)`, and the witness is instructed to

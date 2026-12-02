@@ -1,6 +1,6 @@
 ## ADDED Requirements
 
-### Requirement: The register meets coverage floors for every numbered kind
+### Requirement: The register is checked against coverage floors for every numbered kind
 
 The specification SHALL be checked against coverage floors for each kind of numbered requirement — functional rows,
 non-functional rows spread across the reference categories, and metric rows carrying a baseline, a target, an owner

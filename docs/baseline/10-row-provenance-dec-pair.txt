@@ -1,0 +1,29 @@
+ledger rows by provenance, every kind, per store
+  c1-oracle-dec1: said=854  standard=30  confirmed=4
+  c3-oracle-dec1: said=1086  standard=38  confirmed=4
+
+register rows (the kinds the coverage floors count) by provenance
+  said=427  standard=40
+
+all rows by kind and provenance (kind: provenance=n)
+  fact                   said=883
+  requirement            said=427  standard=40
+  decision               said=273  standard=9  confirmed=1
+  constraint             said=130  standard=13  confirmed=4
+  assumption             said=115  standard=4  confirmed=2
+  risk                   said=105  standard=2  confirmed=1
+  open_question          said=7
+
+register rows carrying anything other than `said`: 40
+
+non-`said` rows, by the code path that SET the label (then by the path that WROTE the row)
+  labelled by  all kinds   export-time mint=37  answer triage (extractor)=28  propose-and-confirm restamp=7  approval-notes lane=4
+  labelled by  claim kinds answer triage (extractor)=25  propose-and-confirm restamp=7  approval-notes lane=4
+  written by   all kinds   export-time mint=37  answer triage (extractor)=35  approval-notes lane=4
+  written by   claim kinds answer triage (extractor)=32  approval-notes lane=4
+
+reading: `answer triage (extractor)` labels its OWN draft through `provenance=draft.origin`, coerced by 
+`_coerce_origin` (`schemas.py:546-555`) from the model's own wording; `propose-and-confirm restamp` moves 
+`standard` to `confirmed` on stakeholder acceptance and is guarded so it can never touch a `said` row; 
+the `human lane` line is the only producer that would evidence a person, and it is 0 on every leg measured.
+{"register_split": {"said": 427, "standard": 40}, "producer_split_all": {"propose-and-confirm restamp": 7, "answer triage (extractor)": 28, "approval-notes lane": 4, "export-time mint": 37}, "producer_split_claims": {"propose-and-confirm restamp": 7, "answer triage (extractor)": 25, "approval-notes lane": 4}}

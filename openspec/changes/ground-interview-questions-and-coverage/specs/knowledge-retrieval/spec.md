@@ -2,15 +2,21 @@
 
 ### Requirement: Retrieval reaches the prompts that supply facts and find gaps
 
-The knowledge service SHALL supply a bounded reference block to the prompts that answer questions and that look for
-missing coverage — the stakeholder witness, the gap analysis and the critic — and SHALL NOT supply one to the prompt
-that converts a stakeholder answer into ledger rows.
+The knowledge service SHALL supply a bounded reference block to the prompts that look for missing coverage and check the
+draft — the gap analysis and the critic — and SHALL NOT supply one to the stakeholder witness or to the prompt that
+converts a stakeholder answer into ledger rows.
 
-#### Scenario: The three answer-side prompts carry a block
+#### Scenario: The two coverage-side prompts carry a block
 
-- **WHEN** a live session renders the witness, the gap analysis or the critic prompt with a non-empty knowledge index
+- **WHEN** a live session renders the gap analysis or the critic prompt with a non-empty knowledge index
 - **THEN** each rendered prompt contains a reference block built from retrieved chunks
 - **AND** the block is at most the number of characters that prompt's configuration allows
+
+#### Scenario: The stakeholder lane is kept out of the retrieval boundary
+
+- **WHEN** a question is put to the stakeholder witness while the knowledge index is non-empty
+- **THEN** the rendered witness prompt carries no reference block, and no size is configured for one
+- **AND** the answer is generated from the persona and the session's own question/answer history
 
 #### Scenario: Ledger extraction stays free of retrieved text
 

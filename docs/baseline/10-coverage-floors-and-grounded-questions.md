@@ -652,6 +652,14 @@ Two things the numbers do not mean, and one gap they exposed in the instrumentat
   store with 0 chunks against 594. 5.2's wording passes; what its intent assumed — a retrieved convention becoming a
   labelled row — has never happened, and on the current design cannot (see the bullet above on the retrieval-free answer
   lane).
+* **The split, now printed in two columns instead of argued in prose** (2026-12-02). Three drafts of this attribution
+  disagreed — 32, then 24, then 25 — so `scripts/row_provenance.py` now derives it from the fields the engine writes, and
+  its run over this pair is committed as `docs/baseline/10-row-provenance-dec-pair.txt`. Over the 36 non-`said` claim rows:
+  **labelled by** — answer triage (extractor) 25, propose-and-confirm restamp 7, approval-notes lane 4; **written by** —
+  answer triage 32, approval-notes lane 4. Both are right because they answer different questions: the triage pass
+  *creates* every row carrying a `source_q`, and a stakeholder acceptance *relabels* 7 of those rows from `standard` to
+  `confirmed`. One instrument bug was found getting there: `confirm_ids` holds ledger **identifiers** (`"ASSUMPTION-008"`),
+  not database row ids, and an `int` comparison silently charged all seven restamps to the extractor.
 * **Clearing the floors is not the same as covering the project.** The same `metadata.json` carries 25 lint findings
   including `near_duplicate_register_rows` — 86 pairs at content-word overlap ≥ 0.80, `KPI-003~KPI-017` and
   `FR-008~FR-020` both at 1.00 — `too_many_tbd` (118 gap notes), `kpi_rows_uncaptured` for five section-10 metric

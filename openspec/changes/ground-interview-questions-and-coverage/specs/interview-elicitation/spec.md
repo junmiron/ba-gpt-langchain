@@ -50,14 +50,15 @@ absolute per-session ceiling on questions asked remains enforced.
 
 ### Requirement: Uncovered reference categories become candidate questions sourced from the corpus
 
-The interview SHALL derive candidate questions for a gap round from the pinned corpus — its reference-category
-checklist and its question sets — minus the questions already asked, and SHALL ask at least one question that names
-the uncovered category and the standard behind it.
+The interview SHALL derive candidate questions for a gap round from the pinned reference-category checklist and, when the
+corpus is indexed, from its question sets — minus the questions already asked — and SHALL ask at least one question that
+names the uncovered category. The checklist is read as a measuring stick rather than retrieved as content, so the category
+axis does not depend on the index being present.
 
 #### Scenario: A category the register never mentions
 
-- **WHEN** a reference category present in the corpus checklist has no corresponding ledger row
-- **THEN** a queued question names that category and cites the standard it comes from
+- **WHEN** a reference category present in the checklist has no corresponding ledger row
+- **THEN** a queued question names that category
 - **AND** the question is not a duplicate of any question already asked in the session
 
 #### Scenario: A category already settled is not asked again
@@ -65,34 +66,48 @@ the uncovered category and the standard behind it.
 - **WHEN** the ledger already carries a row for a reference category
 - **THEN** that category contributes no further candidate question
 
-### Requirement: The stakeholder witness answers on reference conventions without inventing project facts
+### Requirement: The stakeholder witness invents no project fact from reference material
 
-The stakeholder simulator SHALL receive the retrieved reference conventions as conventions, not as project facts, and
-where the brief and captured facts do not choose between them it SHALL state that the stakeholder has not decided and
-name the trade-off instead of asserting a fact.
+The witness lane SHALL receive no retrieved reference conventions — the corpus is kept out of that lane by construction,
+so corpus wording cannot be read back as a stakeholder statement. Its answers SHALL be recorded as rehearsal material,
+and its contract SHALL keep the honest exit available: an answer may say the stakeholder has never decided and name the
+trade-off.
 
-#### Scenario: Reference conventions reach the witness
+#### Scenario: The witness lane receives no corpus block
 
-- **WHEN** the simulated stakeholder is asked a question whose subject matches a corpus chunk
-- **THEN** the rendered witness prompt carries a labelled reference-conventions block
+- **WHEN** a question is put to the stakeholder witness while the knowledge index is non-empty
+- **THEN** the rendered witness prompt carries no reference block, and no size is configured for one
+- **AND** the answer comes from the persona and the session's own question/answer history
 
-#### Scenario: The brief is silent on a convention
+#### Scenario: A rehearsal answer cannot read as a commitment
 
-- **WHEN** the retrieved conventions describe a practice the brief neither states nor implies
-- **THEN** the answer states that the stakeholder has not decided and names the trade-off
-- **AND** no ledger row is created from the convention alone as though the stakeholder had stated it
+- **WHEN** a simulated witness answer is turned into ledger rows
+- **THEN** the answer carries `answer_source` simulated and its rows carry the simulated source channel
+- **AND** no row is recorded as a project fact the stakeholder stated when the brief and the captured facts do not support it
+
+#### Scenario: A measurement persona is not the shipped witness contract
+
+- **WHEN** an end-to-end or demo leg runs on a persona tuned to answer completely instead of hedging
+- **THEN** that persona is held to no requirement to claim it has not decided — the honest exit above belongs to the
+  shipped witness contract
+- **AND** the leg's answers and ledger rows stay marked as rehearsal material
 
 ### Requirement: A standard the stakeholder confirmed enters the ledger marked as a standard
 
-A ledger row that originates from a retrieved reference standard rather than from the stakeholder's own words SHALL
-carry provenance naming that origin, and the run record SHALL report how many rows came from each origin.
+A ledger row that originates from a reference standard the extraction pass labelled as such, rather than from the
+stakeholder's own words, SHALL carry provenance naming that origin. The origin is the system's own classification of its
+draft at the moment the row is written: no retrieved text is in front of the pass that assigns it, and the label is not
+evidence that a person or a source established the practice.
 
-#### Scenario: A confirmed convention
+#### Scenario: The origin is assigned when the row is written
 
-- **WHEN** the witness confirms a retrieved reference convention
-- **THEN** the resulting ledger row records its provenance as confirmed or standard, not as said
+- **WHEN** the pass that turns an answer into claim rows words the practice as standard practice, a convention, a policy
+  or an industry norm
+- **THEN** the row is written with that origin rather than as something the stakeholder said
 
-#### Scenario: The census reports the split
+#### Scenario: A proposed standard accepted by the stakeholder is upgraded, never downgraded
 
-- **WHEN** a finished session's run record is read
-- **THEN** it reports the count of claims by provenance class
+- **WHEN** rows written with `standard` provenance are offered to the stakeholder as accept-or-defer and the stakeholder
+  accepts them
+- **THEN** those rows are restamped to `confirmed`
+- **AND** a row whose provenance is already the stakeholder's own words is never touched by that restamp
