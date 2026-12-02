@@ -525,7 +525,11 @@ A task is not ticked until its **Verify** line has actually been run. Half-done 
   over the two simulated legs (`c4` lost 2 of its 9 category-asks, `c6` lost 0 of 13) on
   that one session. One session is directional, not a distribution, which is why `c6` is running. So `coverage.enforce_targets` stays `false`, and the floors move only
   with an owner decision about the question budget. 5.2 stays unticked for the reason written in it (0 of 208 censused
-  claim rows carry anything but `said`), which is another reason an archive would be wrong.
+  claim rows carry anything but `said`), which is another reason an archive would be wrong. *[Superseded 2026-12-02: 5.2
+  was ruled and ticked the same day — the census now reads 36 of 659 claim-kind rows not `said`, with the limitation named
+  in that box's note — so this particular reason no longer stands. The other two reasons in this note are bounded rather
+  than withdrawn: see `scratch/goldfish/21-task-6.4-promote-decision-v2.md`, whose recommendation is now to promote with
+  prerequisite edits (a)-(f) and which is awaiting the owner's decision.]*
   `openspec validate --all --strict` with these annotations: 5 passed / 0 failed.
 - [ ] 6.5 Take 6.2's repeat legs on a footing where the only scripted product input is the brief. *Added 2026-11-25 after
   the owner asked why the live test was scripted; built, gated, and **not yet run against a model**.*
