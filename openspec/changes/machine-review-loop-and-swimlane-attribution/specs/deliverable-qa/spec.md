@@ -28,3 +28,20 @@ remediation loop runs, and the machine loop SHALL never set the session waiting 
 
 - **WHEN** a finding records a position nobody has taken (scope, legal regime, declaration authority)
 - **THEN** it stays listed for sign-off and consumes no machine round
+
+### Requirement: Machine remediation writes stay inside what its sources evidence
+
+Machine remediation SHALL change only register fields its sources already evidence, SHALL keep the citation with
+each applied fix, and SHALL never write a human attestation or a stakeholder-confirmed label.
+
+#### Scenario: Every machine fix names its evidence
+
+- **WHEN** a remediation round applies a field fill
+- **THEN** the fill is one of the fields the final gate already permits, and its payload carries the sibling-row,
+  verified-link or corpus citation it came from
+
+#### Scenario: Machines never speak for humans
+
+- **WHEN** any remediation write lands in the ledger
+- **THEN** it is stamped on the engine channel, and no machine path sets a stakeholder-confirmed provenance or a
+  human source channel
