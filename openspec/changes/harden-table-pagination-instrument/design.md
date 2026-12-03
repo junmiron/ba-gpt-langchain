@@ -29,7 +29,8 @@ The existing whole-lane `not measured (lane error)` stays for total failure.
 
 ## D4 — The long-cell class: prototype the reflow, adopt only on measurement
 
-The §10–§11 register rows exceed a page's content box (measured open bands 220–676 pt; tallest
+The §10–§11 register rows exceed a page's content box (measured open bands 220–676 pt on the
+pre-reflow renders; under the flow rule the proven cut bands run 31–156 pt; tallest
 measured intra-row gap 88.5 pt for ordinary rows). Typst has no row-level keep/after control, so the
 emitter reflows instead: for any ruled table row whose estimated drawn height exceeds
 `CONTENT_HEIGHT_PT` (estimate from cell character counts × `GLYPH_ADVANCE_PT` — both already in
@@ -109,11 +110,12 @@ cut-shaped pairs on those pages go to `unverified` instead of silence (F5); the 
 asserts warnings=0, overflow=0 and the frozen md/html hashes instead of printing "html-identical"
 uncompared (F9); diagram-page strokes outside the media box are dropped so `table_rules` stops
 counting clipped canvas lines (F10 adjacent). Disclosed as un-fixed instrument limits: header-text
-identity is not table identity (F4 merge is a report-only candidate mode), a 90–150pt floor band
-can be a tall complete row (geometry cannot separate them), and rule-free-flow cuts remain
+identity is not table identity (F4 merge is a report-only candidate mode); the 90–150pt floor-band
+ambiguity that #27 disclosed was RESOLVED by the #28 text-flow proof (band size is only a candidate
+filter now); and rule-free-flow cuts remain
 unclassifiable by design — the emitter plus the overflow tripwire cover that class. ("Rule-free
 flow" is shorthand from an earlier draft, corrected by review 27: those tables DO draw interior
-rules, 5–8 per page; what defeats shape-only classification is that every page break there has
+rules, 4–8 per page; what defeats shape-only classification is that every page break there has
 the cut's shape.)
 
 Gate honesty (implementation_readiness finding 5): across the five control stores the reflow

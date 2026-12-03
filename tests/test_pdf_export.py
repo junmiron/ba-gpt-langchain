@@ -372,8 +372,8 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
         "page 3 to 4: row cut mid-cell across the break (650pt unruled band ending at the page-floor rule, x 62-400pt)"
     ], findings
     assert findings["unverified"] == [
-        "page 7: floor band + repeated header suggest a cut, the source "
-        "text does not continue across the break (x 62-533pt)",
+        "page 7: floor band + repeated header suggest a cut, the text lane yielded no words in "
+        "the band or under the child header to prove flow (x 62-533pt)",
         "page 9: shape suggests a continuation, the header text does not match (x 62-533pt)",
     ], findings
     # Same geometry, no proof: without source text the candidate is booked, never promoted.
@@ -383,6 +383,25 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
     wrong = qa._pagination_findings(fragments, clusters, [], ["alpha bravo delta echo charlie"])
     assert wrong["tails"] == []
     assert any("does not continue" in u for u in wrong["unverified"]), wrong
+
+
+def test_a_wordless_band_is_booked_with_its_real_reason():
+    """#29 H: a candidate whose band carries no extracted words must not be reported as 'text does
+    not continue' — the honest reason is that the text lane has nothing to prove with."""
+
+    def rules(ys, x2=400.0):
+        return [(62.0, y, x2, y) for y in ys]
+
+    pages = [rules([68.0, 124.0, 773.9]), rules([68.0, 124.0, 154.0])]
+    fragments = qa._page_fragments(pages)
+    clusters = qa._page_clusters(pages)
+    for page_index in (0, 1):
+        for cluster in clusters[page_index].values():
+            cluster["head"] = "id requirement priority"
+            cluster["words"] = []
+    findings = qa._pagination_findings(fragments, clusters, [], ["id requirement priority x"])
+    assert findings["tails"] == []
+    assert any("no words" in u for u in findings["unverified"]), findings
 
 
 def test_the_flow_proof_survives_mid_syllable_word_cuts():

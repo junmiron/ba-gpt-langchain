@@ -17,10 +17,12 @@ fragments, and the first-listed one mislabels real orphans as row cuts (frozen p
 - `table_orphan_rows` — a continuation fragment (repeated header flush with the content top) with
   an x-matching parent reaching near the page bottom, holding **≤ 2 ruled bands incl. the header**,
   i.e. at most one data row under a repeated header.
-- `table_split_row_tails` (was `table_rows_split_across_pages` before the class split) — the table
-  continues at the page top while the parent's last rule sits ≥ 150 pt above the bottom: a row whose
-  cell text Typst split mid-cell. Measured regimes: row-boundary breaks leave 0–42 pt slack, split
-  rows 220–676 pt.
+- `table_split_row_tails` (was `table_rows_split_across_pages` before the class split) — a floor
+  clip border at the content floor (±3 pt) with an unruled band above it on the whole x-cluster,
+  the next page opening flush under the same header words, **and** the source cell text continuing
+  word-for-word across the break (text-flow proof, goldfish #28; the earlier ≥150 pt slack and
+  ≥90 pt band definitions were both measured wrong by #27/#28 and are retired here — historical
+  regimes: row-boundary breaks leave 0–42 pt slack, pre-reflow split rows 31–156 pt bands).
 - `table_unverified_continuations` — shape says continuation, repeated header text says no (the
   identity rule of `harden-table-pagination-instrument`); and `table_geometry_pages` records
   measured / no_rules / lane_error per page.
@@ -77,9 +79,11 @@ current rule cannot prove move to `unverified`:
 | rearm3 | — | 4 / 16 / 16 | 13 / 14 / 38 |
 | rearm4 | 2 / 11 / 16 | 2 / 17 / 16 | 11 / 20 / 38 |
 
-¹ `scratch_e2e/harden_measure_old.py` → `scratch_e2e/harden_1x_measure_old_pdf.txt` (frozen page 40
-is the §7.3 fragment vision QA photographed).
-² `scratch_e2e/g28_measure.py` — the goldfish #27 fix-round rule; the #28 review showed it both
+¹ Recorded output of `scratch_e2e/harden_measure_old.py` at the 77bae4a tree
+(`scratch_e2e/harden_1x_measure_old_pdf.txt`; frozen page 40 is the §7.3 fragment vision QA
+photographed). Re-running it today prints the CURRENT tree's rule, so the recorded file is the citation.
+² Recorded at the ad68b2e tree via `scratch_e2e/g28_measure.py` (a re-run today prints the flow-rule
+column instead); the #28 review showed that rule both
 fabricates on complete tall rows and misses real cuts below 90pt, so it was superseded the same day.
 ³ `scratch_e2e/g28_acceptance.py` — floor-band candidate + source-text continuity proof (see the
 final section); orphan counts rise because pairs the band rule had suppressed as cuts now fall
@@ -88,8 +92,8 @@ through to the strand class unproven.
 The "23/29 cuts" figures above (shape-only detector, 2026-12-02) were inflated: the register and
 use-case tables of this document family break across pages in a shape geometrically identical to a
 cut — a fresh row under the repeated header, identical header words, text flowing to the floor
-(measured p14–p18: 5–8 full-width rules per page, 110–137pt row bands, 45 text lines at 13.4pt
-pitch). Neither "rule-free flow" (they do draw interior rules — goldfish #27 correction) nor shape
+(measured p14–p18: 4–8 full-width rules per page — p14 4, p15–18 8 — row bands 43–137pt, 124–139
+words per page inside the table span; `scratch_e2e/g29_confirm.py`). Neither "rule-free flow" (they do draw interior rules — goldfish #27 correction) nor shape
 alone separates their breaks from real cuts; the whole-x-cluster floor-clip rule below (final
 section) is what does.
 
@@ -118,7 +122,8 @@ assemble_spec(state))` exactly as `write_deliverables` does, rendered offline th
 ## Fresh-leg confirmation (oracle leg `ba-20261203-013347-1471dc`, rendered with the fix)
 
 Caption `truncated at 25 of 30 steps` on **page 45 = the swimlane grid's first page** (grid 45–46),
-no orphan candidate near it; 13 orphan candidates + 25 cuts document-wide, all sibling class.
+no orphan candidate near it; 13 orphan candidates + 25 cuts document-wide under that tree's
+detector (historical — the leg3 store was later pruned from scratch and cannot be re-measured).
 Vision QA of the rebuilt frozen PDF (2026-12-03, `scratch_e2e/orphan_fix_20261202/vision/`): p38
 caption above the grid, p39 healthy continuation (repeated header + 16 rows), p80/p81 show the
 §11 long-cell strands the geometry lane also reports.
@@ -138,7 +143,8 @@ is why reflow comes first and why the QA lane gained the footer tripwire below.
 
 Detector physics, as re-derived through goldfish reviews 27–28 (`scratch_e2e/g27_clusters.py`,
 `scratch/goldfish/28_adversarial/`): Typst draws a clipped row's bottom border **at the content
-floor** — every old-physics cut page carries a rule at 773.9pt (frozen p15/p27/p51/p52). A floor
+floor** — every old-physics cut page carries a rule at the floor tolerance — 773.9pt on frozen p16/p17/p27/p51/p52, 771.3pt on p15 (the clip
+border lands within ±3pt of the content floor, never further). A floor
 rule alone is not proof in either direction: reflow pages DO carry floor rules (frozen 5 pages,
 rearm 3 — the earlier "healthy pages carry none" claim is retracted), band size separates nothing
 (#28 fabricated a complete-row floor band at 150pt and proved real cuts at 64.4/80.3pt). So
@@ -147,7 +153,8 @@ fragments, F1): a rule at the floor ±3pt with a non-degenerate unruled band abo
 opening flush under the same header words, **and a text-flow proof**: the band's last words and the
 child page's first words under its header must sit adjacent inside one source-markdown cell —
 joined without a space too, because pre-reflow renders cut words mid-syllable
-(`test_the_flow_proof_survives_mid_syllable_word_cuts`). Proven old-render bands run 46–196pt. The
+(`test_the_flow_proof_survives_mid_syllable_word_cuts`). Proven old-render bands run 31–156pt (frozen p110→111 at 31pt is vision-confirmed a real cut;
+`scratch_e2e/g29_confirm.py` re-derives the full list). The
 old "last rule Npt above the page bottom" numbers were fragment artifacts.
 
 Overflow tripwire (`table_row_overflow`, new class): an unbreakable row that escapes the reflow
@@ -172,12 +179,14 @@ pre-change values; records `scratch_e2e/pagination_control_20261203.{json,out}`)
 
 | store | pages | provable tails | overflow | orphans | unverified | requirements | md / html sha256 |
 |---|---|---|---|---|---|---|---|
-| frozen | 125→129 | **0** | **0** | 0 | 6 | 295 expected, 0 missing | `003c2cc6…29b3` / `ad69f039…6897` — unchanged |
-| rearm | 125→130 | **0** | **0** | 1 (p125, ambiguous) | 7 | 298, 0 | `4af1e147…` / `0aabaf72…` |
-| rearm2 | 125→130 | **0** | **0** | 1 (p125, ambiguous) | 7 | 298, 0 | same pair (same store state) |
-| rearm3 | 126→130 | **0** | **0** | 0 | 7 | 304, 0 | `67f12e47…` / `0a8f36ee…` |
+| frozen | 125→129 | **0** | **0** | 0 | 10 | 295 expected, 0 missing | `003c2cc6…29b3` / `ad69f039…6897` — unchanged |
+| rearm | 125→130 | **0** | **0** | 1 (p125, ambiguous) | 10 | 298, 0 | `4af1e147…` / `0aabaf72…` |
+| rearm2 | 125→130 | **0** | **0** | 1 (p125, ambiguous) | 10 | 298, 0 | same pair (same store state) |
+| rearm3 | 126→130 | **0** | **0** | 0 | 11 | 304, 0 | `67f12e47…` / `0a8f36ee…` |
 | rearm4 | 126→131 | **0** | **0** | 1 (p126, ambiguous) | 7 | 309, 0 | `1c798f2b…` / `d32b00bc…` |
 
+Unverified 10/10/10/11/7 = six/seven header-mismatch notes plus the flow-declined candidates
+(4/3/3/4/0 per store) — the earlier 6/7/7/7/7 column was the superseded cluster generation.
 `GATE(2.2) → ADOPT`. Old-PDF baseline under the final (text-flow) rule — the before/after the
 emitter is credited with: proven mid-cell cuts frozen 22 → 0, rearm/rearm2/rearm3/rearm4
 13/13/14/20 → 0; orphan strands 9–13 → 0–1; the 37–43 `unverified` notes per old store are
@@ -189,6 +198,11 @@ frozen 12, rearm 16/17 — are kept in the table above as history, from
 White-space cost, disclosed (goldfish #27 F3): breakable rows jump whole, so the document grows
 125→129 (frozen), 125→130 (rearm, rearm2), 126→130 (rearm3), 126→131 (rearm4) with header bands repeated more often;
 judged acceptable for the print/share lane against the alternative (rows cut mid-sentence).
+
+Re-render determinism check (goldfish #29 prep): the control renders regenerated on the final tree
+are **text-identical** to the #28-backed copies (`scratch/goldfish/28_backup_control/`: 129 pages,
+extracted-text sha256 `f49a0e63c0ecbd38` for frozen on both trees, re-derivable with
+`scratch_e2e/g28_rerender_determinism.py`) — raw-byte drift is typst stream serialization, not content — so the vision verdicts below carry over unchanged.
 
 Vision QA (`scratch_e2e/pagination_control_20261203/vision/`): frozen p81 — the §11 row that was
 cut at p80/p81 renders complete under the repeated header; frozen p52 — register zone rows closed,

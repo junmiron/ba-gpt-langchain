@@ -585,7 +585,7 @@ def _pagination_findings(
     shattered by tall rows (reflow physics, goldfish #27 F1).
     Cuts (`table_split_row_tails`) are measured on the WHOLE x-cluster, not fragments: Typst draws
     a clipped row's bottom border AT the content floor (measured: cut pages p27/p51/p52/p15 all
-    carry a rule at 773.9), which makes a CANDIDATE: floor rule + a non-degenerate unruled band
+    carry a rule within the floor tolerance — 773.9pt on p27/p51/p52, 771.3pt on p15), which makes a CANDIDATE: floor rule + a non-degenerate unruled band
     above it + a matching repeated header on the next page. The candidate is only a FINDING once
     the text flow proves it (goldfish #28 calibration): the band's last words and the child page's
     first words under its header sit ADJACENT inside one source-markdown cell — a complete tall
@@ -598,7 +598,9 @@ def _pagination_findings(
     tables with identical headers one page apart merge wherever the parent also shows the floor-band
     pattern (disclosed candidate mode; the review's two-tables fixture reports nothing); a cell cut
     with fewer than two provable tokens on either side of the break, and any cut when no source
-    markdown is supplied, stay `unverified`; a rule-free-flow cut has no floor border and is
+    markdown is supplied, stay `unverified`; the identity band is the parent cluster's TOPMOST band —
+    after a tall-row split that band can be a data row, demoting a true continuation to `unverified`
+    (#27 F6, open: geometry cannot tell which band is the header); a rule-free-flow cut has no floor border and is
     unclassifiable — the reflow emitter plus the footer overflow class cover it instead; and the
     cut class depends on the word lane: pages whose text failed to extract are reported in
     `unverified`, never silently passed. Reflow continuation pieces mark untouched columns with
@@ -668,6 +670,14 @@ def _pagination_findings(
                     unverified.append(
                         f"page {index + 2}: floor band + repeated header suggest a cut, no source "
                         f"markdown supplied to prove text flow ({span})"
+                    )
+            elif not tail_tokens or not head_tokens:
+                fkey = (index + 2, "flow-wordless", tuple(round(y) for y in rys[:3]))
+                if fkey not in seen_unverified:
+                    seen_unverified.add(fkey)
+                    unverified.append(
+                        f"page {index + 2}: floor band + repeated header suggest a cut, the text lane "
+                        f"yielded no words in the band or under the child header to prove flow ({span})"
                     )
             elif not _flow_proves_cut(tail_tokens, head_tokens, cell_streams):
                 fkey = (index + 2, "flow-absent", tuple(round(y) for y in rys[:3]))
