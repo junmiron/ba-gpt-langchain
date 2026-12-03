@@ -316,9 +316,10 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
         rules([68.0, 84.0] + [124.0 + 40.0 * k for k in range(16)]),
         # p2: its continuation — repeated header and one data row, alone. The defect review 25 names.
         rules([68.0, 84.0, 127.0]),
-        # p3/p4: a row whose cell text Typst split mid-page in a RULED body (x-extent differs from
-        # the table above): header band 68-112, a completed row, the open row's top rule at 124.
-        rules([68.0, 96.0, 112.0, 124.0], x2=400.0),
+        # p3/p4: a row Typst split mid-page in a ruled body (x-extent differs from the table
+        # above): header band 68-96-112, the open row's top rule at 124, and the CLIP BORDER the
+        # renderer draws for the cut row at the page floor (773.9) - the measured cut signature.
+        rules([68.0, 96.0, 112.0, 124.0, 773.9], x2=400.0),
         rules([68.0, 124.0, 154.0], x2=400.0),
         # p5: a new table starting mid-page — never a continuation, never an orphan.
         rules([267.0, 283.0, 299.0, 315.0]),
@@ -337,6 +338,7 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
     pages.append(rules([68.0, 124.0]))
     pages.append(rules([68.0, 124.0, 154.0]))
     fragments = qa._page_fragments(pages)
+    clusters = qa._page_clusters(pages)
     # Supply the header-band text the audit extracts from the page, as design-critic finding 3 asks.
     header = "stage actor system action status"
     for pair in ((0, 1), (2, 3), (5, 6)):
@@ -346,16 +348,20 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
     fragments[8][0]["head"] = header  # shape matches, header text does not
     fragments[9][-1]["head"] = header  # moved-row pair: text (and therefore the cut) is absent
     fragments[10][0]["head"] = header
-    # And the cut proof: the split row keeps drawing its cell text into the open band below the
-    # parent's last rule (a moved row leaves that band empty — the breakable emitter's normal slack).
-    fragments[2][-1]["words"] = [(100.0, 200.0), (100.0, 600.0), (100.0, 760.0)]
-    findings = qa._pagination_findings(fragments)
+    for page_index in (0, 1, 2, 3, 5, 6, 7, 8, 9, 10):
+        for cluster in clusters[page_index].values():
+            cluster["head"] = header if page_index != 7 else "integration purpose key behaviour priority ledger rows"
+    # And the cut proof: the split row keeps drawing its cell text into the unruled band between
+    # its top rule and the floor clip border (a moved row leaves its slack empty).
+    for cluster in clusters[2].values():
+        cluster["words"] = [(100.0, 200.0), (100.0, 600.0), (100.0, 760.0)]
+    findings = qa._pagination_findings(fragments, clusters, [])
     assert findings["orphans"] == [
         "page 2: continuation fragment with 2 row(s) (x 62-533pt)",
         "page 7: continuation fragment with 2 row(s) (x 62-533pt)",
     ], findings
     assert findings["tails"] == [
-        "page 3 to 4: row split mid-cell across the break (last rule 650pt above the page bottom, x 62-400pt)"
+        "page 3 to 4: row cut mid-cell across the break (650pt unruled band ending at the page-floor rule, x 62-400pt)"
     ], findings
     assert findings["unverified"] == [
         "page 9: shape suggests a continuation, the header text does not match (x 62-533pt)"
@@ -406,13 +412,61 @@ def test_a_row_taller_than_a_page_is_reflowed_into_whole_rows():
     assert "table.cell(" in src and "breakable: false" in src
 
 
+def test_reflow_never_cuts_inside_markup_and_counts_cjk_wide():
+    """goldfish #27 F2/F6: markup spans survive the split, CJK is counted at two columns."""
+    from ba_agent.artifacts.typst import _cell_lines, _reflow_tall_rows, _split_cell
+
+    cell = "alpha **bravo charlie delta echo** " * 30
+    pieces = _split_cell(cell, 4)
+    for piece in pieces:
+        assert piece.count("**") % 2 == 0, piece[:60]
+    rejoined = " ".join(pieces).split()
+    assert rejoined == cell.split(), "every word survives the markup-safe split"
+    cjk = "的" * 500
+    latin = "x" * 500
+    assert _cell_lines(cjk, 60.0) > _cell_lines(latin, 60.0), "CJK counts as two columns"
+    # A wordless CJK run has no safe boundary: the emitter leaves it whole (never corrupts it) and
+    # the QA footer-overflow tripwire is what reports it if it escapes the page budget.
+    out = _reflow_tall_rows([["FR-001", cjk, "P1"]], [12.0, 60.0, 28.0])
+    assert out == [["FR-001", cjk, "P1"]], out
+
+
+def test_an_over_tall_first_column_is_split_not_duplicated():
+    """goldfish #27 F7: repeating an over-tall id cell duplicates the overflow."""
+    from ba_agent.artifacts.typst import _reflow_tall_rows
+
+    monster = " ".join(f"tok{i:03d}" for i in range(400))
+    out = _reflow_tall_rows([[monster, "x"]], [70.0, 30.0])
+    assert len(out) > 1
+    assert out[0][0] != out[1][0], "the id cell is split, not repeated verbatim"
+    words = [w for row in out for cell in row for w in cell.split()]
+    assert sorted(words) == sorted([*monster.split(), "x"]), "nothing duplicated, nothing lost"
+
+
+def test_a_row_that_escapes_the_reflow_estimate_reports_footer_overflow(tmp_path: Path, monkeypatch):
+    """goldfish #27 F2: travel whole OR stay reported - an unbreakable over-tall row must be seen."""
+    if not find_typst():
+        pytest.skip("typst binary not available")
+    from ba_agent.artifacts import typst as typst_mod
+
+    monkeypatch.setattr(typst_mod, "_MAX_ROW_LINES", 100_000)  # disable reflow: force the escape
+    monster = "unbreakable " * 420
+    markdown = "## Overflow probe\n\n| ID | Requirement |\n|---|---|\n| FR-901 | " + monster + " |\n"
+    out = tmp_path / "overflow.pdf"
+    result = render_spec_pdf(markdown, out, title="overflow", working_dir=tmp_path)
+    assert result["ok"], result
+    checks = audit_pdf(out, markdown, [])["checks"]
+    assert checks["table_row_overflow"], checks
+    assert "below the content box" in checks["table_row_overflow"][0]
+
+
 def test_geometry_reports_not_measured_when_streams_yield_no_rules(tmp_path: Path, monkeypatch):
     """Absence of evidence is not evidence of health: no readable rules means `not measured`, not zeros."""
     if not find_typst():
         pytest.skip("typst binary not available")
     result = render_spec_pdf(SPEC, tmp_path / "gm.pdf", title="Claims Portal", working_dir=tmp_path)
     assert result["ok"]
-    monkeypatch.setattr(qa, "_stroke_segments", lambda data, box_height: [])
+    monkeypatch.setattr(qa, "_stroke_segments", lambda data, box_height, box_width=595.28: [])
     report = audit_pdf(tmp_path / "gm.pdf", SPEC, [])
     checks = report["checks"]
     assert checks["table_geometry"] == "not measured", checks

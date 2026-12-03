@@ -68,10 +68,11 @@ fixture. Constants stay derived from `typst.py` (pinned by test since 3d97c8a).
   and `table_split_row_tails` (mid-cell split). Two measured facts re-shaped the tail rule after
   the first control run: (a) under `breakable: false`, a row moves whole and leaves tall empty
   slack below the parent — the tail branch now requires text in that open band; (b) the register
-  and use-case tables of this family flow across pages with no interior row rules at all, and
-  every page break there is geometrically identical to a cut — the branch now also requires ruled
-  row bodies on both sides. Provable cuts per store: 5–11, not the 23–29 the shape-only detector
-  counted (docs/baseline/11-table-pagination.md, "Hardening landed").
+  and use-case tables of this family break in a shape geometrically identical to a cut — the
+  branch then required ruled row bodies on both sides. (Both claims in this sentence were
+  superseded the same day by review 27: those tables do draw interior rules, and fragment-level
+  "ruled bodies" was an accident of the 90pt gap — see the correction addendum below for the
+  floor-clip rule that replaced it. Provable cuts then 5–11; under the final rule 12–17.)
 - 1.3 `table_geometry_pages` records `measured / no_rules / lane_error` per page (the frozen
   store's document-level `measured` hid 33 rule-free pages).
 - 2.1 Reflow prototype: `_reflow_tall_rows` (word-boundary split of rows estimated over one page,
@@ -86,3 +87,37 @@ fixture. Constants stay derived from `typst.py` (pinned by test since 3d97c8a).
   §11 p80/81 strand renders complete and the register zone rows close within pages; the only
   residual detector output is ambiguous-shape orphan candidates (rearm p125/p126), photographed
   clean — report-only candidates by design.
+
+## Correction after goldfish review 27 (same day)
+
+Review 27 measured that the first landed tail rule (fragment-level slack ≥150pt + ruled fragments)
+was blind where it mattered: the reflow emitter stacks rows taller than the 90pt fragment-split
+threshold, shattering the very clusters that carry cut evidence, and Typst draws a clipped row's
+bottom border AT the page floor rather than leaving the fragment short. The class was re-specified
+on whole x-clusters: floor clip rule ±3pt, unruled ≥90pt band above it, text in the band,
+repeated-header match — and re-measured: old renders show 12/12/16/17 such pages, new renders 0.
+The "5–11" figure in the first addendum was fragment-based and is superseded
+(docs/baseline/11-table-pagination.md carries the corrected numbers).
+
+Also adopted from review 27: a footer-overflow class (`table_row_overflow`) so an unbreakable row
+that escapes the estimator stays reported (cell-level `breakable:false` turns over-tall rows into
+floor overflow, not splits — F2); markup-safe reflow splits (never inside `**…**`/backticks — F6);
+an over-tall id column is split instead of duplicated (F7); CJK counted two columns wide plus a 1.3
+wrap-slack factor in the estimator (F2); word-lane extraction failures are recorded per page and
+cut-shaped pairs on those pages go to `unverified` instead of silence (F5); the control gate now
+asserts warnings=0, overflow=0 and the frozen md/html hashes instead of printing "html-identical"
+uncompared (F9); diagram-page strokes outside the media box are dropped so `table_rules` stops
+counting clipped canvas lines (F10 adjacent). Disclosed as un-fixed instrument limits: header-text
+identity is not table identity (F4 merge is a report-only candidate mode), a 90–150pt floor band
+can be a tall complete row (geometry cannot separate them), and rule-free-flow cuts remain
+unclassifiable by design — the emitter plus the overflow tripwire cover that class. ("Rule-free
+flow" is shorthand from an earlier draft, corrected by review 27: those tables DO draw interior
+rules, 5–8 per page; what defeats shape-only classification is that every page break there has
+the cut's shape.)
+
+Gate honesty (implementation_readiness finding 5): across the five control stores the reflow
+never fires (`_reflow_tall_rows` changes 0 of 39 tables per store — no cell exceeds the budget),
+so what 2.2 measured is `breakable:false` plus the detector's floor-clip rule. Reflow itself is
+proven by synthetic unit tests (word-for-word rejoin, markup safety, over-tall id split, CJK
+width, and the overflow tripwire with reflow disabled); it exists as the guard for register-style
+stores whose cells do exceed a page.

@@ -16,9 +16,11 @@ Checks (all evidence-based, read from the actual file):
      are distinguishable from each other
   7. table pagination geometry, read from the content stream's stroked rules and corroborated by the
      repeated-header text at each fragment's top (report-only): a proven one-row strand
-     (`table_orphan_rows`), a mid-cell split tail (`table_split_row_tails`), and shape-only pairs
-     whose header text disagrees (`table_unverified_continuations`) are recorded per page
-     (`table_geometry_pages`) so a strand can never again read as a clean sheet
+     (`table_orphan_rows`), a mid-cell row cut - an unruled band ending at the page-floor clip
+     border (`table_split_row_tails`), a row drawn past the content box (`table_row_overflow`),
+     and shape-only pairs whose header text disagrees (`table_unverified_continuations`) are
+     recorded per page (`table_geometry_pages`, incl. `text_error`) so a strand can never again
+     read as a clean sheet
 
 Items in 5 and 6 are hard failures where the old gate stayed silent: a deliverable that ships a blank diagram
 or an SVG of a superseded revision is worse than one that admits it could not render, because the reader
@@ -332,10 +334,19 @@ _PAGE_BOTTOM_PT = round(PAGE_HEIGHT_PT - TOP_MARGIN_PT, 1)  # measured top-down;
 _EDGE_TOL_PT = 2.5  # x-extent match between a fragment and its continuation
 _AT_PAGE_TOP_PT = 30.0  # a continuation fragment starts within this of the content top
 _NEAR_BOTTOM_PT = 60.0  # a break at a row boundary leaves little slack (measured 0-42pt)
-_CUT_MIN_GAP_PT = 150.0  # a row cut mid-cell leaves its band open to the page edge (measured 566pt)
-_FRAGMENT_GAP_PT = 90.0  # rule-free gap separating two tables (re-measured over four shipped PDFs:
-# the widest intra-fragment rule gap is 88.5pt over 2140 gaps, the narrowest inter-table gap 92.0pt
-# over 86 gaps — a 3.5pt window; the synthetic tests in test_pdf_export.py pin both sides of it)
+# Cut evidence at the page floor (goldfish #27 re-derivation): Typst draws a clipped row's bottom
+# border AT the content floor; the unruled band directly above it is the cut row's remainder.
+# Measured real-cut bands 99-182pt; complete tall rows ending at the floor measure 45-110pt, so
+# 90.0 is a candidate floor, not a proof (all findings are report-only candidates).
+_FLOOR_CLIP_TOL_PT = 3.0
+_CUT_BAND_MIN_PT = 90.0
+# Fragments split where stacked rules stop for this long. Calibrated on the PRE-reflow corpus
+# (widest intra-table rule gap 88.5pt over 2140 gaps, narrowest inter-table gap 92.0pt over 86
+# gaps - a 3.5pt window). The reflow emitter deliberately stacks rows taller than 90pt
+# (measured 110-137pt bands, max gap 217pt on the new corpus), so fragments shatter there by
+# design: fragment geometry only ever drives the orphan test (the x-cluster's floor rule backs
+# it up), and cut evidence is measured on whole clusters (_page_clusters), never fragments.
+_FRAGMENT_GAP_PT = 90.0
 _MIN_RULE_PT = 25.0  # shorter strokes are marks and hyphens, not cell rules
 
 
@@ -352,7 +363,9 @@ def _mat_mul(m1: tuple[float, ...], m2: tuple[float, ...]) -> tuple[float, float
     )
 
 
-def _stroke_segments(data: bytes, box_height: float) -> list[tuple[float, float, float, float]]:
+def _stroke_segments(
+    data: bytes, box_height: float, box_width: float = 595.28
+) -> list[tuple[float, float, float, float]]:
     """Stroked straight segments ``(x1, y1_top_down, x2, y2_top_down)`` from one content stream.
 
     A small hand-written interpreter: graphics-state save/restore, ``cm`` CTM composition,
@@ -380,6 +393,12 @@ def _stroke_segments(data: bytes, box_height: float) -> list[tuple[float, float,
             if p2[2]:  # a curve endpoint is not a straight rule
                 continue
             d1, d2 = device(p1), device(p2)
+            # Strokes outside the media box are clipped away (big diagram canvases in scaled CMs) —
+            # counting them as rules made `table_rules` and the geometry lane lie on figure pages.
+            if not (-1.0 <= d1[0] <= box_width + 1.0 and -1.0 <= d1[1] <= box_height + 1.0):
+                continue
+            if not (-1.0 <= d2[0] <= box_width + 1.0 and -1.0 <= d2[1] <= box_height + 1.0):
+                continue
             segs.append((d1[0], box_height - d1[1], d2[0], box_height - d2[1]))
 
     in_text = False
@@ -485,32 +504,126 @@ def _page_fragments(pages: list[list[tuple[float, float, float, float]]]) -> lis
     return result
 
 
-def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any]:
-    """Orphan continuation fragments and mid-cell row cuts across each adjacent page pair.
+def _page_clusters(
+    pages: list[list[tuple[float, float, float, float]]],
+) -> list[dict[tuple[float, float], dict[str, Any]]]:
+    """Per page, whole rule stacks keyed by ``(x1, x2)`` — NOT split by y gaps.
 
-    A pair only classifies when the right fragment is flush to the content top and its header band
-    repeats the parent's header words, and an x-matching bottom-most left fragment either reaches
-    near the page bottom (a break at a row boundary, measured slack 0-42pt) or is fully occupied by
-    one open row (a mid-cell row cut: parent fragment spans the page top to the floor). A tall
-    slack under an otherwise-normal parent is a moved row under the breakable emitter, not a cut.
-    Gaps between the regimes stay unclassified rather than guessed.
-    Known limits, honestly booked (measured on the control stores, 2026-12-03):
-    ``row(s)`` counts ruled bands incl. the header; the register/use-case tables in this document
-    family flow across pages with NO interior row rules — every one of their page breaks shows a
-    fresh row under the repeated header with text below the parent's last rule, geometrically
-    indistinguishable from a cut. A `table_split_row_tails` finding therefore requires row rules
-    on BOTH pages around the break; rule-free flow stays unclassified (the reflow emitter, not
-    this lane, is what makes those breaks safe). And the middle pages of a row spanning three or
-    more pages show only a header fragment on the parent, so long chains report their provable
-    ends, not every page. All findings are report-only candidates, never warnings.
+    ``_page_fragments`` splits at ``_FRAGMENT_GAP_PT``; the reflow emitter legitimately stacks rows
+    taller than that, which shatters a real ruled body into fragments and hid row cuts from the
+    first version of the tail rule (goldfish #27 F1). Cut evidence needs the whole stack: Typst
+    draws a clipped row's bottom border AT the content floor, so a cut page is a cluster whose
+    last rule is the floor with an unruled band of that row's text above it.
+    """
+    result: list[dict[tuple[float, float], dict[str, Any]]] = []
+    for segs in pages:
+        clusters: dict[tuple[float, float], dict[str, Any]] = {}
+        for x1, y, x2 in sorted(_stroke_hlines(segs), key=lambda s: (s[0], s[2], s[1])):
+            for _key, cluster in clusters.items():
+                if abs(cluster["x1"] - x1) <= _EDGE_TOL_PT and abs(cluster["x2"] - x2) <= _EDGE_TOL_PT:
+                    cluster["ys"].append(y)
+                    break
+            else:
+                clusters[(x1, x2)] = {"x1": x1, "x2": x2, "ys": [y]}
+        for cluster in clusters.values():
+            ys: list[float] = []
+            for y in sorted(cluster["ys"]):
+                if not ys or y - ys[-1] > 1.2:
+                    ys.append(y)
+            cluster["ys"] = ys
+        result.append(clusters)
+    return result
+
+
+def _pagination_findings(
+    fragments: list[list[dict[str, Any]]],
+    clusters: list[dict[tuple[float, float], dict[str, Any]]],
+    text_error_pages: list[int],
+) -> dict[str, Any]:
+    """Orphan continuation fragments, mid-cell row cuts, and footer overflow per page pair.
+
+    Continuation pairs are gated on repeated-header-band TEXT first (goldfish #26 design-critic
+    finding 3): shape without matching header words is booked as `unverified`, never promoted.
+    Orphans (a row-boundary strand): the right fragment is flush to the content top with at most
+    two bands, and the bottom-most x-matching left fragment reaches near the page bottom (measured
+    slack 0-42pt) or the page's x-cluster shows its last rule at the floor while the fragment was
+    shattered by tall rows (reflow physics, goldfish #27 F1).
+    Cuts (`table_split_row_tails`) are measured on the WHOLE x-cluster, not fragments: Typst draws
+    a clipped row's bottom border AT the content floor (measured: cut pages p27/p51/p52/p15 all
+    carry a rule at 773.9), so a cut is a floor rule with an unruled band of >=90pt directly above
+    it, text inside that band, and the same-x cluster on the next page flush to the top with a
+    matching header. A page whose cluster's last rule floats above the floor is the breakable
+    emitter's normal moved-row slack, not a cut.
+    Known limits, honestly booked (goldfish #27): geometry cannot separate a 90-150pt open band
+    at the floor from a legitimately tall complete row that ends there (register/use-case flow,
+    measured p15 band 110pt) — the >=90pt threshold is the floor of what the corpus shows for
+    real cuts (99-182pt), so register-flow candidates can still appear and every finding stays a
+    report-only candidates and never warnings; header TEXT identity is not TABLE identity — tables
+    with identical headers one page apart merge wherever the parent also shows the floor-band
+    pattern (disclosed candidate mode; the review's two-tables fixture reports nothing); a
+    rule-free-flow cut
+    has no floor border and is unclassifiable — the reflow emitter plus the footer overflow class
+    cover it instead; and the cut class depends on the word lane: pages whose text failed to
+    extract are reported in `unverified` (F5), never silently passed.
     """
     orphans: list[str] = []
     tails: list[str] = []
     unverified: list[str] = []
-    seen_unverified: set[tuple[int, tuple[int, ...]]] = set()
+    seen_unverified: set[tuple[Any, ...]] = set()
     seen_orphan: set[tuple[int, float, float, tuple[int, ...]]] = set()
-    seen_cut: set[tuple[int, tuple[int, ...], tuple[int, ...]]] = set()  # now keyed per tail pair
+    seen_cut: set[tuple[int, tuple[int, ...]]] = set()
+    cut_pairs: set[int] = set()  # left-page index of every pair already reported as a cut
     for index in range(len(fragments) - 1):
+        # --- cuts: whole-x-cluster evidence, immune to fragment shattering (goldfish #27 F1) ---
+        for right in clusters[index + 1].values():
+            rys = right["ys"]
+            if len(rys) < 2 or rys[0] - _PAGE_TOP_PT > _AT_PAGE_TOP_PT:
+                continue  # next page does not open flush under a header: not a continuation
+            left = None
+            for cand in clusters[index].values():
+                if abs(cand["x1"] - right["x1"]) <= _EDGE_TOL_PT and abs(cand["x2"] - right["x2"]) <= _EDGE_TOL_PT:
+                    left = cand
+                    break
+            if left is None or len(left["ys"]) < 3:
+                continue
+            lys = left["ys"]
+            band = lys[-1] - lys[-2]
+            if abs(lys[-1] - _PAGE_BOTTOM_PT) > _FLOOR_CLIP_TOL_PT or band < _CUT_BAND_MIN_PT:
+                continue  # moved-row slack or ordinary rows: no clip border at the floor
+            span = f"x {left['x1']:.0f}-{left['x2']:.0f}pt"
+            if (index + 1) in text_error_pages or (index + 2) in text_error_pages:
+                wlkey = (index + 2, "wordlane", tuple(round(y) for y in rys[:3]))
+                if wlkey not in seen_unverified:
+                    seen_unverified.add(wlkey)
+                    unverified.append(
+                        f"page {index + 2}: floor-clipped band suggests a cut but the text lane failed (cannot prove) ({span})"
+                    )
+                continue
+            if (
+                "head" in left
+                and "head" in right
+                and (not left["head"] or not right["head"] or left["head"] != right["head"])
+            ):
+                ukey = (index + 2, tuple(round(y) for y in rys))
+                if ukey not in seen_unverified:
+                    seen_unverified.add(ukey)
+                    unverified.append(
+                        f"page {index + 2}: floor-clipped band suggests a cut, the header text does not match ({span})"
+                    )
+                continue
+            words_open = any(
+                lys[-2] + 2.0 < wy < lys[-1] - 2.0 and left["x1"] - 6.0 <= wx <= left["x2"] + 6.0
+                for wx, wy in left.get("words", [])
+            )
+            if words_open:
+                cut_key = (index, tuple(round(y) for y in lys[-2:]))
+                if cut_key not in seen_cut:
+                    seen_cut.add(cut_key)
+                    cut_pairs.add(index)
+                    tails.append(
+                        f"page {index + 1} to {index + 2}: row cut mid-cell across the break "
+                        f"({band:.0f}pt unruled band ending at the page-floor rule, {span})"
+                    )
         if not fragments[index] or not fragments[index + 1]:
             continue
         for right in fragments[index + 1]:
@@ -531,6 +644,13 @@ def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any
             # frozen store's p31 (fragment [445,461] then [708,774]; continuation on p32).
             left = max(left_candidates, key=lambda cand: max(cand["ys"]))
             gap_below = _PAGE_BOTTOM_PT - max(left["ys"])
+            # A shattered parent fragment can end far above the floor while the page's x-cluster
+            # still runs to it: the cluster floor rule restores the reaches-the-floor test (F1).
+            cluster_floor = any(
+                abs(c["ys"][-1] - _PAGE_BOTTOM_PT) <= _FLOOR_CLIP_TOL_PT
+                for c in clusters[index].values()
+                if abs(c["x1"] - right["x1"]) <= _EDGE_TOL_PT and abs(c["x2"] - right["x2"]) <= _EDGE_TOL_PT
+            )
             rows = len(right["ys"]) - 1  # bands incl. the header: 2 == header + exactly one data row
             signature = tuple(round(y) for y in right["ys"])
             span = f"x {left['x1']:.0f}-{left['x2']:.0f}pt"
@@ -549,31 +669,9 @@ def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any
                         f"page {index + 2}: shape suggests a continuation, the header text does not match ({span})"
                     )
                 continue
-            # A mid-cell split is proved by TEXT: the open row keeps drawing its cell content into
-            # the band below the parent's last rule, down to the page floor. A row moved whole to
-            # the next page (the breakable emitter, design 2.1) leaves that band empty — normal
-            # layout, never a cut. Without the text proof every moved row would read as a row cut.
-            # And it needs a RULED body on BOTH sides: register tables flow across pages with only
-            # vertical rules (measured: header-only 2-rule fragments page after page, 45 text lines
-            # per band), and their every page break looks like a cut — a fresh row under the repeated
-            # header, text in the open band, identical header words. A cut is only provable where row
-            # rules exist around it; elsewhere the geometry is not evidence (design 1.2 limit).
-            words_open = False
-            if "words" in left:
-                words_open = any(
-                    left["ys"][-1] + 2.0 < wy <= _PAGE_BOTTOM_PT + 8.0 and left["x1"] - 6.0 <= wx <= left["x2"] + 6.0
-                    for wx, wy in left["words"]
-                )
-            ruled_body = len(left["ys"]) >= 3 and len(right["ys"]) >= 3
-            if gap_below >= _CUT_MIN_GAP_PT and words_open and ruled_body:
-                cut_key = (index, tuple(round(y) for y in left["ys"]), signature)
-                if cut_key not in seen_cut:
-                    seen_cut.add(cut_key)
-                    tails.append(
-                        f"page {index + 1} to {index + 2}: row split mid-cell across the break "
-                        f"(last rule {gap_below:.0f}pt above the page bottom, {span})"
-                    )
-            elif gap_below <= _NEAR_BOTTOM_PT and rows <= 2:
+            if index in cut_pairs:
+                continue  # this pair is already reported as a cut: never report it twice
+            if (gap_below <= _NEAR_BOTTOM_PT or cluster_floor) and rows <= 2:
                 orphan_key = (index + 2, left["x1"], left["x2"], signature)
                 if orphan_key not in seen_orphan:
                     seen_orphan.add(orphan_key)
@@ -581,7 +679,7 @@ def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any
     return {"orphans": orphans, "tails": tails, "unverified": unverified}
 
 
-def _page_words(pdf_path: Path) -> list[list[tuple[float, float, str]]]:
+def _page_words(pdf_path: Path, failed_pages: list[int] | None = None) -> list[list[tuple[float, float, str]]]:
     """Per page, ``(x, y_top_down, text)`` for every extracted word at its device position.
 
     pypdf's text visitor hands us the text matrix and the CTM; the composed translation is where
@@ -591,7 +689,7 @@ def _page_words(pdf_path: Path) -> list[list[tuple[float, float, str]]]:
 
     result: list[list[tuple[float, float, str]]] = []
     reader = PdfReader(str(pdf_path))
-    for page in reader.pages:
+    for page_number, page in enumerate(reader.pages, start=1):
         box_h = float(page.mediabox[3]) - float(page.mediabox[1])
         items: list[tuple[float, float, str]] = []
 
@@ -610,6 +708,8 @@ def _page_words(pdf_path: Path) -> list[list[tuple[float, float, str]]]:
             page.extract_text(visitor_text=visit)
         except Exception:  # noqa: BLE001 - text is corroboration; its loss must not sink the audit
             items = []
+            if failed_pages is not None:
+                failed_pages.append(page_number)
         result.append(items)
     return result
 
@@ -634,11 +734,13 @@ def _table_pagination_audit(pdf_path: Path) -> dict[str, Any]:
             data = b""
             error_pages.append(number)
         box = page.mediabox
-        pages.append(_stroke_segments(data, float(box[3]) - float(box[1])))
+        pages.append(_stroke_segments(data, float(box[3]) - float(box[1]), float(box[2]) - float(box[0])))
     total_segments = sum(len(segs) for segs in pages)
     rule_counts = [len(_stroke_hlines(segs)) for segs in pages]
     fragments = _page_fragments(pages)
-    words = _page_words(pdf_path)
+    clusters = _page_clusters(pages)
+    text_errors: list[int] = []
+    words = _page_words(pdf_path, text_errors)
     for page_index, page_fragments in enumerate(fragments):
         page_words = words[page_index] if page_index < len(words) else []
         for fragment in page_fragments:
@@ -652,7 +754,45 @@ def _table_pagination_audit(pdf_path: Path) -> dict[str, Any]:
             # Word positions inside the fragment's x-range: a mid-cell split paints its cell text
             # into the band below the last rule; a moved row (breakable emitter) leaves it empty.
             fragment["words"] = [(x, y) for x, y, _t in page_words if fragment["x1"] - 2.0 <= x <= fragment["x2"] + 2.0]
-    findings = _pagination_findings(fragments)
+        for cluster in clusters[page_index].values():
+            if len(cluster["ys"]) < 2:
+                cluster["head"] = ""
+                cluster["words"] = [
+                    (x, y) for x, y, _t in page_words if cluster["x1"] - 2.0 <= x <= cluster["x2"] + 2.0
+                ]
+                continue
+            y0, y1 = cluster["ys"][0], cluster["ys"][1]
+            band = [
+                text
+                for x, y, text in page_words
+                if y0 - 1.0 <= y <= y1 + 1.0 and cluster["x1"] - 2.0 <= x <= cluster["x2"] + 2.0
+            ]
+            cluster["head"] = " ".join(" ".join(band).split()[:24]).lower()
+            cluster["words"] = [(x, y) for x, y, _t in page_words if cluster["x1"] - 2.0 <= x <= cluster["x2"] + 2.0]
+    findings = _pagination_findings(fragments, clusters, text_errors)
+    # Footer overflow (goldfish #27 F2): an unbreakable row that escaped the reflow estimate is
+    # drawn past the content box into the footer band. The cut class cannot see that mode (no
+    # clip border at the floor) - this tripwire is what keeps "travel whole OR stay reported"
+    # true. Report-only, like every pagination finding.
+    row_overflow: list[str] = []
+    for page_number, page_word_list in enumerate(words, start=1):
+        if not page_word_list or not clusters[page_number - 1]:
+            continue
+        for cluster in clusters[page_number - 1].values():
+            if len(cluster["ys"]) < 2:
+                continue
+            below = sum(
+                1
+                for x, y, _t in page_word_list
+                if _PAGE_BOTTOM_PT + 2.0 < y <= _PAGE_BOTTOM_PT + 22.0
+                and cluster["x1"] - 6.0 <= x <= cluster["x2"] + 6.0
+            )
+            if below:
+                row_overflow.append(
+                    f"page {page_number}: {below} word(s) drawn below the content box under a table "
+                    f"(x {cluster['x1']:.0f}-{cluster['x2']:.0f}pt)"
+                )
+                break
     return {
         # `measured` means table RULES were readable, not any stroke at all: vertical lines and
         # figure frames used to make an empty lane look honest (design-critic finding 5).
@@ -668,6 +808,8 @@ def _table_pagination_audit(pdf_path: Path) -> dict[str, Any]:
         "orphans": findings["orphans"],
         "tails": findings["tails"],
         "unverified": findings["unverified"],
+        "row_overflow": row_overflow,
+        "text_error_pages": text_errors,
     }
 
 
@@ -731,10 +873,11 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         "table_geometry": "not measured",
         "table_rules": 0,
         "table_rule_free_pages": 0,
-        "table_geometry_pages": {"measured": [], "no_rules": [], "lane_error": []},
+        "table_geometry_pages": {"measured": [], "no_rules": [], "lane_error": [], "text_error": []},
         "table_orphan_rows": [],
         "table_split_row_tails": [],
         "table_unverified_continuations": [],
+        "table_row_overflow": [],
         # What the label scan actually saw versus what the diagram claims to draw: the gap is the blind spot,
         # and `<use>` is the one mechanism the scan cannot price (a referenced label has no coordinates here).
         "label_rows_scanned": 0,
@@ -770,6 +913,8 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         checks["table_orphan_rows"] = pagination["orphans"]
         checks["table_split_row_tails"] = pagination["tails"]
         checks["table_unverified_continuations"] = pagination["unverified"]
+        checks["table_row_overflow"] = pagination["row_overflow"]
+        checks["table_geometry_pages"]["text_error"] = pagination["text_error_pages"]
     except Exception as exc:  # noqa: BLE001 - QA must not crash the deliverable
         checks["table_geometry"] = "not measured (lane error)"
         checks["table_geometry_error"] = f"{type(exc).__name__}: {exc}"

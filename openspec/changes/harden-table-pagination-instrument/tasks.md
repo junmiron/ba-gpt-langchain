@@ -19,6 +19,12 @@
 
 ## 3. Landing
 
-- [ ] 3.1 Offline gates on each commit: `ruff check`, `ruff format --check`, `mypy src`, full
+- [x] 3.1 Offline gates on each commit: `ruff check`, `ruff format --check`, `mypy src`, full
   offline `pytest -q`, `scripts/doc_link_check.py`, `openspec validate --all --strict`.
-- [ ] 3.2 Goldfish review of the landed instrument; findings triaged before archiving.
+- [x] 3.2 Goldfish review of the landed instrument; findings triaged before archiving.
+
+Note (3.2): goldfish review 27 ran twice (`scratch/goldfish/27-implementation_readiness.md`,
+`scratch/goldfish/27-design_critic.md`, brief `27-harden-pagination-brief.md`); every actionable
+finding was fixed on this change (cluster floor-clip tail rule, `table_row_overflow` tripwire,
+markup-safe/CJK reflow, over-tall-id split, probe asserts, stroke box filter, honesty records);
+the irreducible geometry limits are disclosed in the design correction and the baseline.

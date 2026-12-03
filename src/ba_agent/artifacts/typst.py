@@ -389,6 +389,21 @@ _MAX_HEADER_BAND_PT = 56.0
 _MAX_ROW_LINES = int((CONTENT_HEIGHT_PT - 2 * CELL_PAD_PT - _MAX_HEADER_BAND_PT) / _CELL_LINE_PT)  # 45
 
 
+#: Characters that occupy one em of width but count as one char in `len` (CJK, fullwidth marks).
+_WIDE_CHARS = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]")
+#: Markup the emitter strips before typesetting: the VISIBLE length is what wraps, not the source.
+_MARKUP_CHARS = re.compile(r"\*\*|\*|`|\[|\]\((?:[^)]*)\)")
+#: Goldfish #27 F2: the plain advance-width estimate under-counts wrapped lines by up to 1.3x on
+#: real cells (word-wrap raggedness); the budget must over-estimate so no row escapes reflow.
+_WRAP_SLACK = 1.3
+
+
+def _visible_len(segment: str) -> int:
+    """Rendered character count of a source segment (markup stripped, CJK counted as 2 columns)."""
+    stripped = _MARKUP_CHARS.sub("", segment)
+    return len(stripped) + len(_WIDE_CHARS.findall(stripped))
+
+
 def _cell_lines(cell: str, width_pct: float) -> int:
     """Estimated rendered lines for one cell in a column this wide (over-estimates on purpose)."""
     inner = max(40.0, CONTENT_WIDTH_PT * width_pct / 100.0 - 2 * 6.0)  # inset x: 6pt each side
@@ -396,20 +411,42 @@ def _cell_lines(cell: str, width_pct: float) -> int:
     for segment in (cell or "").split("\n"):
         if not segment.strip():
             continue
-        total += max(1, -(-int(len(segment) * GLYPH_ADVANCE_PT) // int(inner)))
+        needed = -(-int(_visible_len(segment) * GLYPH_ADVANCE_PT * _WRAP_SLACK) // int(inner))
+        total += max(1, needed)
     return total
 
 
 def _split_cell(cell: str, k: int) -> list[str]:
-    """Cut one cell into k pieces at word boundaries, as evenly as the words allow."""
+    """Cut one cell into k pieces at word boundaries, never inside emphasis or code spans.
+
+    A split inside `**...**` or a backtick span would print literal markup in the PDF
+    (goldfish #27 F6); boundaries are moved to the next word outside any span. If too few clean
+    boundaries exist, fewer pieces are returned - a slightly over-tall row beats corrupt text,
+    and the QA footer-overflow tripwire reports whatever still escapes.
+    """
     words = (cell or "").split()
     if not words:
         return [""] * k
-    per = -(-len(words) // k)
-    parts = [" ".join(words[i : i + per]) for i in range(0, len(words), per)]
-    while len(parts) < k:
-        parts.append("")
-    return parts[:k] if len(parts) <= k else parts
+    inside = False
+    safe: list[int] = []  # word indices at which a boundary is allowed (span-closed, not CJK-joined)
+    for index, word in enumerate(words):
+        if not inside and index > 0:
+            safe.append(index)
+        inside = inside ^ (word.count("**") % 2 == 1)
+        inside = inside ^ (word.count("`") % 2 == 1)
+    if not safe:
+        return [cell]
+    per = max(1, len(words) // k)
+    cuts: list[int] = []
+    target = per
+    for boundary in safe:
+        if len(cuts) >= k - 1:
+            break
+        if boundary >= target:
+            cuts.append(boundary)
+            target += per
+    pieces = [" ".join(words[start:end]).strip() for start, end in zip([0, *cuts], [*cuts, len(words)], strict=True)]
+    return [piece for piece in pieces if piece]
 
 
 def _reflow_tall_rows(rows: list[list[str]], widths: Sequence[float]) -> list[list[str]]:
@@ -426,6 +463,14 @@ def _reflow_tall_rows(rows: list[list[str]], widths: Sequence[float]) -> list[li
             out.append(row)
             continue
         k = -(-max(lines) // _MAX_ROW_LINES)
+        if _cell_lines(row[0], widths[0]) > _MAX_ROW_LINES:
+            # F7: when the id column is itself the over-tall cell, repeating it would duplicate
+            # the overflow onto every piece; split every column instead (no id repetition).
+            parts = [_split_cell(cell, k) for cell in row]
+            longest = max(len(part) for part in parts)
+            parts = [part + [""] * (longest - len(part)) for part in parts]
+            out.extend(list(part) for part in zip(*parts, strict=True))
+            continue
         pieces = []
         for index, cell in enumerate(row):
             if index == 0:
@@ -434,7 +479,9 @@ def _reflow_tall_rows(rows: list[list[str]], widths: Sequence[float]) -> list[li
                 pieces.append(_split_cell(cell, k))
             else:
                 pieces.append([cell] + [""] * (k - 1))
-        for piece in range(k):
+        longest = max(len(part) for part in pieces)
+        pieces = [part + [""] * (longest - len(part)) for part in pieces]
+        for piece in range(longest):
             out.append([part[piece] for part in pieces])
     return out
 

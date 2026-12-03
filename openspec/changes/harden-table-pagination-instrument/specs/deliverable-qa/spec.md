@@ -30,13 +30,20 @@ rules, or errored.
 
 ### Requirement: Over-tall table rows travel whole or the class stays reported
 
-In the typst lane, a table row whose content exceeds one page's content box SHALL be reflowed into
-consecutive whole rows — repeating the row's identifier — instead of splitting mid-cell; if the reflow
-fails its measured control, the class SHALL remain report-only and the rejection be recorded with numbers.
-Markdown and HTML deliverable content SHALL stay byte-identical either way.
+In the typst lane, every over-tall table row SHALL either travel whole — reflowed into consecutive
+whole rows instead of splitting mid-cell — or stay reported: a row whose rendered text lands below
+the content box SHALL yield a report-only `table_row_overflow` finding, never silence. Markdown and
+HTML deliverable content SHALL stay byte-identical either way.
 
 #### Scenario: The §11 tail ships readable
 
 - **WHEN** a register table holds a row taller than a page
-- **THEN** the rendered PDF shows whole rows carrying the row's id on each page and the geometry lane
-  reports no mid-cell split tails for that table
+- **THEN** the rendered PDF shows whole rows carrying the row's id on each page — unless the id cell
+  is itself the over-tall one, in which case every column splits instead of duplicating — and the
+  geometry lane reports no mid-cell split tails for that table
+
+#### Scenario: An escaped row is still reported
+
+- **WHEN** a row escapes the reflow estimate (markup-heavy or wordless content) and its text is drawn
+  below the content box
+- **THEN** `pdf_qa.json` records the page in `table_row_overflow` while leaving `ok` true

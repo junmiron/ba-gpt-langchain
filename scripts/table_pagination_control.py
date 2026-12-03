@@ -69,6 +69,7 @@ def main() -> int:
                 "orphan_rows": checks.get("table_orphan_rows"),
                 "split_tails": checks.get("table_split_row_tails"),
                 "unverified": len(checks.get("table_unverified_continuations", [])),
+                "row_overflow": checks.get("table_row_overflow", []),
                 "md_sha256": hashlib.sha256(markdown.encode("utf-8")).hexdigest()[:16],
                 "html_sha256": html_sha[:16],
                 "pdf": str(pdf_path),
@@ -78,8 +79,24 @@ def main() -> int:
     if args.json:
         args.json.write_text(json.dumps(rows, indent=1, default=str), encoding="utf-8")
         print(f"json: {args.json}")
-    adopt = len(rows) == len(STORES) and all(
-        r["ok"] and not r["split_tails"] and not r["requirements_missing"] for r in rows
+    # Recorded pre-change hashes for the frozen store (docs/baseline/11-table-pagination.md):
+    # the whole pagination line must not touch md/html (the frozen-lane ruling).
+    expected_frozen = ("003c2cc696d0e749", "ad69f0399b7206d8")
+    adopt = (
+        len(rows) == len(STORES)
+        and all(
+            r["ok"]
+            and r["warnings"] == 0
+            and not r["split_tails"]
+            and not r["row_overflow"]
+            and not r["requirements_missing"]
+            and r["requirements_expected"] > 0
+            and r["pages"]
+            and r["pages"] > 10
+            for r in rows
+        )
+        and next(x for x in rows if x["store"] == "frozen")["md_sha256"] == expected_frozen[0]
+        and next(x for x in rows if x["store"] == "frozen")["html_sha256"] == expected_frozen[1]
     )
     print(
         f"GATE(2.2): tails-zero + sweep-exact + html-identical on all five stores -> {'ADOPT' if adopt else 'REJECT'}"

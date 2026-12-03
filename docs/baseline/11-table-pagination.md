@@ -76,13 +76,12 @@ collapse to the strands a human also sees, and shape-only candidates move to `un
 | rearm4 | 2 | 11 | 16 |
 
 The "23/29 cuts" figures above (shape-only detector, 2026-12-02) were inflated: the register and
-use-case tables of this document family flow across pages with NO interior row rules, and every
-one of their page breaks looks geometrically like a cut — a fresh row under the repeated header,
-text down to the floor, identical header words (measured p14–p18: header-only 2-rule fragments,
-45 text lines per open band, 13.4pt pitch). A `table_split_row_tails` finding now additionally
-requires (a) text in the open band below the parent's last rule — a row moved whole leaves it
-empty — and (b) ruled row bodies on BOTH sides of the break. Provable physical cuts: 5–11 per
-store, not 23–29.
+use-case tables of this document family break across pages in a shape geometrically identical to a
+cut — a fresh row under the repeated header, identical header words, text flowing to the floor
+(measured p14–p18: 5–8 full-width rules per page, 110–137pt row bands, 45 text lines at 13.4pt
+pitch). Neither "rule-free flow" (they do draw interior rules — goldfish #27 correction) nor shape
+alone separates their breaks from real cuts; the whole-x-cluster floor-clip rule below (final
+section) is what does.
 
 ## Post-fix offline re-render (task 2.2, orphan change; shape-only detector, superseded below)
 
@@ -116,35 +115,62 @@ caption above the grid, p39 healthy continuation (repeated header + 16 rows), p8
 
 Raw run records: `scratch_e2e/orphan_fix_measure.py` (scratch, re-runnable offline).
 
-## Hardening landed (harden-table-pagination tasks 1.1–1.3 + 2.1–2.2, 2026-12-03)
+## Hardening landed (harden-table-pagination tasks 1.1–1.3 + 2.1–2.2, 2026-12-03; corrected after goldfish #27)
 
 Emitter (PDF lane only, `typst.py`): every body cell is emitted `table.cell(…, breakable: false)`
 — a row that fits a page moves whole instead of splitting mid-cell — and any row estimated taller
-than one page is reflowed into consecutive rows (`_reflow_tall_rows`: word-boundary split, the
-leading id-bearing cell repeated, budget 45 lines × 14.0pt estimate vs a 13.4pt measured pitch,
-reserving the ≤56pt repeated header band). Typst has no table-level `breakable`; cell-level alone
-still force-splits rows taller than a page, which is why reflow comes first.
+than one page is reflowed into consecutive rows at word boundaries (`_reflow_tall_rows`: leading
+id cell repeated unless the id cell is itself the tall one, split never inside `**…**`/backtick
+spans, CJK counted as two columns, 1.3 wrap-slack factor). Budget measured on shipped pages: 13.4pt
+line pitch, ≤56pt repeated header band, 45-line cap. Typst probed: no table-level `breakable`;
+cell-level false alone makes over-tall rows OVERFLOW the content box instead of splitting — which
+is why reflow comes first and why the QA lane gained the footer tripwire below.
 
-Control probe (task 2.2 gate, offline re-render of all five shipped pre-fix stores, zero model
-calls): `scripts/table_pagination_control.py --json scratch_e2e/pagination_control_20261203.json`
-(record: `scratch_e2e/pagination_control_20261203.out`):
+Detector physics, as re-derived after goldfish review 27 (`scratch_e2e/g27_clusters.py`): Typst
+draws a clipped row's bottom border **at the content floor** — every old-physics cut page carries a
+rule at 773.9pt (frozen p15/p27/p51/p52), and healthy reflow pages carry none. A
+`table_split_row_tails` finding therefore requires, on the whole x-cluster (never fragments — tall
+rows shatter fragments, F1): a rule at the floor ±3pt, an unruled band of ≥90pt directly above it
+(measured real cuts 99–196pt), text inside that band, and the next page opening flush with the same
+header words. The old "last rule Npt above the page bottom" numbers were fragment artifacts.
 
-| store | pages | provable tails | orphans | unverified | requirements | md / html sha256 |
-|---|---|---|---|---|---|---|
-| frozen | 125→129 | **0** | 0 | 6 | 295 expected, 0 missing | `003c2cc6…29b3` / `ad69f039…6897` — unchanged |
-| rearm | 130 | **0** | 1 (p125, ambiguous) | 7 | 298, 0 | `4af1e147…` / `0aabaf72…` |
-| rearm2 | 130 | **0** | 1 (p125, ambiguous) | 7 | 298, 0 | same pair (same store state) |
-| rearm3 | 130 | **0** | 0 | 7 | 304, 0 | `67f12e47…` / `0a8f36ee…` |
-| rearm4 | 131 | **0** | 1 (p126, ambiguous) | 7 | 309, 0 | `1c798f2b…` / `d32b00bc…` |
+Overflow tripwire (`table_row_overflow`, new class): an unbreakable row that escapes the reflow
+estimate is drawn past the content box into the footer band; the cut class cannot see that mode, so
+"travel whole **or** stay reported" is enforced here (`test_a_row_that_escapes_the_reflow_estimate_reports_footer_overflow`).
 
-`GATE(2.2) → ADOPT`. The frozen md/html hashes are byte-identical to the pre-change records above,
-proving the whole pagination line stays PDF-only (frozen-lane ruling). The remaining orphan
-candidates on rearm p125/p126 are the documented ambiguous shape (a fresh traceability table under
-a bottom-reaching predecessor): vision QA (`scratch_e2e/pagination_control_20261203/vision/`,
-`rearm_p125.png`) shows one header + five complete closed rows — a report-only candidate, not a
-defect. Vision QA of the previously pathological zones: `frozen_p081.png` — the §11 integration
-row that was cut at p80/p81 now renders complete under the repeated header; `frozen_p052.png` —
-the §4/§5 register chain zone that ran to the page floor without closing rules now shows closed
-rows, none taller than a page (the `…` inside cells is the separate content-truncation lane, not
-pagination); `frozen_p039.png` — the `truncated at 25 of 28 steps` caption binds the swimlane
-grid's first page.
+Honest limits (all report-only candidates, never warnings): a 90–150pt band at the floor can also be
+a legitimately tall complete row (register/use-case flow, measured p15 band 110pt) — geometry cannot
+separate them, so those pairs may appear as candidates; header-band TEXT identity is not TABLE
+identity — two different tables with identical headers one page apart can merge into one pair, but
+only when the parent page also shows the floor-clip band pattern (the review's F4 fixture
+`scratch_e2e/goldfish27/two_tables/` reports nothing under the final rule; the register candidate
+frozen p15→16 is the live illustration); a rule-free-flow cut
+has no floor border and stays unclassifiable (the emitter, not the lane, makes those breaks safe);
+and pages where text extraction failed are named in `table_geometry_pages.text_error` and their
+cut-shaped pairs go to `unverified` instead of silently passing (F5).
+
+Control gate (task 2.2, `scripts/table_pagination_control.py` — asserts tails=0, **overflow=0**,
+**warnings=0**, sweep exact, page count sane, and the frozen md/html hashes against the recorded
+pre-change values; records `scratch_e2e/pagination_control_20261203.{json,out}`):
+
+| store | pages | provable tails | overflow | orphans | unverified | requirements | md / html sha256 |
+|---|---|---|---|---|---|---|---|
+| frozen | 125→129 | **0** | **0** | 0 | 6 | 295 expected, 0 missing | `003c2cc6…29b3` / `ad69f039…6897` — unchanged |
+| rearm | 130 | **0** | **0** | 1 (p125, ambiguous) | 7 | 298, 0 | `4af1e147…` / `0aabaf72…` |
+| rearm2 | 130 | **0** | **0** | 1 (p125, ambiguous) | 7 | 298, 0 | same pair (same store state) |
+| rearm3 | 130 | **0** | **0** | 0 | 7 | 304, 0 | `67f12e47…` / `0a8f36ee…` |
+| rearm4 | 131 | **0** | **0** | 1 (p126, ambiguous) | 7 | 309, 0 | `1c798f2b…` / `d32b00bc…` |
+
+`GATE(2.2) → ADOPT`. Old-PDF baseline under the same (cluster) rules — the before/after the emitter
+is credited with: frozen 12 provable cuts (p15,27,50,51,52,57,59,63,65,68,69,120 → 0), leg3 12 → 0,
+rearm/rearm4 16/17 → 0; orphan strands 1–3 → 0–1 (`scratch_e2e/harden_measure_old.py` →
+`harden_1x_measure_old_pdf.txt`, `harden_measure_control.py` → `harden_1x_measure_control.txt`).
+White-space cost, disclosed (goldfish #27 F3): breakable rows jump whole, so the document grows
+125→129 pages (frozen), 126→130 (rearm), 126→131 (rearm4) with header bands repeated more often;
+judged acceptable for the print/share lane against the alternative (rows cut mid-sentence).
+
+Vision QA (`scratch_e2e/pagination_control_20261203/vision/`): frozen p81 — the §11 row that was
+cut at p80/p81 renders complete under the repeated header; frozen p52 — register zone rows closed,
+none taller than a page; frozen p39 — the `truncated at 25 of 28 steps` caption binds the swimlane
+grid's first page; rearm p125 — the ambiguous orphan candidate is one header + five complete closed
+rows (report-only candidate, photographed clean).
