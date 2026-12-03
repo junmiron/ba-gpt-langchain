@@ -361,7 +361,7 @@ def _stroke_segments(data: bytes, box_height: float) -> list[tuple[float, float,
     ctm = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
     stack: list[tuple[float, float, float, float, float, float]] = []
     nums: list[float] = []
-    subs: list[list[tuple[float, float, bool]]] = []
+    subs: list[tuple[list[tuple[float, float, bool]], bool]] = []
     segs: list[tuple[float, float, float, float]] = []
 
     def device(pair: tuple[float, float, bool]) -> tuple[float, float]:
@@ -394,19 +394,25 @@ def _stroke_segments(data: bytes, box_height: float) -> list[tuple[float, float,
         elif op == "cm" and len(nums) >= 6:
             ctm = _mat_mul(nums[-6:], ctm)  # type: ignore[arg-type]
         elif op == "m" and len(nums) >= 2:
-            subs = [[(nums[-2], nums[-1], False)]]
+            # PDF path semantics: `m` ADDS a subpath; one trailing `S` strokes the whole path.
+            # (Resetting here kept only the last line of a multi-subpath stroke — ReportLab's
+            # fallback batches entire grids into one path.)
+            subs.append(([(nums[-2], nums[-1], False)], False))
         elif op == "l" and len(nums) >= 2 and subs:
-            subs[-1].append((nums[-2], nums[-1], False))
+            subs[-1][0].append((nums[-2], nums[-1], False))
         elif op in ("c", "v", "y") and subs:
             if len(nums) >= 2:
-                subs[-1].append((nums[-2], nums[-1], True))
+                subs[-1][0].append((nums[-2], nums[-1], True))
         elif op == "h" and subs:
-            subs[-1].append(subs[-1][0])
+            subs[-1][0].append(subs[-1][0][0])
+        elif op == "re" and len(nums) >= 4:
+            x, y, w, h = nums[-4:]
+            subs.append(([(x, y, False), (x + w, y, False), (x + w, y + h, False), (x, y + h, False)], True))
         elif op in ("S", "s", "B", "B*"):
-            for sub in subs:
-                emit(sub, closed=op in ("s", "B", "B*"))
+            for sub, closed_subpath in subs:
+                emit(sub, closed=closed_subpath or op in ("s", "B", "B*"))
             subs = []
-        elif op in ("f", "F", "f*", "n", "re"):
+        elif op in ("f", "F", "f*", "n"):
             subs = []
         nums = []
     return segs

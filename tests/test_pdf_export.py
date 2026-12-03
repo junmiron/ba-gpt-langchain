@@ -322,6 +322,18 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
     ], findings
 
 
+def test_the_interpreter_keeps_every_subpath_of_one_stroked_path():
+    """PDF path semantics: `m` adds a subpath and one `S` strokes them all; `re` is a closed rect.
+
+    The ReportLab fallback batches a whole grid into one path — resetting the path on every `m`
+    kept only the last line (goldfish #26 finding 8).
+    """
+    segs = qa._stroke_segments(b"100 100 m 300 100 l 100 200 m 300 200 l S", 841.89)
+    assert len(segs) == 2, segs
+    horizontals = qa._stroke_hlines(qa._stroke_segments(b"100 100 200 50 re S", 841.89))
+    assert len(horizontals) == 2, horizontals
+
+
 def test_geometry_reports_not_measured_when_streams_yield_no_rules(tmp_path: Path, monkeypatch):
     """Absence of evidence is not evidence of health: no readable rules means `not measured`, not zeros."""
     if not find_typst():
