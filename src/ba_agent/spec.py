@@ -1299,12 +1299,6 @@ SWIMLANE_DISCLOSURE_ROW = (
     "_truncated at {shown} of {total} steps — see the diagram in section 7.2._",
 )
 _SWIMLANE_TRUNCATED_NOTE_RE = re.compile(r"^_truncated at \d+ of \d+ steps — see the diagram in section 7\.2\._$")
-#: Any id the deliverable QA expects to find in the PDF (mirrors artifacts/qa.py's
-#: requirement sweep): a row that carries an id is never a disclosure row, no matter
-#: how well its other cells fit the shape.
-_SWIMLANE_ID_GUARD_RE = re.compile(
-    r"\b(?:FR|NFR|INT|DAT|KPI|REQ|FACT|RISK|CONSTRAINT|ASSUMPTION|DECISION|OPEN|ASM|DEC|REP|Q)-\d{1,3}\b"
-)
 
 
 def swimlane_truncation_note(total: int, shown: int = 25) -> str:
@@ -1314,12 +1308,14 @@ def swimlane_truncation_note(total: int, shown: int = 25) -> str:
 
 def is_swimlane_disclosure_row(cells: Sequence[str]) -> bool:
     """True exactly for the truncation row this module emits — four cells, three of them
-    the fixed shape, the fourth the truncation sentence, and no id anywhere."""
+    the fixed shape, the fourth the truncation sentence. The anchored sentence regex cannot
+    match around a register id, so an id-bearing row can never be mistaken for the disclosure.
+    (Goldfish #26 removed a separate id guard here: unreachable once shape+regex hold, and its
+    credited test was really testing the shape.)
+    """
     if len(cells) != 4 or tuple(cells[:3]) != SWIMLANE_DISCLOSURE_ROW[:3]:
         return False
-    if not _SWIMLANE_TRUNCATED_NOTE_RE.match(cells[3].strip()):
-        return False
-    return not any(_SWIMLANE_ID_GUARD_RE.search(cell) for cell in cells)
+    return bool(_SWIMLANE_TRUNCATED_NOTE_RE.match(cells[3].strip()))
 
 
 def render_swimlane_summary(state: SessionState) -> str:

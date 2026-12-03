@@ -18,10 +18,12 @@
 ## 2. Disclosure above the grid (typst lane only)
 
 - [x] 2.1 Export `SWIMLANE_DISCLOSURE_ROW` (the exact four-cell template) from `spec.py`; the typst table
-  emitter recognises only that row, refuses any row whose cell matches the QA id regex, drops it from emitted
+  emitter recognises only that row (fixed shape + anchored sentence regex, which cannot match an
+  id-bearing row — a separate id guard was removed as unreachable after goldfish #26), drops it from emitted
   rows, keeps it in `_column_widths`, and renders the md disclosure sentence verbatim in the table's caption
   slot above the grid.
-  *Verify: unit tests — template positive match, near-miss `…` rows untouched, id-regex refusal, caption text
+  *Verify: unit tests — template positive match, near-miss `…` rows untouched, id-bearing rows refused by
+  shape, caption text
   byte-identical to the markdown line; html/md deliverables hash-identical on the frozen re-render.*
 - [x] 2.2 Post-fix offline re-render of the frozen store (original read-only, outputs to a scratch copy):
   *Verify (corrected after goldfish #26): §7.3's pages contain no one-row fragment (measured: the frozen p40
