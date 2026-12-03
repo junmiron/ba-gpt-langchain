@@ -635,7 +635,8 @@ def main() -> int:
                 "pdf geometry census: "
                 f"rules={checks.get('table_rules')} rule_free_pages={checks.get('table_rule_free_pages')} "
                 f"orphan_candidates={len(checks.get('table_orphan_rows', []))} "
-                f"split_rows={len(checks.get('table_rows_split_across_pages', []))} "
+                f"split_tails={len(checks.get('table_split_row_tails', []))} "
+                f"unverified={len(checks.get('table_unverified_continuations', []))} "
                 "(report-only, never gates PASS)"
             )
 

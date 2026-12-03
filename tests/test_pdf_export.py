@@ -328,13 +328,26 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
         # p7: its continuation — repeated header and one stranded data row.
         rules([68.0, 84.0, 127.0]),
     ]
-    findings = qa._pagination_findings(qa._page_fragments(pages))
+    pages.append(rules([268.0, 284.0, 324.0, 364.0, 404.0]))  # p8: a table ending mid-page...
+    pages.append(rules([68.0, 84.0, 127.0]))  # p9: ...a flush top that is NOT its continuation
+    fragments = qa._page_fragments(pages)
+    # Supply the header-band text the audit extracts from the page, as design-critic finding 3 asks.
+    header = "stage actor system action status"
+    for pair in ((0, 1), (2, 3), (5, 6)):
+        fragments[pair[0]][-1]["head"] = header
+        fragments[pair[1]][0]["head"] = header
+    fragments[7][0]["head"] = "integration purpose key behaviour priority ledger rows"
+    fragments[8][0]["head"] = header  # shape matches, header text does not
+    findings = qa._pagination_findings(fragments)
     assert findings["orphans"] == [
         "page 2: continuation fragment with 2 row(s) (x 62-533pt)",
         "page 7: continuation fragment with 2 row(s) (x 62-533pt)",
     ], findings
-    assert findings["cuts"] == [
-        "page 3 to 4: row cut mid-cell across the break (last rule 650pt above the page bottom, x 62-400pt)"
+    assert findings["tails"] == [
+        "page 3 to 4: row split mid-cell across the break (last rule 650pt above the page bottom, x 62-400pt)"
+    ], findings
+    assert findings["unverified"] == [
+        "page 9: shape suggests a continuation, the header text does not match (x 62-533pt)"
     ], findings
 
 
@@ -375,7 +388,7 @@ def test_geometry_reports_not_measured_when_streams_yield_no_rules(tmp_path: Pat
     report = audit_pdf(tmp_path / "gm.pdf", SPEC, [])
     checks = report["checks"]
     assert checks["table_geometry"] == "not measured", checks
-    assert checks["table_orphan_rows"] == [] and checks["table_rows_split_across_pages"] == []
+    assert checks["table_orphan_rows"] == [] and checks["table_split_row_tails"] == []
     assert report["ok"]
 
 

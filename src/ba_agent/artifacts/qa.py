@@ -14,9 +14,11 @@ Checks (all evidence-based, read from the actual file):
      was rendered from the code that ships (hash match), and any banded figure's cut rows contain no dark ink
   6. the page reports the fonts and objects it embedded, so "the diagram is missing" and "the labels are blank"
      are distinguishable from each other
-  7. table pagination geometry, read from the content stream's stroked rules (report-only): a continuation
-     fragment with a single data row, and a row cut mid-cell across a page break, are recorded so a
-     one-row orphan can never again read as a clean sheet
+  7. table pagination geometry, read from the content stream's stroked rules and corroborated by the
+     repeated-header text at each fragment's top (report-only): a proven one-row strand
+     (`table_orphan_rows`), a mid-cell split tail (`table_split_row_tails`), and shape-only pairs
+     whose header text disagrees (`table_unverified_continuations`) are recorded per page
+     (`table_geometry_pages`) so a strand can never again read as a clean sheet
 
 Items in 5 and 6 are hard failures where the old gate stayed silent: a deliverable that ships a blank diagram
 or an SVG of a superseded revision is worse than one that admits it could not render, because the reader
@@ -497,9 +499,11 @@ def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any
     candidate, not a proof, of continuation. Report-only findings, never warnings.
     """
     orphans: list[str] = []
-    cuts: list[str] = []
+    tails: list[str] = []
+    unverified: list[str] = []
+    seen_unverified: set[tuple[int, tuple[int, ...]]] = set()
     seen_orphan: set[tuple[int, float, float, tuple[int, ...]]] = set()
-    seen_cut: set[tuple[int, tuple[int, ...], tuple[int, ...]]] = set()
+    seen_cut: set[tuple[int, tuple[int, ...], tuple[int, ...]]] = set()  # now keyed per tail pair
     for index in range(len(fragments) - 1):
         if not fragments[index] or not fragments[index + 1]:
             continue
@@ -524,39 +528,106 @@ def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any
             rows = len(right["ys"]) - 1  # bands incl. the header: 2 == header + exactly one data row
             signature = tuple(round(y) for y in right["ys"])
             span = f"x {left['x1']:.0f}-{left['x2']:.0f}pt"
+            # Header identity (design-critic finding 3): when the audit supplied band text, a pair
+            # is only a continuation if the repeated header text matches. Shape alone is booked as
+            # `unverified`, never promoted into a finding.
+            if (
+                "head" in left
+                and "head" in right
+                and (not left["head"] or not right["head"] or left["head"] != right["head"])
+            ):
+                ukey = (index + 2, signature)
+                if ukey not in seen_unverified:
+                    seen_unverified.add(ukey)
+                    unverified.append(
+                        f"page {index + 2}: shape suggests a continuation, the header text does not match ({span})"
+                    )
+                continue
             if gap_below >= _CUT_MIN_GAP_PT:
                 cut_key = (index, tuple(round(y) for y in left["ys"]), signature)
                 if cut_key not in seen_cut:
                     seen_cut.add(cut_key)
-                    cuts.append(
-                        f"page {index + 1} to {index + 2}: row cut mid-cell across the break "
+                    tails.append(
+                        f"page {index + 1} to {index + 2}: row split mid-cell across the break "
                         f"(last rule {gap_below:.0f}pt above the page bottom, {span})"
                     )
             elif gap_below <= _NEAR_BOTTOM_PT and rows <= 2:
                 orphan_key = (index + 2, left["x1"], left["x2"], signature)
                 if orphan_key not in seen_orphan:
                     seen_orphan.add(orphan_key)
-                orphans.append(f"page {index + 2}: continuation fragment with {rows} row(s) ({span})")
-    return {"orphans": orphans, "cuts": cuts}
+                    orphans.append(f"page {index + 2}: continuation fragment with {rows} row(s) ({span})")
+    return {"orphans": orphans, "tails": tails, "unverified": unverified}
+
+
+def _page_words(pdf_path: Path) -> list[list[tuple[float, float, str]]]:
+    """Per page, ``(x, y_top_down, text)`` for every extracted word at its device position.
+
+    pypdf's text visitor hands us the text matrix and the CTM; the composed translation is where
+    the word sits on the page (converted top-down to match the stroke rules).
+    """
+    from pypdf import PdfReader
+
+    result: list[list[tuple[float, float, str]]] = []
+    reader = PdfReader(str(pdf_path))
+    for page in reader.pages:
+        box_h = float(page.mediabox[3]) - float(page.mediabox[1])
+        items: list[tuple[float, float, str]] = []
+
+        def visit(
+            text: str, cm: list[float], tm: list[float], _f: object, _s: object, items=items, box_h=box_h
+        ) -> None:
+            if not text.strip():
+                return
+            a, b, c, d, e, fq = cm
+            _ta, _tb, _tc, _td, te, tf = tm
+            x = a * te + c * tf + e
+            y = b * te + d * tf + fq
+            items.append((x, box_h - y, text))
+
+        try:
+            page.extract_text(visitor_text=visit)
+        except Exception:  # noqa: BLE001 - text is corroboration; its loss must not sink the audit
+            items = []
+        result.append(items)
+    return result
 
 
 def _table_pagination_audit(pdf_path: Path) -> dict[str, Any]:
-    """Geometry pass over one PDF: measured segments, orphan fragments, cut rows."""
+    """Geometry pass over one PDF: measured segments, proven strands, split tails, per-page honesty.
+
+    Continuation pairs are classified only when the header-band TEXT of both fragments matches
+    (goldfish #26 design-critic finding 3: x-extent is a constant in this document family). Shape
+    pairs whose text differs or is unreadable land in `unverified`, never silently promoted.
+    """
     from pypdf import PdfReader
 
     reader = PdfReader(str(pdf_path))
     pages: list[list[tuple[float, float, float, float]]] = []
-    for page in reader.pages:
+    error_pages: list[int] = []
+    for number, page in enumerate(reader.pages, start=1):
         try:
             contents = page.get_contents()
             data = contents.get_data() if contents is not None else b""
         except Exception:  # noqa: BLE001 - a page we cannot read must not sink the audit
             data = b""
+            error_pages.append(number)
         box = page.mediabox
         pages.append(_stroke_segments(data, float(box[3]) - float(box[1])))
     total_segments = sum(len(segs) for segs in pages)
     rule_counts = [len(_stroke_hlines(segs)) for segs in pages]
-    findings = _pagination_findings(_page_fragments(pages))
+    fragments = _page_fragments(pages)
+    words = _page_words(pdf_path)
+    for page_index, page_fragments in enumerate(fragments):
+        page_words = words[page_index] if page_index < len(words) else []
+        for fragment in page_fragments:
+            y0, y1 = fragment["ys"][0], fragment["ys"][1]
+            band = [
+                text
+                for x, y, text in page_words
+                if y0 - 1.0 <= y <= y1 + 1.0 and fragment["x1"] - 2.0 <= x <= fragment["x2"] + 2.0
+            ]
+            fragment["head"] = " ".join(" ".join(band).split()[:24]).lower()
+    findings = _pagination_findings(fragments)
     return {
         # `measured` means table RULES were readable, not any stroke at all: vertical lines and
         # figure frames used to make an empty lane look honest (design-critic finding 5).
@@ -564,8 +635,14 @@ def _table_pagination_audit(pdf_path: Path) -> dict[str, Any]:
         "stroke_segments": total_segments,
         "table_rules": sum(rule_counts),
         "rule_free_pages": sum(1 for count in rule_counts if not count),
+        "geometry_pages": {
+            "measured": [i for i, count in enumerate(rule_counts, start=1) if count],
+            "no_rules": [i for i, count in enumerate(rule_counts, start=1) if not count],
+            "lane_error": error_pages,
+        },
         "orphans": findings["orphans"],
-        "cuts": findings["cuts"],
+        "tails": findings["tails"],
+        "unverified": findings["unverified"],
     }
 
 
@@ -629,8 +706,10 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         "table_geometry": "not measured",
         "table_rules": 0,
         "table_rule_free_pages": 0,
+        "table_geometry_pages": {"measured": [], "no_rules": [], "lane_error": []},
         "table_orphan_rows": [],
-        "table_rows_split_across_pages": [],
+        "table_split_row_tails": [],
+        "table_unverified_continuations": [],
         # What the label scan actually saw versus what the diagram claims to draw: the gap is the blind spot,
         # and `<use>` is the one mechanism the scan cannot price (a referenced label has no coordinates here).
         "label_rows_scanned": 0,
@@ -662,8 +741,10 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         checks["table_stroke_segments"] = pagination["stroke_segments"]
         checks["table_rules"] = pagination["table_rules"]
         checks["table_rule_free_pages"] = pagination["rule_free_pages"]
+        checks["table_geometry_pages"] = pagination["geometry_pages"]
         checks["table_orphan_rows"] = pagination["orphans"]
-        checks["table_rows_split_across_pages"] = pagination["cuts"]
+        checks["table_split_row_tails"] = pagination["tails"]
+        checks["table_unverified_continuations"] = pagination["unverified"]
     except Exception as exc:  # noqa: BLE001 - QA must not crash the deliverable
         checks["table_geometry"] = "not measured (lane error)"
         checks["table_geometry_error"] = f"{type(exc).__name__}: {exc}"

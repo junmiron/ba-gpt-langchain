@@ -17,9 +17,13 @@ fragments, and the first-listed one mislabels real orphans as row cuts (frozen p
 - `table_orphan_rows` — a continuation fragment (repeated header flush with the content top) with
   an x-matching parent reaching near the page bottom, holding **≤ 2 ruled bands incl. the header**,
   i.e. at most one data row under a repeated header.
-- `table_rows_split_across_pages` — the table continues at the page top while the parent's last
-  rule sits ≥ 150 pt above the bottom: a row whose cell text Typst split mid-cell. Measured
-  regimes: row-boundary breaks leave 0–42 pt slack, split rows 220–676 pt.
+- `table_split_row_tails` (was `table_rows_split_across_pages` before the class split) — the table
+  continues at the page top while the parent's last rule sits ≥ 150 pt above the bottom: a row whose
+  cell text Typst split mid-cell. Measured regimes: row-boundary breaks leave 0–42 pt slack, split
+  rows 220–676 pt.
+- `table_unverified_continuations` — shape says continuation, repeated header text says no (the
+  identity rule of `harden-table-pagination-instrument`); and `table_geometry_pages` records
+  measured / no_rules / lane_error per page.
 - `table_geometry: measured | not measured` — document-level: no rules in any stream means
   *not measured*, never a silent zero.
 
@@ -55,6 +59,21 @@ Tables that complete within one page form no continuation pair and were manually
 that silence claim covers this class only. The sibling orphan candidates and the mid-cell cuts are
 the long-cell register-table class (§2/§10–§11 rows taller than a page) — review 25 measured the
 same physical class at p27 ("row [70] … 66 pt"); explicitly out of this change's scope.
+
+## Header identity proven (filed as `harden-table-pagination-instrument`, tasks 1.1–1.3, landed 2026-12-03)
+
+Continuation pairs now require a matching repeated-header-band text (`_page_words` visitor +
+`table_orphan_rows` / `table_split_row_tails` / `table_unverified_continuations` + per-page
+`table_geometry_pages`). Re-measured over the same corpus, orphans collapse to the strands a human
+also sees, and the shape-only candidates move to `unverified`:
+
+| PDF | proven orphans (pages) | split tails | unverified |
+|---|---|---|---|
+| frozen pre-fix | **1 — page 40 (the §7.3 fragment vision QA photographed)** | 23 | 21 |
+| rearm/rearm2/rearm4 | 2 — p32, **p41 (§7.3)** | 29 | 16 |
+| rearm3 | 3 — p32, **p41**, p121 | 29 | 15 |
+| rebuilt post-fix | 2 — p50, p81 (the §11 tail vision saw at p80/p81) | 23 | 22 |
+| fresh leg3 | 1 — p56 (§11-class tail; swimlane caption/grid clean) | 20 | 25 |
 
 ## Post-fix offline re-render (task 2.2)
 
