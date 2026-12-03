@@ -248,6 +248,8 @@ def main() -> int:
     if args.provider:
         config.provider = args.provider
     persona_hash = ""
+    persona_target: Path | None = None
+    persona_saved: bytes | None = None
     if args.persona_file:
         persona_path = Path(args.persona_file)
         if not persona_path.exists():
@@ -274,7 +276,13 @@ def main() -> int:
         prompts_dest = Path(config.root) / config.paths.prompts_dir
         if not prompts_dest.exists():
             shutil.copytree(ROOT / "prompts", prompts_dest)
-        shutil.copy2(persona_path, prompts_dest / "human.md.j2")
+        # copy2 leaves no way back, and with the repo-root config (`get_config` ignores BA_CONFIG) the
+        # staged persona lands ON the committed prompts/human.md.j2 and stays there after the run -
+        # observed on the 2026-12-03 leg, where the oracle overwrote the shipped persona. Snapshot the
+        # target first; the finally unstages it.
+        persona_target = prompts_dest / "human.md.j2"
+        persona_saved = persona_target.read_bytes() if persona_target.exists() else None
+        shutil.copy2(persona_path, persona_target)
         persona_hash = hashlib.sha256(persona_path.read_bytes()).hexdigest()[:16]
         log(f"persona staged: {persona_path} -> {prompts_dest / 'human.md.j2'} sha256={persona_hash}")
     port = free_port()
@@ -701,6 +709,12 @@ def main() -> int:
     finally:
         server.should_exit = True
         client.close()
+        if persona_target is not None:
+            if persona_saved is None:
+                persona_target.unlink(missing_ok=True)
+            else:
+                persona_target.write_bytes(persona_saved)
+            log(f"persona unstaged: restored {persona_target}")
 
 
 if __name__ == "__main__":

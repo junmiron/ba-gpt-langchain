@@ -340,3 +340,31 @@ Carrier caveat (both reviews, nit): the re-arm legs used a script emitter, so th
 logs and `metadata.json`, not in the copy's `events` table (that carrier is the server's manager emitter, exercised
 by the API tests). §11/§12 numbers read from state + metadata accordingly.
 
+
+## §13. 7.1 closed 2026-12-03 — the human channel finally has an observation
+
+Leg: `ba-20261203-013347-1471dc` (oracle e2e on the repo-root config store; `E2E RESULT: PASS`, and the
+driver's new loop gate recorded `machine loop: rounds=1 applied=5 conflicts=0 stop=green
+knowledge_review=2.0q/2386c` — the first fresh leg through the machine-only loop). Census:
+`scripts/arm_census.py --arm human-lane --db state/ba_agent.db --json docs/baseline/11-arms-human-lane.json`.
+
+The human sentence is the owner's, typed verbatim in the operator chat and posted through the product's own
+human channel: `POST /api/sessions/{id}/chat` → the chat agent recorded **DECISION-099** (`provenance=said`,
+`source_channel=human`, `subject=chat`, its own wording) and **FR-067** (requirement, same stamps, agent
+paraphrase), then the finished-run edit path (`POST /api/sessions/{id}/ledger/FR-067`) restamped FR-067's body
+to the owner's verbatim text (typos preserved) and rebuilt the deliverables. Carrier disclosed: operator chat
+-> API chat lane by the agent, never model-authored intent.
+
+`claim_provenance` split for that session, before -> after:
+`said: {brief: 6, simulated: 223}` -> `said: {brief: 6, human: 1, simulated: 223}`
+(the human claim is DECISION-099; FR-067 is a requirement row, outside `_CLAIM_KINDS`, visible in the ledger
+census instead). `claims_by_provenance.said` 229 -> 230. This is the non-zero human-channel count 7.1 asked
+for, from a real human and no fixture.
+
+Lane lesson booked: `scripts/e2e_lmstudio.py` resolves config through `get_config()` (repo-root `config.yaml`);
+`BA_CONFIG` does not redirect it. The first two attempts (55-min cap) left abandoned sessions
+(`ba-20261202-223446-687a3f` clarify, `ba-20261202-233035-543bb2` interview) in the repo store, and the leg
+artifacts land under `outputs/`, not the scratch dir. The orphan-row geometry lane ran on this fresh leg's PDF
+with its own disclosure line (`truncated at 25 of 30 steps`): §7.3 carries no orphan fragment; one sibling
+2-row continuation remains at p56 (§11-class long-cell table, the informational split class, out of that
+change's scope).

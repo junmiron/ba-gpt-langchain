@@ -82,7 +82,7 @@ needs no model lane, `lane` does.
 
 ## 7. One leg no existing store can answer *(lane, ~1-1.5 h)*
 
-- [ ] 7.1 A leg with a **human**-sourced answer or note, so the human channel of the census has a real observation in it
+- [x] 7.1 A leg with a **human**-sourced answer or note, so the human channel of the census has a real observation in it
   (`workflow.py:708-722` can stamp `confirmed` with `source_channel="human"`; no measured leg has ever used that path).
   *Verify: `claim_provenance`'s new split shows a non-zero human-channel count for that session, and it is committed as
   `docs/baseline/11-arms-human-lane.json`. This is the only new leg this change asks for.*

@@ -1,0 +1,5213 @@
+{
+  "arm": "human-lane",
+  "database": "D:\\Code\\Ba_gpt\\Ba_langchain\\state\\ba_agent.db",
+  "sessions": [
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 91,
+        "standard": 0
+      },
+      "claims_grounded": 91,
+      "claims_total": 91,
+      "created_at": "2026-11-09T23:56:52+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 212
+      },
+      "ledger_kinds": {
+        "assumption": 36,
+        "decision": 27,
+        "fact": 53,
+        "open_question": 18,
+        "requirement": 50,
+        "risk": 28
+      },
+      "ledger_rows": 212,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "approval",
+      "phase_seconds": {
+        "approval": 153.7,
+        "clarify": 10.8,
+        "interview": 31.7,
+        "summary": 0.1
+      },
+      "phase_steps": {
+        "approval": 2,
+        "clarify": 7,
+        "interview": 10,
+        "summary": 1
+      },
+      "questions": 17,
+      "review_rounds": 0,
+      "session": "ba-20261109-235652-9de2f1",
+      "status": "waiting_user",
+      "updated_at": "2026-11-10T00:19:26+00:00",
+      "warnings": [
+        {
+          "count": 1,
+          "message": "gap-round budget (2) exhausted \u2014 1 remaining gap(s) recorded as open questions"
+        }
+      ]
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-10T17:27:14+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 0.1
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261110-172714-2494b4",
+      "status": "waiting_user",
+      "updated_at": "2026-11-10T17:27:15+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-10T17:36:07+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 0.2
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261110-173607-eb3ec0",
+      "status": "waiting_user",
+      "updated_at": "2026-11-10T17:36:07+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-10T17:37:56+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 0.2
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261110-173756-de610b",
+      "status": "waiting_user",
+      "updated_at": "2026-11-10T17:37:57+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-10T17:39:15+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 0.2
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261110-173915-f65551",
+      "status": "waiting_user",
+      "updated_at": "2026-11-10T17:39:15+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-10T17:47:39+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 0.2
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261110-174739-6989ee",
+      "status": "waiting_user",
+      "updated_at": "2026-11-10T17:47:40+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-11T19:33:23+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 0.2
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261111-193323-de5b79",
+      "status": "waiting_user",
+      "updated_at": "2026-11-11T19:33:23+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-11T21:26:47+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 0.2
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 0,
+      "review_rounds": 0,
+      "session": "ba-20261111-212647-fda5f3",
+      "status": "idle",
+      "updated_at": "2026-11-11T21:26:47+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-11T21:26:48+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 0.2
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261111-212648-ab068a",
+      "status": "waiting_user",
+      "updated_at": "2026-11-11T21:26:48+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-11T21:29:06+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 0.2
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261111-212906-fe5548",
+      "status": "waiting_user",
+      "updated_at": "2026-11-11T21:29:07+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 4,
+        "standard": 0
+      },
+      "claims_grounded": 4,
+      "claims_total": 4,
+      "created_at": "2026-11-11T22:28:21+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 6
+      },
+      "ledger_kinds": {
+        "assumption": 4,
+        "fact": 2
+      },
+      "ledger_rows": 6,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 48.0
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261111-222821-a6bf46",
+      "status": "waiting_user",
+      "updated_at": "2026-11-11T22:29:10+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 0,
+        "standard": 0
+      },
+      "claims_grounded": 0,
+      "claims_total": 0,
+      "created_at": "2026-11-11T23:11:55+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {},
+      "ledger_kinds": {},
+      "ledger_rows": 0,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "intake",
+      "phase_seconds": {},
+      "phase_steps": {},
+      "questions": 0,
+      "review_rounds": 0,
+      "session": "ba-20261111-231155-f789e7",
+      "status": "idle",
+      "updated_at": "2026-11-11T23:11:55+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-12T00:14:27+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261112-001427-226585",
+      "status": "waiting_user",
+      "updated_at": "2026-11-12T00:14:29+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-12T00:33:01+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261112-003301-0ec5f1",
+      "status": "waiting_user",
+      "updated_at": "2026-11-12T00:33:03+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-12T00:45:06+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.3
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261112-004506-5a27b2",
+      "status": "waiting_user",
+      "updated_at": "2026-11-12T00:45:09+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-12T00:49:27+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.3
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261112-004927-8e2b97",
+      "status": "waiting_user",
+      "updated_at": "2026-11-12T00:49:29+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-12T00:54:37+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261112-005437-3bcbb1",
+      "status": "waiting_user",
+      "updated_at": "2026-11-12T00:54:40+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-12T01:05:59+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261112-010559-a6e4ba",
+      "status": "waiting_user",
+      "updated_at": "2026-11-12T01:06:01+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-12T01:08:57+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261112-010857-e00cf7",
+      "status": "waiting_user",
+      "updated_at": "2026-11-12T01:08:59+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-12T02:47:56+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261112-024756-d0b31e",
+      "status": "waiting_user",
+      "updated_at": "2026-11-12T02:47:59+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-12T03:19:08+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.2
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261112-031908-df2abf",
+      "status": "waiting_user",
+      "updated_at": "2026-11-12T03:19:10+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-12T03:25:22+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.0
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261112-032522-b8daee",
+      "status": "waiting_user",
+      "updated_at": "2026-11-12T03:25:24+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-12T04:14:49+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261112-041449-69b22a",
+      "status": "waiting_user",
+      "updated_at": "2026-11-12T04:14:52+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-12T04:40:09+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.1
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261112-044009-472bda",
+      "status": "waiting_user",
+      "updated_at": "2026-11-12T04:40:11+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 37,
+        "standard": 0
+      },
+      "claims_grounded": 37,
+      "claims_total": 37,
+      "created_at": "2026-11-23T12:47:13+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 111
+      },
+      "ledger_kinds": {
+        "assumption": 11,
+        "decision": 4,
+        "fact": 54,
+        "open_question": 13,
+        "requirement": 7,
+        "risk": 22
+      },
+      "ledger_rows": 111,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "done",
+      "phase_seconds": {
+        "approval": 106.2,
+        "clarify": 47.2,
+        "deliver": 250.2,
+        "diagram": 89.3,
+        "done": 4.8,
+        "draft": 146.8,
+        "interview": 230.5,
+        "review": 1245.8,
+        "summary": 20.3
+      },
+      "phase_steps": {
+        "approval": 2,
+        "clarify": 3,
+        "deliver": 1,
+        "diagram": 1,
+        "done": 1,
+        "draft": 4,
+        "interview": 12,
+        "review": 8,
+        "summary": 1
+      },
+      "questions": 13,
+      "review_rounds": 2,
+      "session": "ba-20261123-124713-5958a0",
+      "status": "done",
+      "updated_at": "2026-11-23T13:23:41+00:00",
+      "warnings": [
+        {
+          "count": 1,
+          "message": "review round budget (2) reached \u2014 8 unresolved blocker(s) are listed in the deliverable"
+        }
+      ]
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T13:55:23+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.7
+      },
+      "phase_steps": {
+        "interview": 3
+      },
+      "questions": 0,
+      "review_rounds": 0,
+      "session": "ba-20261123-135523-05b115",
+      "status": "idle",
+      "updated_at": "2026-11-23T13:55:24+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T13:55:37+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.7
+      },
+      "phase_steps": {
+        "interview": 3
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-135537-1b29b5",
+      "status": "error",
+      "updated_at": "2026-11-23T13:55:39+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T13:57:19+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 3
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-135719-6e8053",
+      "status": "error",
+      "updated_at": "2026-11-23T13:57:22+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T13:58:42+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.0
+      },
+      "phase_steps": {
+        "interview": 3
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-135842-f598de",
+      "status": "error",
+      "updated_at": "2026-11-23T13:58:44+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T13:58:43+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.9
+      },
+      "phase_steps": {
+        "interview": 3
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-135843-108d94",
+      "status": "error",
+      "updated_at": "2026-11-23T13:58:45+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T14:00:01+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 3
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-140001-3f20f4",
+      "status": "error",
+      "updated_at": "2026-11-23T14:00:03+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T14:01:35+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.0
+      },
+      "phase_steps": {
+        "interview": 3
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-140135-068a6f",
+      "status": "error",
+      "updated_at": "2026-11-23T14:01:37+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T14:01:40+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.9
+      },
+      "phase_steps": {
+        "interview": 3
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-140140-a8a00a",
+      "status": "error",
+      "updated_at": "2026-11-23T14:01:43+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T14:03:14+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.8
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-140314-098bb8",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T14:03:16+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T14:04:21+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-140421-0b8fbe",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T14:04:23+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T14:05:37+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-140537-f1ca88",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T14:05:39+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T16:14:35+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.2
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-161435-c5047b",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T16:14:39+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T17:16:57+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-171657-3a009a",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T17:16:59+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T17:29:30+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.0
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-172930-8215a8",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T17:29:32+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T17:32:32+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-173232-72936d",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T17:32:34+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T17:35:38+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.0
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-173538-5ed3b7",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T17:35:41+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T17:49:05+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-174905-0b408e",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T17:49:08+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T17:52:14+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-175214-ec001d",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T17:52:16+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T17:56:49+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-175649-095755",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T17:56:50+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T18:10:33+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-181033-19e16a",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T18:10:35+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T18:14:01+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-181401-de864a",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T18:14:03+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T18:34:03+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-183403-f30941",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T18:34:05+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T18:38:35+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-183835-885050",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T18:38:38+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T18:49:52+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-184952-24377e",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T18:49:54+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T19:05:32+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-190532-40e40c",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T19:05:34+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T19:09:31+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-190931-56b794",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T19:09:33+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T19:12:35+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-191235-c755ea",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T19:12:37+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T19:34:53+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-193453-6e10bb",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T19:34:55+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T20:21:41+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-202141-5cd284",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T20:21:43+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T20:54:43+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.0
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-205443-d5ffc8",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T20:54:46+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T21:01:39+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-210139-bee206",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T21:01:41+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T21:09:03+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-210903-444b6e",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T21:09:05+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T21:16:16+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-211616-ed8f7f",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T21:16:19+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T21:24:52+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-212452-b22b35",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T21:24:54+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T21:33:37+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-213337-8a0f29",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T21:33:39+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T21:39:35+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.9
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-213935-3e89c0",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T21:39:37+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T21:43:21+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-214321-5a9d46",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T21:43:23+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-23T21:50:52+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261123-215052-2ed0fc",
+      "status": "waiting_user",
+      "updated_at": "2026-11-23T21:50:54+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T00:56:51+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-005651-9125af",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T00:56:53+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T01:19:23+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.1
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-011923-e225ab",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T01:19:25+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T02:20:22+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-022022-9f6665",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T02:20:24+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T02:23:42+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.9
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-022342-07cce0",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T02:23:44+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T03:10:10+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.8
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-031010-a2b2ad",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T03:10:12+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T03:29:19+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-032919-afae4b",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T03:29:21+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T04:32:29+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.0
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-043229-a95c26",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T04:32:31+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T04:58:18+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-045818-ae6e76",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T04:58:20+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T05:52:43+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-055243-100535",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T05:52:45+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T05:56:55+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-055655-0f61d5",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T05:56:57+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T06:04:09+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.8
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-060409-262640",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T06:04:12+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T06:30:33+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.8
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-063033-79e36d",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T06:30:35+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T07:08:03+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-070803-0af818",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T07:08:05+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T07:13:29+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-071329-c6cfc3",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T07:13:31+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T12:34:14+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-123414-de4567",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T12:34:17+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T12:43:59+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-124359-d16a61",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T12:44:02+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T12:46:49+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.0
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-124649-401683",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T12:46:51+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T12:48:59+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-124859-85482b",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T12:49:01+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T12:51:01+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-125101-978419",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T12:51:03+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T12:54:38+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.7
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-125438-3bb26e",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T12:54:41+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T12:55:57+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.7
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-125557-5bc54e",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T12:55:58+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T12:59:44+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-125944-e5a7c3",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T12:59:46+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T13:58:10+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.0
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-135810-4a6c27",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T13:58:13+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T14:07:21+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-140721-8856d6",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T14:07:24+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T14:10:24+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-141024-eba31a",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T14:10:25+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T14:16:28+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-141628-abc6e5",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T14:16:30+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T14:25:36+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-142536-7e10f9",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T14:25:38+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T14:57:42+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-145742-50edf9",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T14:57:45+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T15:03:20+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-150320-1debb2",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T15:03:23+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T15:13:38+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-151338-a25ebc",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T15:13:40+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T15:17:24+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-151724-c8fca3",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T15:17:25+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T17:07:14+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.8
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-170714-c526ed",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T17:07:16+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T18:15:02+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.8
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-181502-ea93a5",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T18:15:04+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T18:24:16+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.1
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-182416-92149c",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T18:24:18+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T18:31:47+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.2
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-183147-e06b5d",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T18:31:50+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T18:38:16+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-183816-fc60ca",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T18:38:18+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T18:44:21+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.9
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-184421-d0442d",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T18:44:23+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:11:45+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.2
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-191145-a6cd8a",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T19:11:48+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:18:30+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 15.5
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-191830-002ced",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T19:19:01+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:25:05+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 5.8
+      },
+      "phase_steps": {
+        "interview": 1
+      },
+      "questions": 0,
+      "review_rounds": 0,
+      "session": "ba-20261124-192505-a21453",
+      "status": "idle",
+      "updated_at": "2026-11-24T19:25:31+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:25:51+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 6.7
+      },
+      "phase_steps": {
+        "interview": 1
+      },
+      "questions": 0,
+      "review_rounds": 0,
+      "session": "ba-20261124-192551-56291c",
+      "status": "idle",
+      "updated_at": "2026-11-24T19:26:17+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:26:37+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {},
+      "phase_steps": {},
+      "questions": 0,
+      "review_rounds": 0,
+      "session": "ba-20261124-192637-1e3fc5",
+      "status": "idle",
+      "updated_at": "2026-11-24T19:28:34+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:28:44+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.9
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-192844-879ac5",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T19:28:47+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:31:13+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.4
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-193113-440441",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T19:31:15+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:31:31+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.7
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-193131-8a3906",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T19:31:33+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:31:47+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.8
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-193147-9cd509",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T19:31:49+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:32:02+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.7
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-193202-3dbafb",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T19:32:05+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:32:18+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.3
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-193218-81901e",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T19:32:21+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:33:50+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 1.6
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-193350-b2cfb8",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T19:33:52+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 1,
+        "standard": 0
+      },
+      "claims_grounded": 1,
+      "claims_total": 1,
+      "created_at": "2026-11-24T19:35:42+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {},
+      "ledger_by_provenance": {
+        "said": 2
+      },
+      "ledger_kinds": {
+        "assumption": 1,
+        "fact": 1
+      },
+      "ledger_rows": 2,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "interview": 2.7
+      },
+      "phase_steps": {
+        "interview": 2
+      },
+      "questions": 1,
+      "review_rounds": 0,
+      "session": "ba-20261124-193542-1034f2",
+      "status": "waiting_user",
+      "updated_at": "2026-11-24T19:35:45+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 2,
+        "said": 152,
+        "standard": 3
+      },
+      "claims_grounded": 152,
+      "claims_total": 157,
+      "created_at": "2026-12-02T22:34:46+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {
+        "knowledge_gaps_chars": 1593.0,
+        "knowledge_gaps_empty": 0.0,
+        "knowledge_gaps_queries": 1.0,
+        "knowledge_gaps_refused": 0.0,
+        "knowledge_interview_chars": 7572.0,
+        "knowledge_interview_empty": 0.0,
+        "knowledge_interview_queries": 4.0,
+        "knowledge_interview_refused": 0.0
+      },
+      "ledger_by_provenance": {
+        "confirmed": 3,
+        "said": 456,
+        "standard": 5
+      },
+      "ledger_kinds": {
+        "assumption": 37,
+        "constraint": 33,
+        "decision": 56,
+        "fact": 181,
+        "open_question": 1,
+        "requirement": 125,
+        "risk": 31
+      },
+      "ledger_rows": 464,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "clarify",
+      "phase_seconds": {
+        "clarify": 33.0,
+        "intake": 13.8,
+        "interview": 3080.3
+      },
+      "phase_steps": {
+        "clarify": 1,
+        "intake": 1,
+        "interview": 17
+      },
+      "questions": 18,
+      "review_rounds": 0,
+      "session": "ba-20261202-223446-687a3f",
+      "status": "waiting_user",
+      "updated_at": "2026-12-02T23:26:56+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 0,
+        "said": 26,
+        "standard": 0
+      },
+      "claims_grounded": 26,
+      "claims_total": 26,
+      "created_at": "2026-12-02T23:30:35+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories",
+        "functional_requirements",
+        "non_functional_requirements",
+        "integrations",
+        "kpis"
+      ],
+      "knowledge_counters": {
+        "knowledge_interview_chars": 3986.0,
+        "knowledge_interview_empty": 0.0,
+        "knowledge_interview_queries": 2.0,
+        "knowledge_interview_refused": 0.0
+      },
+      "ledger_by_provenance": {
+        "said": 73
+      },
+      "ledger_kinds": {
+        "assumption": 10,
+        "constraint": 3,
+        "decision": 11,
+        "fact": 29,
+        "requirement": 18,
+        "risk": 2
+      },
+      "ledger_rows": 73,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "interview",
+      "phase_seconds": {
+        "intake": 53.5,
+        "interview": 190.9
+      },
+      "phase_steps": {
+        "intake": 1,
+        "interview": 3
+      },
+      "questions": 3,
+      "review_rounds": 0,
+      "session": "ba-20261202-233035-543bb2",
+      "status": "waiting_user",
+      "updated_at": "2026-12-02T23:34:40+00:00",
+      "warnings": []
+    },
+    {
+      "claims_by_provenance": {
+        "confirmed": 2,
+        "said": 230,
+        "standard": 14
+      },
+      "claims_grounded": 230,
+      "claims_total": 246,
+      "created_at": "2026-12-03T01:33:47+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories"
+      ],
+      "knowledge_counters": {
+        "knowledge_critic_chars": 4772.0,
+        "knowledge_critic_empty": 0.0,
+        "knowledge_critic_queries": 4.0,
+        "knowledge_critic_refused": 0.0,
+        "knowledge_gaps_chars": 3186.0,
+        "knowledge_gaps_empty": 0.0,
+        "knowledge_gaps_queries": 2.0,
+        "knowledge_gaps_refused": 0.0,
+        "knowledge_interview_chars": 5779.0,
+        "knowledge_interview_empty": 0.0,
+        "knowledge_interview_queries": 3.0,
+        "knowledge_interview_refused": 0.0,
+        "knowledge_review_chars": 2386.0,
+        "knowledge_review_empty": 0.0,
+        "knowledge_review_queries": 2.0,
+        "knowledge_review_refused": 0.0
+      },
+      "ledger_by_provenance": {
+        "confirmed": 3,
+        "said": 784,
+        "standard": 36
+      },
+      "ledger_kinds": {
+        "assumption": 44,
+        "constraint": 62,
+        "decision": 99,
+        "fact": 347,
+        "open_question": 17,
+        "requirement": 213,
+        "risk": 41
+      },
+      "ledger_rows": 823,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "done",
+      "phase_seconds": {
+        "approval": 35.6,
+        "clarify": 2422.3,
+        "deliver": 27.3,
+        "diagram": 110.6,
+        "draft": 517.6,
+        "final": 225.2,
+        "intake": 24.1,
+        "interview": 1998.2,
+        "review": 1004.1,
+        "summary": 290.4
+      },
+      "phase_steps": {
+        "approval": 4,
+        "clarify": 17,
+        "deliver": 2,
+        "diagram": 1,
+        "draft": 1,
+        "final": 2,
+        "intake": 1,
+        "interview": 11,
+        "review": 13,
+        "summary": 2
+      },
+      "questions": 22,
+      "review_rounds": 3,
+      "session": "ba-20261203-013347-1471dc",
+      "status": "done",
+      "updated_at": "2026-12-03T03:29:44+00:00",
+      "warnings": [
+        {
+          "count": 1,
+          "message": "gap-round budget (2) exhausted \u2014 2 remaining gap(s) recorded as open questions"
+        },
+        {
+          "count": 1,
+          "message": "review round budget (3) reached \u2014 6 unresolved blocker(s) are listed in the deliverable"
+        }
+      ]
+    }
+  ]
+}
