@@ -38,6 +38,8 @@ from ..sanitize import strip_title_block
 from .typst import (
     BUNDLED_FONT_FAMILIES,
     CONTENT_WIDTH_PT,
+    PAGE_HEIGHT_PT,
+    TOP_MARGIN_PT,
     element_boxes,
     prepare_diagrams,
     straddling_weight,
@@ -323,8 +325,8 @@ def _continuation_mismatches(pages: list[str]) -> list[str]:
 # pagination health.
 # -----------------------------------------------------------------------------------------------
 
-_PAGE_TOP_PT = 68.0  # A4 841.89pt less the 2.4cm top margin the Typst template sets
-_PAGE_BOTTOM_PT = 774.0  # 841.89 - 68.0, measured top-down; the frozen leg saw content at 758.8
+_PAGE_TOP_PT = TOP_MARGIN_PT  # the template's 2.4cm top margin, imported not restated
+_PAGE_BOTTOM_PT = round(PAGE_HEIGHT_PT - TOP_MARGIN_PT, 1)  # measured top-down; frozen saw 758.8
 _EDGE_TOL_PT = 2.5  # x-extent match between a fragment and its continuation
 _AT_PAGE_TOP_PT = 30.0  # a continuation fragment starts within this of the content top
 _NEAR_BOTTOM_PT = 60.0  # a break at a row boundary leaves little slack (measured 0-42pt)
@@ -332,7 +334,6 @@ _CUT_MIN_GAP_PT = 150.0  # a row cut mid-cell leaves its band open to the page e
 _FRAGMENT_GAP_PT = 90.0  # rule-free gap separating two tables (re-measured over four shipped PDFs:
 # the widest intra-fragment rule gap is 88.5pt over 2140 gaps, the narrowest inter-table gap 92.0pt
 # over 86 gaps — a 3.5pt window; the synthetic tests in test_pdf_export.py pin both sides of it)
-_MAX_ROW_BAND_PT = 200.0  # a diagram band spans hundreds of pt; a table row band does not
 _MIN_RULE_PT = 25.0  # shorter strokes are marks and hyphens, not cell rules
 
 
@@ -379,14 +380,24 @@ def _stroke_segments(data: bytes, box_height: float) -> list[tuple[float, float,
             d1, d2 = device(p1), device(p2)
             segs.append((d1[0], box_height - d1[1], d2[0], box_height - d2[1]))
 
+    in_text = False
     for match in token_re.finditer(data):
         token = match.group(0)
+        if in_text:
+            # Text operands live between BT and ET; their string bytes can spell m/l/S/q and would
+            # inject phantom rules (goldfish #28 design-critic finding 8).
+            if token == b"ET":
+                in_text = False
+            continue
         if token[:1].isdigit() or token[:1] in b"+-.":
             with contextlib.suppress(ValueError):
                 nums.append(float(token))
             continue
         op = token.decode()
-        if op == "q":
+        if op == "BT":
+            in_text = True
+            nums = []
+        elif op == "q":
             stack.append(ctm)
         elif op == "Q":
             if stack:
@@ -463,8 +474,10 @@ def _page_fragments(pages: list[list[tuple[float, float, float, float]]]) -> lis
                 else:
                     group.append(y)
             if len(group) >= 2:
-                if any(group[k + 1] - group[k] > _MAX_ROW_BAND_PT for k in range(len(group) - 1)):
-                    continue  # band-scale strokes belong to figure frames, not tables
+                # A single-rule group is a lone stroke — not a table band. Figure frames never reach
+                # here: their bands exceed _FRAGMENT_GAP_PT, so they split into single-rule groups.
+                # (The old _MAX_ROW_BAND_PT guard was unreachable: intra-group gaps are <= 90 by
+                # construction — design-critic finding 7.)
                 fragments.append({"x1": cluster["x1"], "x2": cluster["x2"], "ys": group})
         result.append(fragments)
     return result
@@ -485,8 +498,8 @@ def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any
     """
     orphans: list[str] = []
     cuts: list[str] = []
-    seen_orphan: set[tuple[int, tuple[int, ...]]] = set()
-    seen_cut: set[int] = set()
+    seen_orphan: set[tuple[int, float, float, tuple[int, ...]]] = set()
+    seen_cut: set[tuple[int, tuple[int, ...], tuple[int, ...]]] = set()
     for index in range(len(fragments) - 1):
         if not fragments[index] or not fragments[index + 1]:
             continue
@@ -512,14 +525,17 @@ def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any
             signature = tuple(round(y) for y in right["ys"])
             span = f"x {left['x1']:.0f}-{left['x2']:.0f}pt"
             if gap_below >= _CUT_MIN_GAP_PT:
-                if index not in seen_cut:
-                    seen_cut.add(index)
+                cut_key = (index, tuple(round(y) for y in left["ys"]), signature)
+                if cut_key not in seen_cut:
+                    seen_cut.add(cut_key)
                     cuts.append(
                         f"page {index + 1} to {index + 2}: row cut mid-cell across the break "
                         f"(last rule {gap_below:.0f}pt above the page bottom, {span})"
                     )
-            elif gap_below <= _NEAR_BOTTOM_PT and rows <= 2 and (index + 2, signature) not in seen_orphan:
-                seen_orphan.add((index + 2, signature))
+            elif gap_below <= _NEAR_BOTTOM_PT and rows <= 2:
+                orphan_key = (index + 2, left["x1"], left["x2"], signature)
+                if orphan_key not in seen_orphan:
+                    seen_orphan.add(orphan_key)
                 orphans.append(f"page {index + 2}: continuation fragment with {rows} row(s) ({span})")
     return {"orphans": orphans, "cuts": cuts}
 
@@ -539,10 +555,15 @@ def _table_pagination_audit(pdf_path: Path) -> dict[str, Any]:
         box = page.mediabox
         pages.append(_stroke_segments(data, float(box[3]) - float(box[1])))
     total_segments = sum(len(segs) for segs in pages)
+    rule_counts = [len(_stroke_hlines(segs)) for segs in pages]
     findings = _pagination_findings(_page_fragments(pages))
     return {
-        "measured": bool(total_segments),
+        # `measured` means table RULES were readable, not any stroke at all: vertical lines and
+        # figure frames used to make an empty lane look honest (design-critic finding 5).
+        "measured": bool(sum(rule_counts)),
         "stroke_segments": total_segments,
+        "table_rules": sum(rule_counts),
+        "rule_free_pages": sum(1 for count in rule_counts if not count),
         "orphans": findings["orphans"],
         "cuts": findings["cuts"],
     }
@@ -606,6 +627,8 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         # Table pagination geometry, read from the content stream (report-only): see
         # _table_pagination_audit. `not measured` until the streams are actually parsed.
         "table_geometry": "not measured",
+        "table_rules": 0,
+        "table_rule_free_pages": 0,
         "table_orphan_rows": [],
         "table_rows_split_across_pages": [],
         # What the label scan actually saw versus what the diagram claims to draw: the gap is the blind spot,
@@ -637,10 +660,13 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         pagination = _table_pagination_audit(pdf_path)
         checks["table_geometry"] = "measured" if pagination["measured"] else "not measured"
         checks["table_stroke_segments"] = pagination["stroke_segments"]
+        checks["table_rules"] = pagination["table_rules"]
+        checks["table_rule_free_pages"] = pagination["rule_free_pages"]
         checks["table_orphan_rows"] = pagination["orphans"]
         checks["table_rows_split_across_pages"] = pagination["cuts"]
-    except Exception:  # noqa: BLE001 - QA must not crash the deliverable
-        pass
+    except Exception as exc:  # noqa: BLE001 - QA must not crash the deliverable
+        checks["table_geometry"] = "not measured (lane error)"
+        checks["table_geometry_error"] = f"{type(exc).__name__}: {exc}"
 
     resources = _page_resources(pdf_path)
     checks["fonts"] = resources["fonts"]

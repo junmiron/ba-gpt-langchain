@@ -18,7 +18,7 @@ and its rulings define the v2 design adopted here.
   slot — Typst keeps a caption with the table start, so it can never strand.
 - `pdf_qa` gains two content-stream geometry findings: `table_orphan_rows` (a continuation-page table fragment
   with exactly one data row, counted from horizontal stroke rules with CTM tracking; `not measured` when no
-  rules are present) and informational `table_rows_split_across_pages`. Warning-class; `ok` unchanged.
+  rules are present) and informational `table_rows_split_across_pages`. Report-only finding; `ok` and `warnings` unchanged.
 - The check is validated by positive control: it flags the known §7.3 fragment on the **pre-fix** PDFs (page 40
   frozen, page 41 on all four re-arm legs); tables that complete within one page form no continuation pair and
   are never flagged; and §7.3's fragment is absent from the post-fix render's orphan list.

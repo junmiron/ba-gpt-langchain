@@ -21,7 +21,7 @@ line needs, and Typst has no keep-with-next; a caption binds to the table start.
 `pdf_qa` counts table rows from horizontal stroke rules in the page content stream (Typst emits stroked paths,
 no `re` operators — measured 90 rules on p40) with CTM tracking, on the existing pure-stdlib extraction path
 (no PyMuPDF/pdfplumber). Findings: `table_orphan_rows` (continuation page, exactly one data row between rules —
-warning class, never flips `ok`) and `table_rows_split_across_pages` (informational; mid-cell splits are a
+report-only finding, never flips `ok` nor joins `warnings`) and `table_rows_split_across_pages` (informational; mid-cell splits are a
 scoped-out non-goal with a measured instance at pp. 27-28). No rules on a page → `not measured`, never a guess.
 
 ### D3 — Positive control before any green claim
@@ -63,3 +63,20 @@ shape and anchored sentence regex hold. The interpreter now follows PDF path sem
 and one `S` strokes them all, `re` is a closed rectangle (finding 8: the reset-per-`m` was latent on Typst
 output but wrong on the ReportLab fallback) — and `table_stroke_segments` in the checks block reports the raw
 measured rule count, keeping a zero distinguishable from a failure to measure (finding 9).
+
+### Binding addendum (same day, design-critic blocker)
+
+The caption is now emitted as `#block(sticky: true)[…]` — Typst's only keep-with-next primitive
+(0.12+, vendored 0.15.1). Before this the sentence survived page breaks only because the level-3
+heading above it is sticky by default; the e2e test pinned a favourable layout, not the mechanism.
+The test now renders two preamble lengths ("no-padding", "padded") and asserts the caption shares
+the grid's first page in both. Content-box constants: `qa.py` imports `PAGE_HEIGHT_PT`/
+`TOP_MARGIN_PT` from `typst.py` instead of restating 68.0/774.0, and a test pins them to the
+template's `margin: (top: 2.4cm, …)` line. Measured and booked for the sibling change: identity
+across a break is x-extent only and 114/118 fragments share the full content width, so every hit
+is a candidate (header-text identity via `_extract_pages` is the planned discriminator); the
+orphan bucket still merges row-boundary breaks with mid-cell tails (`table_split_row_tails` split
+planned); `measured` now counts table RULES (not any stroke) and a lane crash books
+`not measured (lane error)`, with per-page rule lists planned. `vendor/typst/` is intentionally
+untracked, so the layout-pinning tests skip without a local binary — the geometry unit tests do
+not.

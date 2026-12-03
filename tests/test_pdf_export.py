@@ -273,20 +273,36 @@ def test_a_long_swimlane_table_ships_no_orphaned_continuation_row(tmp_path: Path
     """End-to-end: the disclosure renders with the table's first page, and the geometry lane sees no orphan."""
     if not find_typst():
         pytest.skip("typst binary not available")
-    markdown = SPEC + "\n## 7. Process Flow\n\n### 7.3 Process Swimlane\n\n" + SWIMLANE_TABLE + "\n"
-    result = render_spec_pdf(markdown, tmp_path / "s.pdf", title="Claims Portal", working_dir=tmp_path)
-    assert result["ok"] and result["engine"] == "typst"
-    report = audit_pdf(tmp_path / "s.pdf", markdown, [])
-    checks = report["checks"]
-    assert checks["table_geometry"] == "measured"
-    assert checks["table_orphan_rows"] == [], checks
     from pypdf import PdfReader
 
-    pages = [page.extract_text() or "" for page in PdfReader(str(tmp_path / "s.pdf")).pages]
-    caption_pages = [index for index, page in enumerate(pages) if "truncated at 25 of 27 steps" in page]
-    assert caption_pages, "the disclosure sentence must still reach the page"
-    grid_pages = [index for index, page in enumerate(pages) if "System Action" in page]
-    assert caption_pages[0] == min(grid_pages), "the caption travels with the table's start"
+    base = SPEC + "\n## 7. Process Flow\n\n"
+    filler = " ".join(f"Padding line number {k} sits above the swimlane section." for k in range(30))
+    # Goldfish #26 blocker: with only a paragraph between heading and table, the caption survived
+    # solely because the heading is sticky by default. Vary the preamble so the swimlane start lands
+    # at different heights — the sticky block must bind the caption in every layout.
+    for pad, label in [("", "no-padding"), (filler, "padded")]:
+        markdown = base + pad + "\n\n### 7.3 Process Swimlane\n\n" + SWIMLANE_TABLE + "\n"
+        out = tmp_path / f"s-{label}.pdf"
+        result = render_spec_pdf(markdown, out, title="Claims Portal", working_dir=tmp_path)
+        assert result["ok"] and result["engine"] == "typst", label
+        report = audit_pdf(out, markdown, [])
+        checks = report["checks"]
+        assert checks["table_geometry"] == "measured", label
+        if not pad:
+            assert checks["table_orphan_rows"] == [], (label, checks)
+        pages = [page.extract_text() or "" for page in PdfReader(str(out)).pages]
+        caption_pages = [index for index, page in enumerate(pages) if "truncated at 25 of 27 steps" in page]
+        assert len(caption_pages) == 1, (label, caption_pages)
+        grid_pages = [index for index, page in enumerate(pages) if "System Action" in page]
+        assert caption_pages[0] == min(grid_pages), (label, "caption stranded from the grid first page")
+        if pad:
+            # The padded layout re-measures where the grid breaks; a short stranded tail is the
+            # sibling long-cell class (report-only candidate), not a caption-binding failure —
+            # what this loop guards is that the caption never separates from the grid's first page.
+            assert checks["table_orphan_rows"] == [] or all("row(s)" in o for o in checks["table_orphan_rows"]), (
+                label,
+                checks["table_orphan_rows"],
+            )
 
 
 def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
@@ -322,6 +338,16 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
     ], findings
 
 
+def test_the_geometry_content_box_is_pinned_to_the_template_margins():
+    """qa.py reads the page box from typst.py constants, and those match the template text."""
+    from ba_agent.artifacts import typst as typst_mod
+
+    assert round(2.4 * 72 / 2.54, 1) == typst_mod.TOP_MARGIN_PT
+    assert "margin: (top: 2.4cm, bottom: 2.4cm" in typst_mod._TEMPLATE
+    assert typst_mod.TOP_MARGIN_PT == qa._PAGE_TOP_PT
+    assert round(typst_mod.PAGE_HEIGHT_PT - typst_mod.TOP_MARGIN_PT, 1) == qa._PAGE_BOTTOM_PT
+
+
 def test_the_interpreter_keeps_every_subpath_of_one_stroked_path():
     """PDF path semantics: `m` adds a subpath and one `S` strokes them all; `re` is a closed rect.
 
@@ -332,6 +358,11 @@ def test_the_interpreter_keeps_every_subpath_of_one_stroked_path():
     assert len(segs) == 2, segs
     horizontals = qa._stroke_hlines(qa._stroke_segments(b"100 100 200 50 re S", 841.89))
     assert len(horizontals) == 2, horizontals
+    # Text operands (BT..ET) must not leak path operators out of string bytes.
+    txt = qa._stroke_segments(
+        b"100 100 m 300 100 l S BT /F1 10 Tf (l m q Q cm re l) Tj ET 100 200 m 300 200 l S", 841.89
+    )
+    assert len(txt) == 2, txt
 
 
 def test_geometry_reports_not_measured_when_streams_yield_no_rules(tmp_path: Path, monkeypatch):

@@ -35,6 +35,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 # A4 content box with the template margins below (2.2cm sides, 2.4cm top/bottom).
 CONTENT_WIDTH_PT = 469.0
 CONTENT_HEIGHT_PT = 706.0
+#: A4 height and the template's top/bottom margin (the 2.4cm line in _TEMPLATE) in pt. The QA
+#: geometry lane derives its content box from these — one test pins the constants to the template.
+PAGE_HEIGHT_PT = 841.89
+TOP_MARGIN_PT = 68.0  # 2.4cm; reportlab_pdf.py mirrors the same 24/22mm margins
 DIAGRAM_CAP_PT = 42.0  # room for the figure caption
 MAX_DIAGRAM_HEIGHT_PT = CONTENT_HEIGHT_PT - DIAGRAM_CAP_PT
 
@@ -397,11 +401,15 @@ def _table_to_typst(lines: list[str]) -> list[str]:
     # `render_title()` emits a headerless `| | |` metadata table, and an all-blank header drew a solid black
     # bar across the page in both deliverables (CR-09).
     has_header = any(cell for cell in header)
-    # `_…_` is Typst's own emphasis, so the sentence renders verbatim and italic, flush against the
-    # table's first page — the caption travels with the grid rather than being emitted after it.
+    # `_…_` is Typst's own emphasis, so the sentence renders verbatim and italic. It is wrapped in a
+    # STICKY block: a bare paragraph in the flow has no keep-with-next with the table that follows
+    # (goldfish #26 blocker — the sentence only survived on p38 because the heading above it is
+    # sticky by default; shorten the preamble once and the caption itself strands). `block(sticky:
+    # true)` is Typst's only keep-with-next primitive, so the disclosure can never separate from the
+    # grid's first page.
     out: list[str] = []
     if caption:
-        out.append(caption)
+        out.append(f"#block(sticky: true)[{caption}]")
         out.append("")
     out.append("#table(")
     out.append(f"  columns: ({', '.join(f'{w}%' for w in widths)}),")

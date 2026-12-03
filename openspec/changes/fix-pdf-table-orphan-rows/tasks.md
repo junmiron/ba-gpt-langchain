@@ -10,9 +10,10 @@
   (frozen page 40; page 41 on the four re-arm legs) and stays silent on tables that complete inside one page;
   it also surfaces 14-18 sibling-class continuation candidates per document (booked in the baseline, out of
   this change's scope); unit test on a synthetic two-chunk typst table.*
-- [x] 1.2 Wire the two keys into `pdf_qa.json` and the three warning surfaces (qa carrier,
-  `export.py` metadata, e2e escalation — only `ok:false` escalates).
-  *Verify: `tests/test_pdf_export.py` green, including its zero-warnings assertion (:270); the new keys are
+- [x] 1.2 Wire the two keys into `pdf_qa.json` and the `export.py` metadata (wholesale `checks` copy);
+  escalation stays `ok:false`-only by ruling, and the e2e driver prints a non-gating geometry census
+  line so the findings reach an automated reader.
+  *Verify: `tests/test_pdf_export.py` green, including its zero-warnings assertion; the new keys are
   findings, not warnings.*
 
 ## 2. Disclosure above the grid (typst lane only)

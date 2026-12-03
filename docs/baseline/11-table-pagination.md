@@ -64,7 +64,10 @@ assemble_spec(state))` exactly as `write_deliverables` does, rendered offline th
 
 - md sha256 `003c2cc6…29b3` **identical** before and after the change (spec.py pre-change stashed
   and re-measured) — the `…` row stays in the Markdown lane byte-for-byte.
-- html sha256 `1e4eba1e…43e9` **identical** before and after.
+- html sha256 `ad69f039…6897` **identical** between `1772777` (pre-land) and the current tree with
+  the goldfish fixes, re-derived 2026-12-03 via `scratch_e2e/orphan_fix_hashonly.py` (the earlier
+  `1e4eba1e…43e9` figure came from the first parity script's different `build_html` call form and
+  is superseded by this reproducible one).
 - render: typst, 125 pages; `pdf_qa ok: true`, warnings 0;
   `requirements_expected: 295`, `requirements_missing: 0` (this store's id population is 295, not
   the 298 the change text estimated from the older leg).

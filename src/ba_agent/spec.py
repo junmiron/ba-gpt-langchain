@@ -1298,7 +1298,11 @@ SWIMLANE_DISCLOSURE_ROW = (
     "",
     "_truncated at {shown} of {total} steps — see the diagram in section 7.2._",
 )
-_SWIMLANE_TRUNCATED_NOTE_RE = re.compile(r"^_truncated at \d+ of \d+ steps — see the diagram in section 7\.2\._$")
+#: The matcher for the disclosure sentence, BUILT FROM the template constant (never restated next
+#: to it, so a template edit cannot silently orphan the regex — goldfish #26 finding 9).
+_SWIMLANE_TRUNCATED_NOTE_RE = re.compile(
+    "^" + re.escape(SWIMLANE_DISCLOSURE_ROW[3]).replace(r"\{shown\}", r"\d+").replace(r"\{total\}", r"\d+") + "$"
+)
 
 
 def swimlane_truncation_note(total: int, shown: int = 25) -> str:

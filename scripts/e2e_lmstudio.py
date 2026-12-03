@@ -630,6 +630,14 @@ def main() -> int:
                 failures.extend(f"pdf_qa warning: {w}" for w in qa.get("warnings", []))
             if not qa.get("html", {}).get("ok", True):
                 failures.append("pdf_qa html checks failed")
+            checks = qa.get("checks", {})
+            log(
+                "pdf geometry census: "
+                f"rules={checks.get('table_rules')} rule_free_pages={checks.get('table_rule_free_pages')} "
+                f"orphan_candidates={len(checks.get('table_orphan_rows', []))} "
+                f"split_rows={len(checks.get('table_rows_split_across_pages', []))} "
+                "(report-only, never gates PASS)"
+            )
 
         # -- proof of the post-leg fixes (docs/designs/2026-11-30-post-leg-defect-fixes.md) ------------
         # Every assertion targets the recorded leg's defect CLASS against the delivered artifact, not the code
