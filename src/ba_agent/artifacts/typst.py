@@ -383,7 +383,8 @@ _CELL_LINE_PT = 14.0
 #: A table row taller than one page cannot be kept whole by breakable cells — Typst must split it —
 #: so the emitter reflows it into consecutive rows instead (harden-table-pagination 2.1). The
 #: budget is the content box MINUS the row a continued table repeats on every page (a header band
-#: measured up to ~56pt) minus cell padding: 45 lines x 13.4 = 603pt leaves 31pt of headroom.
+#: measured up to ~56pt) minus cell padding: 45 lines x 13.4 = 603pt inside the 630pt left over
+#: (706 - 56 - 20), i.e. 27pt of headroom.
 #: (49 - the plain box height - put rows back over the floor on the control stores.)
 _MAX_HEADER_BAND_PT = 56.0
 _MAX_ROW_LINES = int((CONTENT_HEIGHT_PT - 2 * CELL_PAD_PT - _MAX_HEADER_BAND_PT) / _CELL_LINE_PT)  # 45

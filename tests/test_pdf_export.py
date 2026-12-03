@@ -288,6 +288,9 @@ def test_a_long_swimlane_table_ships_no_orphaned_continuation_row(tmp_path: Path
         report = audit_pdf(out, markdown, [])
         checks = report["checks"]
         assert checks["table_geometry"] == "measured", label
+        gp = checks["table_geometry_pages"]
+        assert gp["measured"], (label, gp)
+        assert gp["lane_error"] == [] and gp["text_error"] == [], (label, gp)
         if not pad:
             assert checks["table_orphan_rows"] == [], (label, checks)
         pages = [page.extract_text() or "" for page in PdfReader(str(out)).pages]
@@ -472,6 +475,34 @@ def test_geometry_reports_not_measured_when_streams_yield_no_rules(tmp_path: Pat
     assert checks["table_geometry"] == "not measured", checks
     assert checks["table_orphan_rows"] == [] and checks["table_split_row_tails"] == []
     assert report["ok"]
+
+
+def test_geometry_findings_never_turn_ok_false(tmp_path: Path, monkeypatch):
+    """The delta spec: the lane records a strand while the deliverable still passes (report-only)."""
+    if not find_typst():
+        pytest.skip("typst binary not available")
+    out = tmp_path / "strand.pdf"
+    result = render_spec_pdf(SPEC, out, title="Claims Portal", working_dir=tmp_path)
+    assert result["ok"]
+    fake = {
+        "measured": True,
+        "stroke_segments": 40,
+        "table_rules": 24,
+        "rule_free_pages": 0,
+        "geometry_pages": {"measured": [1, 2], "no_rules": [], "lane_error": []},
+        "orphans": ["page 2: continuation fragment with 2 row(s) (x 62-533pt)"],
+        "tails": [],
+        "unverified": [],
+        "row_overflow": [],
+        "text_error_pages": [],
+    }
+    monkeypatch.setattr(qa, "_table_pagination_audit", lambda pdf_path: fake)
+    report = audit_pdf(out, SPEC, [])
+    checks = report["checks"]
+    assert report["ok"], checks["warnings"]
+    assert checks["table_orphan_rows"] == fake["orphans"]
+    assert checks["table_geometry_pages"]["measured"] == [1, 2]
+    assert checks["table_row_overflow"] == []
 
 
 def test_the_fragment_gap_threshold_sits_inside_the_measured_window():

@@ -156,17 +156,17 @@ pre-change values; records `scratch_e2e/pagination_control_20261203.{json,out}`)
 | store | pages | provable tails | overflow | orphans | unverified | requirements | md / html sha256 |
 |---|---|---|---|---|---|---|---|
 | frozen | 125→129 | **0** | **0** | 0 | 6 | 295 expected, 0 missing | `003c2cc6…29b3` / `ad69f039…6897` — unchanged |
-| rearm | 130 | **0** | **0** | 1 (p125, ambiguous) | 7 | 298, 0 | `4af1e147…` / `0aabaf72…` |
-| rearm2 | 130 | **0** | **0** | 1 (p125, ambiguous) | 7 | 298, 0 | same pair (same store state) |
-| rearm3 | 130 | **0** | **0** | 0 | 7 | 304, 0 | `67f12e47…` / `0a8f36ee…` |
-| rearm4 | 131 | **0** | **0** | 1 (p126, ambiguous) | 7 | 309, 0 | `1c798f2b…` / `d32b00bc…` |
+| rearm | 125→130 | **0** | **0** | 1 (p125, ambiguous) | 7 | 298, 0 | `4af1e147…` / `0aabaf72…` |
+| rearm2 | 125→130 | **0** | **0** | 1 (p125, ambiguous) | 7 | 298, 0 | same pair (same store state) |
+| rearm3 | 126→130 | **0** | **0** | 0 | 7 | 304, 0 | `67f12e47…` / `0a8f36ee…` |
+| rearm4 | 126→131 | **0** | **0** | 1 (p126, ambiguous) | 7 | 309, 0 | `1c798f2b…` / `d32b00bc…` |
 
 `GATE(2.2) → ADOPT`. Old-PDF baseline under the same (cluster) rules — the before/after the emitter
 is credited with: frozen 12 provable cuts (p15,27,50,51,52,57,59,63,65,68,69,120 → 0), leg3 12 → 0,
 rearm/rearm4 16/17 → 0; orphan strands 1–3 → 0–1 (`scratch_e2e/harden_measure_old.py` →
 `harden_1x_measure_old_pdf.txt`, `harden_measure_control.py` → `harden_1x_measure_control.txt`).
 White-space cost, disclosed (goldfish #27 F3): breakable rows jump whole, so the document grows
-125→129 pages (frozen), 126→130 (rearm), 126→131 (rearm4) with header bands repeated more often;
+125→129 (frozen), 125→130 (rearm, rearm2), 126→130 (rearm3), 126→131 (rearm4) with header bands repeated more often;
 judged acceptable for the print/share lane against the alternative (rows cut mid-sentence).
 
 Vision QA (`scratch_e2e/pagination_control_20261203/vision/`): frozen p81 — the §11 row that was

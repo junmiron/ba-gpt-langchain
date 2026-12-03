@@ -61,7 +61,8 @@ fixture. Constants stay derived from `typst.py` (pinned by test since 3d97c8a).
 
 ## As landed (2026-12-03, tasks 1.1–1.3 + 2.1–2.2)
 
-- 1.1 Header-band TEXT identity gates every continuation pair (`_header_band_text`, word visitor);
+- 1.1 Header-band TEXT identity gates every continuation pair (word visitor + band text injected
+  onto each fragment and cluster as `head`);
   on the frozen pre-fix PDF orphans collapse 18 → 1 — exactly the §7.3 page-40 strand — and 21
   shape-only pairs move to `table_unverified_continuations`. Never promoted silently.
 - 1.2 Class split landed as `table_orphan_rows` (row-boundary strand, ≤1 data row, report-only)

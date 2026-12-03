@@ -86,6 +86,7 @@ def main() -> int:
         len(rows) == len(STORES)
         and all(
             r["ok"]
+            and r["engine"] == "typst"
             and r["warnings"] == 0
             and not r["split_tails"]
             and not r["row_overflow"]
