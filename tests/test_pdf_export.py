@@ -305,12 +305,48 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
         rules([68.0, 124.0, 154.0], x2=400.0),
         # p5: a new table starting mid-page — never a continuation, never an orphan.
         rules([267.0, 283.0, 299.0, 315.0]),
+        # p6: TWO same-x fragments — one ended mid-page, one runs to the page bottom. The parent of
+        # a flush-top continuation is the BOTTOM-MOST fragment; picking the first listed one
+        # mislabels a real orphan as a row cut (frozen store p31→32, goldfish #26 finding 1).
+        rules([100.0, 140.0, 180.0]) + rules([708.0, 740.0, 773.9]),
+        # p7: its continuation — repeated header and one stranded data row.
+        rules([68.0, 84.0, 127.0]),
     ]
     findings = qa._pagination_findings(qa._page_fragments(pages))
-    assert findings["orphans"] == ["page 2: continuation fragment with 2 row(s) (x 62-533pt)"], findings
+    assert findings["orphans"] == [
+        "page 2: continuation fragment with 2 row(s) (x 62-533pt)",
+        "page 7: continuation fragment with 2 row(s) (x 62-533pt)",
+    ], findings
     assert findings["cuts"] == [
         "page 3 to 4: row cut mid-cell across the break (last rule 650pt above the page bottom, x 62-400pt)"
     ], findings
+
+
+def test_geometry_reports_not_measured_when_streams_yield_no_rules(tmp_path: Path, monkeypatch):
+    """Absence of evidence is not evidence of health: no readable rules means `not measured`, not zeros."""
+    if not find_typst():
+        pytest.skip("typst binary not available")
+    result = render_spec_pdf(SPEC, tmp_path / "gm.pdf", title="Claims Portal", working_dir=tmp_path)
+    assert result["ok"]
+    monkeypatch.setattr(qa, "_stroke_segments", lambda data, box_height: [])
+    report = audit_pdf(tmp_path / "gm.pdf", SPEC, [])
+    checks = report["checks"]
+    assert checks["table_geometry"] == "not measured", checks
+    assert checks["table_orphan_rows"] == [] and checks["table_rows_split_across_pages"] == []
+    assert report["ok"]
+
+
+def test_the_fragment_gap_threshold_sits_inside_the_measured_window():
+    """Rule gaps re-measured over four shipped PDFs: intra-fragment max 88.5pt, inter-table min 92.0pt.
+
+    ``_FRAGMENT_GAP_PT`` must split those regimes: an 88.5pt gap keeps one fragment, a 92pt gap
+    splits it. Both cases here are two-rule groups, and a split leaves two single-rule groups,
+    which ``_page_fragments`` drops as fragments.
+    """
+    lo = [(62.0, y, 533.0, y) for y in (68.0, 156.5)]  # 88.5pt gap: one table
+    hi = [(62.0, y, 533.0, y) for y in (68.0, 160.0)]  # 92.0pt gap: two tables, neither >=2 rules
+    assert len(qa._page_fragments([lo])[0]) == 1
+    assert qa._page_fragments([hi])[0] == []
 
 
 def test_typst_cover_renders_instead_of_printing_its_own_source(tmp_path: Path):

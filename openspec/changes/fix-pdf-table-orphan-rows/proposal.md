@@ -3,8 +3,8 @@
 ## Why
 
 The review-24 vision pass photographed a real PDF defect on a shipped deliverable: the §7.3 swimlane table's
-truncation-disclosure row (`…`) lands **alone** at the top of the continuation page (p41 of 125 in the frozen
-store's re-render) under a repeated header with no caption — and `pdf_qa` reported `ok: true` because it has no
+truncation-disclosure row (`…`) lands **alone** at the top of the continuation page (page 40 of 125 in the frozen store; page 41 in the re-arm legs the review-25 vision QA photographed) under a
+repeated header with no caption — and `pdf_qa` reported `ok: true` because it has no
 concept of a table fragment. The design doc `docs/designs/2026-12-02-pdf-table-orphan-row.md` carries the
 measurement; Goldfish review 25 (`scratch/goldfish/25-orphan-row-review.md`) blocked the first-cut mechanism
 (a post-grid note does not fit: 15.1 pt free vs ~25 pt needed; text-extraction row counting is unimplementable)
@@ -19,8 +19,9 @@ and its rulings define the v2 design adopted here.
 - `pdf_qa` gains two content-stream geometry findings: `table_orphan_rows` (a continuation-page table fragment
   with exactly one data row, counted from horizontal stroke rules with CTM tracking; `not measured` when no
   rules are present) and informational `table_rows_split_across_pages`. Warning-class; `ok` unchanged.
-- The check is validated by positive control: it flags the known p41 fragment on the **pre-fix** PDF, stays
-  silent on the seven legitimate one-row tables, and reports `table_orphan_rows: []` scoped to §7.3's pages on
+- The check is validated by positive control: it flags the known §7.3 fragment on the **pre-fix** PDFs (page 40
+  frozen, page 41 on all four re-arm legs); tables that complete within one page form no continuation pair and
+  are never flagged; and §7.3's fragment is absent from the post-fix render's orphan list.
   the **post-fix** re-render of the frozen store (zero model calls).
 
 ## Impact

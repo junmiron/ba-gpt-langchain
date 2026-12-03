@@ -25,8 +25,9 @@ scoped-out non-goal with a measured instance at pp. 27-28). No rules on a page �
 
 ### D3 — Positive control before any green claim
 
-The check must (a) flag the known p41 fragment on the unmodified pre-fix PDF, (b) stay silent on the seven
-legitimate one-row tables elsewhere in the same document, (c) then report `table_orphan_rows: []` scoped to
+The check must (a) flag the known §7.3 fragment on the unmodified pre-fix PDFs (page 40 frozen, page 41 on the
+re-arm legs), (b) stay silent on tables that complete within one page (no continuation pair forms — the one-row tables
+that complete inside a page stay unflagged), (c) then report `table_orphan_rows: []` scoped to
 §7.3's pages after D1. Acceptance re-measures §7.3's page breaks from the post-fix re-render (the old 9/16
 split is not assumed) and keeps the disclosure visible on the page where the table starts. All on the frozen
 store, zero model calls.
@@ -36,10 +37,23 @@ store, zero model calls.
 1. Unit: template-match recognition (positive and near-miss rows, id-regex refusal); caption sentence equals the
    md line byte-for-byte; width math includes the dropped row.
 2. QA geometry: on the frozen store's shipped PDF, the checker reports exactly one `table_orphan_rows` hit at
-   p41 (pre-fix control) and the seven one-row tables are not flagged.
+   the §7.3 fragment on the pre-fix PDFs (control) while one-page-complete tables are not flagged.
 3. Post-fix offline re-render of the frozen store (read-only original, outputs to a scratch copy): §7.3 table
    pages contain no one-row fragment, the caption renders with the table start, `requirements_expected`/
    footer-counter assertions stay green, `tests/test_pdf_export.py` re-run green (its zero-warnings assertion
    at :270 must keep holding — the new finding is warning-class and must not surface as a warning in that
    carrier).
 4. html/md deliverables byte-identical pre/post change (hash compare on the frozen store re-render).
+
+## Post-land correction (2026-12-03, goldfish review 26)
+
+The parent of a continuation fragment is the **bottom-most** x-matching fragment on the page above
+(finding 1): with several same-width fragments on a page, the first-listed parent turned real
+orphans into "row cuts" — frozen p31→32 is that shape, and the earlier 44-cut count was inflated by
+it (measured post-correction: 23 cuts, 18 orphan candidates, the §7.3 hit at p40 unchanged). The
+90 pt clustering threshold was re-derived over four shipped PDFs (max intra-fragment rule gap 88.5
+pt over 2140 gaps, min inter-table gap 92.0 pt over 86 gaps — finding 2) and is pinned from both
+sides by unit tests. The `not measured` honesty check is document-level and now has its own test;
+"row(s)" in the finding strings counts ruled bands including the repeated header, so rule-less table
+bodies under-count — the findings name pages as continuation candidates, never a row census, and
+remain report-only. Corrected control and post-fix numbers: `docs/baseline/11-table-pagination.md`.

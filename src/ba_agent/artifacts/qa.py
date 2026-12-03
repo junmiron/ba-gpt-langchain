@@ -329,8 +329,9 @@ _EDGE_TOL_PT = 2.5  # x-extent match between a fragment and its continuation
 _AT_PAGE_TOP_PT = 30.0  # a continuation fragment starts within this of the content top
 _NEAR_BOTTOM_PT = 60.0  # a break at a row boundary leaves little slack (measured 0-42pt)
 _CUT_MIN_GAP_PT = 150.0  # a row cut mid-cell leaves its band open to the page edge (measured 566pt)
-_FRAGMENT_GAP_PT = 90.0  # rule-free gap separating two tables (inter-table gap measured 140pt;
-# the widest row band in the frozen leg is 55pt, so the two regimes do not meet here)
+_FRAGMENT_GAP_PT = 90.0  # rule-free gap separating two tables (re-measured over four shipped PDFs:
+# the widest intra-fragment rule gap is 88.5pt over 2140 gaps, the narrowest inter-table gap 92.0pt
+# over 86 gaps — a 3.5pt window; the synthetic tests in test_pdf_export.py pin both sides of it)
 _MAX_ROW_BAND_PT = 200.0  # a diagram band spans hundreds of pt; a table row band does not
 _MIN_RULE_PT = 25.0  # shorter strokes are marks and hyphens, not cell rules
 
@@ -470,6 +471,11 @@ def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any
     x-matching left fragment reaches near the page bottom (a break at a row boundary, measured
     slack 0-42pt) or leaves a huge open band (a row cut mid-cell, measured 566pt). Gaps between
     those regimes stay unclassified rather than guessed.
+    Known limits, honestly booked: ``row(s)`` counts ruled bands incl. the header, so a table body
+    that draws no interior rules (the RACI matrix style) reads as one short fragment on a
+    continuation page — the finding names the page, not a row census; and a fresh table that
+    legitimately starts at a page top under a previous table that ran to the bottom is a
+    candidate, not a proof, of continuation. Report-only findings, never warnings.
     """
     orphans: list[str] = []
     cuts: list[str] = []
@@ -481,20 +487,22 @@ def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any
         for right in fragments[index + 1]:
             if right["ys"][0] - _PAGE_TOP_PT > _AT_PAGE_TOP_PT:
                 continue  # not flush to the top of the page: a new table, not a continuation
-            left = next(
-                (
-                    cand
-                    for cand in fragments[index]
-                    if abs(cand["x1"] - right["x1"]) <= _EDGE_TOL_PT
-                    and abs(cand["x2"] - right["x2"]) <= _EDGE_TOL_PT
-                    and len(cand["ys"]) >= 2
-                ),
-                None,
-            )
-            if left is None:
+            left_candidates = [
+                cand
+                for cand in fragments[index]
+                if abs(cand["x1"] - right["x1"]) <= _EDGE_TOL_PT
+                and abs(cand["x2"] - right["x2"]) <= _EDGE_TOL_PT
+                and len(cand["ys"]) >= 2
+            ]
+            if not left_candidates:
                 continue
+            # The BOTTOM-MOST x-matching fragment is the parent: a page can carry more than one
+            # same-x fragment (a table ending mid-page, then a second table at the bottom), and
+            # taking the first-listed candidate mislabelled a real orphan as a row cut on the
+            # frozen store's p31 (fragment [445,461] then [708,774]; continuation on p32).
+            left = max(left_candidates, key=lambda cand: max(cand["ys"]))
             gap_below = _PAGE_BOTTOM_PT - max(left["ys"])
-            rows = len(right["ys"]) - 1
+            rows = len(right["ys"]) - 1  # bands incl. the header: 2 == header + exactly one data row
             signature = tuple(round(y) for y in right["ys"])
             span = f"x {left['x1']:.0f}-{left['x2']:.0f}pt"
             if gap_below >= _CUT_MIN_GAP_PT:
