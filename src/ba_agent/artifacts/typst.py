@@ -435,6 +435,15 @@ def _split_cell(cell: str, k: int) -> list[str]:
             safe.append(index)
         inside = inside ^ (word.count("**") % 2 == 1)
         inside = inside ^ (word.count("`") % 2 == 1)
+        # single-* italics and _underline_ (goldfish #28 residual): an opening marker blocks the
+        # boundary before the span closes; a closing marker re-opens safe boundaries after it.
+        for unit in ("*", "_"):
+            bare = word.replace("**", "")
+            if len(bare) > 1:
+                if bare.startswith(unit):
+                    inside = True
+                if bare.endswith(unit):
+                    inside = False
     if not safe:
         return [cell]
     per = max(1, len(words) // k)

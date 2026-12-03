@@ -4,11 +4,10 @@
 
 ### Requirement: Long-table pagination is measured, not photographed
 
-The PDF quality audit SHALL report, per document, continuation-page table fragments holding at most one data
-row under a repeated header (`table_orphan_rows`) and mid-cell split row tails (`table_split_row_tails`) — both
-report-only, never warnings — counting bands from content-stream table rules, proving each cross-page pair by
-repeated header-band text rather than x-extent, and SHALL record per page whether the lane measured, found no
-rules, or errored.
+The PDF quality audit SHALL report, per document, `table_orphan_rows` (continuation fragments under a repeated
+header holding at most one data row) and `table_split_row_tails` (mid-cell split rows) — report-only, never
+warnings — SHALL prove pairs by repeated header-band text, not x-extent, SHALL prove a cut only by source-cell
+text continuity across the break, and SHALL record the lane state per page (measured / no rules / errored).
 
 #### Scenario: A fresh table is not a continuation
 
@@ -19,6 +18,13 @@ rules, or errored.
 
 - **WHEN** a continuation fragment matches its parent's header band and carries at most one data row
 - **THEN** `pdf_qa.json` records that page in `table_orphan_rows` while leaving `ok` true
+
+#### Scenario: A floor band alone is not a cut
+
+- **WHEN** a page ends in a floor-clipped rule under a repeated header but the source cell text does
+  not continue under the child page's header
+- **THEN** the pair is booked in `table_unverified_continuations` with that reason and never in
+  `table_split_row_tails`, while a real cut with a 64pt band is proven by the same text-flow rule
 
 #### Scenario: Geometry absence is honest
 

@@ -70,6 +70,7 @@ def main() -> int:
                 "split_tails": checks.get("table_split_row_tails"),
                 "unverified": len(checks.get("table_unverified_continuations", [])),
                 "row_overflow": checks.get("table_row_overflow", []),
+                "geometry": checks.get("table_geometry", "not measured"),
                 "md_sha256": hashlib.sha256(markdown.encode("utf-8")).hexdigest()[:16],
                 "html_sha256": html_sha[:16],
                 "pdf": str(pdf_path),
@@ -88,6 +89,7 @@ def main() -> int:
             r["ok"]
             and r["engine"] == "typst"
             and r["warnings"] == 0
+            and r["geometry"] == "measured"
             and not r["split_tails"]
             and not r["row_overflow"]
             and not r["requirements_missing"]

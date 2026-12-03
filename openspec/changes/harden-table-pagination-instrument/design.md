@@ -96,7 +96,7 @@ was blind where it mattered: the reflow emitter stacks rows taller than the 90pt
 threshold, shattering the very clusters that carry cut evidence, and Typst draws a clipped row's
 bottom border AT the page floor rather than leaving the fragment short. The class was re-specified
 on whole x-clusters: floor clip rule ±3pt, unruled ≥90pt band above it, text in the band,
-repeated-header match — and re-measured: old renders show 12/12/16/17 such pages, new renders 0.
+repeated-header match — and re-measured: old renders show 12–17 such pages under the band rule, new renders 0.
 The "5–11" figure in the first addendum was fragment-based and is superseded
 (docs/baseline/11-table-pagination.md carries the corrected numbers).
 
@@ -122,3 +122,21 @@ so what 2.2 measured is `breakable:false` plus the detector's floor-clip rule. R
 proven by synthetic unit tests (word-for-word rejoin, markup safety, over-tall id split, CJK
 width, and the overflow tripwire with reflow disabled); it exists as the guard for register-style
 stores whose cells do exceed a page.
+
+## Correction after goldfish review 28 (same day)
+
+Review 28 measured two blind sides of the band-size rule that #27 had introduced: a COMPLETE tall
+row can fabricate the whole floor-band signature (its adversarial `e3_m26.pdf` reported a 150pt
+"cut" that vision confirmed defect-free), and REAL cuts leave bands under the 90pt threshold
+(`i_ablated_m31/32.pdf` at 80.3/64.4pt reported nothing — recall 3/5 on the exact regression class
+the lane exists to catch). Band size was therefore demoted to a candidate filter: the class now
+requires a **text-flow proof** — the band's last words and the child page's first words under its
+repeated header must be adjacent inside one source-markdown cell (space-joined and mid-token-joined,
+since pre-reflow renders split words mid-syllable). Unprovable candidates are booked in
+`unverified` with the reason. Re-measured with the final rule: old renders 13–22 proven cuts → 0 on
+all five control renders, overflow 0, fixtures 4/4 correct. Also retracted here: "healthy reflow
+pages carry no floor rule" — they carry them on 5 pages (frozen) / 3 (rearm); the flow proof is what
+keeps them out of the findings. Disclosed residuals: single-`*`/`_` emphasis spans now stay closed
+across reflow pieces (`test_reflow_boundaries_keep_single_emphasis_spans_closed`); reflow
+continuation pieces mark untouched columns with an em-dash — a deliberate continuation marker;
+the probe re-renders its own evidence dir (regenerable by the committed script).

@@ -355,10 +355,15 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
         for cluster in clusters[page_index].values():
             cluster["head"] = header if page_index != 7 else "integration purpose key behaviour priority ledger rows"
     # And the cut proof: the split row keeps drawing its cell text into the unruled band between
-    # its top rule and the floor clip border (a moved row leaves its slack empty).
+    # its top rule and the floor clip border (a moved row leaves its slack empty), and the source
+    # markdown cell text continues WORD-FOR-WORD into the child page's first lines (goldfish #28:
+    # band geometry is only a candidate; the text flow is the proof).
     for cluster in clusters[2].values():
-        cluster["words"] = [(100.0, 200.0), (100.0, 600.0), (100.0, 760.0)]
-    findings = qa._pagination_findings(fragments, clusters, [])
+        cluster["words"] = [(100.0, 200.0, "alpha"), (100.0, 600.0, "bravo"), (100.0, 760.0, "charlie.")]
+    for cluster in clusters[3].values():
+        cluster["words"] = [(100.0, 132.0, "echo"), (100.0, 148.0, "foxtrot")]
+    streams = qa._cell_token_streams("| FR-900 | alpha Bravo charlie, echo foxtrot | note |")
+    findings = qa._pagination_findings(fragments, clusters, [], streams)
     assert findings["orphans"] == [
         "page 2: continuation fragment with 2 row(s) (x 62-533pt)",
         "page 7: continuation fragment with 2 row(s) (x 62-533pt)",
@@ -367,8 +372,25 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
         "page 3 to 4: row cut mid-cell across the break (650pt unruled band ending at the page-floor rule, x 62-400pt)"
     ], findings
     assert findings["unverified"] == [
-        "page 9: shape suggests a continuation, the header text does not match (x 62-533pt)"
+        "page 7: floor band + repeated header suggest a cut, the source "
+        "text does not continue across the break (x 62-533pt)",
+        "page 9: shape suggests a continuation, the header text does not match (x 62-533pt)",
     ], findings
+    # Same geometry, no proof: without source text the candidate is booked, never promoted.
+    unproven = qa._pagination_findings(fragments, clusters, [], None)
+    assert unproven["tails"] == []
+    assert any("no source markdown" in u for u in unproven["unverified"]), unproven
+    wrong = qa._pagination_findings(fragments, clusters, [], ["alpha bravo delta echo charlie"])
+    assert wrong["tails"] == []
+    assert any("does not continue" in u for u in wrong["unverified"]), wrong
+
+
+def test_the_flow_proof_survives_mid_syllable_word_cuts():
+    """Pre-reflow renders cut words mid-syllable ('monitori' + 'ng to confirm'); the flow proof
+    joins the junction (goldfish #28), and cross-row adjacency is NOT mistaken for a cut."""
+    streams = qa._cell_token_streams("| FR-7 | keep monitoring to confirm the settlement | P1 |")
+    assert qa._flow_proves_cut(["keep", "monitori"], ["ng", "to", "confirm"], streams)
+    assert not qa._flow_proves_cut(["confirm", "the", "settlement"], ["FR", "8", "next"], streams)
 
 
 def test_the_geometry_content_box_is_pinned_to_the_template_margins():
@@ -413,6 +435,19 @@ def test_a_row_taller_than_a_page_is_reflowed_into_whole_rows():
     assert rejoined.split() == monster.split(), "the cell text survives the split, word for word"
     src = markdown_to_typst("## T\n\n| ID | Requirement | P |\n|---|---|---|\n| FR-042 | " + monster + " | P1 |\n")
     assert "table.cell(" in src and "breakable: false" in src
+
+
+def test_reflow_boundaries_keep_single_emphasis_spans_closed():
+    """goldfish #28 residual: `*italic*` and `_underline_` must not be torn across pieces."""
+    from ba_agent.artifacts import typst as typst_mod
+
+    cell = "alpha beta *gamma delta epsilon zeta* eta theta"
+    pieces = typst_mod._split_cell(cell, 3)
+    assert all(p.count("*") % 2 == 0 for p in pieces), pieces
+    assert " ".join(pieces) == cell
+    cell2 = "one two _three four five six_ seven eight"
+    pieces2 = typst_mod._split_cell(cell2, 3)
+    assert all(p.count("_") % 2 == 0 for p in pieces2), pieces2
 
 
 def test_reflow_never_cuts_inside_markup_and_counts_cjk_wide():
@@ -496,7 +531,7 @@ def test_geometry_findings_never_turn_ok_false(tmp_path: Path, monkeypatch):
         "row_overflow": [],
         "text_error_pages": [],
     }
-    monkeypatch.setattr(qa, "_table_pagination_audit", lambda pdf_path: fake)
+    monkeypatch.setattr(qa, "_table_pagination_audit", lambda pdf_path, spec_markdown=None: fake)
     report = audit_pdf(out, SPEC, [])
     checks = report["checks"]
     assert report["ok"], checks["warnings"]

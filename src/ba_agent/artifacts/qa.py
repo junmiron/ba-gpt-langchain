@@ -335,11 +335,11 @@ _EDGE_TOL_PT = 2.5  # x-extent match between a fragment and its continuation
 _AT_PAGE_TOP_PT = 30.0  # a continuation fragment starts within this of the content top
 _NEAR_BOTTOM_PT = 60.0  # a break at a row boundary leaves little slack (measured 0-42pt)
 # Cut evidence at the page floor (goldfish #27 re-derivation): Typst draws a clipped row's bottom
-# border AT the content floor; the unruled band directly above it is the cut row's remainder.
-# Measured real-cut bands 99-182pt; complete tall rows ending at the floor measure 45-110pt, so
-# 90.0 is a candidate floor, not a proof (all findings are report-only candidates).
+# border AT the content floor; the unruled band directly above it makes a CANDIDATE. Band size
+# alone cannot prove a cut (goldfish #28: complete tall rows fabricate 150pt floor bands, real
+# cuts leave 64.4/80.3pt bands), so the candidate must also pass the text-flow proof below.
 _FLOOR_CLIP_TOL_PT = 3.0
-_CUT_BAND_MIN_PT = 90.0
+_CUT_BAND_SANITY_PT = 20.0  # only reject degenerate bands
 # Fragments split where stacked rules stop for this long. Calibrated on the PRE-reflow corpus
 # (widest intra-table rule gap 88.5pt over 2140 gaps, narrowest inter-table gap 92.0pt over 86
 # gaps - a 3.5pt window). The reflow emitter deliberately stacks rows taller than 90pt
@@ -535,10 +535,45 @@ def _page_clusters(
     return result
 
 
+def _cell_token_streams(markdown: str | None) -> list[str]:
+    """Space-joined token string of every source-markdown table cell, for the text-flow proof."""
+    if not markdown:
+        return []
+    return [
+        " ".join(_FLOW_TOKEN_RE.findall(cell.lower()))
+        for line in markdown.splitlines()
+        if line.strip().startswith("|")
+        for cell in line.strip().strip("|").split("|")
+    ]
+
+
+def _flow_proves_cut(tail: list[str], head: list[str], streams: list[str]) -> bool:
+    """A mid-cell cut is PROVEN only when the band's last words and the child page's first words
+    below its header are adjacent inside one source cell (goldfish #28: band size alone fabricates
+    cuts on complete 150pt rows and misses real 64-80pt ones). Pre-reflow renders split words
+    mid-syllable (the fixture notes it: 'ment to confirm'), so the junction may join inside one
+    token — the joined band-tail + child-head string is tested both with and without a space."""
+    for k in (6, 4, 3, 2):
+        if len(tail) < k:
+            continue
+        a = " ".join(tail[-k:])
+        for kp in (6, 4, 3, 2):
+            if len(head) < kp:
+                continue
+            b = " ".join(head[:kp])
+            if any(a + b in s or a + " " + b in s for s in streams):
+                return True
+    return False
+
+
+_FLOW_TOKEN_RE = re.compile(r"[0-9a-z\u00c0-\u024f\u4e00-\u9fff]+")
+
+
 def _pagination_findings(
     fragments: list[list[dict[str, Any]]],
     clusters: list[dict[tuple[float, float], dict[str, Any]]],
     text_error_pages: list[int],
+    cell_streams: list[str] | None = None,
 ) -> dict[str, Any]:
     """Orphan continuation fragments, mid-cell row cuts, and footer overflow per page pair.
 
@@ -550,21 +585,24 @@ def _pagination_findings(
     shattered by tall rows (reflow physics, goldfish #27 F1).
     Cuts (`table_split_row_tails`) are measured on the WHOLE x-cluster, not fragments: Typst draws
     a clipped row's bottom border AT the content floor (measured: cut pages p27/p51/p52/p15 all
-    carry a rule at 773.9), so a cut is a floor rule with an unruled band of >=90pt directly above
-    it, text inside that band, and the same-x cluster on the next page flush to the top with a
-    matching header. A page whose cluster's last rule floats above the floor is the breakable
-    emitter's normal moved-row slack, not a cut.
-    Known limits, honestly booked (goldfish #27): geometry cannot separate a 90-150pt open band
-    at the floor from a legitimately tall complete row that ends there (register/use-case flow,
-    measured p15 band 110pt) — the >=90pt threshold is the floor of what the corpus shows for
-    real cuts (99-182pt), so register-flow candidates can still appear and every finding stays a
-    report-only candidates and never warnings; header TEXT identity is not TABLE identity — tables
-    with identical headers one page apart merge wherever the parent also shows the floor-band
-    pattern (disclosed candidate mode; the review's two-tables fixture reports nothing); a
-    rule-free-flow cut
-    has no floor border and is unclassifiable — the reflow emitter plus the footer overflow class
-    cover it instead; and the cut class depends on the word lane: pages whose text failed to
-    extract are reported in `unverified` (F5), never silently passed.
+    carry a rule at 773.9), which makes a CANDIDATE: floor rule + a non-degenerate unruled band
+    above it + a matching repeated header on the next page. The candidate is only a FINDING once
+    the text flow proves it (goldfish #28 calibration): the band's last words and the child page's
+    first words under its header sit ADJACENT inside one source-markdown cell — a complete tall
+    row (fabricated 150pt floor bands) fails that proof and a real cut with a 64pt band passes it.
+    Unproven candidates are booked in `unverified` with the reason (no source text, or the text
+    does not continue), never promoted. A page whose cluster's last rule floats above the floor is
+    the breakable emitter's normal moved-row slack, not a candidate at all (reflow pages do carry
+    floor rules on other clusters: measured 5 pages frozen, 3 rearm).
+    Known limits, honestly booked (goldfish #27/#28): header TEXT identity is not TABLE identity —
+    tables with identical headers one page apart merge wherever the parent also shows the floor-band
+    pattern (disclosed candidate mode; the review's two-tables fixture reports nothing); a cell cut
+    with fewer than two provable tokens on either side of the break, and any cut when no source
+    markdown is supplied, stay `unverified`; a rule-free-flow cut has no floor border and is
+    unclassifiable — the reflow emitter plus the footer overflow class cover it instead; and the
+    cut class depends on the word lane: pages whose text failed to extract are reported in
+    `unverified`, never silently passed. Reflow continuation pieces mark untouched columns with
+    an em-dash — a deliberate continuation marker, not source text.
     """
     orphans: list[str] = []
     tails: list[str] = []
@@ -588,7 +626,7 @@ def _pagination_findings(
                 continue
             lys = left["ys"]
             band = lys[-1] - lys[-2]
-            if abs(lys[-1] - _PAGE_BOTTOM_PT) > _FLOOR_CLIP_TOL_PT or band < _CUT_BAND_MIN_PT:
+            if abs(lys[-1] - _PAGE_BOTTOM_PT) > _FLOOR_CLIP_TOL_PT or band < _CUT_BAND_SANITY_PT:
                 continue  # moved-row slack or ordinary rows: no clip border at the floor
             span = f"x {left['x1']:.0f}-{left['x2']:.0f}pt"
             if (index + 1) in text_error_pages or (index + 2) in text_error_pages:
@@ -611,11 +649,35 @@ def _pagination_findings(
                         f"page {index + 2}: floor-clipped band suggests a cut, the header text does not match ({span})"
                     )
                 continue
-            words_open = any(
-                lys[-2] + 2.0 < wy < lys[-1] - 2.0 and left["x1"] - 6.0 <= wx <= left["x2"] + 6.0
-                for wx, wy in left.get("words", [])
-            )
-            if words_open:
+            tail_tokens = [
+                tok
+                for wx, wy, t in left.get("words", [])
+                if lys[-2] + 2.0 < wy < lys[-1] - 2.0
+                for tok in _FLOW_TOKEN_RE.findall(t.lower())
+            ]
+            head_tokens = [
+                tok
+                for wx, wy, t in right.get("words", [])
+                if wy > rys[1] + 2.0
+                for tok in _FLOW_TOKEN_RE.findall(t.lower())
+            ][:12]
+            if not cell_streams:
+                fkey = (index + 2, "flow-unknown", tuple(round(y) for y in rys[:3]))
+                if fkey not in seen_unverified:
+                    seen_unverified.add(fkey)
+                    unverified.append(
+                        f"page {index + 2}: floor band + repeated header suggest a cut, no source "
+                        f"markdown supplied to prove text flow ({span})"
+                    )
+            elif not _flow_proves_cut(tail_tokens, head_tokens, cell_streams):
+                fkey = (index + 2, "flow-absent", tuple(round(y) for y in rys[:3]))
+                if fkey not in seen_unverified:
+                    seen_unverified.add(fkey)
+                    unverified.append(
+                        f"page {index + 2}: floor band + repeated header suggest a cut, the source "
+                        f"text does not continue across the break ({span})"
+                    )
+            else:
                 cut_key = (index, tuple(round(y) for y in lys[-2:]))
                 if cut_key not in seen_cut:
                     seen_cut.add(cut_key)
@@ -714,7 +776,7 @@ def _page_words(pdf_path: Path, failed_pages: list[int] | None = None) -> list[l
     return result
 
 
-def _table_pagination_audit(pdf_path: Path) -> dict[str, Any]:
+def _table_pagination_audit(pdf_path: Path, spec_markdown: str | None = None) -> dict[str, Any]:
     """Geometry pass over one PDF: measured segments, proven strands, split tails, per-page honesty.
 
     Continuation pairs are classified only when the header-band TEXT of both fragments matches
@@ -753,7 +815,9 @@ def _table_pagination_audit(pdf_path: Path) -> dict[str, Any]:
             fragment["head"] = " ".join(" ".join(band).split()[:24]).lower()
             # Word positions inside the fragment's x-range: a mid-cell split paints its cell text
             # into the band below the last rule; a moved row (breakable emitter) leaves it empty.
-            fragment["words"] = [(x, y) for x, y, _t in page_words if fragment["x1"] - 2.0 <= x <= fragment["x2"] + 2.0]
+            fragment["words"] = [
+                (x, y, t) for x, y, t in page_words if fragment["x1"] - 2.0 <= x <= fragment["x2"] + 2.0
+            ]
         for cluster in clusters[page_index].values():
             if len(cluster["ys"]) < 2:
                 cluster["head"] = ""
@@ -768,8 +832,11 @@ def _table_pagination_audit(pdf_path: Path) -> dict[str, Any]:
                 if y0 - 1.0 <= y <= y1 + 1.0 and cluster["x1"] - 2.0 <= x <= cluster["x2"] + 2.0
             ]
             cluster["head"] = " ".join(" ".join(band).split()[:24]).lower()
-            cluster["words"] = [(x, y) for x, y, _t in page_words if cluster["x1"] - 2.0 <= x <= cluster["x2"] + 2.0]
-    findings = _pagination_findings(fragments, clusters, text_errors)
+            cluster["words"] = sorted(
+                ((x, y, t) for x, y, t in page_words if cluster["x1"] - 2.0 <= x <= cluster["x2"] + 2.0),
+                key=lambda w: (round(w[1], 1), w[0]),
+            )
+    findings = _pagination_findings(fragments, clusters, text_errors, _cell_token_streams(spec_markdown))
     # Footer overflow (goldfish #27 F2): an unbreakable row that escaped the reflow estimate is
     # drawn past the content box into the footer band. The cut class cannot see that mode (no
     # clip border at the floor) - this tripwire is what keeps "travel whole OR stay reported"
@@ -904,7 +971,7 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
     # The geometry lane (see the block comment above): report-only findings on where table rules
     # actually fall, so an orphaned continuation fragment can never again be a clean sheet.
     try:
-        pagination = _table_pagination_audit(pdf_path)
+        pagination = _table_pagination_audit(pdf_path, spec_markdown)
         checks["table_geometry"] = "measured" if pagination["measured"] else "not measured"
         checks["table_stroke_segments"] = pagination["stroke_segments"]
         checks["table_rules"] = pagination["table_rules"]

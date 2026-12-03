@@ -64,16 +64,26 @@ same physical class at p27 ("row [70] … 66 pt"); explicitly out of this change
 
 Continuation pairs now require a matching repeated-header-band text (`_page_words` visitor +
 `table_orphan_rows` / `table_split_row_tails` / `table_unverified_continuations` + per-page
-`table_geometry_pages`). Measured on the OLD shipped PDFs with the FINAL detector
-(`scratch_e2e/harden_measure_old.py` → `scratch_e2e/harden_1x_measure_old_pdf.txt`), orphans
-collapse to the strands a human also sees, and shape-only candidates move to `unverified`:
+`table_geometry_pages`). Measured on the OLD shipped PDFs, per detector generation (orphans / proven split tails /
+unverified notes) — orphans collapse toward the strands a human also sees, and candidates the
+current rule cannot prove move to `unverified`:
 
-| PDF (old, pre-reflow render) | proven orphans | provable split tails | unverified |
+| PDF (old, pre-reflow render) | 77bae4a fragment rule¹ | cluster band-≥90 (ad68b2e)² | text-flow (final)³ |
 |---|---|---|---|
-| frozen pre-fix | **1 — page 40 (the §7.3 fragment vision QA photographed)** | 5 | 21 |
-| fresh leg3 | 1 | 7 | 25 |
-| rearm | 2 | 10 | 16 |
-| rearm4 | 2 | 11 | 16 |
+| frozen pre-fix | 1 / 5 / 21 | 1 / 12 / 21 | 9 / 22 / 43 |
+| fresh leg3 | 1 / 7 / 25 | store pruned from scratch | store pruned from scratch |
+| rearm | 2 / 10 / 16 | 2 / 16 / 16 | 11 / 13 / 37 |
+| rearm2 | — | 2 / 16 / 16 | 11 / 13 / 37 |
+| rearm3 | — | 4 / 16 / 16 | 13 / 14 / 38 |
+| rearm4 | 2 / 11 / 16 | 2 / 17 / 16 | 11 / 20 / 38 |
+
+¹ `scratch_e2e/harden_measure_old.py` → `scratch_e2e/harden_1x_measure_old_pdf.txt` (frozen page 40
+is the §7.3 fragment vision QA photographed).
+² `scratch_e2e/g28_measure.py` — the goldfish #27 fix-round rule; the #28 review showed it both
+fabricates on complete tall rows and misses real cuts below 90pt, so it was superseded the same day.
+³ `scratch_e2e/g28_acceptance.py` — floor-band candidate + source-text continuity proof (see the
+final section); orphan counts rise because pairs the band rule had suppressed as cuts now fall
+through to the strand class unproven.
 
 The "23/29 cuts" figures above (shape-only detector, 2026-12-02) were inflated: the register and
 use-case tables of this document family break across pages in a shape geometrically identical to a
@@ -126,21 +136,28 @@ line pitch, ≤56pt repeated header band, 45-line cap. Typst probed: no table-le
 cell-level false alone makes over-tall rows OVERFLOW the content box instead of splitting — which
 is why reflow comes first and why the QA lane gained the footer tripwire below.
 
-Detector physics, as re-derived after goldfish review 27 (`scratch_e2e/g27_clusters.py`): Typst
-draws a clipped row's bottom border **at the content floor** — every old-physics cut page carries a
-rule at 773.9pt (frozen p15/p27/p51/p52), and healthy reflow pages carry none. A
-`table_split_row_tails` finding therefore requires, on the whole x-cluster (never fragments — tall
-rows shatter fragments, F1): a rule at the floor ±3pt, an unruled band of ≥90pt directly above it
-(measured real cuts 99–196pt), text inside that band, and the next page opening flush with the same
-header words. The old "last rule Npt above the page bottom" numbers were fragment artifacts.
+Detector physics, as re-derived through goldfish reviews 27–28 (`scratch_e2e/g27_clusters.py`,
+`scratch/goldfish/28_adversarial/`): Typst draws a clipped row's bottom border **at the content
+floor** — every old-physics cut page carries a rule at 773.9pt (frozen p15/p27/p51/p52). A floor
+rule alone is not proof in either direction: reflow pages DO carry floor rules (frozen 5 pages,
+rearm 3 — the earlier "healthy pages carry none" claim is retracted), band size separates nothing
+(#28 fabricated a complete-row floor band at 150pt and proved real cuts at 64.4/80.3pt). So
+`table_split_row_tails` requires, on the whole x-cluster (never fragments — tall rows shatter
+fragments, F1): a rule at the floor ±3pt with a non-degenerate unruled band above it, the next page
+opening flush under the same header words, **and a text-flow proof**: the band's last words and the
+child page's first words under its header must sit adjacent inside one source-markdown cell —
+joined without a space too, because pre-reflow renders cut words mid-syllable
+(`test_the_flow_proof_survives_mid_syllable_word_cuts`). Proven old-render bands run 46–196pt. The
+old "last rule Npt above the page bottom" numbers were fragment artifacts.
 
 Overflow tripwire (`table_row_overflow`, new class): an unbreakable row that escapes the reflow
 estimate is drawn past the content box into the footer band; the cut class cannot see that mode, so
 "travel whole **or** stay reported" is enforced here (`test_a_row_that_escapes_the_reflow_estimate_reports_footer_overflow`).
 
-Honest limits (all report-only candidates, never warnings): a 90–150pt band at the floor can also be
-a legitimately tall complete row (register/use-case flow, measured p15 band 110pt) — geometry cannot
-separate them, so those pairs may appear as candidates; header-band TEXT identity is not TABLE
+Honest limits (all report-only candidates, never warnings): the text-flow proof is what a band
+size never was — an unprovable floor-band candidate (complete tall row, or a junction with fewer
+than two tokens on either side, or no source markdown supplied) is booked in `unverified` with its
+reason, never promoted and never silently dropped; header-band TEXT identity is not TABLE
 identity — two different tables with identical headers one page apart can merge into one pair, but
 only when the parent page also shows the floor-clip band pattern (the review's F4 fixture
 `scratch_e2e/goldfish27/two_tables/` reports nothing under the final rule; the register candidate
@@ -161,10 +178,14 @@ pre-change values; records `scratch_e2e/pagination_control_20261203.{json,out}`)
 | rearm3 | 126→130 | **0** | **0** | 0 | 7 | 304, 0 | `67f12e47…` / `0a8f36ee…` |
 | rearm4 | 126→131 | **0** | **0** | 1 (p126, ambiguous) | 7 | 309, 0 | `1c798f2b…` / `d32b00bc…` |
 
-`GATE(2.2) → ADOPT`. Old-PDF baseline under the same (cluster) rules — the before/after the emitter
-is credited with: frozen 12 provable cuts (p15,27,50,51,52,57,59,63,65,68,69,120 → 0), leg3 12 → 0,
-rearm/rearm4 16/17 → 0; orphan strands 1–3 → 0–1 (`scratch_e2e/harden_measure_old.py` →
-`harden_1x_measure_old_pdf.txt`, `harden_measure_control.py` → `harden_1x_measure_control.txt`).
+`GATE(2.2) → ADOPT`. Old-PDF baseline under the final (text-flow) rule — the before/after the
+emitter is credited with: proven mid-cell cuts frozen 22 → 0, rearm/rearm2/rearm3/rearm4
+13/13/14/20 → 0; orphan strands 9–13 → 0–1; the 37–43 `unverified` notes per old store are
+candidates the flow proof declines (mostly rule-free register flow). `scratch_e2e/g28_acceptance.py`
+also re-runs the #28 adversarial fixtures: the complete-row 150pt fabrication now reports only an
+unverified note, and the 64/80/96pt real cuts all prove. (The earlier cluster-generation figures —
+frozen 12, rearm 16/17 — are kept in the table above as history, from
+`harden_measure_old.py`/`g28_measure.py`.)
 White-space cost, disclosed (goldfish #27 F3): breakable rows jump whole, so the document grows
 125→129 (frozen), 125→130 (rearm, rearm2), 126→130 (rearm3), 126→131 (rearm4) with header bands repeated more often;
 judged acceptable for the print/share lane against the alternative (rows cut mid-sentence).
