@@ -488,15 +488,21 @@ def _page_fragments(pages: list[list[tuple[float, float, float, float]]]) -> lis
 def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any]:
     """Orphan continuation fragments and mid-cell row cuts across each adjacent page pair.
 
-    A pair only classifies when the right fragment is flush to the content top and an
-    x-matching left fragment reaches near the page bottom (a break at a row boundary, measured
-    slack 0-42pt) or leaves a huge open band (a row cut mid-cell, measured 566pt). Gaps between
-    those regimes stay unclassified rather than guessed.
-    Known limits, honestly booked: ``row(s)`` counts ruled bands incl. the header, so a table body
-    that draws no interior rules (the RACI matrix style) reads as one short fragment on a
-    continuation page — the finding names the page, not a row census; and a fresh table that
-    legitimately starts at a page top under a previous table that ran to the bottom is a
-    candidate, not a proof, of continuation. Report-only findings, never warnings.
+    A pair only classifies when the right fragment is flush to the content top and its header band
+    repeats the parent's header words, and an x-matching bottom-most left fragment either reaches
+    near the page bottom (a break at a row boundary, measured slack 0-42pt) or is fully occupied by
+    one open row (a mid-cell row cut: parent fragment spans the page top to the floor). A tall
+    slack under an otherwise-normal parent is a moved row under the breakable emitter, not a cut.
+    Gaps between the regimes stay unclassified rather than guessed.
+    Known limits, honestly booked (measured on the control stores, 2026-12-03):
+    ``row(s)`` counts ruled bands incl. the header; the register/use-case tables in this document
+    family flow across pages with NO interior row rules — every one of their page breaks shows a
+    fresh row under the repeated header with text below the parent's last rule, geometrically
+    indistinguishable from a cut. A `table_split_row_tails` finding therefore requires row rules
+    on BOTH pages around the break; rule-free flow stays unclassified (the reflow emitter, not
+    this lane, is what makes those breaks safe). And the middle pages of a row spanning three or
+    more pages show only a header fragment on the parent, so long chains report their provable
+    ends, not every page. All findings are report-only candidates, never warnings.
     """
     orphans: list[str] = []
     tails: list[str] = []
@@ -543,7 +549,23 @@ def _pagination_findings(fragments: list[list[dict[str, Any]]]) -> dict[str, Any
                         f"page {index + 2}: shape suggests a continuation, the header text does not match ({span})"
                     )
                 continue
-            if gap_below >= _CUT_MIN_GAP_PT:
+            # A mid-cell split is proved by TEXT: the open row keeps drawing its cell content into
+            # the band below the parent's last rule, down to the page floor. A row moved whole to
+            # the next page (the breakable emitter, design 2.1) leaves that band empty — normal
+            # layout, never a cut. Without the text proof every moved row would read as a row cut.
+            # And it needs a RULED body on BOTH sides: register tables flow across pages with only
+            # vertical rules (measured: header-only 2-rule fragments page after page, 45 text lines
+            # per band), and their every page break looks like a cut — a fresh row under the repeated
+            # header, text in the open band, identical header words. A cut is only provable where row
+            # rules exist around it; elsewhere the geometry is not evidence (design 1.2 limit).
+            words_open = False
+            if "words" in left:
+                words_open = any(
+                    left["ys"][-1] + 2.0 < wy <= _PAGE_BOTTOM_PT + 8.0 and left["x1"] - 6.0 <= wx <= left["x2"] + 6.0
+                    for wx, wy in left["words"]
+                )
+            ruled_body = len(left["ys"]) >= 3 and len(right["ys"]) >= 3
+            if gap_below >= _CUT_MIN_GAP_PT and words_open and ruled_body:
                 cut_key = (index, tuple(round(y) for y in left["ys"]), signature)
                 if cut_key not in seen_cut:
                     seen_cut.add(cut_key)
@@ -627,6 +649,9 @@ def _table_pagination_audit(pdf_path: Path) -> dict[str, Any]:
                 if y0 - 1.0 <= y <= y1 + 1.0 and fragment["x1"] - 2.0 <= x <= fragment["x2"] + 2.0
             ]
             fragment["head"] = " ".join(" ".join(band).split()[:24]).lower()
+            # Word positions inside the fragment's x-range: a mid-cell split paints its cell text
+            # into the band below the last rule; a moved row (breakable emitter) leaves it empty.
+            fragment["words"] = [(x, y) for x, y, _t in page_words if fragment["x1"] - 2.0 <= x <= fragment["x2"] + 2.0]
     findings = _pagination_findings(fragments)
     return {
         # `measured` means table RULES were readable, not any stroke at all: vertical lines and

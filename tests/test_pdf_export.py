@@ -316,8 +316,9 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
         rules([68.0, 84.0] + [124.0 + 40.0 * k for k in range(16)]),
         # p2: its continuation — repeated header and one data row, alone. The defect review 25 names.
         rules([68.0, 84.0, 127.0]),
-        # p3/p4: a row whose cell text Typst split mid-page (x-extent differs from the table above).
-        rules([68.0, 124.0], x2=400.0),
+        # p3/p4: a row whose cell text Typst split mid-page in a RULED body (x-extent differs from
+        # the table above): header band 68-112, a completed row, the open row's top rule at 124.
+        rules([68.0, 96.0, 112.0, 124.0], x2=400.0),
         rules([68.0, 124.0, 154.0], x2=400.0),
         # p5: a new table starting mid-page — never a continuation, never an orphan.
         rules([267.0, 283.0, 299.0, 315.0]),
@@ -330,6 +331,11 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
     ]
     pages.append(rules([268.0, 284.0, 324.0, 364.0, 404.0]))  # p8: a table ending mid-page...
     pages.append(rules([68.0, 84.0, 127.0]))  # p9: ...a flush top that is NOT its continuation
+    # p10/p11: a WHOLE row moved to the next page (the breakable emitter's normal layout): huge
+    # slack below the parent, identical header — but the band below the parent's last rule carries
+    # no text. That band being empty is what separates a moved row from a row cut mid-cell.
+    pages.append(rules([68.0, 124.0]))
+    pages.append(rules([68.0, 124.0, 154.0]))
     fragments = qa._page_fragments(pages)
     # Supply the header-band text the audit extracts from the page, as design-critic finding 3 asks.
     header = "stage actor system action status"
@@ -338,6 +344,11 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
         fragments[pair[1]][0]["head"] = header
     fragments[7][0]["head"] = "integration purpose key behaviour priority ledger rows"
     fragments[8][0]["head"] = header  # shape matches, header text does not
+    fragments[9][-1]["head"] = header  # moved-row pair: text (and therefore the cut) is absent
+    fragments[10][0]["head"] = header
+    # And the cut proof: the split row keeps drawing its cell text into the open band below the
+    # parent's last rule (a moved row leaves that band empty — the breakable emitter's normal slack).
+    fragments[2][-1]["words"] = [(100.0, 200.0), (100.0, 600.0), (100.0, 760.0)]
     findings = qa._pagination_findings(fragments)
     assert findings["orphans"] == [
         "page 2: continuation fragment with 2 row(s) (x 62-533pt)",
@@ -376,6 +387,23 @@ def test_the_interpreter_keeps_every_subpath_of_one_stroked_path():
         b"100 100 m 300 100 l S BT /F1 10 Tf (l m q Q cm re l) Tj ET 100 200 m 300 200 l S", 841.89
     )
     assert len(txt) == 2, txt
+
+
+def test_a_row_taller_than_a_page_is_reflowed_into_whole_rows():
+    """harden-table-pagination 2.1: the §10-§11 monster rows split at word boundaries, id repeats."""
+    from ba_agent.artifacts.typst import _reflow_tall_rows
+
+    monster = "reconcile " * 400  # ~3600 chars: many times a page of 10pt lines
+    rows = [["FR-042", monster, "P1"], ["FR-043", "short cell", "P2"]]
+    widths = [12.0, 73.0, 15.0]
+    out = _reflow_tall_rows(rows, widths)
+    assert len(out) > len(rows), len(out)
+    assert all(row[0] == "FR-042" for row in out[: len(out) - 1]), "the id cell travels with every piece"
+    assert out[-1][1] == "short cell"
+    rejoined = " ".join(row[1] for row in out[: len(out) - 1])
+    assert rejoined.split() == monster.split(), "the cell text survives the split, word for word"
+    src = markdown_to_typst("## T\n\n| ID | Requirement | P |\n|---|---|---|\n| FR-042 | " + monster + " | P1 |\n")
+    assert "table.cell(" in src and "breakable: false" in src
 
 
 def test_geometry_reports_not_measured_when_streams_yield_no_rules(tmp_path: Path, monkeypatch):
@@ -787,7 +815,7 @@ def test_mixed_markup_cells_join_as_one_typst_expression(tmp_path: Path):
         "| NFR-002 | Latency `300ms`, then *escalate* |"
     )
     assert 'At least " + strong("400 claims per month")' in source
-    assert '("At least' not in source, "a cell must not be built as a Typst array"
+    assert '("At least",' not in source, "a cell must not be built as a Typst array (the table.cell wrapper is not one)"
 
 
 def test_banded_diagram_typst_pdf_is_complete(tmp_path: Path):

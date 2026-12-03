@@ -12,9 +12,9 @@
 
 ## 2. The long-cell class (prototype first, adopt on measurement only)
 
-- [ ] 2.1 Emitter-side reflow prototype: rows estimated taller than `CONTENT_HEIGHT_PT` become
+- [x] 2.1 Emitter-side reflow prototype: rows estimated taller than `CONTENT_HEIGHT_PT` become
   consecutive rows (id-bearing leading cell repeated, word-boundary cell split), typst lane only.
-- [ ] 2.2 Control on the five shipped pre-fix PDFs: mid-cell census to zero, requirement sweep
+- [x] 2.2 Control on the five shipped pre-fix PDFs: mid-cell census to zero, requirement sweep
   295/295, md/html hashes byte-identical; record adopt/reject with numbers in the baseline.
 
 ## 3. Landing

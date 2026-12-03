@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -376,6 +377,68 @@ def _content_expr(cell: str) -> str:
     return " + ".join(items)
 
 
+#: One text line inside a cell, at the template's 10pt/0.85em leading, with slack. Measured on
+#: shipped PDFs: multi-line cells run at a 13.4pt pitch; 14.0 over-estimates by design.
+_CELL_LINE_PT = 14.0
+#: A table row taller than one page cannot be kept whole by breakable cells — Typst must split it —
+#: so the emitter reflows it into consecutive rows instead (harden-table-pagination 2.1). The
+#: budget is the content box MINUS the row a continued table repeats on every page (a header band
+#: measured up to ~56pt) minus cell padding: 45 lines x 13.4 = 603pt leaves 31pt of headroom.
+#: (49 - the plain box height - put rows back over the floor on the control stores.)
+_MAX_HEADER_BAND_PT = 56.0
+_MAX_ROW_LINES = int((CONTENT_HEIGHT_PT - 2 * CELL_PAD_PT - _MAX_HEADER_BAND_PT) / _CELL_LINE_PT)  # 45
+
+
+def _cell_lines(cell: str, width_pct: float) -> int:
+    """Estimated rendered lines for one cell in a column this wide (over-estimates on purpose)."""
+    inner = max(40.0, CONTENT_WIDTH_PT * width_pct / 100.0 - 2 * 6.0)  # inset x: 6pt each side
+    total = 0
+    for segment in (cell or "").split("\n"):
+        if not segment.strip():
+            continue
+        total += max(1, -(-int(len(segment) * GLYPH_ADVANCE_PT) // int(inner)))
+    return total
+
+
+def _split_cell(cell: str, k: int) -> list[str]:
+    """Cut one cell into k pieces at word boundaries, as evenly as the words allow."""
+    words = (cell or "").split()
+    if not words:
+        return [""] * k
+    per = -(-len(words) // k)
+    parts = [" ".join(words[i : i + per]) for i in range(0, len(words), per)]
+    while len(parts) < k:
+        parts.append("")
+    return parts[:k] if len(parts) <= k else parts
+
+
+def _reflow_tall_rows(rows: list[list[str]], widths: Sequence[float]) -> list[list[str]]:
+    """Rows taller than one page become consecutive rows that each fit (2.1).
+
+    A register row whose cell text runs past a page is what cuts mid-cell across a break today;
+    split at word boundaries and repeat the leading (id-bearing) cell, the row stays readable on
+    each page and Typst can keep every piece whole.
+    """
+    out: list[list[str]] = []
+    for row in rows:
+        lines = [_cell_lines(cell, w) for cell, w in zip(row, widths, strict=True)]
+        if not lines or max(lines) <= _MAX_ROW_LINES:
+            out.append(row)
+            continue
+        k = -(-max(lines) // _MAX_ROW_LINES)
+        pieces = []
+        for index, cell in enumerate(row):
+            if index == 0:
+                pieces.append([cell] * k)  # the id column travels with every piece
+            elif _cell_lines(cell, widths[index]) > _MAX_ROW_LINES:
+                pieces.append(_split_cell(cell, k))
+            else:
+                pieces.append([cell] + [""] * (k - 1))
+        for piece in range(k):
+            out.append([part[piece] for part in pieces])
+    return out
+
+
 def _table_to_typst(lines: list[str]) -> list[str]:
     header = _cells(lines[0])
     rows = [_cells(line) for line in lines[2:]]
@@ -397,7 +460,7 @@ def _table_to_typst(lines: list[str]) -> list[str]:
             caption = row[3].strip()
         else:
             kept.append(row)
-    rows = kept
+    rows = _reflow_tall_rows(kept, widths)
     # `render_title()` emits a headerless `| | |` metadata table, and an all-blank header drew a solid black
     # bar across the page in both deliverables (CR-09).
     has_header = any(cell for cell in header)
@@ -423,8 +486,12 @@ def _table_to_typst(lines: list[str]) -> list[str]:
     out.append("  inset: (x: 6pt, y: 5pt),")
     if has_header:
         out.append("  table.header(" + ", ".join(_header_expr(cell) for cell in header) + "),")
+    # breakable: false on body cells: a row that fits on a page moves whole to the next one
+    # instead of splitting mid-cell across the break (harden-table-pagination 2.1; the §10-§11
+    # cut census was this exact mechanism missing). Reflow above guarantees no cell exceeds a
+    # page, so Typst is never forced to break one.
     for row in rows:
-        out.append("  " + ", ".join(_content_expr(cell) for cell in row) + ",")
+        out.append("  " + ", ".join(f"table.cell({_content_expr(cell)}, breakable: false)" for cell in row) + ",")
     out.append(")")
     return out
 

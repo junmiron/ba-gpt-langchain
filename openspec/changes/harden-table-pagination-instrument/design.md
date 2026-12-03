@@ -58,3 +58,31 @@ fixture. Constants stay derived from `typst.py` (pinned by test since 3d97c8a).
    section) — including a rejection if that is what the data says.
 4. Full offline gates per commit: ruff, ruff format, mypy src, `pytest -q`, doc-link check,
    `openspec validate --strict`; then a Goldfish review pass before archiving.
+
+## As landed (2026-12-03, tasks 1.1–1.3 + 2.1–2.2)
+
+- 1.1 Header-band TEXT identity gates every continuation pair (`_header_band_text`, word visitor);
+  on the frozen pre-fix PDF orphans collapse 18 → 1 — exactly the §7.3 page-40 strand — and 21
+  shape-only pairs move to `table_unverified_continuations`. Never promoted silently.
+- 1.2 Class split landed as `table_orphan_rows` (row-boundary strand, ≤1 data row, report-only)
+  and `table_split_row_tails` (mid-cell split). Two measured facts re-shaped the tail rule after
+  the first control run: (a) under `breakable: false`, a row moves whole and leaves tall empty
+  slack below the parent — the tail branch now requires text in that open band; (b) the register
+  and use-case tables of this family flow across pages with no interior row rules at all, and
+  every page break there is geometrically identical to a cut — the branch now also requires ruled
+  row bodies on both sides. Provable cuts per store: 5–11, not the 23–29 the shape-only detector
+  counted (docs/baseline/11-table-pagination.md, "Hardening landed").
+- 1.3 `table_geometry_pages` records `measured / no_rules / lane_error` per page (the frozen
+  store's document-level `measured` hid 33 rule-free pages).
+- 2.1 Reflow prototype: `_reflow_tall_rows` (word-boundary split of rows estimated over one page,
+  id column repeated on every piece) + every body cell `table.cell(…, breakable: false)`. Budget
+  measured, not guessed: 13.4pt line pitch, ≤56pt repeated header band, 45-line cap. Cell-level
+  `breakable: false` alone does NOT fix over-tall rows — probed: a taller-than-page cell still
+  force-splits — so reflow precedes it.
+- 2.2 Adoption gate PASSED on all five shipped pre-fix stores
+  (`scripts/table_pagination_control.py`, `GATE(2.2) → ADOPT`): provable tails 0 (from 5–11),
+  requirements sweep exact (295/298/298/304/309, 0 missing), warnings 0, and the frozen md/html
+  sha256 unchanged (`003c2cc6…`/`ad69f039…`) — the mechanism is PDF-only. Vision QA confirms the
+  §11 p80/81 strand renders complete and the register zone rows close within pages; the only
+  residual detector output is ambiguous-shape orphan candidates (rearm p125/p126), photographed
+  clean — report-only candidates by design.
