@@ -10,7 +10,8 @@ length here.
 
 The truncation row of the §7.3 swimlane table is recognised only when it equals the four-cell template
 `spec.py`'s `render_swimlane_summary` writes, exported as a shared constant (`SWIMLANE_DISCLOSURE_ROW`); a
-matched row is additionally refused if any cell matches the QA requirement-id regex. The emitter (typst lane
+matched row (the anchored sentence regex cannot match around a register id, so an id-bearing row
+never matches; a separate id guard was later removed as unreachable — see the post-land note). The emitter (typst lane
 only) drops it from emitted rows but keeps it in `_column_widths`, and renders the md sentence verbatim as the
 table's caption slot above the grid. Rationale: measured 15.1 pt free below the last rule on p40 vs ~25 pt the
 line needs, and Typst has no keep-with-next; a caption binds to the table start.
@@ -57,3 +58,8 @@ sides by unit tests. The `not measured` honesty check is document-level and now 
 "row(s)" in the finding strings counts ruled bands including the repeated header, so rule-less table
 bodies under-count — the findings name pages as continuation candidates, never a row census, and
 remain report-only. Corrected control and post-fix numbers: `docs/baseline/11-table-pagination.md`.
+The separate id guard in `is_swimlane_disclosure_row` was removed (finding 7): unreachable once the fixed
+shape and anchored sentence regex hold. The interpreter now follows PDF path semantics — `m` adds a subpath
+and one `S` strokes them all, `re` is a closed rectangle (finding 8: the reset-per-`m` was latent on Typst
+output but wrong on the ReportLab fallback) — and `table_stroke_segments` in the checks block reports the raw
+measured rule count, keeping a zero distinguishable from a failure to measure (finding 9).
