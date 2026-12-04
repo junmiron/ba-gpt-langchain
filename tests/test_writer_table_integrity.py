@@ -66,3 +66,27 @@ def test_a_fence_protects_pipe_rows_from_the_finders():
     fenced = "```\n| --- | --- |\n| a | b |\n```\n"
     assert separator_first_tables(fenced) == [], "pipe rows inside a fence are not tables"
     assert register_id_header_rows(fenced) == []
+
+
+# Goldfish #34 F34-1/F34-2: a BLANK header (`| | |`, the title table and CR-09's protection) is a
+# header with empty cells, not a separator row. The old regex classed it as one, which both
+# mis-flagged the defect-free title table and made the separator-first branch shadow the blank
+# header, printing a literal `---` row.
+
+BLANK_HEADER = "| | |\n| --- | --- |\n| Version | 1 |\n"
+
+
+def test_a_blank_header_is_not_a_separator_first_block():
+    assert separator_first_tables(BLANK_HEADER) == [], "| | | is an empty header, not a separator"
+    state = SessionState(session_id="lint-blank", brief="x")
+    codes = {f.code for f in lint_spec(state, document=BLANK_HEADER)}
+    assert "table_without_header" not in codes, sorted(codes)
+
+
+def test_a_blank_header_table_keeps_its_header_slot_in_both_lanes():
+    html = markdown_to_html(BLANK_HEADER, headings=[])
+    assert "---" not in html, "the separator row must not print as data"
+    assert "Version" in html
+    doc = markdown_to_typst(BLANK_HEADER)
+    assert "---" not in doc
+    assert "Version" in doc

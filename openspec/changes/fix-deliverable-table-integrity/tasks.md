@@ -37,7 +37,26 @@
 ## 4. Follow-ups booked, not implemented
 
 - [ ] 4.1 From the archived `fix-live-leg-instrument-defects`: 4.8b remains (cosmetic
-  `degraded` in the model json_schema; bare `print()` durability line vs per-leg log file).
+  `degraded` still declared in the model json_schema (`schemas.py:868`, `roles/review.py:290`);
+  the durability line is a bare `print()` in `scripts/e2e_lmstudio.py:169`, not a per-leg log
+  file — location corrected per goldfish #34 F34-10).
 - [ ] 4.2 Writer-prompt guard: sections 4/11 templates could state the exact header row once
   deterministically instead of trusting the model to emit it — measure whether the lint
   findings drop to zero before changing prompts (E5: prompts are instruments too).
+- [ ] 4.3 QA leak detector is anchored, not wrapped (goldfish #34 F34-7): `qa.py:58` found
+  `markdown_leaks: []` while the shipped PDF text layer carried 44 `|` characters — the
+  typst/PDF lane's "absorbed with no leak" claim needs a detector that sees wrapped cells.
+- [ ] 4.4 Re-render after the headerless change moved `table_unverified_continuations` 4 -> 6
+  (new pages 12/14; `ok` stayed True — goldfish #34 F34-9): decide whether the headerless
+  grid shape should be exempt from the continuation heuristic or needs a caption.
+
+## 5. Goldfish #34 close-out (this round)
+
+- [x] 5.1 F34-1/F34-2: separator regexes now REQUIRE a dash (`| | |` is a blank header again,
+  not a separator) in `html.py`, `typst.py` and `sanitize.py`; CR-09's blank-header path is
+  reachable again; two new tests in `test_writer_table_integrity.py`.
+- [x] 5.2 F34-3: delta wording now names the verbatim-repeat exception; MODIFIED "Open
+  questions are uniquely numbered" reconciles booked vs rendered counts (F34-8 too).
+- [x] 5.3 F34-4: gate-replace coverage added (`test_an_approved_gate_fix_may_replace_a_recorded_sponsor`).
+- [x] 5.4 F34-5: refused bookings counted in `state.metrics["open_question_duplicates_refused"]`.
+- [x] 5.5 F34-6: `FinalFixItem.field` description names the PLAN fields.

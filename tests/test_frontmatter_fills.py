@@ -79,6 +79,39 @@ async def test_an_evidenced_sponsor_replaces_the_tbd_header(services) -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_approved_gate_fix_may_replace_a_recorded_sponsor(services) -> None:
+    """Goldfish #34 F34-4: the GATE is the human decision point - an approved PLAN fix replaces
+    a value the machine loop would only have listed as a conflict."""
+    from conftest import FakeGateway
+
+    services.gateway = FakeGateway()  # scripted empty final-pass reports; no interference
+    state = services.store.create_session(brief=BRIEF)
+    state.plan = PlanResult(project_name="Claims portal")
+    state.plan.sponsor = "Ops Board"
+    state.phase = Phase.FINAL
+    state.spec_markdown = "# Functional Specification\n\n## 1. Introduction\n\n" + "x" * 400
+    state.final_fixes = [
+        {
+            "id": "FIX-001",
+            "item_id": "PLAN",
+            "field": "sponsor",
+            "value": "Dana Whitfield",
+            "evidence": "interview Q12",
+            "reason": "the header prints a stale org where the record names a person",
+        }
+    ]
+    engine = WorkflowEngine(services)
+
+    async def emit(event_type: str, payload: dict | None = None) -> None:
+        return None
+
+    await engine._apply_final_approval(state, True, "", emit=emit)
+    assert state.plan.sponsor == "Dana Whitfield", state.applied_fixes
+    assert "FIX-001" in state.applied_fixes
+    assert "Dana Whitfield" in state.spec_markdown
+
+
+@pytest.mark.asyncio
 async def test_a_recorded_sponsor_is_never_silently_overwritten(services) -> None:
     """The machine loop lists the conflict; it does not replace a value somebody stated."""
     _engine, state, _events = await _run(services, sponsor="Ops Board")

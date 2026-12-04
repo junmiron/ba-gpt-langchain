@@ -17,7 +17,7 @@ from html import escape
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
-_SEP_ROW_RE = re.compile(r"^\s*\|[\s|:-]+\|\s*$")
+_SEP_ROW_RE = re.compile(r"^\s*\|[\s:|-]*-[\s:|-]*\|\s*$")
 _LIST_RE = re.compile(r"^(\s*)([-*+]\s+)(.*)$")
 _ORDERED_RE = re.compile(r"^(\s*)(\d+\.\s+)(.*)$")
 _FENCE_RE = re.compile(r"^\s*```(.*)$")

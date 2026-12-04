@@ -902,7 +902,11 @@ class FinalFixItem(_Strict):
     """
 
     item_id: str = Field(default="", description="The ledger row id the value belongs to (e.g. KPI-003).")
-    field: str = Field(default="", description="Which field: baseline, owner or cadence.")
+    field: str = Field(
+        default="",
+        description="Which field: baseline, owner or cadence on a ledger row; sponsor, "
+        "related_area or project_name with item_id PLAN on the front matter.",
+    )
     value: str = Field(default="", description="The proposed value, quoted from the document.")
     evidence: str = Field(default="", description="Where in the document / interview the value comes from.")
     reason: str = Field(default="", description="Why the field is wrong or empty as printed.")

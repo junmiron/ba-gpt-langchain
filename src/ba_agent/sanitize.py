@@ -174,7 +174,7 @@ def table_headers_without_separator(markdown: str) -> list[str]:
 
 
 _PIPE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
-_SEP_ONLY_RE = re.compile(r"^\s*\|[\s|:-]+\|\s*$")
+_SEP_ONLY_RE = re.compile(r"^\s*\|[\s:|-]*-[\s:|-]*\|\s*$")
 #: A cell that is a register id (`NFR-039`, `FR-004`, `KPI-001`...). A table HEADER starting with one
 #: means the model wrote a data row where the header belongs and consumed it (ba-20261204-181552-1ee5a4
 #: section 4.1: `| NFR-020 | Target | Traces to |` - NFR-020's own text vanished from the table).

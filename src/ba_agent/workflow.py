@@ -1565,6 +1565,10 @@ class WorkflowEngine:
         if _booking_near_duplicate(text, [i.body for i in state.ledger if i.kind == "open_question"]):
             # R6: near-duplicate suppression belongs HERE (booking), never at render - and lines
             # citing different register ids are always distinct observations (OPEN-009 vs 012).
+            # The refusal is counted in metrics so the suppression is not silent.
+            state.metrics["open_question_duplicates_refused"] = (
+                int(state.metrics.get("open_question_duplicates_refused") or 0) + 1
+            )
             return False
         state.ledger.append(
             LedgerItem(

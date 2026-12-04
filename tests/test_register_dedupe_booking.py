@@ -68,3 +68,6 @@ def test_the_engine_refuses_to_book_a_near_duplicate_same_id(services):
     assert engine._append_open_question(state, OBS_B, subject="Register", target="Ledger")
     rows = [i for i in state.ledger if i.kind == "open_question"]
     assert len(rows) == 2, rows
+    assert state.metrics.get("open_question_duplicates_refused") == 1, (
+        "a refused booking must not be silent (goldfish #34 F34-5)"
+    )
