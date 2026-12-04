@@ -846,6 +846,15 @@ class Issue(_Strict):
     #: Who raised it. Lint findings are machine diagnostics; they must not be shown to a stakeholder verbatim.
     source: Literal["critic", "lint"] = "critic"
 
+    @field_validator("source", mode="before")
+    @classmethod
+    def _lenient_source(cls, value: Any) -> Any:
+        # #32 F32-6: this field was a strict Literal failure mode - a model writing source="ai"
+        # failed validation of the WHOLE verdict and threw the critic's work into the degraded
+        # fallback. review.critique re-stamps model issues server-side anyway (4.8a), so a bad
+        # value is noise, not a crash: coerce, never reject.
+        return value if value in ("critic", "lint") else "critic"
+
 
 class CriticVerdict(_Strict):
     #: ``complete`` | ``auto_fixable`` | ``needs_user`` — normalised (and re-derived) in :meth:`_reconcile_status`.
@@ -1307,8 +1316,9 @@ class SessionState(BaseModel):
     #: drafts do not provably cover. Stored (not re-minted at render time) so a replay renders byte-identically.
     generated_stories: list[GeneratedStory] = Field(default_factory=list)
     # -- the final gate (docs/designs/2026-11-30-post-leg-defect-fixes.md) ------------------------------
-    #: Items a degraded pass must not ship silently: "review_critic_not_run", "final_pass_not_run", or a
-    #: final-pass observation. Each must be resolved or explicitly acknowledged at the gate.
+    #: Items a degraded pass must not ship silently, as booked by the workflow (prose markers, exact
+    #: strings in _step_review / _step_final: the critic-failure marker and "final: pass not run — ..."),
+    #: or a final-pass observation. Each must be resolved or explicitly acknowledged at the gate.
     gate_items: list[str] = Field(default_factory=list)
     #: Blocker-finding lines the sponsor explicitly acknowledged at the gate — the only way past a blocker
     #: the run cannot resolve. Recorded in metadata.json so a signature never hides an open finding.

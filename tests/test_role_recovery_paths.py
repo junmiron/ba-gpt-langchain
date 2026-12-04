@@ -83,6 +83,17 @@ async def test_a_critic_that_declares_itself_degraded_does_not_fake_an_instrumen
 
     class _SelfDegradedGateway(FakeGateway):
         async def structured(self, schema, **kwargs):
+            # model_validate mirrors the gateway path: the raw model JSON hits the validators -
+            # an out-of-vocabulary source must coerce, not reject the whole verdict (#32 F32-6).
+            forged = Issue.model_validate(
+                {
+                    "kind": "internal",
+                    "severity": "warning",
+                    "description": "garbage-source issue survives",
+                    "source": "ai",
+                }
+            )
+            assert forged.source == "critic", "coerced at validation, not rejected"
             return StructuredResult(
                 parsed=CriticVerdict(
                     status="needs_user",
@@ -94,7 +105,8 @@ async def test_a_critic_that_declares_itself_degraded_does_not_fake_an_instrumen
                             severity="blocker",
                             description="self-declared critic blocker",
                             source="lint",  # the model tries to borrow the linter's authority (#31 F31-5)
-                        )
+                        ),
+                        forged,
                     ],
                 ),
                 raw_text="{}",
@@ -119,6 +131,9 @@ async def test_a_critic_that_declares_itself_degraded_does_not_fake_an_instrumen
     assert not [e for e in events if e[0] == "warning" and "critic unavailable" in str(e[1].get("message", ""))], (
         "no fallback warning for a critic that answered"
     )
+    survivor = [i for i in verdict.issues if "garbage-source issue survives" in i.description]
+    assert survivor and survivor[0].source == "critic", "an out-of-vocabulary source coerces, never rejects"
+
     own = [i for i in verdict.issues if "self-declared critic blocker" in i.description]
     assert own and all(i.source == "critic" for i in own), (
         "the model's issues survive, but `source` is server-stamped - a model cannot relabel its "

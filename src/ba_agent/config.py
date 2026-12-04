@@ -246,8 +246,8 @@ class ReviewConfig(BaseModel):
 
 class FinalPassConfig(BaseModel):
     #: The read-only final pass over the assembled markdown (R5). Off = the gate still runs with story
-    #: decisions and lint findings; only the one LLM call is skipped, and `final_pass_not_run` is not
-    #: recorded (the pass was never promised).
+    #: decisions and lint findings; only the one LLM call is skipped, and the "final: pass not run"
+    #: gate marker is not booked (the pass was never promised when disabled).
     enabled: bool = True
 
 
@@ -492,8 +492,8 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     if cfg_path.exists():
         try:
             text = cfg_path.read_text(encoding="utf-8")
-        except (IsADirectoryError, PermissionError) as exc:
-            raise ValueError(f"config path {cfg_path} is not a readable file: {exc}") from exc
+        except (IsADirectoryError, PermissionError, UnicodeDecodeError) as exc:
+            raise ValueError(f"config path {cfg_path} is not a readable UTF-8 file: {exc}") from exc
         try:
             loaded = yaml.safe_load(text) or {}
         except yaml.YAMLError as exc:

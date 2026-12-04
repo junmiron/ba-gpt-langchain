@@ -76,8 +76,9 @@ def test_config_path_that_is_a_directory_or_broken_yaml_names_the_file(tmp_path)
     """#31 F31-3/4: a mistyped config gets our words, not a bare PermissionError/ParserError."""
     d = tmp_path / "config.yaml"
     d.mkdir()
-    with pytest.raises(ValueError, match="not a readable file"):
+    with pytest.raises(ValueError, match="not a readable") as exc:
         load_config(d)
+    assert str(d) in str(exc.value), "the error names the file, not just the class of failure"
     bad = tmp_path / "bad.yaml"
     bad.write_text("provider: [unclosed\n", encoding="utf-8")
     with pytest.raises(ValueError, match="not valid YAML"):

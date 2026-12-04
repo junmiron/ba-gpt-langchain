@@ -29,6 +29,24 @@
   un-run verify clauses on 3.1 and the gate-marker clause of 2.1 (its adversarial fixture
   showed HEAD books no marker, pre-fix books the false one).
 
+## 3c. Goldfish #32 close-out (round on 29e90e7)
+
+- [x] 3c.1 Delta spec now matches the implemented contract (#32 F32-2/F32-3): named-config
+  loudness covers explicit `load_config(path)` calls, directory/non-UTF-8/broken-YAML UX; the
+  degradation requirement is "Instrument-owned fields on model verdicts" incl. the
+  `Issue.source` re-stamp and coercion scenarios; a new "A final pass that never ran holds
+  the gate" requirement with the disabled-pass counter-scenario.
+- [x] 3c.2 F32-5: non-UTF-8 config raises "not a readable UTF-8 file".
+- [x] 3c.3 F32-6: `Issue.source` is a LENIENT Literal (out-of-vocabulary values coerce to
+  `critic` instead of poison-parsing the whole verdict into the degraded fallback).
+  *Verify: `test_a_critic_that_declares_itself_degraded_does_not_fake_an_instrument_failure`.*
+- [x] 3c.4 F32-1: the `gate_items` docstring (and FinalPassConfig) no longer promise marker
+  tokens no code writes — they quote the actual prose markers booked by `_step_review` /
+  `_step_final`.
+- [ ] 4.10 **F32-4 (booked):** the machine-remediation loop's own failure lane books nothing —
+  `stop="no_model_lane"` is metadata-only and a remediation pass that never ran is invisible
+  at the gate (same class as F31-1/LEG-F3). Needs the same marker treatment.
+
 ## 4. Booked follow-ups (not implemented in this change)
 
 - [x] 4.6 **F31-1 (same class as LEG-F3):** WRITTEN. `workflow._step_final` now books the gate
