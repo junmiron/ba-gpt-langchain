@@ -254,7 +254,8 @@ def main() -> int:
     except OSError:
         _cfg_sha = "MISSING"
     log(
-        f"config source: {_cfg_src} sha256={_cfg_sha}; deadline_minutes={args.deadline_minutes}; provider={args.provider}"
+        f"config source: {_cfg_src} sha256={_cfg_sha}; deadline_minutes={args.deadline_minutes}; "
+        f"provider={config.provider} (cli override={args.provider})"
     )
     if args.provider:
         config.provider = args.provider
