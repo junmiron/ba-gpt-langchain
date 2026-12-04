@@ -21,7 +21,9 @@ cells stop matching the source text across page breaks — the p7/p8/p19 "unveri
   (`_requirement_table`), the traceability appendix (`render_traceability`, incl. acceptance),
   constraints, risks, and the stories tables.
 - `_cell`'s 160-char default stays ONLY for grid/summary shapes whose geometry needs bounded
-  cells (permission-matrix headers, swimlane stages, persona previews); the docstring says so.
+  cells (permission-matrix role headers and its legend-cited action column, swimlane stage
+  cells, state-transition tables, platform chips, KPI-fill grouping labels, glossary,
+  decision rows); the docstring names that population exactly.
 - pdf_qa gains a report-only `register_ellipsis_cells` count so any future truncation in a
   register table is visible even if the fix regresses.
 

@@ -16,8 +16,8 @@ visible.
 - **WHEN** FR-007's ledger body is 188 characters and lands in the section 3.2 table
   (ba-20261204-210952-2b9ac6 printed it as `…satisfied or an ap…`)
 - **THEN** the table cell contains the complete sentence and `pdf_qa`'s report-only
-  `ellipsis_cells` counter shows non-zero ONLY for the bounded-grid shapes with legends (the
-  permission-matrix action column, whose full text the Evidence legend prints)
+  `ellipsis_cells` counter (cells ending `…`) stays low: only deliberate disclosure markers
+  and bounded grid legends may land in it, and a rise there is triaged, not gated
 
 #### Scenario: A tall row still paginates
 

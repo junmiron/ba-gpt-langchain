@@ -551,8 +551,10 @@ def _cell(text: str, limit: int | None = 160) -> str:
     R7 (openspec fix-register-cell-truncation): every REGISTER table passes ``limit=None`` -
     requirement/traceability/constraint/risk/story/KPI cells carry the sponsor-signed record,
     and cutting it mid-word with '...' was silent content loss (302 lines in
-    ba-20261204-210952-2b9ac6). The 160 default stays only for grid/summary shapes whose
-    geometry needs bounded cells (permission matrix, swimlane stages, persona previews).
+    ba-20261204-210952-2b9ac6). The 160 default stays ONLY for bounded grid/summary shapes:
+    permission-matrix role headers (24) and its legend-cited action column, swimlane stage/
+    status cells, state-transition tables, platform chips (90), KPI-fill grouping labels (90),
+    the glossary (80/400) and decision rows (60/70).
     """
     clean = re.sub(r"\s+", " ", (text or "").strip()).replace("|", "\\|")
     if limit is None:
@@ -772,7 +774,7 @@ def _role_capabilities(state: SessionState, role: str) -> list[str]:
         if any(needle in subject or needle in text for needle in variants) or (
             subject and any(subject in needle for needle in variants)
         ):
-            label = _cell(item.body or item.title, 160)
+            label = _cell(item.body or item.title, None)
             if label and label not in out:
                 out.append(label)
     return out
@@ -788,7 +790,7 @@ def _role_permissions(state: SessionState, role: str) -> list[str]:
         text = (item.body or item.title or "").strip()
         normalised = " ".join(text.split()).lower()
         if any(needle in normalised for needle in variants) and text not in out:
-            out.append(_cell(text, 200))
+            out.append(_cell(text, None))
     return out
 
 
@@ -805,7 +807,8 @@ def _role_summary_table(state: SessionState, roles: list[str]) -> str:
         actions = "; ".join(c.rstrip(".") for c in capabilities[:3]) if capabilities else TBD
         access = "; ".join(_role_permissions(state, role)[:2]) if _role_permissions(state, role) else TBD
         lines.append(
-            f"| {_cell(role)} | {_cell(needs.get(_role_key(role)) or TBD)} | {_cell(access)} | {_cell(actions)} |"
+            f"| {_cell(role, None)} | {_cell(needs.get(_role_key(role)) or TBD, None)} "
+            f"| {_cell(access, None)} | {_cell(actions, None)} |"
         )
     return "\n".join(lines)
 
@@ -4251,8 +4254,8 @@ def _integration_summary(groups: list[_SystemGroup]) -> str:
         behaviour = read["behaviours"][0] if read["behaviours"] else TBD
         refs = ", ".join(str(item.id) for item in group["items"] if item.id)
         lines.append(
-            f"| {_cell(group['name'])} | {_cell(read['purpose'], 70)} | {_cell(behaviour)} | "
-            f"{_strongest_priority(group['items'])} | {_cell(refs or TBD)} |"
+            f"| {_cell(group['name'], None)} | {_cell(read['purpose'], None)} | {_cell(behaviour, None)} | "
+            f"{_strongest_priority(group['items'])} | {_cell(refs, None) or TBD} |"
         )
     return "\n".join(lines)
 
