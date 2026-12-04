@@ -1,0 +1,30 @@
+# Curated EVIDENCE phrases per corpus category title (corpus/nfr_categories.yaml).
+# The census (spec.nfr_category_census) used to credit a category only when its title phrase
+# appeared in the ledger: a leg full of GDPR/retention/audit-log constraints still reported
+# "Legal & Regulatory" untouched (ba-20261204-060703, QA-OBS-2), and 12 of 19 categories were
+# phrase-blind on that same ledger. These needles say what a human reader would count as the
+# category being covered; they join - never replace - the title phrase and NFR_TOPICS needles.
+# Keep phrases evidence-flavoured (words a stakeholder used ABOUT the attribute), not generic.
+version: 1
+needles:
+  Availability: [downtime, uptime, sla, outage, degraded mode]
+  Backup: [backup, back-up, restore]
+  "Disaster Recovery": [disaster recovery, failover, rto, rpo, recovery site]
+  Supportability: [supportab, support process, support team, triage, escalation]
+  Reliability: [reliab, retry, retries, dead letter, idempoten]
+  Maintainability: [maintainab, version control, configur, upgrade]
+  Integration: [integration, api call, webhook, sftp]
+  Interoperability: [interoperab, integration, emr, api contract, handshake]
+  Compatibility: [compatib, browser, outlook, device]
+  Portability: [portab, on-premise, on-prem, cloud provider, vendor lock]
+  Performance: [latency, response time, throughput, timeout]
+  Capacity: [storage, volume, quota, capacity plan]
+  Scalability: [scalab, concurrent, throughput, growth]
+  Elasticity: [elastic, autoscal, burst]
+  "Data Management": [retention, deduplicat, data quality, data entry, single point of truth, golden record]
+  "Data Integrity": [integrity, tamper, audit trail, reconcil, checksum, immutab]
+  Security: [authenticat, authoris, authoriz, encrypt, access control, permission, mfa]
+  Usability: [usab, training, screen, workflow step, user experience, accessibility]
+  "Legal & Regulatory": [legal, regulatory, gdpr, compliance, retention, statutory]
+  Auditability: [audit, auditab, evidence trail]
+  Observability: [observab, monitor, logging, alert]

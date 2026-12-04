@@ -12,10 +12,14 @@ Two deliberate choices:
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Literal, Protocol, TypedDict
+
+import yaml
 
 from .mermaid_utils import unwrap_label
 from .sanitize import ensure_table_separators, table_headers_without_separator
@@ -4704,13 +4708,42 @@ def coverage_shortfalls(state: SessionState, *, coverage: CoverageFloors | None)
     return {kind: (counts[kind], floor) for kind, floor in floors.items() if floor > 0 and counts[kind] < floor}
 
 
-def nfr_category_census(state: SessionState, *, checklist: Sequence[str] | None = None) -> tuple[list[str], list[str]]:
+#: Curated evidence phrases per corpus category (corpus/nfr_category_needles.yaml). A census that
+#: credits a category ONLY when its title phrase appears calls a ledger full of "GDPR", "7-year
+#: retention" and "audit log" constraints "Legal & Regulatory ... untouched" - measured on
+#: ba-20261204-060703-4bb476: 12 of 19 categories phrase-blind (QA-OBS-2, openspec task 4.1).
+#: Read once per process; a missing or broken file falls back to title+NFR_TOPICS matching, the
+#: pre-needle behaviour, rather than reporting zero evidence.
+@lru_cache(maxsize=1)
+def _curated_category_needles() -> dict[str, tuple[str, ...]]:
+    path = Path(__file__).resolve().parents[2] / "corpus" / "nfr_category_needles.yaml"
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    raw = data.get("needles") if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(title): tuple(str(needle) for needle in needles)
+        for title, needles in raw.items()
+        if isinstance(needles, (list, tuple))
+    }
+
+
+def nfr_category_census(
+    state: SessionState,
+    *,
+    checklist: Sequence[str] | None = None,
+    needles: Mapping[str, Sequence[str]] | None = None,
+) -> tuple[list[str], list[str]]:
     """(touched, untouched) quality-attribute categories, judged against the ledger text.
 
     `checklist` is the numbered category list task 4.3 generates from the pinned NFR catalogue. While that file does
-    not exist the universe is `NFR_TOPICS` — the topic groups the linter has used since phase 1 — and a supplied
-    category counts as touched when its own name appears in the ledger, or when it is one of the topic keys and its
-    needles match. The stand-in is stated where the count is reported, so it never reads as the catalogue itself.
+    not exist the universe is `NFR_TOPICS` — the topic groups the linter has used since phase 1 — and the stand-in is
+    stated where the count is reported, so it never reads as the catalogue itself. A checklist category counts as
+    touched when its own name appears in the ledger OR any of its evidence needles match: `needles` (default: the
+    curated file, joined over the `NFR_TOPICS` groups) makes coverage judgment see evidence, not just the title.
     """
     text = " ".join(
         f"{item.title} {item.body} {item.impact}" for item in state.ledger if item.kind != "open_question"
@@ -4719,10 +4752,13 @@ def nfr_category_census(state: SessionState, *, checklist: Sequence[str] | None 
     # in the open-questions register would otherwise make the next census read those categories as touched.
     if checklist:
         universe = [str(category) for category in checklist]
+        if needles is None:
+            needles = _curated_category_needles()
         touched = [
             category
             for category in universe
             if _mentions(text, category.lower())
+            or any(_mentions(text, needle) for needle in needles.get(category, ()))
             or (category in NFR_TOPICS and any(_mentions(text, needle) for needle in NFR_TOPICS[category]))
         ]
     else:

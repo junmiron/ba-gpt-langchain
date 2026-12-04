@@ -89,7 +89,20 @@ reports SHALL be rendered unchanged.
 - **THEN** section 14 does not print the boundary line, and every still-open line keeps its
   (re-counted) text
 
-### Requirement: Per-provider request timeouts are env-overridable
+### Requirement: The quality-attribute census counts evidence, not just titles
+
+A checklist category SHALL count as touched when its title phrase OR any curated evidence
+needle for that category appears in the ledger (excluding open-question rows); a missing
+needle file SHALL fall back to the previous title+topic matching rather than report zero
+evidence.
+
+#### Scenario: Legal & Regulatory credited without the title phrase
+
+- **WHEN** the ledger holds GDPR/retention/regulatory/audit-log constraints and no row says
+  "Legal & Regulatory" (ba-20261204-060703: 344 evidence hits, census still printed it
+  untouched among 14)
+- **THEN** the census touches Legal & Regulatory (replay: 7 -> 17 of 19; only genuinely absent
+  categories remain untouched)
 
 A strata-profile request timeout SHALL be settable from the environment
 (`STRATA_REQUEST_TIMEOUT_S`), at parity with the lmstudio `BA_REQUEST_TIMEOUT_S` knob, so a

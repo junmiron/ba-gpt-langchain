@@ -84,9 +84,16 @@
   stdout is redirected, but a crash before redirection loses the record; give each leg a real
   log file. (Directory/broken-YAML UX and the `Issue.source` stamp are closed in 4.7/4.8a.)
 
-- [ ] 4.1 QA-OBS-2: `nfr_category_census` phrase-exact blindness — "Legal & Regulatory"
-  untouched while `legal`/`regulatory`/`GDPR` text exists (`spec.py:4669-4693`); measure a
-  needle list per category (corpus file) before changing matching.
+- [x] 4.1 QA-OBS-2 phrase blindness MEASURED then fixed: per-category scan of the leg ledger
+  (`scratch_e2e/census_blindness.py`) found 12/19 corpus categories called untouched despite
+  >=3 evidence phrases — `Legal & Regulatory` 344 hits (gdpr/regulatory/retention/compliance),
+  `Data Management` 178, `Scalability` 82 — because the NFR_TOPICS needle groups match NO
+  corpus title (needle hits = 0 for all 19; only the title phrase ever counted). Fix:
+  `corpus/nfr_category_needles.yaml` (curated, title-keyed) joined over title + NFR_TOPICS in
+  `nfr_category_census`; a missing/broken file falls back to the old behaviour. Replay on the
+  leg's stored ledger: touched 7 -> 17 (target 7); only Elasticity/Portability stay untouched
+  (genuinely absent in that project). `tests/test_census_needles.py` pins evidence, the blind
+  fallback, needle coverage of every corpus title, and the open-question self-cert exclusion.
 - [ ] 4.2 QA-OBS-2b: census universe drift (leg ran 20 titles; `corpus/nfr_categories.yaml`
   now 19) — pin the universe or record its sha256 in metrics.
 - [x] 4.3 OPEN-002 contradiction: `render_open_questions` replayed the booked sentence
