@@ -477,16 +477,27 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     load_dotenv(PROJECT_ROOT / ".env")
 
     raw: dict[str, Any] = {}
-    env_cfg = None if path else os.environ.get("BA_CONFIG")
-    cfg_path = Path(path) if path else Path(env_cfg or PROJECT_ROOT / "config.yaml")
-    if env_cfg and not cfg_path.exists():
+    env_cfg = os.environ.get("BA_CONFIG") if path is None else None
+    cfg_path = Path(path) if path is not None else Path(env_cfg or PROJECT_ROOT / "config.yaml")
+    # LEG-F1 + #31 F31-2: ANY named config - env-set or passed explicitly - must resolve, or the
+    # caller gets defaults silently and every number measured afterwards describes the wrong run.
+    # Only the implicit DEFAULT file may be absent ("defaults are usable").
+    if (env_cfg is not None or path is not None) and not cfg_path.exists():
+        origin = f" (from BA_CONFIG={env_cfg!r})" if env_cfg else ""
         raise FileNotFoundError(
-            f"BA_CONFIG={env_cfg!r} does not resolve to a file. From git-bash/MSYS shells the value "
-            "arrives at native Windows python un-converted (e.g. /d/Code/...); launch with "
-            'BA_CONFIG="$(cygpath -w path/to/config.yaml)" or a native D:/... path.'
+            f"config file {cfg_path}{origin} does not exist. From git-bash/MSYS shells paths reach "
+            "native Windows python un-converted (e.g. /d/Code/...); use a native D:/... path or "
+            'BA_CONFIG="$(cygpath -w path/to/config.yaml)".'
         )
     if cfg_path.exists():
-        loaded = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+        try:
+            text = cfg_path.read_text(encoding="utf-8")
+        except (IsADirectoryError, PermissionError) as exc:
+            raise ValueError(f"config path {cfg_path} is not a readable file: {exc}") from exc
+        try:
+            loaded = yaml.safe_load(text) or {}
+        except yaml.YAMLError as exc:
+            raise ValueError(f"{cfg_path} is not valid YAML: {exc}") from exc
         if not isinstance(loaded, dict):
             raise ValueError(f"{cfg_path} must contain a YAML mapping")
         raw = loaded

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from ..events import Emitter, EventType, null_emitter
 from ..prompts import render
 from ..schemas import CriticVerdict, Issue, SessionState
@@ -279,12 +281,16 @@ async def critique(
         model_override=session_model(state, "critic"),
     )
     verdict = result.parsed if isinstance(result.parsed, CriticVerdict) else None
-    if verdict is not None and verdict.degraded:
-        # `degraded` is an INSTRUMENT flag: it means "no rung produced a parsed verdict" and is set
-        # only at the fallback below. CriticVerdict is the model's own schema, so a model that
-        # writes degraded=true into its output used to book the "every critic rung failed" gate
-        # marker over a critic that ran fine (LEG-F3, leg ba-20261204-060703-4bb476).
-        verdict = verdict.model_copy(update={"degraded": False})
+    if verdict is not None:
+        # Instrument-owned fields: `degraded` means "no rung produced a parsed verdict" and is set
+        # only at the fallback below - and `source` is stamped HERE, because workflow's ask/no-ask
+        # routing treats source=="lint" as authoritative structure. CriticVerdict/Issue are the
+        # model's own schema, so a model labelling its findings "lint" (or degraded) would steer
+        # that routing with prose (LEG-F3 + #31 F31-5; guarding pattern per diagram.py:236).
+        updates: dict[str, Any] = {"degraded": False}
+        if verdict.issues:
+            updates["issues"] = [i.model_copy(update={"source": "critic"}) for i in verdict.issues]
+        verdict = verdict.model_copy(update=updates)
 
     if verdict is None:
         await emit(

@@ -1633,6 +1633,14 @@ class WorkflowEngine:
             report, _gate_observations, _succeeded = await final_pass_role.run_final_pass(
                 self.services, state, findings, document=document, emit=emit
             )
+            if not _succeeded:
+                # P4 symmetry with the critic marker (design 2026-11-30, G5: "on call failure the
+                # gate proceeds and records final_pass_not_run"). The flag is set only by the call
+                # site in roles/final_pass - never by model output (LEG-F3 class; #31 F31-1: the
+                # promise existed, the write never did, so a dead final pass read as clean).
+                marker = "final: pass not run — the gate proceeds with lint findings and story decisions"
+                if marker not in state.gate_items:
+                    state.gate_items.append(marker)
             if report is not None:
                 state.final_fixes = final_pass_role.fixes_as_dicts(report)
             if _gate_observations:

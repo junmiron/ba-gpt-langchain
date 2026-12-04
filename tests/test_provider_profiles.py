@@ -66,8 +66,22 @@ def test_ba_config_pointing_nowhere_fails_loud(tmp_path, monkeypatch):
     with pytest.raises(FileNotFoundError, match="cygpath"):
         load_config()
     monkeypatch.delenv("BA_CONFIG")
-    cfg = load_config(tmp_path / "also-nowhere.yaml")
-    assert cfg.provider, "an explicit-but-missing path argument keeps the documented default behaviour"
+    with pytest.raises(FileNotFoundError, match="does not exist"):
+        load_config(tmp_path / "also-nowhere.yaml")
+    # (#31 F31-2) the trap must not stay half-armed: probe scripts pass explicit paths, and a
+    # typo'd path must not measure the defaults. Only the implicit DEFAULT file may be absent.
+
+
+def test_config_path_that_is_a_directory_or_broken_yaml_names_the_file(tmp_path):
+    """#31 F31-3/4: a mistyped config gets our words, not a bare PermissionError/ParserError."""
+    d = tmp_path / "config.yaml"
+    d.mkdir()
+    with pytest.raises(ValueError, match="not a readable file"):
+        load_config(d)
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("provider: [unclosed\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="not valid YAML"):
+        load_config(bad)
 
 
 def test_strata_request_timeout_is_env_overridable(tmp_path, monkeypatch):

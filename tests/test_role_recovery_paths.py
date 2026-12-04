@@ -88,7 +88,14 @@ async def test_a_critic_that_declares_itself_degraded_does_not_fake_an_instrumen
                     status="needs_user",
                     summary="self-declared",
                     degraded=True,
-                    issues=[Issue(kind="user", severity="blocker", description="self-declared critic blocker")],
+                    issues=[
+                        Issue(
+                            kind="user",
+                            severity="blocker",
+                            description="self-declared critic blocker",
+                            source="lint",  # the model tries to borrow the linter's authority (#31 F31-5)
+                        )
+                    ],
                 ),
                 raw_text="{}",
                 method="json_schema",
@@ -112,8 +119,10 @@ async def test_a_critic_that_declares_itself_degraded_does_not_fake_an_instrumen
     assert not [e for e in events if e[0] == "warning" and "critic unavailable" in str(e[1].get("message", ""))], (
         "no fallback warning for a critic that answered"
     )
-    assert any("self-declared critic blocker" in i.description for i in verdict.issues), (
-        "the model's own issues survive the flag reset"
+    own = [i for i in verdict.issues if "self-declared critic blocker" in i.description]
+    assert own and all(i.source == "critic" for i in own), (
+        "the model's issues survive, but `source` is server-stamped - a model cannot relabel its "
+        "prose as lint-authoritative (that field gates ask/no-ask routing in the workflow)"
     )
 
 
