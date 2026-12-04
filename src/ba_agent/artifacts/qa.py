@@ -263,6 +263,10 @@ def audit_html(html_path: Path) -> dict:
         "duplicate_svg_ids": duplicated[:6],
         "mermaid_source_blocks": text.count('class="mermaid-src"'),
         "text_leaks": leaks[:10],
+        # R7 regression alarm (report-only): a table cell ending in the truncation ellipsis means a
+        # register cell was cut again. Register tables render full text since fix-register-cell-truncation;
+        # grid/summary cells rarely end mid-cell in '...', so any hit deserves a look.
+        "ellipsis_cells": len(re.findall(r"<td[^>]*>[^<]*\u2026\s*</td>", text)),
     }
     warnings = []
     if not toc:

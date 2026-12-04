@@ -524,9 +524,9 @@ def render_traceability(state: SessionState) -> str:
         #  actually lives — printed `Q7` for a standard practice and for the stakeholder's own words alike.
         source += _provenance_suffix(item)
         rows.append(
-            f"| {item.id} | {_cell(_register_row_text(item))} | "
+            f"| {item.id} | {_cell(_register_row_text(item), None)} | "
             f"{item.category.value if item.category else '—'} | "
-            f"{item.priority.value if item.priority else '—'} | {_cell(acceptance)} | {source} |"
+            f"{item.priority.value if item.priority else '—'} | {_cell(acceptance, None)} | {source} |"
         )
     return "\n".join(rows)
 
@@ -546,6 +546,14 @@ def _register_row_text(item: LedgerItem) -> str:
 
 
 def _cell(text: str, limit: int | None = 160) -> str:
+    """One table cell: whitespace-normalized, escaped, optionally length-bounded.
+
+    R7 (openspec fix-register-cell-truncation): every REGISTER table passes ``limit=None`` -
+    requirement/traceability/constraint/risk/story/KPI cells carry the sponsor-signed record,
+    and cutting it mid-word with '...' was silent content loss (302 lines in
+    ba-20261204-210952-2b9ac6). The 160 default stays only for grid/summary shapes whose
+    geometry needs bounded cells (permission matrix, swimlane stages, persona previews).
+    """
     clean = re.sub(r"\s+", " ", (text or "").strip()).replace("|", "\\|")
     if limit is None:
         return clean
@@ -1869,10 +1877,10 @@ def render_user_stories_by_role(state: SessionState) -> str:
             source = _by_id(state).get(entry.get("source_fr", ""))
             quoted = "; ".join(c.strip() for c in (source.acceptance if source else []) if c and c.strip())
             acceptance = quoted or f"_no acceptance captured for {entry['source_fr']}_"
-            story_cell = f"{_cell(entry['story'])} _(source: {entry['source_fr']})_"
+            story_cell = f"{_cell(entry['story'], None)} _(source: {entry['source_fr']})_"
             role_cell = f"| {_cell(entry.get('role', ''))} " if with_role else ""
             return f"| {entry['id']} {role_cell}| {story_cell} | {acceptance} |"
-        story_cell = f"{_cell(entry['story'])} _(derived — not sponsor-captured; {entry['source_fr']})_"
+        story_cell = f"{_cell(entry['story'], None)} _(derived — not sponsor-captured; {entry['source_fr']})_"
         role_cell = f"| {_cell(entry.get('role', ''))} " if with_role else ""
         return f"| {entry['id']} {role_cell}| {story_cell} | derived — no acceptance criteria captured |"
 
@@ -1889,7 +1897,7 @@ def render_user_stories_by_role(state: SessionState) -> str:
                     blocks.append(row)
             else:
                 blocks.append(
-                    f"| {entry['id']} | {_cell(entry['story'])} | {_cell(entry['acceptance']) or MISSING_ACCEPTANCE} |"
+                    f"| {entry['id']} | {_cell(entry['story'], None)} | {_cell(entry['acceptance'], None) or MISSING_ACCEPTANCE} |"
                 )
         blocks.append("")
 
@@ -1907,8 +1915,8 @@ def render_user_stories_by_role(state: SessionState) -> str:
                     blocks.append(row)
             else:
                 blocks.append(
-                    f"| {entry['id']} | {_cell(entry['role'])} | {_cell(entry['story'])} "
-                    f"| {_cell(entry['acceptance']) or MISSING_ACCEPTANCE} |"
+                    f"| {entry['id']} | {_cell(entry['role'])} | {_cell(entry['story'], None)} "
+                    f"| {_cell(entry['acceptance'], None) or MISSING_ACCEPTANCE} |"
                 )
         claims = ", ".join(dict.fromkeys(entry["role"] for entry in extras))
         blocks.append(
@@ -2295,7 +2303,7 @@ def _requirement_table(items: list[LedgerItem]) -> str:
     for item in items:
         text = item.body if item.body and not item.body.startswith(TBD) else item.title
         priority = _MOSCOW_LABEL.get(item.priority.value, TBD) if item.priority else TBD
-        lines.append(f"| {item.id} | {_cell(text)} | {priority} |")
+        lines.append(f"| {item.id} | {_cell(text, None)} | {priority} |")
     return "\n".join(lines)
 
 
@@ -2312,7 +2320,7 @@ def _dashboard_table(items: list[LedgerItem]) -> str:
     for item in items:
         text = item.body if item.body and not item.body.startswith(TBD) else item.title
         priority = _MOSCOW_LABEL.get(item.priority.value, TBD) if item.priority else TBD
-        lines.append(f"| {_cell(text)} | {item.id} | {priority} |")
+        lines.append(f"| {_cell(text, None)} | {item.id} | {priority} |")
     return "\n".join(lines)
 
 
@@ -2497,8 +2505,8 @@ def _constraints_block(state: SessionState) -> str:
     lines = ["| Constraint | Type | Impact | Source |", "|---|---|---|---|"]
     for item in items:
         lines.append(
-            f"| {_cell(item.body or item.title)} | {_cell(item.constraint_type or TBD)} "
-            f"| {_cell(item.impact or TBD)} | {_source_label(item)} |"
+            f"| {_cell(item.body or item.title, None)} | {_cell(item.constraint_type or TBD)} "
+            f"| {_cell(item.impact or TBD, None)} | {_source_label(item)} |"
         )
     return "\n".join(lines)
 
@@ -2511,7 +2519,7 @@ def _risks_block(state: SessionState) -> str:
     lines = ["| ID | Risk | Impact | Severity |", "|---|---|---|---|"]
     for item in items:
         lines.append(
-            f"| {item.id} | {_cell(item.body or item.title)} | {_cell(item.impact or TBD)} "
+            f"| {item.id} | {_cell(item.body or item.title, None)} | {_cell(item.impact or TBD, None)} "
             f"| {_cell(item.severity or TBD)} |"
         )
     return "\n".join(lines)
@@ -3544,7 +3552,7 @@ def _drafted_metric_matches(candidate: dict[str, str], item: LedgerItem) -> bool
 def _kpi_table(rows: list[dict[str, str]]) -> str:
     lines = ["| " + " | ".join(_KPI_COLUMNS) + " |", "|" + "---|" * len(_KPI_COLUMNS)]
     for row in rows:
-        lines.append("| " + " | ".join(_cell(row.get(column, "") or TBD, 120) for column in _KPI_COLUMNS) + " |")
+        lines.append("| " + " | ".join(_cell(row.get(column, "") or TBD, None) for column in _KPI_COLUMNS) + " |")
     return "\n".join(lines)
 
 
