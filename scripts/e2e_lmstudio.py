@@ -48,6 +48,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import socket
 import sys
@@ -245,6 +246,16 @@ def main() -> int:
         )
 
     config = get_config()
+    # Durability (leg ba-20261204-060703 left no artifact naming the config that actually loaded
+    # or the deadline flag it ran under - both were reconstructed from memory afterwards).
+    _cfg_src = Path(os.environ.get("BA_CONFIG") or (ROOT / "config.yaml"))
+    try:
+        _cfg_sha = hashlib.sha256(_cfg_src.read_bytes()).hexdigest()[:16]
+    except OSError:
+        _cfg_sha = "MISSING"
+    log(
+        f"config source: {_cfg_src} sha256={_cfg_sha}; deadline_minutes={args.deadline_minutes}; provider={args.provider}"
+    )
     if args.provider:
         config.provider = args.provider
     persona_hash = ""

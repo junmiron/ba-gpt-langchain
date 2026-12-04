@@ -58,6 +58,27 @@ def test_provider_env_overrides_yaml(tmp_path, monkeypatch):
     assert cfg.active_profile.default_model == "q2_0"
 
 
+def test_ba_config_pointing_nowhere_fails_loud(tmp_path, monkeypatch):
+    """LEG-F1 (leg ba-20261204-060703): an unresolvable BA_CONFIG used to mean "use defaults", so a
+    live leg silently ran on the wrong config (git-bash delivers `/d/Code/...` un-converted). The
+    env-set path must fail with the cygpath hint, while the missing DEFAULT file stays tolerated."""
+    monkeypatch.setenv("BA_CONFIG", str(tmp_path / "nowhere" / "config.yaml"))
+    with pytest.raises(FileNotFoundError, match="cygpath"):
+        load_config()
+    monkeypatch.delenv("BA_CONFIG")
+    cfg = load_config(tmp_path / "also-nowhere.yaml")
+    assert cfg.provider, "an explicit-but-missing path argument keeps the documented default behaviour"
+
+
+def test_strata_request_timeout_is_env_overridable(tmp_path, monkeypatch):
+    """LEG-F2 config gap: BA_REQUEST_TIMEOUT_S only reached lmstudio; strata legs need the knob too."""
+    monkeypatch.setenv("STRATA_REQUEST_TIMEOUT_S", "300")
+    cfg_file = tmp_path / "c.yaml"
+    cfg_file.write_text("provider: strata\n", encoding="utf-8")
+    cfg = load_config(cfg_file)
+    assert cfg.strata.request_timeout_s == 300.0
+
+
 def test_unknown_provider_rejected(tmp_path):
     cfg_path = tmp_path / "config.yaml"
     cfg_path.write_text("provider: claude\n", encoding="utf-8")

@@ -279,6 +279,12 @@ async def critique(
         model_override=session_model(state, "critic"),
     )
     verdict = result.parsed if isinstance(result.parsed, CriticVerdict) else None
+    if verdict is not None and verdict.degraded:
+        # `degraded` is an INSTRUMENT flag: it means "no rung produced a parsed verdict" and is set
+        # only at the fallback below. CriticVerdict is the model's own schema, so a model that
+        # writes degraded=true into its output used to book the "every critic rung failed" gate
+        # marker over a critic that ran fine (LEG-F3, leg ba-20261204-060703-4bb476).
+        verdict = verdict.model_copy(update={"degraded": False})
 
     if verdict is None:
         await emit(

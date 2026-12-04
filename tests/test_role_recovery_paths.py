@@ -75,6 +75,48 @@ async def test_a_critic_that_returns_no_verdict_falls_back_to_the_linter(service
 # --------------------------------------------------------------------------- writing
 
 
+async def test_a_critic_that_declares_itself_degraded_does_not_fake_an_instrument_failure(services):
+    """LEG-F3 (leg ba-20261204-060703): CriticVerdict is the model's own schema, so a model writing
+    degraded=true booked the "every critic rung failed" gate marker over a critic that ran fine.
+    `degraded` is an instrument flag only - set at the no-verdict fallback, never from model output."""
+    from ba_agent.schemas import CriticVerdict, Issue
+
+    class _SelfDegradedGateway(FakeGateway):
+        async def structured(self, schema, **kwargs):
+            return StructuredResult(
+                parsed=CriticVerdict(
+                    status="needs_user",
+                    summary="self-declared",
+                    degraded=True,
+                    issues=[Issue(kind="user", severity="blocker", description="self-declared critic blocker")],
+                ),
+                raw_text="{}",
+                method="json_schema",
+                attempts=1,
+                model="fake",
+            )
+
+    state = SessionState(session_id="critic-selfdegraded", title="SelfDegraded")
+    state.spec_markdown = "## Scope\n\nSome text.\n"
+    events, emit = _collector()
+    services.gateway = _SelfDegradedGateway()
+
+    verdict = await critique(
+        services,
+        state,
+        [LintFinding("S1", "no NFRs captured", "blocker", "internal", "nfr")],
+        emit=emit,
+    )
+
+    assert verdict.degraded is False, "model-authored degraded=true must not masquerade as instrument failure"
+    assert not [e for e in events if e[0] == "warning" and "critic unavailable" in str(e[1].get("message", ""))], (
+        "no fallback warning for a critic that answered"
+    )
+    assert any("self-declared critic blocker" in i.description for i in verdict.issues), (
+        "the model's own issues survive the flag reset"
+    )
+
+
 async def test_an_empty_section_emits_a_warning_instead_of_silently_vanishing(services):
     state = SessionState(session_id="empty-section", title="Empty section")
     section = SectionSpec(id="scope", title="Scope", guidance="Define what is in and out of scope.")

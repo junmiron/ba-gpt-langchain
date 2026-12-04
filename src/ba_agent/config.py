@@ -452,6 +452,9 @@ _ENV_MAP: dict[str, tuple[str | None, str, Callable[[str], Any]]] = {
     "BA_PROVIDER": (None, "provider", str),
     "STRATA_BASE_URL": ("strata", "base_url", str),
     "STRATA_MODEL": ("strata", "default_model", str),
+    # LEG-F2 (leg ba-20261204-060703): BA_REQUEST_TIMEOUT_S reaches only lmstudio, so a strata
+    # leg could not raise its per-chunk read timeout without editing YAML.
+    "STRATA_REQUEST_TIMEOUT_S": ("strata", "request_timeout_s", float),
     "STRATA_STRUCTURED_RUNGS": (
         "strata",
         "structured_output_rungs",
@@ -467,11 +470,21 @@ _ENV_MAP: dict[str, tuple[str | None, str, Callable[[str], Any]]] = {
 
 
 def load_config(path: str | Path | None = None) -> AppConfig:
-    """Load configuration from YAML + env. Missing file is fine (defaults are usable)."""
+    """Load configuration from YAML + env. A missing DEFAULT file is fine; an unresolvable
+    BA_CONFIG is not (LEG-F1: a live leg silently ran on defaults because git-bash hands the
+    POSIX path un-converted — `/d/Code/...` is not a Windows path — and the old code read that
+    as "no file, use defaults")."""
     load_dotenv(PROJECT_ROOT / ".env")
 
     raw: dict[str, Any] = {}
-    cfg_path = Path(path) if path else Path(os.environ.get("BA_CONFIG", PROJECT_ROOT / "config.yaml"))
+    env_cfg = None if path else os.environ.get("BA_CONFIG")
+    cfg_path = Path(path) if path else Path(env_cfg or PROJECT_ROOT / "config.yaml")
+    if env_cfg and not cfg_path.exists():
+        raise FileNotFoundError(
+            f"BA_CONFIG={env_cfg!r} does not resolve to a file. From git-bash/MSYS shells the value "
+            "arrives at native Windows python un-converted (e.g. /d/Code/...); launch with "
+            'BA_CONFIG="$(cygpath -w path/to/config.yaml)" or a native D:/... path.'
+        )
     if cfg_path.exists():
         loaded = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
         if not isinstance(loaded, dict):
