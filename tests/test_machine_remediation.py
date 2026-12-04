@@ -326,3 +326,51 @@ async def test_a_recorded_value_is_never_machine_overwritten_and_the_clash_is_li
     # And the exhaustion line names its cause (D4).
     assert any("cause: no_progress" in b for b in rows), rows
     assert state.phase is Phase.DELIVER
+
+
+@pytest.mark.asyncio
+async def test_a_dead_remediation_lane_is_disclosed_even_when_lint_happens_to_be_green(services) -> None:
+    """Goldfish #32 F32-4: the remediation lane is an instrument. When it produces no verdict the
+    document must say so - the disclosure may not depend on anything else staying unresolved."""
+
+    class DeadLaneGateway(FakeGateway):
+        async def structured(self, schema, **kwargs):  # type: ignore[no-untyped-def]
+            if kwargs.get("role") == "final_pass":
+                return StructuredResult(parsed=None, raw_text="not a report", method="test", attempts=1, model="dead")
+            return await super().structured(schema, **kwargs)
+
+    services.gateway = DeadLaneGateway()
+    state = services.store.create_session(brief=BRIEF)
+    engine = WorkflowEngine(services)
+    state.phase = Phase.FINAL
+    state.spec_markdown = "# Functional Specification\n\n## 1. Introduction\n\n" + "x" * 400
+    from ba_agent.schemas import LedgerItem
+
+    state.ledger.append(
+        LedgerItem(
+            id="KPI-001",
+            kind="requirement",
+            title="Claim intake volume",
+            body="The system shall report claims received per week.",
+            category=RequirementCategory.REPORTING,
+        )
+    )
+
+    async def emit(event_type: str, payload: dict | None = None) -> None:
+        return None
+
+    await engine._apply_final_approval(state, True, "", emit=emit)
+
+    metrics = state.machine_remediation
+    assert metrics["stop"] == "no_model_lane", metrics
+    assert metrics["applied"] == [], metrics
+
+    rows = [
+        item.body for item in state.ledger if item.kind == "open_question" and item.subject == "machine remediation"
+    ]
+    assert any("remediation lane produced no verdict" in b for b in rows), rows
+    from ba_agent.spec import render_open_questions
+
+    section14 = render_open_questions(state)
+    assert "remediation lane produced no verdict" in section14, section14
+    assert state.phase is Phase.DELIVER

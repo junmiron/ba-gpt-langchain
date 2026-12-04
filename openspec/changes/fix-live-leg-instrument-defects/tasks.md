@@ -43,9 +43,14 @@
 - [x] 3c.4 F32-1: the `gate_items` docstring (and FinalPassConfig) no longer promise marker
   tokens no code writes — they quote the actual prose markers booked by `_step_review` /
   `_step_final`.
-- [ ] 4.10 **F32-4 (booked):** the machine-remediation loop's own failure lane books nothing —
-  `stop="no_model_lane"` is metadata-only and a remediation pass that never ran is invisible
-  at the gate (same class as F31-1/LEG-F3). Needs the same marker treatment.
+- [x] 4.10 **F32-4:** `stop="no_model_lane"` now books an unconditional §14 line — "Machine
+  remediation could not run: the remediation lane produced no verdict" — independent of
+  whether anything else stayed unresolved at exit (the old honest-exhaustion line required
+  open findings). `test_a_dead_remediation_lane_is_disclosed_even_when_lint_happens_to_be_
+  green` drives a gateway whose final_pass call returns no verdict and asserts the line is
+  booked AND rendered by `render_open_questions`. (Disclosure route chosen over a gate item:
+  the loop runs *after* the gate clears, and parking the gate there would re-open the human
+  door the machine phase must never re-open.)
 
 ## 4. Booked follow-ups (not implemented in this change)
 

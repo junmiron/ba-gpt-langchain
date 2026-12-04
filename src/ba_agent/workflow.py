@@ -2031,7 +2031,17 @@ class WorkflowEngine:
             "observations": list(dict.fromkeys(observations_seen)),
             "stop": stop,
         }
-        if stop not in {"green", "clean_first_pass"} and (open_blockers or thin_rows or self._gate_open_items(state)):
+        if stop == "no_model_lane":
+            # The remediation lane is an INSTRUMENT: when it dies, disclosure never depends on whether
+            # something else happened to stay unresolved (goldfish #32 F32-4 - same class as the critic
+            # and final-pass markers; an unremediated document must say the lane never ran, even if the
+            # linter entered green and only the warning-class thinness needed it).
+            self._append_open_question(
+                state,
+                "Machine remediation could not run: the remediation lane produced no verdict (cause: no_model_lane).",
+                "machine remediation",
+            )
+        elif stop not in {"green", "clean_first_pass"} and (open_blockers or thin_rows or self._gate_open_items(state)):
             # D4's honest-exhaustion line: §14 and the run log say which cause ended the loop, so a
             # machine-stopped run is never mistaken for "the human stopped answering".
             self._append_open_question(
