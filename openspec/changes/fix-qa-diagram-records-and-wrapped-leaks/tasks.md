@@ -15,5 +15,14 @@
         `pdf_page: 41 / 42` beside `page: 1 / 2`; `diagram_cuts` likewise.
 - [x] 1.5 Targeted + full suite, statics, commit; goldfish gate before archival.
 
-Follow-up still booked (unchanged): 4.4 of `fix-deliverable-table-integrity`
-(headerless blocks vs the continuation heuristic) — needs design, not implemented here.
+Follow-ups booked (not implemented here):
+
+- 4.4 of `fix-deliverable-table-integrity` (headerless blocks vs the continuation heuristic) —
+  needs design.
+- #37-F1: single-mode figures print no `page k of m` caption, so they get no
+  `diagram_pages`/`diagram_cuts` record at all and their physical page stays unrecorded;
+  record single figures' page via the plain caption line too.
+- #37-F2: the band->page map is exact-title-keyed — a caption whose title wraps would fall to
+  `pdf_page: 0`. Wording fix on my earlier commit message: leg-13's QA was already ok:false at
+  leg time (diagram failures + html leaks); the wrapped-row detector adds findings, it flipped
+  nothing True -> False.
