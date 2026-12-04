@@ -452,6 +452,10 @@ def _recount_gap_line(state: SessionState, text: str) -> str:
     return text
 
 
+#: A line that carries a register id prefix ("OPEN-012: ...") - a booked row, rendered verbatim.
+_BOOKED_LINE_RE = re.compile(r"^[A-Z]{2,5}-\d+:\s")
+
+
 def render_open_questions(state: SessionState) -> str:
     items: list[str] = []
     for entry in state.ledger:
@@ -468,10 +472,24 @@ def render_open_questions(state: SessionState) -> str:
     if state.summary:
         items.extend(state.summary.open_questions)
 
+    # R6 (openspec: fix-deliverable-table-integrity): booked register lines are NEVER
+    # fuzzy-collapsed at render. The collapse dropped OPEN-009/012/020 from the shipped section
+    # 14 of ba-20261204-181552-1ee5a4 even though the lines cite different ids - content loss at
+    # presentation time. Dedupe belongs at booking; here the unstructured lists (raised issues,
+    # the analyst's own summary questions) still fold against everything kept, and verbatim
+    # repeats of a booked line fold into the booked line.
     unique: list[str] = []
-    for item in items:
+    for item in items:  # source order kept; booked lines and free lists interleave as before
         text = re.sub(r"\s+", " ", (item or "").strip())
         if not text:
+            continue
+        if _BOOKED_LINE_RE.match(text):
+            # Booked lines render always, EXCEPT an exact verbatim repeat booked under a second
+            # id (prefix stripped) - the earlier booking already carries the content.
+            body = _BOOKED_LINE_RE.sub("", text, count=1)
+            if body in {_BOOKED_LINE_RE.sub("", u, count=1) for u in unique if _BOOKED_LINE_RE.match(u)}:
+                continue
+            unique.append(text)
             continue
         # The same gap arrives three ways in a real session: as a logged open question, as an
         # unanswered raised issue, and in the analyst's own list. Case folding catches verbatim

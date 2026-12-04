@@ -146,6 +146,35 @@ def _ledger_footprint(state: SessionState) -> tuple[int, int]:
     return len(state.ledger), sum(len(item.acceptance) for item in state.ledger)
 
 
+#: Register-id tokens inside an observation body ("KPI-071", "DAT-018"). Two observations that
+#: cite DIFFERENT ids are distinct findings, never near-duplicates (R6 rule, openspec
+#: fix-deliverable-table-integrity): the cited id is the whole content of the observation.
+_CITED_IDS_RE = re.compile(r"\b[A-Z]{2,5}-\d{1,4}\b")
+
+
+def _booking_near_duplicate(text: str, existing: list[str]) -> bool:
+    """True when *text* repeats an already-booked open question, unless they cite different ids.
+
+    R6 moved near-duplicate suppression from render time (where it silently dropped
+    OPEN-009/012/020 from the shipped register of ba-20261204-181552-1ee5a4) to booking time,
+    where the decision is auditable. A ratio of 0.85 mirrors the render-side fuzzy threshold
+    without importing the interview dedupe.
+    """
+    import difflib
+
+    norm = re.sub(r"\s+", " ", (text or "").strip()).lower()
+    mine = set(_CITED_IDS_RE.findall(text or ""))
+    for body in existing:
+        bnorm = re.sub(r"\s+", " ", (body or "").strip()).lower()
+        if not bnorm:
+            continue
+        if mine ^ set(_CITED_IDS_RE.findall(body or "")):
+            continue  # different cited registers: always distinct
+        if norm == bnorm or difflib.SequenceMatcher(None, norm, bnorm).ratio() >= 0.85:
+            return True
+    return False
+
+
 class WorkflowEngine:
     def __init__(self, services: Services) -> None:
         self.services = services
@@ -1532,6 +1561,10 @@ class WorkflowEngine:
         if not text or self._already_asked(state, text) is not None:
             return False
         if any(item.kind == "open_question" and item.body == text for item in state.ledger):
+            return False
+        if _booking_near_duplicate(text, [i.body for i in state.ledger if i.kind == "open_question"]):
+            # R6: near-duplicate suppression belongs HERE (booking), never at render - and lines
+            # citing different register ids are always distinct observations (OPEN-009 vs 012).
             return False
         state.ledger.append(
             LedgerItem(

@@ -17,14 +17,12 @@
 
 ## 2. R6 — dedupe at booking, not at render
 
-- [ ] 2.1 Move the near-duplicate collapse out of `render_open_questions`
-  (`spec.py:466-477` fuzzy case-fold dedupe): keep exact-verbatim dedupe at render, and add
-  booking-side near-duplicate suppression in `_append_open_question` that REFUSES a booking
-  whose normalized body matches an existing open row, while lines citing different register
-  ids stay distinct.
-- [ ] 2.2 Test: two observations differing only in cited ids (OPEN-009 vs OPEN-012 shapes)
-  both survive to §14; a verbatim repeat still books once (`workflow.py:1501` already does
-  exact-body dedupe).
+- [x] 2.1 Render keeps every booked line (`spec.py` `_BOOKED_LINE_RE` split: booked lines only
+  fold on an exact body repeat, free lists keep the old fuzzy fold); booking-side
+  `_booking_near_duplicate` in `workflow.py` (0.85 ratio, DIFFERENT cited ids = distinct).
+- [x] 2.2 `tests/test_register_dedupe_booking.py` (5): the leg's KPI-071/DAT-018 pair both
+  render; verbatim booked repeat renders once; free-list repeat folds; booking refuses the
+  same-id near-duplicate and keeps the different-id one.
 
 ## 3. R3 — front-matter evidenced fills
 
