@@ -375,6 +375,16 @@ _CATEGORY_CENSUS_RE = re.compile(
     r"categories and the ledger touches (?P<have>\d+)\.$"
 )
 
+#: The fixed-sentence gap texts deterministic_gaps() can raise, as named constants so the render-time
+#: recount and the generator can never drift apart (openspec: fix-live-leg-instrument-defects 4.3).
+_BOUNDARY_GAP_TEXT = "The boundary of the project (what is in and out of scope) is still undefined."
+_NO_NFR_TARGETS_TEXT = "No non-functional targets (performance, security, availability) were captured."
+_NO_DECISIONS_TEXT = "No explicit design decisions recorded yet — which options were ruled out matters to delivery."
+_FUNCTIONAL_FLOOR_RE = re.compile(
+    r"^Only \d+ functional requirement\(s\) captured \(expected at least (?P<floor>\d+)\)"
+)
+_QUALITY_UNTOUCHED_RE = re.compile(r"^These quality attributes are untouched: (?P<names>.+)\.$")
+
 
 def _recount_gap_line(state: SessionState, text: str) -> str:
     """Rewrite a stored coverage-gap sentence against the ledger as it now stands; empty when the gap has closed.
@@ -402,6 +412,34 @@ def _recount_gap_line(state: SessionState, text: str) -> str:
             f"Quality-attribute categories still untouched: {census.group('names')} — the target is {floor} "
             f"categories and the ledger touches {len(touched)}."
         )
+    # The same predicates that RAISED the gap line, re-evaluated at render time (ruling 7.3: if the
+    # information exists, the register must stop showing it as missing - ba-20261204-060703 shipped
+    # OPEN-002 "boundary still undefined" while Q24 had answered the boundary 26 minutes earlier).
+    if text == _BOUNDARY_GAP_TEXT:
+        return "" if (state.summary and state.summary.scope_in) else text
+    if text == _NO_NFR_TARGETS_TEXT:
+        if any(req.category and req.category.value == "non_functional" for req in state.requirements()):
+            return ""
+        return text
+    if text == _NO_DECISIONS_TEXT:
+        return "" if any(entry.kind == "decision" for entry in state.ledger) else text
+    floor_match = _FUNCTIONAL_FLOOR_RE.match(text)
+    if floor_match:
+        have = sum(1 for req in state.requirements() if req.category and req.category.value == "functional")
+        floor = int(floor_match.group("floor"))
+        if have >= floor:
+            return ""
+        return (
+            f"Only {have} functional requirement(s) captured (expected at least {floor}) — "
+            f"we need the main capabilities the system must provide."
+        )
+    untouched = _QUALITY_UNTOUCHED_RE.match(text)
+    if untouched:
+        joined = " ".join((entry.body + " " + entry.title) for entry in state.ledger)
+        missing = sorted(set(NFR_TOPICS) - nfr_topics_mentioned(joined))
+        if len(missing) < NFR_UNCOVERED_THRESHOLD:
+            return ""
+        return "These quality attributes are untouched: " + ", ".join(missing) + "."
     return text
 
 
@@ -5548,11 +5586,11 @@ def deterministic_gaps(
             f"we need the main capabilities the system must provide."
         )
     if not any(r.category and r.category.value == "non_functional" for r in requirements):
-        gaps.append("No non-functional targets (performance, security, availability) were captured.")
+        gaps.append(_NO_NFR_TARGETS_TEXT)
     if not state.summary or not state.summary.scope_in:
-        gaps.append("The boundary of the project (what is in and out of scope) is still undefined.")
+        gaps.append(_BOUNDARY_GAP_TEXT)
     if not any(i.kind == "decision" for i in state.ledger):
-        gaps.append("No explicit design decisions recorded yet — which options were ruled out matters to delivery.")
+        gaps.append(_NO_DECISIONS_TEXT)
 
     text = " ".join((i.body + " " + i.title) for i in state.ledger)
     missing_topics = sorted(set(NFR_TOPICS) - nfr_topics_mentioned(text))

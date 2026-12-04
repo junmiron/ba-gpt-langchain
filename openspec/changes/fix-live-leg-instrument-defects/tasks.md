@@ -89,9 +89,13 @@
   needle list per category (corpus file) before changing matching.
 - [ ] 4.2 QA-OBS-2b: census universe drift (leg ran 20 titles; `corpus/nfr_categories.yaml`
   now 19) — pin the universe or record its sha256 in metrics.
-- [ ] 4.3 OPEN-002 contradiction: the boundary was answered (Q24, printed ×17) yet ships as
-  an open question — open-questions assembly must re-check answerable items against the
-  ledger before printing (owner 7.3 ruling).
+- [x] 4.3 OPEN-002 contradiction: `render_open_questions` replayed the booked sentence
+  verbatim. `_recount_gap_line` now re-runs the RAISING predicates at render time (boundary,
+  decisions, non-functional targets, functional floor, quality-untouched — plus the existing
+  census/shortfall): a line whose predicate is green renders as closed, a still-true line
+  re-counts its numbers. Generator and recount share named constants so wording cannot drift;
+  `tests/test_gap_register_recount.py` proves the leg ordering (booked-then-approved closes)
+  and pins identity (recount never alters a line the same state still reports).
 - [ ] 4.5 Re-run a short live leg on this tree with `BA_CONFIG=$(cygpath -w ...)` and save
   `probe stdout + launch command + config line` into the leg root; the durability line from
   3.1 must appear in the log.
