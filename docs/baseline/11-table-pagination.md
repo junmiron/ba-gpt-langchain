@@ -85,7 +85,7 @@ photographed). Re-running it today prints the CURRENT tree's rule, so the record
 ² Recorded at the ad68b2e tree via `scratch_e2e/g28_measure.py` (a re-run today prints the flow-rule
 column instead); the #28 review showed that rule both
 fabricates on complete tall rows and misses real cuts below 90pt, so it was superseded the same day.
-³ `scratch_e2e/g28_acceptance.py` — floor-band candidate + source-text continuity proof (see the
+³ `scripts/qa/pagination_flow_acceptance.py` — floor-band candidate + source-text continuity proof (see the
 final section); orphan counts rise because pairs the band rule had suppressed as cuts now fall
 through to the strand class unproven.
 
@@ -93,7 +93,7 @@ The "23/29 cuts" figures above (shape-only detector, 2026-12-02) were inflated: 
 use-case tables of this document family break across pages in a shape geometrically identical to a
 cut — a fresh row under the repeated header, identical header words, text flowing to the floor
 (measured p14–p18: 4–8 full-width rules per page — p14 4, p15–18 8 — row bands 43–137pt, 124–139
-words per page inside the table span; `scratch_e2e/g29_confirm.py`). Neither "rule-free flow" (they do draw interior rules — goldfish #27 correction) nor shape
+words per page inside the table span; `scripts/qa/pagination_confirm_numbers.py`). Neither "rule-free flow" (they do draw interior rules — goldfish #27 correction) nor shape
 alone separates their breaks from real cuts; the whole-x-cluster floor-clip rule below (final
 section) is what does.
 
@@ -154,12 +154,21 @@ opening flush under the same header words, **and a text-flow proof**: the band's
 child page's first words under its header must sit adjacent inside one source-markdown cell —
 joined without a space too, because pre-reflow renders cut words mid-syllable
 (`test_the_flow_proof_survives_mid_syllable_word_cuts`). Proven old-render bands run 31–156pt (frozen p110→111 at 31pt is vision-confirmed a real cut;
-`scratch_e2e/g29_confirm.py` re-derives the full list). The
+`scripts/qa/pagination_confirm_numbers.py` re-derives the full list). The
 old "last rule Npt above the page bottom" numbers were fragment artifacts.
 
 Overflow tripwire (`table_row_overflow`, new class): an unbreakable row that escapes the reflow
 estimate is drawn past the content box into the footer band; the cut class cannot see that mode, so
-"travel whole **or** stay reported" is enforced here (`test_a_row_that_escapes_the_reflow_estimate_reports_footer_overflow`).
+"travel whole **or** stay reported" is enforced here (`test_a_row_that_escapes_the_reflow_estimate_reports_footer_overflow`). The reflow path itself —
+which never fires on the five shipped stores — is now exercised by a real render:
+`test_reflow_fires_on_a_rendered_document_and_stays_whole` renders a 420-token single cell and
+proves no content is lost to a clip (all 420 tokens present, the row id repeated per whole-row
+piece) and the hardened lane reads the result with tails 0, overflow 0, orphans 0 (#27 F5 closed).
+One honest wrinkle surfaced while writing it: on this fixture the QA lane's word *visitor* sees
+~40 of the 420 tokens (typst run packing), while pypdf's `extract_text` sees all of them — so a
+flow proof on reflow output could fall back to an `unverified` note even though the render is
+clean. Failing toward a note, never toward a promotion, is the designed behaviour; the test
+therefore asserts on `extract_text` and class cleanliness, not visitor words.
 
 Honest limits (all report-only candidates, never warnings): the text-flow proof is what a band
 size never was — an unprovable floor-band candidate (complete tall row, or a junction with fewer
@@ -177,20 +186,32 @@ Control gate (task 2.2, `scripts/table_pagination_control.py` — asserts tails=
 **warnings=0**, sweep exact, page count sane, and the frozen md/html hashes against the recorded
 pre-change values; records `scratch_e2e/pagination_control_20261203.{json,out}`):
 
-| store | pages | provable tails | overflow | orphans | unverified | requirements | md / html sha256 |
+| store | pages | provable tails | overflow | orphans | unverified | requirements | md / html sha256¹ |
 |---|---|---|---|---|---|---|---|
-| frozen | 125→129 | **0** | **0** | 0 | 10 | 295 expected, 0 missing | `003c2cc6…29b3` / `ad69f039…6897` — unchanged |
-| rearm | 125→130 | **0** | **0** | 1 (p125, ambiguous) | 10 | 298, 0 | `4af1e147…` / `0aabaf72…` |
-| rearm2 | 125→130 | **0** | **0** | 1 (p125, ambiguous) | 10 | 298, 0 | same pair (same store state) |
-| rearm3 | 126→130 | **0** | **0** | 0 | 11 | 304, 0 | `67f12e47…` / `0a8f36ee…` |
-| rearm4 | 126→131 | **0** | **0** | 1 (p126, ambiguous) | 7 | 309, 0 | `1c798f2b…` / `d32b00bc…` |
+| frozen | 125→129 | **0** | **0** | 1 (p12) | 5 | 295 expected, 0 missing | `003c2cc6…29b3` / `e4100f53…3de0` |
+| rearm | 125→130 | **0** | **0** | 3 (p12, p65, p125) | 4 | 298, 0 | `4af1e147…` / `58422afe…` |
+| rearm2 | 125→130 | **0** | **0** | 3 (p12, p65, p125) | 4 | 298, 0 | same pair (same store state) |
+| rearm3 | 126→130 | **0** | **0** | 2 (p12, p65) | 5 | 304, 0 | `67f12e47…` / `80fd7aa7…` |
+| rearm4 | 126→131 | **0** | **0** | 3 (p12, p65, p126) | 1 | 309, 0 | `1c798f2b…` / `36168f7f…` |
 
-Unverified 10/10/10/11/7 = six/seven header-mismatch notes plus the flow-declined candidates
-(4/3/3/4/0 per store) — the earlier 6/7/7/7/7 column was the superseded cluster generation.
+¹ The html hashes are NORMALIZED: `build_html` stamps the render date twice (cover “Date” row and
+the `Generated <iso>` meta line), so raw html bytes — and their hash — change across calendar days
+with zero content change. The gate caught itself doing this when the control re-run crossed
+midnight (raw frozen hash `ad69f039…6897` on 2026-12-03 vs `2785d5a9…e7f1` on 2026-12-04, differing
+only in the two stamps); `scripts/table_pagination_control.py` now masks exactly those stamps and
+compares the rest byte-strict. The md hash is byte-strict as always.
+
+Unverified 5/4/4/5/1 (each store keeps exactly one genuine header-mismatch note) after the IR-F6
+fix: header identity now accepts a child band that matches a REAL source-markdown table header
+(`_md_table_headers` / `_heads_match`), which demotes the “topmost band is a data row after a
+tall-row split” false mismatches — the promoted pairs surface in their right class (p12/p65
+continuation strands; rearm p65 vision-checked clean: complete readable row under the repeated
+header). The earlier columns (6/7/7/7/7 and 10/10/10/11/7) were the superseded cluster and
+pre-F6 generations.
 `GATE(2.2) → ADOPT`. Old-PDF baseline under the final (text-flow) rule — the before/after the
 emitter is credited with: proven mid-cell cuts frozen 22 → 0, rearm/rearm2/rearm3/rearm4
 13/13/14/20 → 0; orphan strands 9–13 → 0–1; the 37–43 `unverified` notes per old store are
-candidates the flow proof declines (mostly rule-free register flow). `scratch_e2e/g28_acceptance.py`
+candidates the flow proof declines (mostly rule-free register flow). `scripts/qa/pagination_flow_acceptance.py`
 also re-runs the #28 adversarial fixtures: the complete-row 150pt fabrication now reports only an
 unverified note, and the 64/80/96pt real cuts all prove. (The earlier cluster-generation figures —
 frozen 12, rearm 16/17 — are kept in the table above as history, from
@@ -202,7 +223,7 @@ judged acceptable for the print/share lane against the alternative (rows cut mid
 Re-render determinism check (goldfish #29 prep): the control renders regenerated on the final tree
 are **text-identical** to the #28-backed copies (`scratch/goldfish/28_backup_control/`: 129 pages,
 extracted-text sha256 `f49a0e63c0ecbd38` for frozen on both trees, re-derivable with
-`scratch_e2e/g28_rerender_determinism.py`) — raw-byte drift is typst stream serialization, not content — so the vision verdicts below carry over unchanged.
+`scripts/qa/pagination_rerender_determinism.py`) — raw-byte drift is typst stream serialization, not content — so the vision verdicts below carry over unchanged.
 
 Vision QA (`scratch_e2e/pagination_control_20261203/vision/`): frozen p81 — the §11 row that was
 cut at p80/p81 renders complete under the repeated header; frozen p52 — register zone rows closed,

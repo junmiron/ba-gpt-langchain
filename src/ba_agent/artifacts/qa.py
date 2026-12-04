@@ -569,11 +569,57 @@ def _flow_proves_cut(tail: list[str], head: list[str], streams: list[str]) -> bo
 _FLOW_TOKEN_RE = re.compile(r"[0-9a-z\u00c0-\u024f\u4e00-\u9fff]+")
 
 
+def _md_table_headers(markdown: str | None) -> set[str]:
+    """Normalized header text of every real table in the source markdown.
+
+    Used to resolve IR-F6 (#27): after a tall-row split the parent's TOPMOST band can be a data
+    row while the child's topmost band is the real repeated header — comparing the two bands alone
+    demotes a true continuation to `unverified`. A band that matches a known source header is a
+    real header regardless of which band the fragment happened to start at.
+    """
+    if not markdown:
+        return set()
+    headers: set[str] = set()
+    lines = markdown.splitlines()
+    for i, line in enumerate(lines[:-1]):
+        if not line.strip().startswith("|"):
+            continue
+        sep = lines[i + 1].strip()
+        if not re.match(r"^\|[\s:|\-]+\|\s*$", sep):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        norm = " ".join(" ".join(cells).split()[:24]).lower()
+        if norm:
+            headers.add(norm)
+    return headers
+
+
+def _heads_match(left: dict[str, Any], right: dict[str, Any], md_headers: set[str]) -> bool:
+    """Header identity for a continuation pair, IR-F6 aware.
+
+    Equal band text is the fast path. Otherwise accept when the child's topmost band is a known
+    source table header (so the parent's topmost band was a data row above a split, not a different
+    table's header). If neither band resolves to a known header, fall back to strict equality so
+    we never silently merge genuinely different unknown-header tables.
+    """
+    lh, rh = left.get("head", ""), right.get("head", "")
+    if not lh or not rh:
+        return False
+    if lh == rh:
+        return True
+    if not md_headers:
+        return False
+    # Child is a real header, parent band is not: F6 (data-row topmost band on the parent).
+    # Both known source headers but different text: genuinely different table kinds.
+    return rh in md_headers and lh not in md_headers
+
+
 def _pagination_findings(
     fragments: list[list[dict[str, Any]]],
     clusters: list[dict[tuple[float, float], dict[str, Any]]],
     text_error_pages: list[int],
     cell_streams: list[str] | None = None,
+    md_headers: set[str] | None = None,
 ) -> dict[str, Any]:
     """Orphan continuation fragments, mid-cell row cuts, and footer overflow per page pair.
 
@@ -593,14 +639,18 @@ def _pagination_findings(
     Unproven candidates are booked in `unverified` with the reason (no source text, or the text
     does not continue), never promoted. A page whose cluster's last rule floats above the floor is
     the breakable emitter's normal moved-row slack, not a candidate at all (reflow pages do carry
-    floor rules on other clusters: measured 5 pages frozen, 3 rearm).
+    floor rules on other clusters: measured 5 pages frozen, 3 rearm). Bands under
+    ``_CUT_BAND_SANITY_PT`` (20pt) are skipped without a note: no measured cut sits in that range
+    (a sub-20pt scan over every old and reflow store render, 2026-12-04, finds zero candidates
+    there; review #29's harness reported one 16.2pt candidate that does not reproduce against this
+    committed cluster code), so booking them would bury real signals in ordinary-row noise.
     Known limits, honestly booked (goldfish #27/#28): header TEXT identity is not TABLE identity —
     tables with identical headers one page apart merge wherever the parent also shows the floor-band
     pattern (disclosed candidate mode; the review's two-tables fixture reports nothing); a cell cut
     with fewer than two provable tokens on either side of the break, and any cut when no source
     markdown is supplied, stay `unverified`; the identity band is the parent cluster's TOPMOST band —
-    after a tall-row split that band can be a data row, demoting a true continuation to `unverified`
-    (#27 F6, open: geometry cannot tell which band is the header); a rule-free-flow cut has no floor border and is
+    after a tall-row split that band can be a data row; when source markdown is supplied the audit
+    resolves F6 by accepting a child band that matches a known source table header; a rule-free-flow cut has no floor border and is
     unclassifiable — the reflow emitter plus the footer overflow class cover it instead; and the
     cut class depends on the word lane: pages whose text failed to extract are reported in
     `unverified`, never silently passed. Reflow continuation pieces mark untouched columns with
@@ -639,11 +689,7 @@ def _pagination_findings(
                         f"page {index + 2}: floor-clipped band suggests a cut but the text lane failed (cannot prove) ({span})"
                     )
                 continue
-            if (
-                "head" in left
-                and "head" in right
-                and (not left["head"] or not right["head"] or left["head"] != right["head"])
-            ):
+            if "head" in left and "head" in right and not _heads_match(left, right, md_headers or set()):
                 ukey = (index + 2, tuple(round(y) for y in rys))
                 if ukey not in seen_unverified:
                     seen_unverified.add(ukey)
@@ -729,11 +775,7 @@ def _pagination_findings(
             # Header identity (design-critic finding 3): when the audit supplied band text, a pair
             # is only a continuation if the repeated header text matches. Shape alone is booked as
             # `unverified`, never promoted into a finding.
-            if (
-                "head" in left
-                and "head" in right
-                and (not left["head"] or not right["head"] or left["head"] != right["head"])
-            ):
+            if "head" in left and "head" in right and not _heads_match(left, right, md_headers or set()):
                 ukey = (index + 2, signature)
                 if ukey not in seen_unverified:
                     seen_unverified.add(ukey)
@@ -846,7 +888,8 @@ def _table_pagination_audit(pdf_path: Path, spec_markdown: str | None = None) ->
                 ((x, y, t) for x, y, t in page_words if cluster["x1"] - 2.0 <= x <= cluster["x2"] + 2.0),
                 key=lambda w: (round(w[1], 1), w[0]),
             )
-    findings = _pagination_findings(fragments, clusters, text_errors, _cell_token_streams(spec_markdown))
+    md_headers = _md_table_headers(spec_markdown)
+    findings = _pagination_findings(fragments, clusters, text_errors, _cell_token_streams(spec_markdown), md_headers)
     # Footer overflow (goldfish #27 F2): an unbreakable row that escaped the reflow estimate is
     # drawn past the content box into the footer band. The cut class cannot see that mode (no
     # clip border at the floor) - this tripwire is what keeps "travel whole OR stay reported"

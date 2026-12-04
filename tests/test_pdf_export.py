@@ -517,6 +517,30 @@ def test_a_row_that_escapes_the_reflow_estimate_reports_footer_overflow(tmp_path
     assert "below the content box" in checks["table_row_overflow"][0]
 
 
+def test_reflow_fires_on_a_rendered_document_and_stays_whole(tmp_path: Path):
+    """goldfish #27 F5 close-out: the reflow emitter FIRES on a real render (the five shipped
+    stores never exercised it), and the hardened lane reads the result as whole rows: no mid-cell
+    cut tails, no footer overflow, the row id repeated on every continuation page."""
+    if not find_typst():
+        pytest.skip("typst binary not available")
+    import pypdf
+
+    monster = " ".join(f"tok{i:03d}" for i in range(420))  # estimated well over one page tall
+    markdown = "## Register probe\n\n| ID | Requirement |\n|---|---|\n| FR-900 | " + monster + " |\n"
+    out = tmp_path / "reflow.pdf"
+    result = render_spec_pdf(markdown, out, title="reflow", working_dir=tmp_path)
+    assert result["ok"], result
+    reader = pypdf.PdfReader(str(out))
+    texts = [pg.extract_text() or "" for pg in reader.pages]
+    joined = "\n".join(texts)
+    assert joined.count("tok") >= 420, (joined.count("tok"), len(texts))  # nothing lost to a clip
+    assert joined.count("FR-900") >= 2  # the id is repeated on every whole-row piece (#27 blocker A)
+    checks = audit_pdf(out, markdown, [])["checks"]
+    assert checks["table_split_row_tails"] == [], checks
+    assert checks["table_row_overflow"] == [], checks
+    assert checks["table_orphan_rows"] == [], checks
+
+
 def test_geometry_reports_not_measured_when_streams_yield_no_rules(tmp_path: Path, monkeypatch):
     """Absence of evidence is not evidence of health: no readable rules means `not measured`, not zeros."""
     if not find_typst():

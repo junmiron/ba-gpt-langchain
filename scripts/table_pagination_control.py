@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -48,7 +49,17 @@ def main() -> int:
             print(f"{tag:8s} MISSING state for {SID}")
             continue
         markdown, *_ = own_table_ids(state, state.spec_markdown or assemble_spec(state))
-        html_sha = hashlib.sha256(build_html(state, markdown, state.diagrams or []).encode("utf-8")).hexdigest()
+        html_text = build_html(state, markdown, state.diagrams or [])
+        # Byte-parity is CONTENT parity: build_html stamps the render date in two volatile places
+        # (the cover "Date" row and the `Generated <iso>` meta line), so a same-code render on a
+        # different calendar day hashes differently. The gate normalizes exactly those two stamps
+        # (found by the gate itself when the control re-run crossed midnight on 2026-12-04);
+        # everything else in the html stays byte-strict.
+        normalized = re.sub(
+            r'(class="cover-value">)2026-\d{2}-\d{2}(</span>)', r"\1GENERATED-DATE\2", html_text, count=1
+        )
+        normalized = re.sub(r"Generated \d{4}-\d{2}-\d{2}", "Generated DATE", normalized, count=1)
+        html_sha = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
         # md/html byte-parity is a PREVIOUS-CODE comparison, not against the shipped file (which
         # predates band changes): the probe prints the hashes; the run diffs them against the
         # recorded pre-change values in docs/baseline/11-table-pagination.md.
@@ -81,8 +92,11 @@ def main() -> int:
         args.json.write_text(json.dumps(rows, indent=1, default=str), encoding="utf-8")
         print(f"json: {args.json}")
     # Recorded pre-change hashes for the frozen store (docs/baseline/11-table-pagination.md):
-    # the whole pagination line must not touch md/html (the frozen-lane ruling).
-    expected_frozen = ("003c2cc696d0e749", "ad69f0399b7206d8")
+    # the whole pagination line must not touch md/html (the frozen-lane ruling). The html value is
+    # the NORMALIZED hash (generation-date stamps masked, see build_html call above); the raw
+    # same-day render on 2026-12-03 was `ad69f0399b7206d8` and on 2026-12-04 `2785d5a9a5c4e7f1`,
+    # differing only in the two date stamps - which is why the gate compares normalized bytes.
+    expected_frozen = ("003c2cc696d0e749", "e4100f5366143de0")
     adopt = (
         len(rows) == len(STORES)
         and all(

@@ -47,3 +47,6 @@ scratch_e2e/
 scratch/
 corpus/audit-detail-*.json
 .scratch_probe/
+scratch_e2e/live_leg_20261204/
+scratch_e2e/pagination_control_20261204/
+scratch_e2e/final_oracle_review_20261204/
