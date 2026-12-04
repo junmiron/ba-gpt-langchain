@@ -52,6 +52,24 @@
   the loop runs *after* the gate clears, and parking the gate there would re-open the human
   door the machine phase must never re-open.)
 
+## 3d. Re-arm leg (13-rearm-leg-20261204) booked findings -> next change
+
+- [ ] 4.11 **R1**: a separator-start table with NO header row ships as raw `<p>| … |`
+  paragraphs in HTML (leg section 4.2, 10 snippets) while the typst PDF absorbs it silently.
+  `ensure_table_separators` fixes header-without-separator only. Fix = render separator-first
+  blocks as headerless tables (presentation only, no invented cells) + a lint code for the
+  block so the machine loop/gate can see it.
+- [ ] 4.12 **R2**: register-id header row - `| NFR-020 | Target | Traces to |` ate NFR-020's
+  data row as header cells (body text lost from section 4.1, survives only in Appendix A).
+  Owed lint: header row whose first cell matches `^[A-Z]{2,5}-\d+$` is a finding.
+- [ ] 4.13 **R3**: Sponsor stays TBD while the interview named Dana Whitfield (OPEN-003/009/
+  015, same observation thrice): front-matter fields are outside the remediation writable
+  surface, and final-pass observations are not deduped (18 booked, >=3 duplicates).
+- [ ] 4.14 **R-ENV/R4 (harness notes)**: puppeteer chrome-headless-shell cache is unpinned and
+  vanished mid-day (reinstall: `npx @puppeteer/browsers install chrome-headless-shell@<ver>`);
+  the store persists diagram `render_error`, so offline re-renders reproduce old environment
+  failures until sources are re-rendered explicitly (see `scratch_e2e/rearm_rerender.py`).
+
 ## 4. Booked follow-ups (not implemented in this change)
 
 - [x] 4.6 **F31-1 (same class as LEG-F3):** WRITTEN. `workflow._step_final` now books the gate
@@ -113,6 +131,10 @@
   re-counts its numbers. Generator and recount share named constants so wording cannot drift;
   `tests/test_gap_register_recount.py` proves the leg ordering (booked-then-approved closes)
   and pins identity (recount never alters a line the same state still reports).
-- [ ] 4.5 Re-run a short live leg on this tree with `BA_CONFIG=$(cygpath -w ...)` and save
-  `probe stdout + launch command + config line` into the leg root; the durability line from
-  3.1 must appear in the log.
+- [x] 4.5 Re-arm legs run on this tree (docs/baseline/13-rearm-leg-20261204.md): a 45-min
+  probe leg and a full leg (`ba-20261204-181552-1ee5a4`, 102.6 min, phase=done). Durability
+  line (config path+sha, deadline, provider) is log line 1; probe stdout and the launch
+  command are saved in the leg root; the 4.2 universe identity rides in metrics; the 4.3
+  recount suppressed the booked boundary line in the shipped §14; zero fake degraded markers;
+  model-lane failures fell 22% -> 2.4% with the summary lane alive (task 1.2 env knob).
+  The leg's E2E FAIL causes are new defect classes, booked below.
