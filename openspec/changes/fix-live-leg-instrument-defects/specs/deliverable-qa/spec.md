@@ -96,6 +96,12 @@ needle for that category appears in the ledger (excluding open-question rows); a
 needle file SHALL fall back to the previous title+topic matching rather than report zero
 evidence.
 
+#### Scenario: The universe a run measured is recorded
+
+- **WHEN** a run reaches the corpus gate
+- **THEN** `metrics["corpus"]["nfr_checklist"]` names the checklist file, its entry count,
+  sha256[:16] and generation stamp, so a later count dispute is settled from the bundle
+
 #### Scenario: Legal & Regulatory credited without the title phrase
 
 - **WHEN** the ledger holds GDPR/retention/regulatory/audit-log constraints and no row says

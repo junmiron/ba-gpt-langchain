@@ -94,8 +94,13 @@
   leg's stored ledger: touched 7 -> 17 (target 7); only Elasticity/Portability stay untouched
   (genuinely absent in that project). `tests/test_census_needles.py` pins evidence, the blind
   fallback, needle coverage of every corpus title, and the open-question self-cert exclusion.
-- [ ] 4.2 QA-OBS-2b: census universe drift (leg ran 20 titles; `corpus/nfr_categories.yaml`
-  now 19) — pin the universe or record its sha256 in metrics.
+- [x] 4.2 QA-OBS-2b universe drift: the "leg ran 20 titles" premise does NOT reproduce —
+  `corpus/nfr_categories.yaml` is unchanged since `34a868a` (19 entries), and the leg's
+  OPEN-001 line implies a 19-title universe (14 untouched + 5 touched). The dispute was
+  only unresolvable because the bundle never recorded the universe. Every run now records
+  `metrics["corpus"]["nfr_checklist"]` = file, present, entry count, sha256[:16] of the exact
+  bytes, generation stamp (`WorkflowEngine._checklist_identity`), and the corpus test pins
+  the file's `count:` header against its entries so header/entries cannot drift silently.
 - [x] 4.3 OPEN-002 contradiction: `render_open_questions` replayed the booked sentence
   verbatim. `_recount_gap_line` now re-runs the RAISING predicates at render time (boundary,
   decisions, non-functional targets, functional floor, quality-untouched — plus the existing

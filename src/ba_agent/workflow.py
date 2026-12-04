@@ -768,6 +768,10 @@ class WorkflowEngine:
             "promised_chunks": gate.get("promised_chunks"),
             "reason": gate.get("reason"),
             "failed": len(gate.get("failed") or []),
+            # QA-OBS-2b (task 4.2): the census universe a run measured against must be falsifiable
+            # after the fact - a count dispute ("the leg ran 20 titles") was unresolvable from the
+            # shipped bundle because the checklist identity was never recorded.
+            "nfr_checklist": self._checklist_identity(),
         }
         if block:
             await emit(EventType.WARNING, {"phase": state.phase.value, "message": block})
@@ -1116,6 +1120,35 @@ class WorkflowEngine:
                 titles = [str(e["title"]) for e in entries or [] if isinstance(e, dict) and e.get("title")]
                 self._nfr_categories = titles or None
         return {"coverage": self.config.coverage, "nfr_categories": self._nfr_categories}
+
+    def _checklist_identity(self) -> dict[str, Any]:
+        """Identify the census universe this run measured against (QA-OBS-2b, task 4.2).
+
+        The bundle must be able to answer "which 19 categories did this leg count?" without a
+        git bisect: file, presence, title count, sha256[:16] of the exact bytes, and the
+        generation stamp the corpus script wrote.
+        """
+        rel = self.config.knowledge.nfr_checklist
+        path = self.config.root / rel
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            return {"file": rel, "present": False}
+        identity: dict[str, Any] = {
+            "file": rel,
+            "present": True,
+            "count": None,
+            "sha256_16": hashlib.sha256(raw).hexdigest()[:16],
+            "generated": "",
+        }
+        try:
+            data = yaml.safe_load(raw.decode("utf-8")) or {}
+            entries = data.get("categories") if isinstance(data, dict) else None
+            identity["count"] = len(entries or [])
+            identity["generated"] = str(data.get("generated") or "") if isinstance(data, dict) else ""
+        except (UnicodeDecodeError, yaml.YAMLError):
+            pass
+        return identity
 
     async def _step_clarify(self, state: SessionState, emit: Emitter) -> None:
         cfg = self.config.interview
