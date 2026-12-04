@@ -297,6 +297,13 @@ def main() -> int:
         shutil.copy2(persona_path, persona_target)
         persona_hash = hashlib.sha256(persona_path.read_bytes()).hexdigest()[:16]
         log(f"persona staged: {persona_path} -> {prompts_dest / 'human.md.j2'} sha256={persona_hash}")
+    # Provenance for forensics (task 4.8b): an arm config's `paths:` entries are ABSOLUTE, so
+    # the store/artifacts can land in a directory the operator did not intend - the 2026-12-04
+    # re-arm run wrote to the morning leg's root until the yaml was repointed. Name them up front.
+    log(
+        f"state store: {config.root / config.paths.state_dir}; outputs: "
+        f"{config.root / config.paths.outputs_dir}; prompts: {config.root / config.paths.prompts_dir}"
+    )
     port = free_port()
     server = uvicorn.Server(uvicorn.Config(create_app(config), host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, name="e2e-server", daemon=True).start()
