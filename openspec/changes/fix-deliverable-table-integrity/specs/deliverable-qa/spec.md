@@ -22,14 +22,16 @@ be reported by a lint finding, because that row was a data row consumed as the h
 - **THEN** the lint reports `register_id_header_row` naming the row (content repair is not
   invented; Appendix A keeps the row)
 
-### Requirement: Register lines dedupe at booking, not at render
+### Requirement: Front-matter fields are fillable from evidence
 
-Near-duplicate suppression for open-question/register lines SHALL happen when the line is
-booked into the ledger; section 14 SHALL render every booked line, so two lines citing
-different ids can never be content-dropped at presentation time.
+A final-pass fix SHALL be accepted for the front-matter fields (`sponsor`, `related_area`, `project_name`)
+when the value is quoted from the record (`item_id="PLAN"`). The machine loop fills such a field
+only while it is empty and lists a conflict otherwise; only a gate-approved fix may replace a
+recorded value.
 
-#### Scenario: Two observations differing only in cited ids
+#### Scenario: Sponsor TBD while the interview named the sponsor
 
-- **WHEN** final pass observes "Section 10 / KPI-071 …" and "Ledger / DAT-018 …" for the same
-  theme (the leg's OPEN-009/012/020 collapse)
-- **THEN** both lines stay booked and BOTH render in §14
+- **WHEN** the header prints `Sponsor: TBD` and the record names "Dana Whitfield"
+  (ba-20261204-181552-1ee5a4: three observations booked, no writable path existed)
+- **THEN** the remediation loop writes the plan field and the published document's front matter
+  shows the name

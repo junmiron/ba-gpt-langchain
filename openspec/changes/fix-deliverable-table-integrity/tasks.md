@@ -26,10 +26,13 @@
 
 ## 3. R3 — front-matter evidenced fills
 
-- [ ] 3.1 Sponsor (and remaining `render_title` fields) enter the remediation writable
-  surface when the ledger evidences a named person; `roles/final_pass.WRITABLE_FIELDS`
-  extension + test that a TBD sponsor with an evidenced name is filled by the machine loop,
-  and that a conflicting recorded value still only lists an observation (no overwrite).
+- [x] 3.1 `roles/final_pass.PLAN_FIELDS` + `PLAN_ITEM_ID="PLAN"`: the final-pass filter admits
+  `sponsor`/`related_area`/`project_name` only as `PLAN` writes; the machine loop
+  (`workflow._remediate`) fills an empty plan field and lists a CONFLICT (never overwrites)
+  when one is recorded; an approved GATE fix may replace a value (human decision point).
+  `prompts/final_pass.md.j2` discloses the widened surface.
+  `tests/test_frontmatter_fills.py` (2): evidenced Sponsor replaces TBD and reaches
+  `spec_markdown`; a recorded "Ops Board" stays with a PLAN conflict listed.
 
 ## 4. Follow-ups booked, not implemented
 

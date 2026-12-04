@@ -1874,6 +1874,14 @@ class WorkflowEngine:
         for fix in state.final_fixes:
             if fix_decisions.get(fix["id"], "applied") != "applied":
                 continue
+            # R3 (openspec fix-deliverable-table-integrity): a front-matter fix approved at the gate
+            # writes the plan field. The gate is the human decision point, so an approved value may
+            # replace an existing one; the machine loop keeps the no-overwrite rule.
+            if fix["item_id"] == final_pass_role.PLAN_ITEM_ID and fix["field"] in final_pass_role.PLAN_FIELDS:
+                if state.plan is not None:
+                    setattr(state.plan, fix["field"], fix["value"])
+                    applied.append(fix["id"])
+                continue
             target = items.get(fix["item_id"])
             if target is None or fix["field"] not in final_pass_role.WRITABLE_FIELDS:
                 continue
@@ -2014,10 +2022,13 @@ class WorkflowEngine:
             progress = False
             for fix in report.fixes:
                 key = (fix.item_id, fix.field)
-                target = items.get(fix.item_id)
+                # R3: the front-matter fields join the machine loop's write surface ONLY as
+                # item_id="PLAN" writes; a non-empty value still only lists a conflict below.
+                is_plan_fix = fix.item_id == final_pass_role.PLAN_ITEM_ID and fix.field in final_pass_role.PLAN_FIELDS
+                target = state.plan if is_plan_fix else items.get(fix.item_id)
                 # The same write surface the gate applies (roles/final_pass.WRITABLE_FIELDS): the loop
                 # fills evidenced register fields, it never rewrites a signed requirement.
-                if target is None or key in seen or fix.field not in final_pass_role.WRITABLE_FIELDS:
+                if target is None or key in seen or not (is_plan_fix or fix.field in final_pass_role.WRITABLE_FIELDS):
                     continue
                 seen.add(key)
                 current = str(getattr(target, fix.field, "") or "")

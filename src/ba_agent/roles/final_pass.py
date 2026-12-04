@@ -23,6 +23,13 @@ from .review import CRITIC_SPEC_HEAD_BUDGET_CHARS, CRITIC_SPEC_TAIL_BUDGET_CHARS
 #: signed — the pass observes those, it never rewrites them.
 WRITABLE_FIELDS = {"baseline", "owner", "cadence"}
 
+#: Front-matter fields (R3, openspec fix-deliverable-table-integrity): the leg booked three
+#: observations that Sponsor prints TBD while the record names "Dana Whitfield", and no fix could
+#: touch the header because it was not in any writable surface. A fix names these with
+#: `item_id="PLAN"`; the writer refuses to overwrite a non-empty plan value in the machine loop.
+PLAN_FIELDS = {"sponsor", "project_name", "related_area"}
+PLAN_ITEM_ID = "PLAN"
+
 
 def _window(document: str, budget: int) -> str:
     """Head/tail over section-ish boundaries — the same shape the critic window has, without its mask."""
@@ -111,8 +118,15 @@ async def run_final_pass(
         )
         return None, [], False
     # Only writable fields survive: a fix that rewrites a signed requirement is the exact change class the
-    # design forbids, so it is dropped from the register rather than presented.
-    report.fixes = [fix for fix in report.fixes if fix.field in WRITABLE_FIELDS and fix.item_id and fix.value]
+    # design forbids, so it is dropped from the register rather than presented. Front-matter fixes (R3)
+    # must carry item_id="PLAN" so the writer can tell them from a ledger-row write.
+    report.fixes = [
+        fix
+        for fix in report.fixes
+        if fix.value
+        and fix.item_id
+        and (fix.field in WRITABLE_FIELDS or (fix.field in PLAN_FIELDS and fix.item_id == PLAN_ITEM_ID))
+    ]
     return report, list(report.observations), True
 
 
