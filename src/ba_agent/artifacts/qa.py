@@ -54,12 +54,19 @@ MARKDOWN_LEAKS = ("|---|", "```", "**")
 #: A pipe-delimited row that the PDF printed as text instead of typesetting as a table. The live run
 #: ba-20261124-034407-e66bfd leaked exactly `| ID | Requirement |` for a drafted table whose `|---|` row was
 #: missing, so the check looks for the shape, not for that one string. Two or more cells are required, so a
-#: pair of pipes inside a sentence stays legal.
-_PIPE_ROW_RE = re.compile(r"^\s*\|[^|\n]+\|(?:[^|\n]+\|)+\s*$", re.M)
+#: pair of pipes inside a sentence stays legal. NOT line-anchored (task 4.3, goldfish #34 F34-7): the leg-13
+#: PDF text layer carried 44 pipe characters while the anchored scan reported zero leaks, because the
+#: typeset cells wrap into longer extracted lines.
+_PIPE_ROW_RE = re.compile(r"\|[^|\n]+\|(?:[^|\n]+\|)+")
 
 #: A band page's own caption: "Figure 3 — tall flowchart — page 2 of 5". The figure number and the
 #: figure's own pagination, never a document page number - that is what the continuation lines cite.
 _FIGURE_PAGE_RE = re.compile(r"Figure\s+(\d+)[^\n]*?page\s+(\d+)\s+of\s+(\d+)")
+#: The same caption with its title captured, so a band audit record can be cross-referenced to the
+#: physical PDF page that carries it (task 4.5): "Figure 1 — <title> — page 1 of 2".
+_FIGURE_CAPTION_RE = re.compile(
+    r"Figure\s+(\d+)\s*[\u2014\u2013-]\s*(.*?)\s*[\u2014\u2013-]\s*page\s+(\d+)\s+of\s+(\d+)"
+)
 #: The continuation lines Typst resolves from the band anchors. A citation that disagrees with the page it
 #: was printed on means the anchor->page mapping broke, which is exactly the failure the mechanism exists
 #: to make visible (WP3 step 23).
@@ -1023,7 +1030,8 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
 
     # The continuation lines must cite the page they are on, plus or minus one. Read from the rendered text,
     # so it checks Typst's resolved numbers rather than the source it was handed.
-    checks["continuation_errors"] = _continuation_mismatches(_extract_pages(pdf_path))
+    page_texts = _extract_pages(pdf_path)
+    checks["continuation_errors"] = _continuation_mismatches(page_texts)
 
     # The geometry lane (see the block comment above): report-only findings on where table rules
     # actually fall, so an orphaned continuation fragment can never again be a clean sheet.
@@ -1049,6 +1057,12 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
     checks["images"] = resources["images"]
 
     # Re-run the banding the renderer used, so QA measures the exact rows the PDF will slice at.
+    # Task 4.5: map every printed band caption (title + figure-local page) to the physical PDF page,
+    # so the audit JSON is triageable without hunting for the figure.
+    band_pdf_pages: dict[tuple[str, int], int] = {}
+    for page_index, page_text in enumerate(page_texts, start=1):
+        for match in _FIGURE_CAPTION_RE.finditer(page_text):
+            band_pdf_pages.setdefault((match.group(2).strip(), int(match.group(3))), page_index)
     with tempfile.TemporaryDirectory(prefix="ba_qa_") as working:
         for figure in prepare_diagrams(diagrams or [], Path(working)):
             checks["diagram_bands"] += len(figure.files)
@@ -1073,6 +1087,7 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
                     {
                         "figure": figure.title,
                         "page": band_number,
+                        "pdf_page": band_pdf_pages.get((figure.title.strip(), band_number), 0),
                         "cut_row": round(cut, 1),
                         "straddlers": [
                             {"id": box.ident, "weight": box.weight} for box in boxes if box.y_min < cut < box.y_max
@@ -1088,6 +1103,7 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
                     {
                         "figure": figure.title,
                         "page": band_number,
+                        "pdf_page": band_pdf_pages.get((figure.title.strip(), band_number), 0),
                         "mode": figure.mode,
                         "shrink_pct": round(100.0 - width, 1),
                         "box_pt": {
