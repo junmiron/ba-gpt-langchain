@@ -9,6 +9,8 @@ file now joins title and topic matching.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from ba_agent.schemas import LedgerItem, SessionState
 from ba_agent.spec import _curated_category_needles, nfr_category_census
 
@@ -69,6 +71,24 @@ def test_the_curated_file_covers_every_corpus_title():
     assert needles, "corpus/nfr_category_needles.yaml must load"
     missing = [title for title in CORPUS_TITLES if not needles.get(title)]
     assert not missing, f"corpus titles without evidence needles: {missing}"
+    extras = [title for title in needles if title not in CORPUS_TITLES]
+    assert not extras, f"needle entries no corpus title can ever consult: {extras}"
+
+
+def test_a_missing_needle_file_falls_back_to_title_matching_not_zero(monkeypatch):
+    """The file's absence may only disable NEEDLES, never the census itself (its own SHALL)."""
+    import ba_agent.spec as spec
+
+    monkeypatch.setattr(spec, "NEEDLE_FILE", Path("corpus/definitely-not-here.yaml"))
+    spec._curated_category_needles.cache_clear()
+    try:
+        assert spec._curated_category_needles() == {}
+        state = _state_with([("Records retention", "Broker records retained 7 years under legal rules.")])
+        touched, _ = spec.nfr_category_census(state, checklist=CORPUS_TITLES)
+        assert "Legal & Regulatory" not in touched, "needles gone: back to title-phrase matching"
+        assert "Availability" not in touched
+    finally:
+        spec._curated_category_needles.cache_clear()
 
 
 def test_open_question_rows_still_cannot_self_certify_coverage():

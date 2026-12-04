@@ -4713,10 +4713,14 @@ def coverage_shortfalls(state: SessionState, *, coverage: CoverageFloors | None)
 #: retention" and "audit log" constraints "Legal & Regulatory ... untouched" - measured on
 #: ba-20261204-060703-4bb476: 12 of 19 categories phrase-blind (QA-OBS-2, openspec task 4.1).
 #: Read once per process; a missing or broken file falls back to title+NFR_TOPICS matching, the
-#: pre-needle behaviour, rather than reporting zero evidence.
+#: pre-needle behaviour, rather than reporting zero evidence. The path is a module constant so
+#: the fallback branch is testable by pointing it elsewhere.
+NEEDLE_FILE = Path(__file__).resolve().parents[2] / "corpus" / "nfr_category_needles.yaml"
+
+
 @lru_cache(maxsize=1)
 def _curated_category_needles() -> dict[str, tuple[str, ...]]:
-    path = Path(__file__).resolve().parents[2] / "corpus" / "nfr_category_needles.yaml"
+    path = NEEDLE_FILE
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):

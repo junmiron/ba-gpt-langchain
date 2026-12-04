@@ -26,5 +26,3 @@ needles:
   Security: [authenticat, authoris, authoriz, encrypt, access control, permission, mfa]
   Usability: [usab, training, screen, workflow step, user experience, accessibility]
   "Legal & Regulatory": [legal, regulatory, gdpr, compliance, retention, statutory]
-  Auditability: [audit, auditab, evidence trail]
-  Observability: [observab, monitor, logging, alert]

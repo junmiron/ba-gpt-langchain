@@ -63,12 +63,19 @@
   data row as header cells (body text lost from section 4.1, survives only in Appendix A).
   Owed lint: header row whose first cell matches `^[A-Z]{2,5}-\d+$` is a finding.
 - [ ] 4.13 **R3**: Sponsor stays TBD while the interview named Dana Whitfield (OPEN-003/009/
-  015, same observation thrice): front-matter fields are outside the remediation writable
-  surface, and final-pass observations are not deduped (18 booked, >=3 duplicates).
+  015 near-identical observations): front-matter fields are outside the remediation writable
+  surface. CORRECTION per #33: the REGISTER dedupes at render (20 booked -> 16 in the shipped
+  §14; OPEN-009/012/020 collapsed as near-duplicates) - it is the LEDGER booking that lacks
+  near-duplicate suppression, and the render-time collapse itself is R6 below.
 - [ ] 4.14 **R-ENV/R4 (harness notes)**: puppeteer chrome-headless-shell cache is unpinned and
   vanished mid-day (reinstall: `npx @puppeteer/browsers install chrome-headless-shell@<ver>`);
   the store persists diagram `render_error`, so offline re-renders reproduce old environment
   failures until sources are re-rendered explicitly (see `scratch_e2e/rearm_rerender.py`).
+- [ ] 4.15 **R6 (from #33 F33-2)**: `render_open_questions` collapses near-duplicate register
+  lines by case-folded fuzzy similarity (`spec.py:466-477`) - on the re-arm leg that dropped
+  OPEN-009/012/020 from §14 even though their texts differ in cited ids (KPI-071/DAT-018
+  details). Content-dropping must not happen at render: dedupe at BOOKING time (ledger side)
+  and render every booked distinct row.
 
 ## 4. Booked follow-ups (not implemented in this change)
 

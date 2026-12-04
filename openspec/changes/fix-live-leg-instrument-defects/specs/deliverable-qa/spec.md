@@ -122,6 +122,8 @@ evidence.
 - **THEN** the census touches Legal & Regulatory (replay: 7 -> 17 of 19; only genuinely absent
   categories remain untouched)
 
+### Requirement: Per-provider request timeouts are env-overridable
+
 A strata-profile request timeout SHALL be settable from the environment
 (`STRATA_REQUEST_TIMEOUT_S`), at parity with the lmstudio `BA_REQUEST_TIMEOUT_S` knob, so a
 lane's per-chunk read timeout can be raised for measurement without editing YAML.
