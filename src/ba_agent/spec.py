@@ -22,7 +22,12 @@ from typing import Any, Literal, Protocol, TypedDict
 import yaml
 
 from .mermaid_utils import unwrap_label
-from .sanitize import ensure_table_separators, table_headers_without_separator
+from .sanitize import (
+    ensure_table_separators,
+    register_id_header_rows,
+    separator_first_tables,
+    table_headers_without_separator,
+)
 from .schemas import (
     OPEN_GAP_MARKER,
     GeneratedStory,
@@ -5056,6 +5061,35 @@ def lint_spec(
                 "Table header written without a separator row, which renders as text instead of a table: "
                 + "; ".join(malformed_tables[:4])
                 + ("" if len(malformed_tables) <= 4 else f" (+{len(malformed_tables) - 4} more)."),
+                "warning",
+                "internal",
+            )
+        )
+
+    # The mirror defect: the separator row arrives but the header never did
+    # (ba-20261204-181552-1ee5a4 section 4). The renderers now draw these headerless, so the finding
+    # exists for the writer's omission itself - the register's columns would otherwise be nameless.
+    headerless = separator_first_tables(doc)
+    if headerless:
+        findings.append(
+            LintFinding(
+                "table_without_header",
+                "Table written without a header row (rendered headerless): "
+                + "; ".join(headerless[:4])
+                + ("" if len(headerless) <= 4 else f" (+{len(headerless) - 4} more)."),
+                "warning",
+                "internal",
+            )
+        )
+    # A header row that starts with a register id ate a data row as the header, losing that row's
+    # text from this table (section 4.1 shipped `| NFR-020 | Target | Traces to |`).
+    eaten_headers = register_id_header_rows(doc)
+    if eaten_headers:
+        findings.append(
+            LintFinding(
+                "register_id_header_row",
+                "Table header starts with a register id - a data row was consumed as the header and "
+                "its text is missing from this table: " + "; ".join(eaten_headers[:4]),
                 "warning",
                 "internal",
             )

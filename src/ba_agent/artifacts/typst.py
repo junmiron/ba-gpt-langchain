@@ -588,7 +588,15 @@ def markdown_to_typst(markdown: str) -> str:
             while index < len(lines) and _TABLE_ROW_RE.match(lines[index]):
                 table.append(lines[index])
                 index += 1
-            if len(table) >= 2 and _SEP_ROW_RE.match(table[1]):
+            if len(table) >= 2 and _SEP_ROW_RE.match(table[0]):
+                # Separator-first block: the writer emitted no header (HTML lane: same fix, openspec
+                # fix-deliverable-table-integrity). Prepend an EMPTY header with the separator's column
+                # count so `_table_to_typst`'s CR-09 blank-header path draws a headerless grid - never
+                # the raw pipes the QA lane used to see only in HTML.
+                ncols = len(_cells(table[0]))
+                blank = "| " + " | ".join([""] * ncols) + " |"
+                out.extend(_table_to_typst([blank, *table]))
+            elif len(table) >= 2 and _SEP_ROW_RE.match(table[1]):
                 out.extend(_table_to_typst(table))
             else:
                 out.extend(inline_markdown(row) for row in table)
