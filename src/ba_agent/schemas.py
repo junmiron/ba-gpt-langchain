@@ -864,8 +864,20 @@ class CriticVerdict(_Strict):
     #: True when the verdict is the deterministic fallback because NO critic rung produced a parsed verdict —
     #: the recorded leg's shape (calls 0 / failures 3). The workflow turns it into an explicit gate item
     #: instead of letting a fully-failed review read as a clean "complete" (docs/designs/2026-11-30-post-leg-
-    #: defect-fixes.md, M12).
+    #: defect-fixes.md, M12). F31-6/task 4.1: EXCLUDED from the JSON schema the model is shown — it is our
+    #: post-parse marker, and advertising it invites a critic rung to forge its own degraded verdict.
     degraded: bool = False
+
+    @classmethod
+    def model_json_schema(cls, *args: Any, **kwargs: Any) -> dict:
+        schema = super().model_json_schema(*args, **kwargs)
+        schema.get("properties", {}).pop("degraded", None)
+        for definition in schema.get("$defs", {}).values():
+            definition.get("properties", {}).pop("degraded", None)
+        required = schema.get("required")
+        if isinstance(required, list) and "degraded" in required:
+            required.remove("degraded")
+        return schema
 
     @field_validator("status", mode="before")
     @classmethod

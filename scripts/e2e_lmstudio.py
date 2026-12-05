@@ -165,8 +165,22 @@ def free_port() -> int:
         return int(probe.getsockname()[1])
 
 
+#: F31-7 (task 4.1): the durability record used to be stdout-only - a crash before the shell's
+#: redirection was set up, or a launch that forgot `> leg.log`, lost the config sha, deadline and
+#: provider lines that every later forensic pass had to reconstruct. Every log() line also lands
+#: in a per-run driver log file, opened at main() start, independent of redirection.
+_DRIVER_LOG: Path | None = None
+
+
 def log(msg: str) -> None:
-    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+    line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+    print(line, flush=True)
+    if _DRIVER_LOG is not None:
+        try:
+            with _DRIVER_LOG.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        except OSError:
+            pass  # a log file must never sink the leg it is logging
 
 
 def main() -> int:
@@ -244,6 +258,9 @@ def main() -> int:
             "--request-changes-first scripts the rejection this driver is meant to stop scripting; "
             "drop it, or let the sponsor lane decide (a 'changes' verdict is what the approver prompt asks for)"
         )
+
+    global _DRIVER_LOG
+    _DRIVER_LOG = ROOT / "scratch_e2e" / f"e2e_driver_{time.strftime('%Y%m%d-%H%M%S')}.log"
 
     config = get_config()
     # Durability (leg ba-20261204-060703 left no artifact naming the config that actually loaded
