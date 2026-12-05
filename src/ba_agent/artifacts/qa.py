@@ -625,6 +625,13 @@ def _heads_match(left: dict[str, Any], right: dict[str, Any], md_headers: set[st
     return rh in md_headers and lh not in md_headers
 
 
+def _headers_unresolvable(left_head: str, right_head: str, known: set[str]) -> bool:
+    """Task 4.4: neither band resolves to a known source table header, so the pair belongs to a
+    headerless (separator-first, R1) table and header identity decides nothing about it. With no
+    source markdown at all nothing resolves either - that stays the old no-evidence path."""
+    return bool(known) and left_head not in known and right_head not in known
+
+
 def _pagination_findings(
     fragments: list[list[dict[str, Any]]],
     clusters: list[dict[tuple[float, float], dict[str, Any]]],
@@ -647,8 +654,14 @@ def _pagination_findings(
     the text flow proves it (goldfish #28 calibration): the band's last words and the child page's
     first words under its header sit ADJACENT inside one source-markdown cell — a complete tall
     row (fabricated 150pt floor bands) fails that proof and a real cut with a 64pt band passes it.
-    Unproven candidates are booked in `unverified` with the reason (no source text, or the text
-    does not continue), never promoted. A page whose cluster's last rule floats above the floor is
+    Unproven candidates are booked in `unverified` with the reason (word lane failed, no source
+    markdown, or known-but-different real headers), never promoted. Two shapes are NOT suspects
+    (task 4.4): a floor-band pair whose source text does not continue across the break is a
+    row-boundary continuation - the whole-page pixel sweeps (2026-12-04/05, #36) showed every
+    flow-absent flag sits on complete rows - and a pair whose header bands neither match nor
+    resolve to any known source header is a headerless table, where header identity proves
+    nothing. Both are booked in the report-only `splits` class instead. Nothing is promoted.
+    A page whose cluster's last rule floats above the floor is
     the breakable emitter's normal moved-row slack, not a candidate at all (reflow pages do carry
     floor rules on other clusters: measured 5 pages frozen, 3 rearm). Bands under
     ``_CUT_BAND_SANITY_PT`` (20pt) are skipped without a note: no measured cut sits in that range
@@ -670,7 +683,9 @@ def _pagination_findings(
     orphans: list[str] = []
     tails: list[str] = []
     unverified: list[str] = []
+    splits: list[str] = []
     seen_unverified: set[tuple[Any, ...]] = set()
+    seen_splits: set[tuple[Any, ...]] = set()
     seen_orphan: set[tuple[int, float, float, tuple[int, ...]]] = set()
     seen_cut: set[tuple[int, tuple[int, ...]]] = set()
     cut_pairs: set[int] = set()  # left-page index of every pair already reported as a cut
@@ -700,7 +715,8 @@ def _pagination_findings(
                         f"page {index + 2}: floor-clipped band suggests a cut but the text lane failed (cannot prove) ({span})"
                     )
                 continue
-            if "head" in left and "head" in right and not _heads_match(left, right, md_headers or set()):
+            headers_clash = "head" in left and "head" in right and not _heads_match(left, right, md_headers or set())
+            if headers_clash and not _headers_unresolvable(left["head"], right["head"], md_headers or set()):
                 ukey = (index + 2, tuple(round(y) for y in rys))
                 if ukey not in seen_unverified:
                     seen_unverified.add(ukey)
@@ -708,6 +724,7 @@ def _pagination_findings(
                         f"page {index + 2}: floor-clipped band suggests a cut, the header text does not match ({span})"
                     )
                 continue
+            # a headerless clash falls through: the text-flow test decides, not band identity
             tail_tokens = [
                 tok
                 for wx, wy, t in left.get("words", [])
@@ -738,11 +755,11 @@ def _pagination_findings(
                     )
             elif not _flow_proves_cut(tail_tokens, head_tokens, cell_streams):
                 fkey = (index + 2, "flow-absent", tuple(round(y) for y in rys[:3]))
-                if fkey not in seen_unverified:
-                    seen_unverified.add(fkey)
-                    unverified.append(
-                        f"page {index + 2}: floor band + repeated header suggest a cut, the source "
-                        f"text does not continue across the break ({span})"
+                if fkey not in seen_splits:
+                    seen_splits.add(fkey)
+                    splits.append(
+                        f"page {index + 2}: shape pair proven NOT a mid-cell cut (source text ends at "
+                        f"the break): row-boundary continuation ({span})"
                     )
             else:
                 cut_key = (index, tuple(round(y) for y in lys[-2:]))
@@ -787,9 +804,16 @@ def _pagination_findings(
             # is only a continuation if the repeated header text matches. Shape alone is booked as
             # `unverified`, never promoted into a finding.
             if "head" in left and "head" in right and not _heads_match(left, right, md_headers or set()):
-                ukey = (index + 2, signature)
-                if ukey not in seen_unverified:
-                    seen_unverified.add(ukey)
+                if _headers_unresolvable(left["head"], right["head"], md_headers or set()):
+                    skey = (index + 2, "headerless", signature)
+                    if skey not in seen_splits:
+                        seen_splits.add(skey)
+                        splits.append(
+                            f"page {index + 2}: shape suggests a continuation, neither band resolves "
+                            f"to a source table header: headerless table ({span})"
+                        )
+                elif (index + 2, signature) not in seen_unverified:
+                    seen_unverified.add((index + 2, signature))
                     unverified.append(
                         f"page {index + 2}: shape suggests a continuation, the header text does not match ({span})"
                     )
@@ -801,7 +825,7 @@ def _pagination_findings(
                 if orphan_key not in seen_orphan:
                     seen_orphan.add(orphan_key)
                     orphans.append(f"page {index + 2}: continuation fragment with {rows} row(s) ({span})")
-    return {"orphans": orphans, "tails": tails, "unverified": unverified}
+    return {"orphans": orphans, "tails": tails, "unverified": unverified, "splits": splits}
 
 
 def _page_words(pdf_path: Path, failed_pages: list[int] | None = None) -> list[list[tuple[float, float, str]]]:
@@ -844,7 +868,9 @@ def _table_pagination_audit(pdf_path: Path, spec_markdown: str | None = None) ->
 
     Continuation pairs are classified only when the header-band TEXT of both fragments matches
     (goldfish #26 design-critic finding 3: x-extent is a constant in this document family). Shape
-    pairs whose text differs or is unreadable land in `unverified`, never silently promoted.
+    pairs whose known header text differs or is unreadable land in `unverified`, never silently
+    promoted; pairs proven to be row-boundary continuations (and headerless pairs, where no
+    header text exists to match) land in the report-only `splits` class (task 4.4).
     """
     from pypdf import PdfReader
 
@@ -939,6 +965,7 @@ def _table_pagination_audit(pdf_path: Path, spec_markdown: str | None = None) ->
         "orphans": findings["orphans"],
         "tails": findings["tails"],
         "unverified": findings["unverified"],
+        "splits": findings["splits"],
         "row_overflow": row_overflow,
         "text_error_pages": text_errors,
     }
@@ -1008,6 +1035,7 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         "table_orphan_rows": [],
         "table_split_row_tails": [],
         "table_unverified_continuations": [],
+        "table_row_boundary_splits": [],
         "table_row_overflow": [],
         # What the label scan actually saw versus what the diagram claims to draw: the gap is the blind spot,
         # and `<use>` is the one mechanism the scan cannot price (a referenced label has no coordinates here).
@@ -1045,6 +1073,7 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         checks["table_orphan_rows"] = pagination["orphans"]
         checks["table_split_row_tails"] = pagination["tails"]
         checks["table_unverified_continuations"] = pagination["unverified"]
+        checks["table_row_boundary_splits"] = pagination["splits"]
         checks["table_row_overflow"] = pagination["row_overflow"]
         checks["table_geometry_pages"]["text_error"] = pagination["text_error_pages"]
     except Exception as exc:  # noqa: BLE001 - QA must not crash the deliverable
@@ -1073,6 +1102,18 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
             checks["label_groups_present"] += figure.source_svg.count('class="label"')
             checks["use_elements"] += len(_USE_RE.findall(figure.source_svg))
             if not figure.cuts:
+                # #37-F1: a single-mode figure prints no 'page k of m' caption and has no band
+                # cuts, so it used to be invisible in the JSON. Record its physical page from the
+                # plain caption line instead ('Figure N - <title>').
+                caption = re.compile(r"Figure\s+\d+\s*[\u2014\u2013-]\s*" + re.escape(figure.title.strip()))
+                checks["diagram_pages"].append(
+                    {
+                        "figure": figure.title,
+                        "page": 1,
+                        "pdf_page": next((i for i, t in enumerate(page_texts, 1) if caption.search(t)), 0),
+                        "mode": figure.mode,
+                    }
+                )
                 continue
             # The gate scores what a reader sees: the worst element a slice actually passes *through*. The
             # picker optimises the nearby-ink window instead, because proximity ranks candidate rows well when

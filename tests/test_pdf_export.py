@@ -382,7 +382,9 @@ def test_the_geometry_lane_names_orphan_fragments_and_cut_rows():
     assert any("no source markdown" in u for u in unproven["unverified"]), unproven
     wrong = qa._pagination_findings(fragments, clusters, [], ["alpha bravo delta echo charlie"])
     assert wrong["tails"] == []
-    assert any("does not continue" in u for u in wrong["unverified"]), wrong
+    # task 4.4: shape without text continuity is PROOF of a row-boundary split, not a suspect
+    assert any("row-boundary continuation" in s for s in wrong["splits"]), wrong
+    assert not any("does not continue" in u for u in wrong["unverified"]), wrong
 
 
 def test_a_wordless_band_is_booked_with_its_real_reason():
