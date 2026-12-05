@@ -16,4 +16,6 @@
       (`table_without_header`, `register_id_header_row`, `malformed_markdown_table`,
       `placeholder_table_row`) — the deterministic renderers already eliminated the header rows
       the prompt guard would have enforced.
+- [x] 1.6 #38-F4 folded in: the leg census line now also prints `row_boundary_splits=<n>`
+      (report-only census, still never gates PASS).
 - [ ] 1.5 Full suite + statics, commit; goldfish gate before archival.

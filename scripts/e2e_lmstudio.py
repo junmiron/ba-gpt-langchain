@@ -673,6 +673,7 @@ def main() -> int:
                 f"orphan_candidates={len(checks.get('table_orphan_rows', []))} "
                 f"split_tails={len(checks.get('table_split_row_tails', []))} "
                 f"unverified={len(checks.get('table_unverified_continuations', []))} "
+                f"row_boundary_splits={len(checks.get('table_row_boundary_splits', []))} "
                 "(report-only, never gates PASS)"
             )
 
