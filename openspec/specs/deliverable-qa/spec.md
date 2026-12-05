@@ -259,6 +259,13 @@ callers get the `cygpath -w` hint); only the implicit *default* file may be abse
 - **THEN** its log contains `config source: <path> sha256=<16-hex>; deadline_minutes=<n>;
   provider=<p>` before the first model call
 
+#### Scenario: The durability record does not depend on redirection
+
+- **WHEN** the e2e driver starts
+- **THEN** it opens a per-run driver log file in the scratch root and mirrors every durability
+  line into it, so a crash before any shell `>` redirection, or a launch that forgot one, still
+  leaves the record; an unopenable log file never fails the leg
+
 ### Requirement: Instrument-owned fields on model verdicts
 
 Fields that describe the INSTRUMENT, not the content, SHALL be owned by code and never taken
@@ -280,6 +287,12 @@ rejected.
 - **THEN** the returned issue's `source` is `critic`, its description survives unchanged, and
   the lint-authoritative protections (`source` gates ask/no-ask routing at `workflow.py:1363`
   and the lint-blocker cap immunity at `review.py:215`) stay reserved to real lint
+
+#### Scenario: The forgery surface is removed, not just patched
+
+- **WHEN** the verdict schema is embedded in the critic's system prompt
+- **THEN** that schema offers no `degraded` property at all — the key is not advertised to the
+  model — while code paths still set and reset the Python field as before
 
 ### Requirement: A final pass that never ran holds the gate
 
