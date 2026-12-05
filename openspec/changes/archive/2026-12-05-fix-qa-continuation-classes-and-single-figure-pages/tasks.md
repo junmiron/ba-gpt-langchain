@@ -24,3 +24,14 @@
         the single-mode figure now records **one entry with pdf_page 43** (shipped) / **45**
         (re-render) where it previously emitted zero records.
 - [x] 1.5 Targeted + full suite, statics, commit; goldfish gate before archival.
+
+## Goldfish #38 (ADOPT) close-out
+
+- F38-2 (LOW, booked as follow-up): the single-figure record has exhibit-level proof only
+  (both shipped PDFs + pypdf caption location); a dedicated unit test would need a
+  `prepare_diagrams` fixture — left open, harmless.
+- F38-4 (INFO): the e2e census line prints the old three classes, not `splits` yet —
+  additive follow-up for the next harness touch.
+- Note on the reviewer's suite number: 966 = 962 + 4 tests from the NEXT queued change
+  (`test_instrument_durability.py`), which sat uncommitted in the working tree during the
+  round — #38 attributed them to this commit; measurement stayed valid and green either way.
