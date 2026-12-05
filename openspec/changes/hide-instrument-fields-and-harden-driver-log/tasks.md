@@ -18,4 +18,7 @@
       the prompt guard would have enforced.
 - [x] 1.6 #38-F4 folded in: the leg census line now also prints `row_boundary_splits=<n>`
       (report-only census, still never gates PASS).
+- [x] 1.7 #39-F1/F2 (LOW) folded in post-gate as the reviewer's own one-liners: driver-log
+      filename gains a `_<pid>` suffix (same-second concurrent legs cannot collide) and
+      `scratch_e2e/` is created if missing (fresh clones no longer silently no-op the tee).
 - [ ] 1.5 Full suite + statics, commit; goldfish gate before archival.
