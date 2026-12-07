@@ -18,6 +18,7 @@ the launched tree; later entries stay pending. Canonical policy:
 | 2026-12-05 | f0aba2b | #39-F1/F2: driver-log PID suffix; scratch_e2e mkdir | LOW | harness cli test |
 | 2026-12-05 | 8d25544/0603895/e6b4dd1 | archive commits (openspec housekeeping) | LOW | validate --strict --all 7/7 |
 | 2026-12-05 | UNCOMMITTED (owner commit decision pending, G5) | scripts/e2e_preflight.py created — the runbook arm checklist enforced instead of prose (policy action item); fixes the red docs gate the e830e2d consolidation introduced (4 broken citations). Commit alone (LOW, separate from the docs commits) | LOW | doc_link_check exit 0; evidence test green; ruff+format+mypy clean; full suite 966/1; preflight negative-path smoke exit 1 |
+| 2026-12-07 | 1d3d6ce | scripts/doc_link_check.py — skip `scratch/` in the bare-cite file index; bare cites resolve against the live tree only, never stale snapshots (Q5.4). Measured: 529/548 bare cites retarget from archived copies, **0 verdict changes** — none stop false-passing, nothing to sweep | LOW | doc_link_check exit 0 (0 broken citations, 49 docs); ruff+format clean; gate test asserts the same exit-0 |
 
 **Unverified HIGH entries: 1 (bf55fde, 2026-12-05).** Report this in every
 status update until a leg or the release gate verifies it.
