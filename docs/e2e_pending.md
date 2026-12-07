@@ -13,7 +13,7 @@ the launched tree; later entries stay pending. Canonical policy:
 | 2026-12-05 | fe5b385 | R7: register tables carry the record, uncut (full-text cells) | LOW | test_register_full_text.py + re-render 141→167 pp, ellipsis 302→122 |
 | 2026-12-05 | d42104b | tasks 4.3+4.5: band records name the physical page; leak scan sees wrapped rows | LOW | wrapped-leak replay 0→7 on broken leg, 0 on clean leg |
 | 2026-12-05 | 37fafba | task 4.4 + #37-F1: row-boundary splits not suspects; single figures recorded | LOW | test_qa_continuation_classes.py (5); re-audit splits 5 / unverified 2 |
-| 2026-12-05 | bf55fde | queue 4.1: critic schema stops offering 'degraded' (HIGH) + driver log survives lost redirection (LOW). **Mixed commit: treated as HIGH.** | HIGH | test_instrument_durability.py (4); schema-override unit-proved |
+| 2026-12-05 | bf55fde | queue 4.1: critic schema stops offering 'degraded' (HIGH) + driver log survives lost redirection (LOW). **Mixed commit: treated as HIGH.** | HIGH | test_instrument_durability.py (4); schema-override unit-proved; **accepted on offline coverage (owner 2026-12-07)** |
 | 2026-12-05 | 39580fe | census line prints row_boundary_splits (#38-F4) | LOW | report-only, harness cli test |
 | 2026-12-05 | f0aba2b | #39-F1/F2: driver-log PID suffix; scratch_e2e mkdir | LOW | harness cli test |
 | 2026-12-05 | 8d25544/0603895/e6b4dd1 | archive commits (openspec housekeeping) | LOW | validate --strict --all 7/7 |
@@ -21,8 +21,13 @@ the launched tree; later entries stay pending. Canonical policy:
 | 2026-12-07 | 1d3d6ce | scripts/doc_link_check.py — skip `scratch/` in the bare-cite file index; bare cites resolve against the live tree only, never stale snapshots (Q5.4). Measured: 529/548 bare cites retarget from archived copies, **0 verdict changes** — none stop false-passing, nothing to sweep | LOW | doc_link_check exit 0 (0 broken citations, 49 docs); ruff+format clean; gate test asserts the same exit-0 |
 | 2026-12-07 | 885fa11 | uv.lock — sync with pyproject.toml's `local-embed` extra (`fastembed>=0.9`), stale since 2aaa763; `uv lock` (0.13.7) adds fastembed 0.9.1 + its transitive tree (14 packages) | LOW | uv lock in sync (re-run no-op); `import ba_agent` OK; diff = fastembed optional-extra tree only, **no existing package version changed**; full offline suite **966/1 green** (re-run — the first run's single failure was a flaky suite-context HTTP-interview test that passes isolated and on re-run) |
 
-**Unverified HIGH entries: 1 (bf55fde, 2026-12-05).** Report this in every
-status update until a leg or the release gate verifies it.
+**Unverified HIGH entries: 0.** bf55fde (2026-12-05, critic schema stops offering
+'degraded' + driver-log durability) was **accepted on offline coverage by the owner
+2026-12-07** — `test_instrument_durability.py` (4/4) proves the embedded schema no longer
+advertises `degraded` and the post-parse reset is the backstop. The owner **endorsed the
+named question** — *"Across a full live interview, does the critic stop forging degraded
+verdicts under the new schema?"* — **as a double-check if a live leg is ever run for other
+reasons**; it is not a trigger to launch one.
 
 ## Verified
 
