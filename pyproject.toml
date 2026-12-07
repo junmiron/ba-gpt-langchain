@@ -62,11 +62,21 @@ addopts = "-m 'not live'"
 markers = [
     "live: requires a reachable model server (skipped from the default run)",
 ]
+# Tool output redirect (AGENTS.md section 3 rule 5): pytest cache under .scratch/.
+cache_dir = ".scratch/cache/pytest"
+# pytest tmp (--basetemp) deliberately stays on the system temp dir. Measured 2026-12-07
+# (owner U4 A/B, 175-test tmp-heavy subset): system temp finished in 25.9 s; both
+# .scratch/tmp/pytest-ab and D:/Code/Tools/scratch/Ba_langchain/pytest hit the 200 s cap
+# with ~52/175 tests done (~25x slower per test, rc=124). Documented pytest-only
+# exception, AGENTS.md section 3. Do not pass --basetemp into the repository; if ever
+# revisited, use a dedicated subfolder, never .scratch/tmp itself.
 
 [tool.ruff]
 target-version = "py311"
 line-length = 120
 src = ["src", "tests"]
+# Tool output redirect (AGENTS.md section 3 rule 5): ruff cache under .scratch/.
+cache-dir = ".scratch/cache/ruff"
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "UP", "B", "SIM", "C4", "RUF", "BLE"]
@@ -78,6 +88,14 @@ python_version = "3.11"
 warn_unused_ignores = true
 check_untyped_defs = true
 ignore_missing_imports = true
+# Tool output redirect (AGENTS.md section 3 rule 5): mypy cache under .scratch/.
+cache_dir = ".scratch/cache/mypy"
+
+[tool.coverage.run]
+# Tool output redirect (AGENTS.md section 3 rule 5 / owner U5): coverage data under
+# .scratch/. A relative data_file resolves against the working directory, so run
+# pytest --cov from the repository root (the documented Tier 2 invocation).
+data_file = ".scratch/cache/coverage/.coverage"
 
 [dependency-groups]
 dev = [

@@ -4,8 +4,9 @@
 
 Standalone operational, demo, and end-to-end acceptance utilities for the Ba_langchain
 project. These scripts live outside `src/` and are not part of the shipped package; they
-drive the real workflow engine, audit configuration, run the web UI with a scripted
-gateway, exercise API/UI surfaces, and fetch the optional Typst binary. They insert
+drive the real workflow engine, audit configuration, check workspace hygiene against the
+AGENTS.md policy, run the web UI with a scripted gateway, exercise API/UI surfaces, and
+fetch the optional Typst binary. They insert
 `src/` and `tests/` onto `sys.path` and are invoked directly with `python scripts/<name>.py`.
 
 This directory contains direct source files only. The only subdirectory is `__pycache__`,
@@ -22,6 +23,11 @@ which is ignored, so there are no child contract links.
   - `markdown(runs, mode, engine) -> str` — [baseline_sample.py:markdown]
   - `main() -> int` — [baseline_sample.py:main]
   - Constants: `ROOT`, `GOAL`, `TRANSCRIPT`, `ANSWER`, `DELIVERABLES` — [baseline_sample.py:ROOT]
+- `check_workspace.py`
+  - `main(argv: list[str]) -> int` — [check_workspace.py:main]
+  - `Finding` — [check_workspace.py:Finding]
+  - `check_top_level_dirs(root: Path) -> list[Finding]` — [check_workspace.py:check_top_level_dirs]
+  - Constants: `ALLOWED_TOP_LEVEL_DIRS`, `TOLERATED_TOP_LEVEL_DIRS`, `ALLOWED_ROOT_MARKDOWN` — [check_workspace.py:ALLOWED_TOP_LEVEL_DIRS]
 - `config_audit.py`
   - No functions or classes defined locally; delegates to `ba_agent.config_audit.main()` — [config_audit.py:__main__]
   - Constants: none local.
@@ -58,6 +64,7 @@ which is ignored, so there are no child contract links.
 
 - All scripts resolve repository paths from `Path(__file__).resolve().parents[1]`, so they do not depend on the current working directory.
 - `baseline_sample.py`: `main()` returns `0` only when every run reaches phase `done` and has no missing deliverables; otherwise returns `1`. Offline mode uses `FakeGateway`; live mode uses providers from `config.yaml`.
+- `check_workspace.py`: exit `0` only when there are no ERROR findings (warnings also fail under `--strict`); the allowlist constants were frozen at gate G1 (2026-12-07) and every exception carries its removal condition in-file. Runs `openspec validate --all` unless `--skip-openspec` is passed. Read-only: runs `git ls-files`/`git rev-parse` and the OpenSpec CLI, writes nothing.
 - `config_audit.py`: returns `0` only when there are no dead `AppConfig` fields and no `config.yaml` drift; returns `1` on any finding.
 - `demo_offline.py`: replaces `ba_agent.server.app.Services` with a factory backed by `FakeGateway`; the server runs until interrupted and the function returns `0` after `uvicorn.run` exits.
 - `e2e_live.py`: returns `2` when the target server cannot be reached, `1` when any acceptance check fails, and `0` when all checks pass.
@@ -68,6 +75,7 @@ which is ignored, so there are no child contract links.
 ## Side Effects
 
 - `baseline_sample.py`: invokes `git rev-parse --short HEAD`; reads SVG/MMD deliverables; may create session output directories; writes `docs/baseline/baseline_metrics.json` and `docs/baseline/00-baseline.md`; runs PDF QA.
+- `check_workspace.py`: read-only; runs `git ls-files`/`git rev-parse` and `openspec validate --all` (skippable); writes nothing.
 - `config_audit.py`: reads every `*.py` under `src/` and `config.yaml`; prints findings to stdout; performs no writes.
 - `demo_offline.py`: binds an HTTP port; reads `config.yaml`; creates or updates session state under the configured state directory; serves the web UI.
 - `e2e_live.py`: makes HTTP requests to the supplied base URL, including session creation, answering, approval, ledger edits, settings patches, pagination, rename, and delete; downloads the session export ZIP in memory.
