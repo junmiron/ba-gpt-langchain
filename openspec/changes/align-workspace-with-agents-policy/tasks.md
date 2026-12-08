@@ -81,10 +81,31 @@
       tick is an uncommitted working-tree edit and rides with the ledger-row commit.)
 
 ## 4. Directory contracts (agent runs EGM bootstrap after authorization)
-- [ ] 4.1 Prepare subtree list and filename decision
-- [ ] 4.2 Pilot subtree: run, review, Gate G2, commit
-- [ ] 4.3 Remaining subtrees, one commit each
-- [ ] 4.4 Delete bootstrap worker files from <tools>/scratch/
+- [x] 4.1 Prepare subtree list and filename decision
+      (evidence: subtree list = audit.md §6 — 8 README-bearing dirs take `target_filename=EGM.md`
+      (`src/`, `src/ba_agent/`, `{artifacts,roles,server,tools,web}/`, `scripts/`); filename
+      decision per AGENTS.md §7 + design.md:25-27 (EGM.md wherever a human README exists);
+      read-only survey fixed per-dir direct-source counts (scripts 28, ba_agent 24, roles 7,
+      artifacts 5, tools 3, server 2, src 0, web 0); `tests/` (no README, test-only — bootstrap
+      prunes test dirs) and `prompts/` (templates, FROZEN) excluded; pilot = `src/ba_agent/tools/`
+      per owner; §4.3 order bottom-up (leaves → `src/ba_agent/` → `src/`))
+- [x] 4.2 Pilot subtree: run, review, Gate G2, commit
+      (evidence: pilot = `src/ba_agent/tools/EGM.md`, generated + grounded (every cited symbol
+      exists in source) + G2-tweaked to public-interface-only per the owner ruling of
+      2026-12-08; Gate G2 approved as pilot with that one change; committed `9b71f2e`.)
+- [x] 4.3 Remaining subtrees, one commit each
+      (evidence: the 7 remaining subtree contracts (`scripts/`, `src/`, `src/ba_agent/`, and
+      `{artifacts,roles,server,web}/`) generated, grounded and gated; committed as two commits —
+      leaves `ce0d791`, parents `2709172` — grouped per the owner's 2026-12-08 approval of the
+      proposed structure rather than one-per-subtree. Final Correctness Verification clean:
+      0 broken links, no private-name leaks, 0 fabricated symbols. Gates green:
+      check_workspace --strict 0, doc_link_check 50 docs / 0 broken, openspec validate --all
+      10/0. README imprecisions collected (not edited) in
+      `.scratch/reports/readme-imprecisions.md`, 8 sections.)
+- [x] 4.4 Delete bootstrap worker files from <tools>/scratch/
+      (evidence: §4 ran as Direct Execution — no bootstrap workers were spawned; `find
+      <tools>/scratch/Ba_langchain -type f` returned 0 worker files; the empty `egm-bootstrap/`
+      working directory was removed. Nothing to delete.)
 
 ## 5. Drift (agent runs EGM drift report after authorization)
 - [ ] 5.1 Drift on contract files, fix, re-run (max 2 rounds)
