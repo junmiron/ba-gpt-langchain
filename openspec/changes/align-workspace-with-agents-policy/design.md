@@ -383,5 +383,9 @@ OpenSpec init are confirmed done; phases 1–2 proceeded on `main` by owner dire
   printer (no claim check, no run id), inside the HELD folder. The quarantined goldfish notes
   mention `cache/scratch/gf31_probe_gate.py` / `scratch/gf32/probe_gate.py` — historical
   ad-hoc gate probes, likewise not claim-check gates emitting run ids. No run id has been
-  fabricated; the closing Tier 2 evidence recorded below stands in for it. **Owner: point to
-  the real gate entry point, or rule this item out.**
+  fabricated; the closing Tier 2 evidence recorded below stands in for it.
+
+  **Ruled out (owner, 2026-12-08):** the owner confirmed that no `gate.py` project gate and no
+  `scripts/check_gate_claims.py` exist in this repo — the ruling #4/#6 references were a mistake;
+  the files belong to another project. The item is closed: no claim-check run is performed and
+  no run id applies.

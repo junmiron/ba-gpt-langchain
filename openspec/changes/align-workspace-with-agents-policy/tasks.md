@@ -67,7 +67,18 @@
       `.scratch/reports/test/phase3-full-suite.log`); check_workspace **2E/0W** exit 1 = the two
       U2(b)-HELD folders vs baseline 13E/4W; root clean of caches after the full run;
       collect-only 966/967 unchanged (U2(d)))
-- [ ] 3.8 Human commits phase 3
+- [x] 3.8 Human commits phase 3
+      (evidence: committed as `a580d75` on `chore/align-workspace`, parent `8b4a0c6` —
+      exactly the four reported paths (7 files, 931 insertions / 2 deletions): pyproject.toml,
+      scripts/README.md, scripts/check_workspace.py, openspec/changes/align-workspace-with-
+      agents-policy/. Excluded, per pending owner rulings: the external `docs/designs/2026-12-05-
+      spec-versioning-and-git.md` working-tree edit (resolved 2026-12-08 — owner confirmed
+      authorship of the 12/12 `scratch/` → `.scratch/tmp/` substitution; committed separately
+      as `dd391c2`) and the ledger row — ruling #6: the owner
+      now holds the SHA `a580d75` and will send the one-row wording; `scripts/check_gate_claims.py`
+      ruled out 2026-12-08 (owner: the file does not exist in this repo — the ruling reference
+      was a mistake, it belongs to another project); no claim-check run is performed. This 3.8
+      tick is an uncommitted working-tree edit and rides with the ledger-row commit.)
 
 ## 4. Directory contracts (agent runs EGM bootstrap after authorization)
 - [ ] 4.1 Prepare subtree list and filename decision
