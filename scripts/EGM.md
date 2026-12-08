@@ -6,16 +6,19 @@ Standalone operational, development, end-to-end acceptance and offline-measureme
 utilities for the Ba_langchain project. They live outside `src/` and are **not part of the
 shipped package**. They drive the real workflow engine and web server, audit configuration,
 check workspace hygiene against the AGENTS.md policy, exercise API/UI surfaces, fetch the
-optional Typst binary, and measure finished runs offline. The directory is flat (no
-sub-packages): every file is a direct source file invoked as `python scripts/<name>.py`.
+optional Typst binary, and measure finished runs offline. Twenty-eight of them are
+top-level scripts invoked as `python scripts/<name>.py`; one subdirectory, `qa/`, holds
+three committed pagination evidence probes (see Interface).
 
-Each script is a `__main__`-guarded command-line entry. Most resolve repository paths
-relative to `__file__` (`parents[1]`) so they do not depend on the working directory; a few
-take a root/path argument or target a running server instead.
+Each top-level script is a `__main__`-guarded command-line entry; the `qa/` probes instead
+run as top-level statements when invoked directly, as their docstrings instruct. Most resolve
+repository paths relative to `__file__` (`parents[1]`) so they do not depend on the working
+directory; a few take a root/path argument or target a running server instead.
 
 ## Interface
 
-Twenty-eight scripts, grouped by what they drive.
+Twenty-eight top-level scripts, grouped by what they drive, plus the three committed
+probes under `qa/`.
 
 ### Acceptance, end-to-end and demos
 
@@ -84,9 +87,19 @@ Read stored sessions or run bundles and make no model calls; used to analyse fin
   task 2.2.
 - `tbd_openquestion_overlap.py` — TBD-row ↔ open-question overlap census.
 
+### Committed pagination evidence probes (`qa/`)
+
+Baseline evidence cited by `docs/baseline/11-table-pagination.md`; run from the repo root as
+`.venv/Scripts/python scripts/qa/<name>.py`, reading frozen leg-root and gitignored-scratch
+artifacts.
+
+- `pagination_confirm_numbers.py` — re-derive the pagination baseline's measured numbers.
+- `pagination_flow_acceptance.py` — acceptance of the text-flow cut rule.
+- `pagination_rerender_determinism.py` — control re-renders are text-identical across trees.
+
 ## Invariants
 
-- Every script is a `__main__`-guarded CLI entry; exit codes are per-script (for example
+- Every top-level script is a `__main__`-guarded CLI entry; exit codes are per-script (for example
   `e2e_live.py` returns `2` when the target server is unreachable, `1` on a failed check and
   `0` when all pass).
 - The hygiene gates (`check_workspace.py`, `config_audit.py`, `doc_link_check.py`) are
@@ -97,7 +110,8 @@ Read stored sessions or run bundles and make no model calls; used to analyse fin
 
 ## Side Effects
 
-- Hygiene gates and offline probes: read-only (no writes, no model calls).
+- Hygiene gates, offline probes and the `qa/` evidence probes: read-only (no writes, no
+  model calls).
 - Acceptance/E2E and demos: may create session output directories, bind an HTTP port, make
   network requests, write deliverable bundles, and (for the live variants) call models.
 - `corpus_fetch.py` and `fetch_typst.py`: download over HTTPS and write into the repository
@@ -106,5 +120,5 @@ Read stored sessions or run bundles and make no model calls; used to analyse fin
 ## Verification
 
 - Full offline suite: `uv run pytest` (`pyproject.toml` `addopts` carries `-m 'not live'`).
-- The scripts themselves are invoked directly as `python scripts/<name>.py`; the hygiene
+- The top-level scripts are invoked directly as `python scripts/<name>.py`; the hygiene
   gates and offline probes are safe to run without a model or network.

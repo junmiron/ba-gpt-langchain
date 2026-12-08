@@ -109,7 +109,19 @@
       working directory was removed. Nothing to delete.)
 
 ## 5. Drift (agent runs EGM drift report after authorization)
-- [ ] 5.1 Drift on contract files, fix, re-run (max 2 rounds)
+- [x] 5.1 Drift on contract files, fix, re-run (max 2 rounds)
+      (evidence: run 2026-12-09, Direct Execution like 4.4 — all 8 contracts read in full;
+      scripted AST/grep sweep of every cited symbol, constant, route, line citation,
+      re-export, signature, exit code and test file against source at `7938660`. Round 1:
+      5 divergences in 2 contracts — artifacts claimed PNG output and an optional `mmdc`
+      spawn (both live in `roles`/`mermaid_utils`); scripts claimed a flat directory, a bare
+      "Twenty-eight scripts" count and an unscoped `__main__`-guard invariant, missing
+      `scripts/qa/` (3 committed probes, added `1c8960c`, present at contract time `ce0d791`).
+      Other 6 contracts: no drift. Both contracts fixed in-run; round 2 re-verified every
+      corrected claim, all green. Gates after the fix: check_workspace --strict exit 0
+      (0 errors/0 warnings), openspec validate --all exit 0 (10/0), doc_link_check exit 0
+      (50 docs/0 broken). Report: `.scratch/reports/drift/2026-12-09_DRIFT_REPORT.md`. The
+      two contract fixes are uncommitted working-tree edits awaiting the owner's commit.)
 - [ ] 5.2 Drift on existing docs/designs/ (if present)
 - [ ] 5.3 Drift on one openspec/specs/ capability as a trial (if specs exist)
 - [ ] 5.4 Triage findings and record follow-ups in design.md

@@ -82,9 +82,10 @@ restating them.
 
 ## Side Effects
 
-- Filesystem writes for the PDF/SVG/PNG outputs (the renderers).
-- Spawns external binaries: `typst`, and optionally `mmdc` (mermaid-cli). PDF text extraction
-  uses the `pypdf` library (no external tool).
+- Filesystem writes for the PDF/SVG outputs (the renderers).
+- Spawns one external binary: `typst`. Mermaid diagrams arrive pre-rendered — the SVG/PNG
+  rendering and the `mmdc` spawn live in `mermaid_utils`, driven by `roles`, outside this
+  package. PDF text extraction uses the `pypdf` library (no external tool).
 - Banding a tall diagram writes intermediate SVGs into `working_dir`, or — when the caller
   names none — into a temporary directory removed on exit (never the repo root).
 - QA reads existing PDFs (read-only).
