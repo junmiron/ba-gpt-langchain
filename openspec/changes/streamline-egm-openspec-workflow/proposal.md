@@ -20,13 +20,13 @@ updated policy without touching section 13 or the E2E policy/runbook (change 2:
 3. Update `.gitignore` to the six entries in `AGENTS.md` section 11.
 4. Merge `openspec-config-additions.yaml` into `openspec/config.yaml` (extend existing
    blocks; exactly one top-level lifecycle block). Run `openspec lifecycle actions`,
-   `openschema validate --all`, and `check_workspace.py --strict`.
+   `openspec validate --all`, and `check_workspace.py --strict`.
 5. Create `docs/retrospectives/` with the README; `git mv
    docs/RETROSPECTIVE-2026-11-10.md` into it; fix relative links; fix inbound links;
    run `doc_link_check`.
 
 Report evidence per command. Tell the owner to run `openspec config profile (add verify)`
-and `openschema update` (the owner does those, not the agent).
+and `openspec update` (the owner does those, not the agent).
 
 ## Out of scope
 

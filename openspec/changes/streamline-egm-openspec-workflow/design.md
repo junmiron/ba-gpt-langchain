@@ -39,7 +39,7 @@ outside `docs/retrospectives/` with a link that breaks after the move.
 ## Verification
 
 Per task: show the diff; run `ruff`, `check_workspace.py --strict`,
-`openspec lifecycle actions`, `openschema validate --all`, `doc_link_check`, and the
+`openspec lifecycle actions`, `openspec validate --all`, `doc_link_check`, and the
 full offline suite (section 8 step 4). Report exact commands, exit codes, pass/fail
 counts. Re-run proving commands after the final edit.
 

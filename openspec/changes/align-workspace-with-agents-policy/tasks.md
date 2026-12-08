@@ -78,7 +78,8 @@
       now holds the SHA `a580d75` and will send the one-row wording; `scripts/check_gate_claims.py`
       ruled out 2026-12-08 (owner: the file does not exist in this repo — the ruling reference
       was a mistake, it belongs to another project); no claim-check run is performed. This 3.8
-      tick is an uncommitted working-tree edit and rides with the ledger-row commit.)
+      tick was committed in `384d4ca` (with the gate ruling); the ledger row went in
+      separately as `f02f772`.)
 
 ## 4. Directory contracts (agent runs EGM bootstrap after authorization)
 - [x] 4.1 Prepare subtree list and filename decision
