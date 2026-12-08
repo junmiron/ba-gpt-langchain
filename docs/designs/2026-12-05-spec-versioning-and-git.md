@@ -19,12 +19,12 @@ confirmed the shape (store-first, git deferred, seal as a table row,
 append-only rows, derived staleness) unchanged from v1 through v3.
 
 Path convention: scratch-relative paths (e.g. `t1/review/…`) are under
-`scratch/egm-20261205/`; all other paths are repo-root-relative.
+`.scratch/tmp/egm-20261205/`; all other paths are repo-root-relative.
 **Date:** 2026-12-05
 
 Provenance: EGM cycle 2026-12-05. Brainstorm inputs: seven Goldfish lens
-reports (`scratch/egm-20261205/t1/brainstorm/`) and the consolidated
-concepts brief (`scratch/egm-20261205/t1/concepts_brief.md`, 3 Blockers /
+reports (`.scratch/tmp/egm-20261205/t1/brainstorm/`) and the consolidated
+concepts brief (`.scratch/tmp/egm-20261205/t1/concepts_brief.md`, 3 Blockers /
 10 Majors / 9 Nits after dedup). Predecessor:
 `docs/designs/2026-12-02-explore-deliverable-versioning.md` (explore-only,
 superseded in part by the corrections below). All code anchors re-verified
@@ -232,7 +232,7 @@ as versions.
 ## Open Questions
 
 These are owner decisions, deferred to the 2026-12-05 morning question list
-(`scratch/egm-20261205/QUESTIONS.md`). The design states its default and what
+(`.scratch/tmp/egm-20261205/QUESTIONS.md`). The design states its default and what
 changes if the owner decides otherwise.
 
 - **Q1.1 — Who reads the history?** Default: the CLI `versions` verb and the
@@ -636,8 +636,8 @@ different letters (this document's J, the state-field seal, is brief G; D ≈
 brief I; A ≈ brief B; H ≈ brief E), and others (B, C, E, G, I here) are
 additions from the drafting/review cycle with no brief counterpart.
 "Rejected in brainstorm" means the seven-lens convergence recorded in
-`scratch/egm-20261205/t1/concepts_brief.md` and the brainstorm reports in
-`scratch/egm-20261205/t1/brainstorm/`.)
+`.scratch/tmp/egm-20261205/t1/concepts_brief.md` and the brainstorm reports in
+`.scratch/tmp/egm-20261205/t1/brainstorm/`.)
 
 - **A — Git-only history (commit every assembly).** Rejected in brainstorm:
   history would live outside the store, crash-unsafe, and the engine must not
@@ -708,14 +708,14 @@ additions from the drafting/review cycle with no brief counterpart.
 
 - `docs/designs/2026-12-02-explore-deliverable-versioning.md` — predecessor
   explore doc (its slice-1 schema is superseded by this design).
-- `scratch/egm-20261205/t1/concepts_brief.md` — consolidated brainstorm
+- `.scratch/tmp/egm-20261205/t1/concepts_brief.md` — consolidated brainstorm
   brief (3 Blockers / 10 Majors / 9 Nits).
-- `scratch/egm-20261205/t1/brainstorm/` — the seven raw lens reports.
-- `scratch/egm-20261205/grounding/shared-facts.md` — anchors re-derived at
+- `.scratch/tmp/egm-20261205/t1/brainstorm/` — the seven raw lens reports.
+- `.scratch/tmp/egm-20261205/grounding/shared-facts.md` — anchors re-derived at
   HEAD `e830e2d`.
-- Probe commands for every measured figure: `scratch/egm-20261205/t1/brainstorm/`
+- Probe commands for every measured figure: `.scratch/tmp/egm-20261205/t1/brainstorm/`
   (lens probes) and the S5 verification notes in
-  `scratch/egm-20261205/t1/review/s5_zoom_out.md` / `s5_inventive_catalyst.md`.
+  `.scratch/tmp/egm-20261205/t1/review/s5_zoom_out.md` / `s5_inventive_catalyst.md`.
 - `docs/e2e_policy_20261205.md` — why no live leg is proposed.
 
 ## Future Improvements
@@ -827,7 +827,7 @@ additions from the drafting/review cycle with no brief counterpart.
     **design v4, 2026-12-05 — Goldfish Stages 5-9 done; consolidated (22
     items) and resolved (21 fixed, 1 declined); pending implementation**;
     Evidence cell reads "no `docs/baseline/` evidence — design-only; review
-    record under `scratch/egm-20261205/t1/review/` (local working artifacts)"
+    record under `.scratch/tmp/egm-20261205/t1/review/` (local working artifacts)"
     (prior art: the 2026-11-30 story-generation row). Publication also adds
     one line to `docs/.link-check-allow`:
     `docs/designs/2026-12-05-consistency-review-after-update.md   # T2, sibling
