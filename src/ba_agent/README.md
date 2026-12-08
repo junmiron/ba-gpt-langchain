@@ -46,5 +46,3 @@ Business Analyst interview agent implemented with LangChain (no LangGraph): Lang
 
 ## Verification
 - Run: `python -m pytest -q`
-EOF
-path: "D:/Code/Ba_gpt/Ba_langchain/src/ba_agent/README.md"
