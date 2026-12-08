@@ -13,14 +13,14 @@ follow its standard layout and MUST NOT create alternative workflow or
 documentation locations unless asked. MUST, MUST NOT and MAY are used as in
 RFC 2119.
 
-> If this file contains a block managed by OpenSpec (marker comments), do not
-> edit inside it. This policy lives outside it.
+> Do not edit inside an OpenSpec-managed block (marker comments) if this file
+> has one. This policy lives outside it.
 
 ## 1. OpenSpec structure (unmodified)
 
 ```text
 openspec/
-├── config.yaml                    # schema, context, rules
+├── config.yaml
 ├── specs/<capability>/spec.md     # current agreed behavior
 └── changes/
     ├── <change-name>/             # one folder per active change
@@ -33,14 +33,15 @@ openspec/
 ```
 
 Optional, managed by OpenSpec: `openspec/schemas/`. Leave a legacy
-`openspec/project.md` if present, never create it.
+`openspec/project.md`, never create it.
 
 1. MUST NOT add anything under `openspec/` beyond this structure. No scratch,
    memory or artifacts folders there.
 2. Everything directly under `openspec/changes/` except `archive/` is an
-   active change. Create changes only with the harness's OpenSpec commands or
-   skills (for example `/opsx-propose` in opencode, `/openspec-propose` in
-   Hermes), never by hand. Names are kebab-case and verb-led (`add-sso`).
+   active change. Create and archive changes only through the OpenSpec skills
+   (`openspec-propose`, `openspec-archive-change`, and so on), never by hand
+   or with bare CLI commands (they skip lifecycle actions). Names are
+   kebab-case and verb-led (`add-sso`).
 3. MUST NOT edit `openspec/changes/archive/`.
 4. MUST NOT edit `openspec/specs/` directly for in-progress work. Write delta
    specs in the change. They merge on archive or sync.
@@ -60,12 +61,12 @@ Optional, managed by OpenSpec: `openspec/schemas/`. Leave a legacy
 | Design decisions | `design.md` of the change |
 | Steps and progress | `tasks.md` |
 | Project context, conventions, artifact rules | `context:` and `rules:` in `openspec/config.yaml` |
-| Temp, scratch, working drafts, reports, test and tool output | `.scratch/` (section 3) |
+| Temp, scratch, drafts, reports, test and tool output | `.scratch/` (section 3) |
 | Shared tools for agents | Tools directory (section 4) |
 | Code contracts per directory | `EGM.md` or `README.md` there (section 7) |
-| E2E policy, runbook and pending ledger | `docs/e2e_*.md` (section 13) |
+| E2E policy, runbook, ledger; retrospectives | `docs/e2e_*.md`, `docs/retrospectives/` (section 5) |
 
-Anything not listed has no home: ask instead of inventing a location.
+Anything not listed has no home: ask, do not invent a location.
 
 ## 3. The `.scratch/` folder
 
@@ -76,7 +77,7 @@ gitignored and never authoritative.
 ```text
 .scratch/
 ├── tmp/                    # throwaway; emptied after every task
-├── changes/_pending/       # working files before a change exists
+├── changes/_pending/       # before a change exists
 ├── changes/<change-name>/  # working files for one change
 ├── reports/drift/          # EGM drift reports
 ├── reports/test/           # test and coverage output
@@ -91,21 +92,21 @@ gitignored and never authoritative.
 3. MUST NOT write temp or generated files to `/tmp`, the drive root, the user
    profile, `AppData`, `~` or any absolute path outside the repository. The
    exceptions are section 4, rule 8, and harness state (section 6, rule 3).
-4. Run commands from the repository root. Confirm first if another working
-   directory is needed, so relative paths cannot resolve elsewhere.
+4. Run commands from the repository root; confirm first if another working
+   directory is needed.
 5. For tools that need temp space, set `TEMP`, `TMP` and `TMPDIR` to the
    absolute path of `.scratch/tmp` for that command. Point reports and caches
    of test runners, linters and coverage at `.scratch/reports/` or
-   `.scratch/cache/` (for example pytest `--basetemp` and `-o cache_dir=`).
-6. Use `.scratch/changes/<change-name>/` for the change the task belongs to.
-   If it is unclear which change, ask.
-7. Before archiving, anything worth keeping MUST already be in the change's
-   OpenSpec artifacts. Then delete `.scratch/changes/<change-name>/`.
+   `.scratch/cache/`. Exception to rule 3:
+   pytest's own tmp dir stays on the system temp dir (about 25x slower on D:).
+6. Use `.scratch/changes/<change-name>/` for the change the task belongs to
+   (ask if unclear). Before archiving, anything worth keeping MUST already be
+   in the change's artifacts; then delete that folder.
 
 ## 4. Shared tools directory
 
-The tools directory is `D:\Code\Tools` (in WSL: `/mnt/d/Code/Tools`). It is
-outside every repository. Repositories live in `D:\Code\<project>`.
+The tools directory is `D:\Code\Tools` (WSL: `/mnt/d/Code/Tools`), outside
+every repository.
 
 1. Install tools the agent needs under `<tools>/<tool-name>/`.
 2. Prefer portable installs or installer options that set the location. If a
@@ -116,7 +117,7 @@ outside every repository. Repositories live in `D:\Code\<project>`.
 5. MUST NOT put project documents in the tools directory or modify any other
    repository under `D:\Code\`.
 6. Record every install in `<tools>/MANIFEST.md` (name, version, date, why).
-7. If the tools directory does not exist (another machine, CI), ask.
+7. If the tools directory does not exist, ask.
 8. Tools that need working files outside the repository (`egm-bootstrap`
    workers, pinned E2E worktrees) use `<tools>/scratch/<project>/<tool>/`.
    Delete the contents when the run ends.
@@ -126,112 +127,98 @@ outside every repository. Repositories live in `D:\Code\<project>`.
 OpenSpec is the only home for plans, requirements, designs, tasks and
 decisions. MUST NOT create plans, designs, notes, ADRs, TODO lists, drafts or
 reports as files outside the locations in section 2, including the repository
-root and `docs/`. Do not create `docs/designs/` or a `SITEMAP.md`.
+root and `docs/`.
 
-**Permanent exceptions:** `docs/e2e_policy_20261205.md`,
-`docs/e2e_runbook.md` and `docs/e2e_pending.md`. Edit them only as section 13
-says. On explicit request only: the project's own `README.md`, an already
+**Permanent exceptions:** `docs/e2e_*.md` (policy, runbook, pending ledger;
+edit only as section 13 says) and `docs/retrospectives/` (only on request,
+format in its README). On explicit request only: the project's own `README.md`, an already
 existing docs folder, and the directory contracts of section 7.
 
 ## 6. Harnesses and subagents
 
 This policy applies in opencode and Hermes Agent, and to every subagent.
 
-1. Start the harness from the repository root. Hermes loads one project
-   context file from the working directory only.
-2. Subagents may not receive this file. When delegating, put the location
-   rules of sections 3 and 4 in the task prompt. Subagents return text unless
-   told to write a file at a given path.
-3. Harness state (`~/.hermes/`, `~/.config/opencode/`, their memory and skill
+1. Start the harness from the repository root (Hermes reads one context file,
+   from the working directory).
+2. Subagents may not receive this file: put the location rules of sections 3
+   and 4 in the delegation prompt. They return text unless told to write a
+   file at a given path.
+3. Harness state (`~/.hermes/`, `~/.config/opencode/`, memory and skill
    stores) belongs to the harness. Never store project files there.
-4. Keep this file under 18,000 characters. Hermes truncates context above
-   20,000 and drops the middle.
+4. Keep this file under 18,000 characters: Hermes truncates above 20,000 and
+   drops the middle.
 5. Hermes prefers `.hermes.md` and `AGENTS.override.md` over this file. Do not
    create them.
 
 ## 7. EGM and OpenSpec
 
-EGM skills run only with explicit human authorization. The human's message
-names the skill and the target (for example "run egm-bootstrap on `src/foo`").
-Authorization covers that one run: not other subtrees, not follow-up skills
-the run offers. Agents MUST NOT start EGM skills on their own initiative,
-chain or schedule them, or answer the skill's own approval questions (for
-example more than 15 directories): pass those to the human. The harness asks
-before loading `egm-*` skills (opencode) or uses manual activation (Hermes
-`hermes-egm`).
+EGM skills run alongside OpenSpec. Lifecycle actions in `openspec/config.yaml`
+place them in the flow: when an OpenSpec skill offers one, follow it.
 
-EGM writes to the repository root or `docs/designs/` by default. This policy
-is its artifact directory, so use these locations and give them explicitly
-(`hermes-egm` may differ; the locations apply either way):
+**Authorization.** An EGM run needs the human's yes to an offer naming the
+skill and target; yes, ok or an option number authorizes that one run. A
+standing approval ("auto-review this change, up to 2 rounds") covers only what
+it names. Agents MUST NOT start an EGM skill nobody offered or asked
+for, exceed what was accepted, or answer the skill's own approval questions
+(for example more than 15 directories): pass those to the human.
 
-| Output (skill) | Required location |
+**Checkpoints.** When a step ends, report the result in two lines, offer the
+next step with a default and alternatives, and wait for a one-word answer.
+Never make the human type commands or paths; do not ask about steps this
+policy requires (such as Tier 2).
+
+EGM writes to the repository root or `docs/designs/` by default. Give the
+skill these locations explicitly (`hermes-egm` may differ):
+
+| Output | Required location |
 |---|---|
-| `concepts_brief.md` (brainstorm), `design_draft.md` (draft), review reports (review, resolve) | `.scratch/changes/<change>/` or `_pending/` |
-| Final design (draft) | `openspec/changes/<change>/design.md` |
-| `{YYYY-MM-DD}_DRIFT_REPORT.md` (drift-report) | `.scratch/reports/drift/` |
+| Brief, draft, review reports | `.scratch/changes/<change>/` or `_pending/` |
+| Final design | `openspec/changes/<change>/design.md` |
+| `*_DRIFT_REPORT.md` | `.scratch/reports/drift/` |
 | `EGM.md` or `README.md` (bootstrap) | Each source directory |
-| Worker logs (bootstrap) | `<tools>/scratch/<project>/egm-bootstrap/` |
+| Bootstrap worker logs | `<tools>/scratch/<project>/egm-bootstrap/` |
 
-1. Give the skill the explicit path from the table, and the explicit path of
-   `concepts_brief.md` as context file.
-2. MUST NOT use "Publish as RFC" (writes to `docs/designs/`). To turn a brief
-   into a proposal, write `proposal.md` through the OpenSpec propose flow.
-3. After every EGM run, check that nothing landed in the root or `docs/`.
-   Move or delete strays.
+MUST NOT use "Publish as RFC" (writes to `docs/designs/`); a brief becomes a
+proposal via `openspec-propose`. After a run, check the root and `docs/`.
 
-Workflow: brainstorm, then the change and a short `proposal.md`; draft
-finalized as `design.md` (requirements go in delta specs); review and resolve
-on `design.md`; derive `tasks.md` from its "Detailed Implementation" and track
-progress only there; archive after section 8, step 6; drift after archive or
-on demand.
-
-**Bootstrap** writes contract files (interface, invariants, side effects).
-Use a named subtree, not the root. If it has any `README.md`, use
-`target_filename=EGM.md`, or ask first if the skill lacks the option. Run on a
-clean tree, show the diff, the human commits. Contracts MUST NOT hold
-requirements.
-
-**Drift** is read-only. Targets: one directory at a time under
-`openspec/specs/`, contract directories, an existing `docs/designs/`; not
-active changes (an unimplemented design reads as missing). Code wrong: fix it
-through a normal change. Spec wrong: through an OpenSpec change, never by
-editing `openspec/specs/`. Contract or README wrong: edit it directly.
+**Bootstrap:** a named subtree, not the root; `target_filename=EGM.md` if it
+has READMEs; clean tree; the human commits. **Drift** is read-only and skips
+active changes; fix a spec through an OpenSpec change, never in
+`openspec/specs/`. Contracts hold no requirements.
 
 ## 8. Testing, CI and verification
 
 Fast feedback while developing, evidence before any claim of success. Use the
-project's existing runner, linter and type checker. Ask before adding tools.
+project's existing runner, linter and type checker; ask before adding tools.
 
 **Step 1. Read first.** Inspect the code, tests and fixtures around the
-target and decide what proves the change. Each `#### Scenario` in a delta spec
-MUST map to a test, or `tasks.md` states why not. For bugs, reproduce first
-with the smallest command.
+target and decide what proves the change. For bugs, reproduce first with the
+smallest command.
 
 **Step 2. Inner loop.** Make the minimal diff and run only the targeted
 tests. Fix failures at the root: MUST NOT weaken assertions, skip tests, mock
 away the bug or raise timeouts blindly.
 
 **Step 3. Fast static checks (before closing a task).** Run the linter,
-formatter and type checker, then the fast guardrails: contract checks,
-`openspec validate` and `python scripts/check_workspace.py`. Audit
-`git status` and `git diff` for debug logs, temp files and unintended edits.
+formatter and type checker, then the guardrails (`openspec validate`,
+`python scripts/check_workspace.py`). Audit `git status` and `git diff` for
+debug logs, temp files and unintended edits.
 
 **Step 4. Broader regression (once, at the end).**
 1. Run the full offline suite once after all edits.
-2. Live E2E (LLM-driven UAT) is never part of this flow: section 13 governs
-   it. Offline browser or integration checks, when UI or integration paths
-   changed, run once per fix chain or milestone with clean isolated state
-   under `.scratch/tmp/`. Output goes to `.scratch/reports/test/`.
+2. Live E2E is never part of this flow: section 13 governs it. Offline
+   browser or integration checks run once per fix chain or milestone,
+   isolated under `.scratch/tmp/`, output in `.scratch/reports/test/`.
 3. Ask before anything that costs money, uses real credentials or calls live
    external services.
 
 **Step 5. Tiered gates.**
 
-| Tier | When | Checks | Target |
-|---|---|---|---|
-| 1 | Every edit | Targeted tests, syntax and type check | 1 to 10 s |
-| 2 | Before closing a task, every PR push | Lint, types, full offline suite, guardrail scripts, `openspec validate` | 15 s to 2 min |
-| 3 | Pre-merge, milestone | Packaging, offline browser and integration flows. Live E2E only per section 13, never scheduled | Minutes+ |
+| Tier | When | Checks |
+|---|---|---|
+| 1 | Every edit | Targeted tests, syntax and type check (seconds) |
+| 2 | Before closing a task, every PR push | Lint, types, full offline suite, guardrails, `openspec validate` (under 2 min) |
+| 3 | Pre-merge, milestone | Packaging, offline browser and integration flows. Live E2E only per section 13, never scheduled |
 
 Run locally what CI runs. MUST NOT use `--no-verify` or disable a failing
 check.
@@ -250,18 +237,18 @@ code alone.
 
 Before finishing a task, MUST empty `.scratch/tmp/` and
 `<tools>/scratch/<project>/`, remove abandoned experiments, and check
-`git status --ignored`: nothing outside section 2, no EGM output in the root.
+`git status --ignored` (nothing outside section 2, no EGM output in the root).
 MUST NOT commit `.scratch/` or force-add ignored files.
 
 ## 10. Source of truth
 
 Highest to lowest: production code (what the system does); `openspec/specs/`
-(what it is agreed to do); active change artifacts and delta specs (proposed,
-not authoritative until merged); `config.yaml`, contracts, READMEs and other
-docs (context only); EGM, test and other reports (findings until resolved
-through a change); `.scratch/` (nothing). On a change, its delta specs override `openspec/specs/` for the capabilities
-they touch. If code and specs disagree, do not silently pick one or silently
-fix the other: report it and propose a change, or ask.
+(what is agreed); active change artifacts and delta specs (proposed, not
+authoritative until merged); `config.yaml`, contracts, READMEs, other docs
+(context only); EGM, test and other reports (findings); `.scratch/`
+(nothing). On a change, its delta specs
+override `openspec/specs/` for the capabilities they touch. If code and specs
+disagree, report it and propose a change, or ask.
 
 ## 11. Required `.gitignore` entries
 
@@ -270,20 +257,22 @@ fix the other: report it and propose a change, or ask.
 /concepts_brief.md
 /discussion_summary.md
 /design_draft.md
-/consolidated_review_report.md
-/goldfish_review_report.md
+/*_report.md
 /*_DRIFT_REPORT.md
 ```
 
-The last six catch stray EGM output.
-
 ## 12. If unsure
 
-1. Temporary or generated file: `.scratch/`.
-2. Tool to install: ask, or use the tools directory.
-3. Document: OpenSpec, or ask.
-4. Cost, credentials, live services or any live E2E: ask.
-5. Never create a new directory to resolve doubt.
+1. Temporary or generated file: `.scratch/`. Tool: ask, or use the tools
+   directory. Document: OpenSpec, or ask.
+2. Cost, credentials, live services or live E2E: ask, unless section 13
+   pre-authorizes it.
+3. Never create a directory to resolve doubt.
+4. Missing or garbled input (for example an unfilled placeholder): if the
+   facts to fill it exist in the repo or the conversation, draft it, mark what
+   you derived and ask for confirmation in the same reply; do not stop. Stop
+   only for a missing decision, secret or evidence you cannot verify. Never
+   invent evidence (commands, counts, run ids).
 
 ## 13. Testing policy: live E2E (UAT) tests
 
@@ -319,10 +308,12 @@ request for an E2E run.
 - A HIGH change finished, offline tests pass, AND the named question below
   is written down.
 - A release gate: before a merge to main.
-- The user asks for it.
+- The user asks for it, including a request to confirm a list of pending
+  entries.
 
 The pending ledger is a justification list a proposed leg cites, NEVER the
-trigger. There is no pending-count trigger and no scheduled runs.
+trigger: the agent never launches because entries are pending. There is no
+pending-count trigger and no scheduled runs.
 
 ### The named question (required before ANY launch)
 Write it in the leg's launch_record.txt BEFORE launching:
@@ -333,10 +324,16 @@ Write it in the leg's launch_record.txt BEFORE launching:
 behaviour and the observable, for example: "Does the critic stop emitting
 'degraded' under the new schema across a full interview?"
 
+For a leg the user asked for to confirm a batch of entries, the agent writes
+the question itself in launch_record.txt before launching: which entries
+(SHAs), the observable that shows each holds live, and what it does if one
+fails. The user's request supplies the purpose; the agent supplies the
+specifics.
+
 ### Rules for running one
-- Ask the user before launching, unless the user just asked. State: the
-  trigger, the named question, the pending entries cited, and the expected
-  duration.
+- Ask the user before launching, unless the user just asked or an unattended
+  authorization below covers it. State: the trigger, the named question, the
+  pending entries cited, and the expected duration.
 - One run at a time; never back-to-back.
 - Launch from a clean working tree (or a pinned git worktree) and record the
   tree's git SHA in launch_record.txt. Do not edit the launched tree while
@@ -353,7 +350,27 @@ behaviour and the observable, for example: "Does the critic stop emitting
   first), reproduce offline, fix, add an offline test, then re-run once only
   if a trigger still applies.
 
+### Unattended legs (pre-authorization)
+The user may authorize one leg in advance, for example overnight:
+"Authorized unattended leg: confirm <entries or all pending>, endpoint
+<url and model, or as in the runbook>, window <start to deadline>." The agent
+then launches without asking, within these bounds:
+- One run and the hard caps above. No re-run, no second leg.
+- Endpoint and model exactly as authorized, via a leg-local config copy under
+  the leg root, never by editing the repository config. If the endpoint is
+  down or serves another model, stop and report.
+- A dirty tree is not a blocker: launch from a pinned worktree at HEAD. Never
+  commit, stash or edit the user's changes.
+- The preflight must pass. If it fails, stop and report; do not repair
+  repository files.
+- No prompt or persona changes.
+The authorization ends with its window and covers that run only. Agents MUST
+NOT assume one; at the end of a session with pending entries they MAY offer
+one and wait for the answer.
+
 ### Reporting
 In every status report, state the number of unverified HIGH entries and the
 age of the oldest. If there are any, ask whether to propose a leg. Never
-launch one without the user's answer.
+launch one without the user's answer or an authorization above. After an
+unattended leg, report the run id, the launched SHA, a verdict per entry
+(confirmed, failed or not covered) and the next action.

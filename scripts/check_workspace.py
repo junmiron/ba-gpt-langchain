@@ -96,18 +96,19 @@ EGM_STRAY_FILES = {
     "concepts_brief.md",
     "discussion_summary.md",
     "design_draft.md",
-    "consolidated_review_report.md",
-    "goldfish_review_report.md",
 }
-EGM_STRAY_GLOBS = ["*_drift_report.md"]
+# egm-review writes zoom_out_report.md, comprehension_report.md,
+# critic_report.md, intermediate_zoom_out_report.md,
+# implementation_readiness_report.md, consolidated_review_report.md and
+# goldfish_review_report.md: all match *_report.md.
+EGM_STRAY_GLOBS = ["*_report.md"]
 
 GITIGNORE_REQUIRED = [".scratch/"]
 GITIGNORE_SAFETY_NET = [
     "/concepts_brief.md",
     "/discussion_summary.md",
     "/design_draft.md",
-    "/consolidated_review_report.md",
-    "/goldfish_review_report.md",
+    "/*_report.md",
     "/*_DRIFT_REPORT.md",
 ]
 
