@@ -389,3 +389,24 @@ OpenSpec init are confirmed done; phases 1–2 proceeded on `main` by owner dire
   `scripts/check_gate_claims.py` exist in this repo — the ruling #4/#6 references were a mistake;
   the files belong to another project. The item is closed: no claim-check run is performed and
   no run id applies.
+
+## §5 drift triage and follow-ups (2026-12-09)
+
+§5.1–§5.3 ran as Direct Execution; the full report is
+`.scratch/reports/drift/2026-12-09_DRIFT_REPORT.md` (Run 1 = contracts, Run 2 = docs/designs,
+Run 3 = the spec trial). Triage follows the drift skill's item/status/where pattern. The
+Non-Goals hold: no drift fix lands inside this change — open items become follow-up changes
+or owner decisions.
+
+| Item | Status | Where / next |
+|---|---|---|
+| §5.1 — 5 contract divergences (artifacts PNG/mmdc mis-attributions ×2; scripts flat/"Twenty-eight"/guard claims ×3 missing `scripts/qa/`) | **closed** | fixed in-run, committed `a946ad6`; round 2 re-verified all green |
+| §5.2 — SITEMAP 5 edits + 3 design-doc status lines (11-24 header + `:168`, 11-29 header, 12-01-diagram) | **closed** | applied 2026-12-09 on the owner's direction ("apply the proposed SITEMAP/status-line fixes first"); committed `b081e51`; read-back verified word-for-word; gates 0/0 |
+| §5.2 report item 3 — 4 minor anchor/metric notes: post-leg `:208` (`workflow.py:1244`→`1354`); explore-post-update `:94` (anchor `:685-744` gone); print-parity "six requirements" now 24; 11-28 cites the renamed `prompts/probe.md.j2` | **open — owner decision** | one small docs commit if approved; each is a date-note or an anchor correction, no settled decision record touched |
+| §5.2 report item 4 — optional implementation notes (post-leg + orphan-row docs) | **open — owner decision** | same batch as item 3 if approved |
+| §5.2 dated-column minors — delivery-table row 2 (`add-cpu-embedding-corpus-phase`) missing "archived"; the 11-24 doc's design-index row says "implemented as five OpenSpec changes" while only 3 are archived (4-5 named-only) | **open — owner decision** | recorded in Run 2; outside the owner-approved fix scope |
+| §5.3 — stale anchor in the `deliverable-qa` spec R13: `workflow.py:1363` (now a comment); the real source gate is `askable_text()` at `workflow.py:1425-1429` | **open — needs an OpenSpec change** | §1 rule 4 forbids direct spec edits; propose a small anchor-fix change or fold it into the first change touching that requirement. Recommended fix shape: cite the function, not the line |
+
+Gate G3 (§5.5) presents this triage for owner approval. No item above motivates a live E2E
+leg (§13: none; ledger has 0 unverified HIGH entries, oldest pending `fe5b385`, 2026-12-05,
+LOW).

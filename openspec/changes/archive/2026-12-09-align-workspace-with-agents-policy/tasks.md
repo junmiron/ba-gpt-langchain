@@ -181,16 +181,83 @@
       `.scratch/reports/drift/2026-12-09_DRIFT_REPORT.md`. Gates after the tick:
       check_workspace --strict exit 0 (0/0), openspec validate --all exit 0 (10/0),
       doc_link_check exit 0 (50 docs/0 broken).)
-- [ ] 5.4 Triage findings and record follow-ups in design.md
-- [ ] 5.5 Gate G3: human approval
+- [x] 5.4 Triage findings and record follow-ups in design.md
+      (evidence: 2026-12-09 — design.md gained the section "§5 drift triage and
+      follow-ups": an item/status/where table over all three runs. Closed: §5.1
+      (5 divergences, `a946ad6`) and the §5.2 owner-approved fixes (SITEMAP 5 +
+      3 status lines, `b081e51`, read-back verified, gates 0/0). Open for owner
+      decision: the 4 minor anchor/metric notes, the optional implementation
+      notes, the 2 dated-column minors. Open needing an OpenSpec change: the
+      §5.3 stale anchor (`workflow.py:1363` → `askable_text()` `:1425-1429`;
+      §1 rule 4 forbids direct spec edits). No drift fix lands in this change
+      (Non-Goals held). G3 presents the table.)
+- [x] 5.5 Gate G3: human approval
+      (evidence: G3 approved by the owner 2026-12-09 ("Gate G3 (§5.5)") after the
+      §5.4 triage table was presented: 3 runs, 13 findings adjudicated, closed
+      items committed (`a946ad6`, `b081e51`), open items recorded in design.md
+      for owner decision / follow-up changes. No E2E leg proposed or run
+      (ledger: 0 unverified HIGH; oldest pending `fe5b385`, 2026-12-05, LOW).)
 
 ## 6. Verify
-- [ ] 6.1 Run Tier 2 after the final edit, with check_workspace.py --strict
-- [ ] 6.2 Confirm root, openspec/ and docs/ match the allowlist
-- [ ] 6.3 Confirm tool output lands under .scratch/
+- [x] 6.1 Run Tier 2 after the final edit, with check_workspace.py --strict
+      (evidence: 2026-12-09, after `b081e51` + the triage edits, frozen set per
+      design.md: ruff check passed; ruff format --check 171 files clean; mypy src
+      0 issues (41 files); config_audit 77 declared / 0 dead / 0 drift;
+      doc_link_check exit 0 (50 docs / 0 broken); openspec validate --all 10/0;
+      pytest -q **966 passed / 1 deselected / 1 warning / 232.06 s / exit 0**
+      (the warning is the pre-existing site-packages RequestsDependencyWarning
+      (chardet), same as the phase-3 closing run); check_workspace.py --strict
+      exit 0 (0 errors / 0 warnings; AGENTS.md 17,967 chars). BA_CONFIG unset
+      before the suite.)
+- [x] 6.2 Confirm root, openspec/ and docs/ match the allowlist
+      (evidence: root listing matches ALLOWED_TOP_LEVEL_DIRS + ALLOWED_ROOT_MARKDOWN
+      + the tracked root files listed in design.md Context — the gate's exit 0
+      enforces exactly this; `openspec/` = {changes, config.yaml, specs} (§1
+      structure; validate 10/0); `docs/` = allowed KEEP dir, every citation
+      resolves (0 broken over 50 docs). No `__pycache__` at root.)
+- [x] 6.3 Confirm tool output lands under .scratch/
+      (evidence: `.scratch/cache/{pytest,mypy,ruff,coverage}` all present; the
+      suite's pytest cache landed in `.scratch/cache/pytest` (CACHEDIR.TAG + v/);
+      no `.pytest_cache`/`.mypy_cache`/`.ruff_cache`/`.coverage` at root, checked
+      before AND after the full suite run.)
 
 ## 7. Close
-- [ ] 7.1 Empty .scratch/tmp/
-- [ ] 7.2 Gate G4: human approval
-- [ ] 7.3 Delete .scratch/changes/align-workspace-with-agents-policy/
-- [ ] 7.4 Archive the change
+- [x] 7.1 Empty .scratch/tmp/
+      (evidence: 2026-12-09 — before: 30 entries (U4 `ab_*.log`, the AGENTS.md
+      drafts `ag_*.md`/`AGENTS.new.md` already applied by the owner,
+      `config.merged.yaml`, `cov.log`, `egm-20261205/`, the five `verify_drift*.py`
+      scripts and the two drift extracts — methodology recorded in the report);
+      after: 0 files. `<tools>/scratch/Ba_langchain`: 0 files (§4.4 re-verified).
+      `git status --ignored`: only this phase's two tracked modifications +
+      gitignored ecosystem/runtime dirs per §2/§3; no stray root file, no EGM
+      output at root (`check_workspace --strict` exit 0).)
+- [x] 7.2 Gate G4: human approval
+      (evidence: owner approved 2026-12-09 — "Approve — delete the change dir
+      (incl. quarantine) and archive". U1 presentation given: quarantine 256M /
+      3,241 files / newest mtime 2026-12-07 16:31 (`scratch/gate_207733d.txt`),
+      top-level contents listed (e2e_outputs 81M, scratch 175M, probes, U4 logs,
+      audit.md); owner declined a backup. Ledger ruling: the U6 design.md merge
+      record suffices — no `docs/e2e_pending.md` row for this LOW change
+      (owner: "Sufficient — no ledger row (U6 record stands)").)
+- [x] 7.3 Delete .scratch/changes/align-workspace-with-agents-policy/
+      (evidence: 2026-12-09 — deleted after G4 approval; U1 stats presented and
+      the owner declined a backup. Deleted contents: `quarantine/` (256M,
+      3,241 files, newest 2026-12-07 16:31), `ab_A/B/C.log`, `audit.md`.
+      `.scratch/changes/` now holds only `_pending/` (§3 structure);
+      `.scratch/` totals 69M (cache + reports only).)
+- [x] 7.4 Archive the change
+      (evidence: 2026-12-09 — archived through the `openspec-archive-change`
+      workflow (§1 rule 2): `mv openspec/changes/align-workspace-with-agents-policy`
+      → `openspec/changes/archive/2026-12-09-align-workspace-with-agents-policy/`
+      (.openspec.yaml + proposal.md + design.md + tasks.md moved; target
+      re-checked empty immediately before the move). Specs: no delta specs
+      (`skip_specs`; `existingOutputPaths` empty) — sync skipped, main specs
+      untouched. Status at archive: artifacts proposal/design/tasks done, specs
+      skipped; tasks 34/35 at move time (7.4 is this task), 35/35 after this
+      tick. Post-move gates: `openspec validate --all` 9 passed / 0 failed (the
+      archived change is no longer an active validate item), `check_workspace
+      --strict` 0/0. Lifecycle `completed` actions: both skipped per their own
+      instructions — contract-refresh (no source dir's public interface changed
+      in this change; `scripts/EGM.md` was refreshed in §5.1, `a946ad6`) and
+      drift-check (<10 source files touched, no public-interface change, and 0
+      changes archived since the 2026-12-09 drift report).)
