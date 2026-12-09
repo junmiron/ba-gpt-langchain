@@ -14,8 +14,16 @@ committed before this rule stay as written.
 
 | Date | Commit | Change | Class | Offline coverage |
 |---|---|---|---|---|
+| 2026-12-09 | d462faf | OpenSpec change fix-ci-portability artifacts: proposal, design (D1–D6), tasks, deltas (knowledge-retrieval, deliverable-rendering, deliverable-qa) | LOW | docs/openspec only; validate --all --strict 9/9 |
+| 2026-12-09 | 12c9bcc | fix(corpus): manifest portability — POSIX paths at the writer seam, tolerant reader, checklist at the configured path; manifest regenerated, only path strings changed | LOW | corpus tests green both lanes; build/check/audit exit 0; WSL indexes the corpus |
+| 2026-12-09 | ef137aa | test(mmdc): availability-seam shims — diagram-retry paths run on mmdc-less hosts (CI/WSL); coverage preserved, no skips | LOW | both files green Windows + WSL (subset 107 passed) |
+| 2026-12-09 | e71dd43 | ci: workflow installs via uv sync --frozen --extra dev per matrix leg (lock = installer); S10 guard pins the uv shape | LOW | S10 guard green; lock re-proved by WSL recreation; acceptance = CI green on pushed SHA (task 3.1) |
+| 2026-12-09 | 3b6ff95 | test(step-cap): detectors match the guard's exact 'stalled:' prefix — bare substring caught 'not installed' in the mmdc-absent diagram warning; trace: 54/307 steps, guard never fired — test-side, not engine | LOW | stall file 5/5 both lanes ×2; forced-stall test still trips; verdict in design.md D4 outcome |
+| 2026-12-09 | d333ce9 | fix(pdf,qa): fallback lane typesets reader text (underscore emphasis, mermaid fence dropped); QA names leak/requirement causes; figure-presence signal = renderer's undrawn-band marker (was object-count false positive) | MEDIUM | reportlab+qa subset green both lanes (113/107); full: Win 972 passed, WSL 959+8 lane-divergent |
+| 2026-12-09 | d51b071 | fix(scripts): doc_link_check walk skips .scratch + .venv*/venv* prefixes — relocated WSL venv no longer hijacks citations; .gitignore lane entry | LOW | doc_link 50/18/0; citation-evidence test green; check_workspace --strict 0/0 |
 
-**Unverified HIGH entries: 0. Pending entries: 0.** All rows cleared by leg
+**Unverified HIGH entries: 0. Pending entries: 7.** The fix-ci-portability batch
+(rows above, 2026-12-09). Before that batch: all rows cleared by leg
 ba-20261209-121438-526c30 (2026-12-09, PASS, launched tree 33c4082). bf55fde was
 accepted on offline coverage (owner 2026-12-07) and is now live-confirmed: across
 the full interview the critic emitted zero 'degraded' verdicts (the sole log/DB

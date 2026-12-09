@@ -73,7 +73,7 @@
   `ruff format --check src tests scripts`, `mypy src`, `openspec validate --all --strict`,
   `python scripts/check_workspace.py --strict`, `python scripts/doc_link_check.py`, `pytest`; verify:
   all exit 0 and the report states exact commands, exit codes and pass/fail counts (§8 step 6).
-- [ ] 5.2 Classify and commit per §13 (one class per commit): manifest portability + regeneration,
+- [x] 5.2 Classify and commit per §13 (one class per commit): manifest portability + regeneration,
   test shims, CI workflow, stall fix — each with its `docs/e2e_pending.md` ledger row drafted and the
   wording presented to the owner before writing (date, SHA, class, offline coverage); verify: commits
   carry single classes and the ledger rows match the approved wording.
