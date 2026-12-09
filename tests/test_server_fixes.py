@@ -756,6 +756,11 @@ def test_s10_ci_workflow_matrix_and_offline_steps_are_declared():
     assert "pytest -q" in run_text
     # The test's name promises the offline acceptance step too; the body never checked it.
     assert "scripts/e2e_offline.py" in run_text
+    # The runner image does not ship uv (run 48347544424: `uv: command not found`, exit 127, both
+    # legs) — the workflow must install it, pinned.
+    setup = [s for s in job["steps"] if str(s.get("uses", "")).startswith("astral-sh/setup-uv")]
+    assert setup, "uv install step missing — ubuntu-latest does not ship uv (run 48347544424)"
+    assert setup[0].get("with", {}).get("version"), "the uv install must pin a version"
 
 
 def test_s5_body_is_cut_off_before_being_read_in_full():
