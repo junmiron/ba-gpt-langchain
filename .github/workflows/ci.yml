@@ -37,9 +37,11 @@ jobs:
       # the tests that need a diagram renderer stub the `mermaid_cli` availability seam or skip on
       # their own guard.
       #
-      # The action major (v10) declares the Node-24 runtime; the S10 guard asserts the pinned step,
-      # not the major.
-      - uses: astral-sh/setup-uv@v10
+      # setup-uv publishes no floating `v10` tag (run 48365217730: job setup died with "unable to
+      # resolve action `astral-sh/setup-uv@v10`") — pin the v10.4.2 commit SHA, the action's own
+      # README recommendation. v10.4.2 declares the Node-24 runtime; the S10 guard asserts the
+      # pinned step and the uv version, not the action ref.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: 0.13.7
 
