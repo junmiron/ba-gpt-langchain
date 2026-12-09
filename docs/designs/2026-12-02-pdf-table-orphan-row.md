@@ -6,6 +6,8 @@ reading, PDF is sharing/printing/signing, diagrams are not to change — this is
 lane, which is exactly what that ruling licenses ("the new way diagrams are split looks great" was the same
 lane's pagination work).
 
+**Status:** Implemented — `fix-pdf-table-orphan-rows`, archived 2026-12-03; see the Implementation status note at the end.
+
 ## The defect
 
 The §7.3 swimlane table (28 derived rows, capped at 25 + one disclosure row whose cell text is `…`) breaks
@@ -74,4 +76,8 @@ The design-critic measured the proposal read-only and blocked both parts as writ
    verbatim in the PDF caption (F7).
 9. **Spec home (F9):** the QA addition gets a `deliverable-qa` delta requirement (finding record + coverage
    disclosure); filed as change `fix-pdf-table-orphan-rows`.
+
+## Implementation status
+
+Implemented and archived 2026-12-03 as OpenSpec change `fix-pdf-table-orphan-rows` (archive: `openspec/changes/archive/2026-12-03-fix-pdf-table-orphan-rows/`). Both parts shipped per the v2 rulings: the disclosure row is recognised by exact template (`SWIMLANE_DISCLOSURE_ROW` exported from `spec.py`; the id guard F5 contemplated was removed as unreachable after goldfish #26) and rendered verbatim in the table's caption slot above the grid (F1, F7); the QA check counts horizontal stroke rules with CTM tracking (F2-F3), producing `table_orphan_rows` (report-only) plus informational `table_rows_split_across_pages`, wired into `pdf_qa.json` and the export metadata; the dropped row stays in `_column_widths` (F6). The QA addition filed its `deliverable-qa` delta requirement (F9). Acceptance: post-fix offline re-render of the frozen store (read-only, zero model calls) — §7.3's one-row fragment absent, caption with the table start, `requirements_expected` 295/295, `pdf_qa.ok` true with zero warnings; before/after recorded in `docs/baseline/11-table-pagination.md`. Nothing left open in this proposal's scope.
 
