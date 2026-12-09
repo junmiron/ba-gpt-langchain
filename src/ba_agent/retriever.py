@@ -1,9 +1,8 @@
 """``langchain-core`` retrieval interface over the SQLite knowledge store (Phase 1.1).
 
-The plan's rule is that no LangGraph may be imported; ``langchain-core``'s ``BaseRetriever`` is pure
-core, so the knowledge base can be consumed by anything that speaks the Runnable protocol — the chat
-agent, a future RAG chain, or a caller that already has a LangChain stack — without reaching into
-``KnowledgeService`` internals.
+``langchain-core``'s ``BaseRetriever`` is pure core, so the knowledge base can be consumed by
+anything that speaks the Runnable protocol — the chat agent, a future RAG chain, or a caller that
+already has a LangChain stack — without reaching into ``KnowledgeService`` internals.
 
 Ranking stays in :class:`ba_agent.knowledge.KnowledgeService` (BM25 + cosine fusion, all in SQLite);
 this module only adapts the result to ``Document`` objects.

@@ -78,10 +78,12 @@ These are the lessons of the last year of agent engineering, applied deliberatel
 `WorkflowEngine` is kept as a plain async state machine (and `agent_loop.py` as a direct
 `llm.bind_tools(...).astream()` loop) for pragmatic current-phase reasons: single-SQLite atomic
 persistence (`store.py`), `Last-Event-ID` SSE replay, and `max_concurrency=1` local-VRAM execution
-without dual-checkpointer complexity. Re-evaluate adopting `langgraph` in a future Phase 5 only if
-an explicit trigger fires: (1) cloud-scale parallel subgraph fan-out/fan-in (`Send()`) with
-`max_concurrency > 1`, (2) user-facing time-travel checkpoint branching/forking, or (3) autonomous
-multi-agent tool workflows requiring per-tool HITL interrupts (see
+without dual-checkpointer complexity. The 2026-11-28 evaluation deferred adopting `langgraph`
+behind explicit Phase 5 triggers; **the owner lifted that gate on 2026-12-09** — `langgraph` is
+no longer prohibited and may be adopted when a concrete need arises. The evaluation's triggers
+remain a useful checklist, not a rule: (1) cloud-scale parallel subgraph fan-out/fan-in
+(`Send()`) with `max_concurrency > 1`, (2) user-facing time-travel checkpoint branching/forking,
+(3) autonomous multi-agent tool workflows requiring per-tool HITL interrupts (see
 [`docs/designs/2026-11-28-deliverables-latency-and-agents-redesign.md`](designs/2026-11-28-deliverables-latency-and-agents-redesign.md)).
 
 ---
