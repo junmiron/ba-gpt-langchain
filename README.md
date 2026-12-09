@@ -20,18 +20,16 @@ the lane the AutoGen version runs on) or [LM Studio](https://lmstudio.ai) (`:123
 (Settings → Developer → *Serve REST API*, default port `1234`). At least one chat model downloaded.
 
 ```bash
-cd D:\Code\Ba_langchain
+cd D:\Code\Ba_gpt\Ba_langchain
 
-# 1. create the environment (uv is fastest; pip works too)
-uv venv .venv --python 3.13
-.venv\Scripts\activate
-uv pip install -e ".[dev]"        # or: pip install -e ".[dev]"
+# 1. create the environment from the lock — the same install CI uses
+uv sync --extra dev               # creates .venv from uv.lock
 
 # 2. check that the configured provider is reachable and see which models the UI will offer
-python -m ba_agent doctor
+uv run python -m ba_agent doctor
 
 # 3. start the app
-python -m ba_agent serve          # → http://127.0.0.1:8765
+uv run python -m ba_agent serve   # → http://127.0.0.1:8765
 ```
 
 Then press **New interview**, paste a project brief, and answer the questions. Pick a model any time from the
@@ -40,6 +38,12 @@ drafting).
 
 Optional: drop reference documents (PDF/DOCX/MD/TXT) into `data/` and press **Index data/** in the sidebar, or
 upload them — retrieval is hybrid (vector + BM25) when an embedding model is available in LM Studio.
+
+The interview additionally gates on the **pinned corpus** (`corpus/`): every source's content hash is pinned in
+`corpus/manifest.json`, and by default (`knowledge.require_corpus: true`) intake halts rather than plan against
+nothing when the pinned corpus is not installed under the configured root. Rebuild or verify the pins with
+`uv run python scripts/corpus_manifest.py build` / `check`. Retrieval degrades honestly: with no served or
+local embedding model the index stays BM25-only, and every deliverable lane works through that.
 
 ---
 
@@ -121,7 +125,7 @@ it. Model choice can also be changed at runtime in the UI and is persisted.
 |---|---|---|
 | `provider` | `strata` | `strata` (q2_0 on the 5090) or `lmstudio`; also `BA_PROVIDER`, `--provider`, or Settings |
 | `strata.base_url` | `http://127.0.0.1:47831/v1` | OpenAI-compatible endpoint, no key required |
-| `strata.default_model` | `q2_0` | Qwen3.8-Flash-Next NVFP4 on the 5090 |
+| `strata.default_model` | `null` → auto-resolved | Picked from the served models; on the 5090 strata that is `q2_0` (Qwen3.8-Flash-Next NVFP4) |
 | `strata.embedding_model` | `null` | Strata serves no embeddings → retrieval is BM25 only |
 | `lmstudio.base_url` | `http://127.0.0.1:1234/v1` | OpenAI-compatible endpoint (`LMSTUDIO_BASE_URL`) |
 | `lmstudio.admin_url` | `…/api/v0` | Powers the dropdown: load state, tool support, context length |
@@ -129,7 +133,7 @@ it. Model choice can also be changed at runtime in the UI and is persisted.
 | `lmstudio.embedding_model` | `text-embedding-nomic-embed-text-v1.5` | Empty ⇒ retrieval falls back to BM25 only |
 | `lmstudio.max_concurrency` | `1` | Raise only if you have VRAM to spare |
 | `lmstudio.structured_output_method` | `auto` | Force `json_schema` / `function_calling` / `prompt` for a stubborn model |
-| `interview.max_questions_per_subject` | `2` | Initial question + one follow-up (`BA_MAX_QUESTIONS_PER_SUBJECT`) |
+| `interview.max_questions_per_subject` | `3` | Questions per subject before the agenda moves on (`BA_MAX_QUESTIONS_PER_SUBJECT`) |
 | `interview.max_gap_rounds` | `2` | Clarification rounds after the agenda (`BA_MAX_GAP_ROUNDS`) |
 | `interview.max_summary_rejections` | `2` | "Request changes" at the approval gate, then notes go to drafting |
 | `interview.max_total_questions` | `40` | Absolute ceiling so a run cannot stall |
@@ -179,16 +183,23 @@ deployment decision first.
 ## Tests
 
 ```bash
-python -m pytest -q          # 648 passed, 1 deselected, ~4 min — no model, no VRAM, no network
-python -m pytest -m live       # the one smoke test that talks to a real provider, only when one is up
+uv run pytest -q             # 972 passed, 1 deselected, ~4 min — no model, no VRAM, no network
+uv run pytest -m live        # the one smoke test that talks to a real provider, only when one is up
 uv run ruff check src tests scripts && uv run ruff format --check src tests scripts
-uv run mypy src              # 39 source files, strict
+uv run mypy src              # 41 source files, strict
 node --check src/ba_agent/web/app.js
+uv run python scripts/e2e_offline.py   # offline acceptance: a full interview→deliverable drive, no model
 ```
 
 The suite drives the real state machine and the real HTTP/SSE surface against a scripted gateway
 (`tests/conftest.py`), so budgets, escalation paths, resumability and artefact writing are all covered without
 loading anything. `docs/DESIGN.md` explains what each layer guarantees.
+
+CI (GitHub Actions) runs the same gates on every push and pull request — lock-based install
+(`uv sync --frozen --extra dev`), the full suite on Python 3.11 and 3.13, ruff, mypy, the config audit and the
+offline acceptance script — on `ubuntu-latest`. The acceptance script runs on any host and asserts the
+product's honest degradations (BM25-only retrieval, the ReportLab fallback lane) instead of host-specific
+capabilities.
 
 ---
 
@@ -281,7 +292,7 @@ by-products; E2E leg outputs live under `.scratch/reports/e2e/` (gitignored via 
 
 ## System Verification
 
-- Run: `python -m pytest -q`
+- Run: `uv run pytest -q`
 - Measured shape and cost of the current engine live in `docs/baseline/`: `00-baseline.md` +
   `baseline_metrics.json` (offline `FakeGateway`, regenerated with `uv run python scripts/baseline_sample.py --transcript`)
   and `01-live-baseline.md` (a real local-model end-to-end run). Any claim that something got better or
