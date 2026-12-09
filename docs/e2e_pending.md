@@ -27,11 +27,12 @@ committed before this rule stay as written.
 | 2026-12-09 | c243fd4 | ci: Node-20 actions bumped — checkout v4→v5, setup-uv v6→v10 (node24 majors; the deprecation annotation on runs 48357791358/48360715282 is cleared); the uv binary pin 0.13.7 and its lock re-proof are untouched | LOW | YAML parses; S10 guard passed (it asserts the pinned step, not the major) |
 | 2026-12-09 | 67995c0 | docs(readme): refresh — quickstart path + lock-based install, pinned-corpus gate paragraph, test/CI counts (972 passed; mypy 41 files), strata default_model and max_questions_per_subject corrected to the code defaults | LOW | doc_link_check rc=0 (50 docs, 0 broken); check_workspace --strict 0/0 |
 | 2026-12-09 | 64d3ddb | ci: setup-uv pinned by commit SHA (36300bab = v10.4.2) — setup-uv publishes no floating v10 tag; run 48365217730 died at job setup ("unable to resolve action"); this entry corrects the c243fd4 row by addition, never by editing it | LOW | ls-remote: tags v10.3.1..v10.4.2, no v10; yaml parses; S10 guard passed |
+| 2026-12-09 | b3b37b1 | docs(design): spec-versioning v5 — external review fixes F1–F8 + hygiene; revision history added; scratch citations marked provenance-only | LOW | doc_link_check 50 docs 0 broken; check_workspace --strict 0/0; evidence-documents test 1 passed |
 | 2026-12-09 | cd8061e | chore(arch): lift the no-LangGraph prohibition — owner decision; guards keep deepagents ban + umbrella-langchain pin + state-machine rule | LOW | guard tests 3 passed; full offline suite 972 passed; statics + docs gates green |
 
-**Unverified HIGH entries: 0. Pending entries: 14.** The fix-ci-portability batch
+**Unverified HIGH entries: 0. Pending entries: 15.** The fix-ci-portability batch
 (rows above, 2026-12-09: 7 batch rows + the uv-pin fix row + the canonical-hash fix row + the
-e2e-script drift row) + the Node-20 bump row + the README refresh row + the SHA-pin correction row + the LangGraph-lift row. Before that batch: all rows
+e2e-script drift row) + the Node-20 bump row + the README refresh row + the SHA-pin correction row + the design-v5 row + the LangGraph-lift row. Before that batch: all rows
 cleared by leg
 ba-20261209-121438-526c30 (2026-12-09, PASS, launched tree 33c4082). bf55fde was
 accepted on offline coverage (owner 2026-12-07) and is now live-confirmed: across
