@@ -39,7 +39,7 @@
 
 ## 3. CI runs the locked environment (design D2)
 
-- [ ] 3.1 `.github/workflows/ci.yml`: replace `pip install --upgrade pip` + `pip install -e ".[dev]"`
+- [x] 3.1 `.github/workflows/ci.yml`: replace `pip install --upgrade pip` + `pip install -e ".[dev]"`
   with `uv sync --frozen --extra dev` (uv-managed interpreter per matrix leg, `--python
   ${{ matrix.python-version }}`); run ruff, mypy, `scripts/config_audit.py`, `node --check`, pytest and
   `scripts/e2e_offline.py` through `uv run`; drop the pip cache step; update the header comment.
@@ -77,7 +77,7 @@
   test shims, CI workflow, stall fix — each with its `docs/e2e_pending.md` ledger row drafted and the
   wording presented to the owner before writing (date, SHA, class, offline coverage); verify: commits
   carry single classes and the ledger rows match the approved wording.
-- [ ] 5.3 Push (owner's call whether the unpushed ledger-intro commit `64863a6` rides along or goes
+- [x] 5.3 Push (owner's call whether the unpushed ledger-intro commit `64863a6` rides along or goes
   first) and confirm acceptance: `gh run list` shows the run on the pushed SHA green on both matrix
   legs; verify: report run ids and the green conclusion; any remaining failure is diagnosed before
   claiming done.
