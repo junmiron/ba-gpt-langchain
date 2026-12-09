@@ -121,9 +121,66 @@
       corrected claim, all green. Gates after the fix: check_workspace --strict exit 0
       (0 errors/0 warnings), openspec validate --all exit 0 (10/0), doc_link_check exit 0
       (50 docs/0 broken). Report: `.scratch/reports/drift/2026-12-09_DRIFT_REPORT.md`. The
-      two contract fixes are uncommitted working-tree edits awaiting the owner's commit.)
-- [ ] 5.2 Drift on existing docs/designs/ (if present)
-- [ ] 5.3 Drift on one openspec/specs/ capability as a trial (if specs exist)
+      two contract fixes were committed as `a946ad6` (owner-authorized, 2026-12-09); the
+      5.1 tick went in with them.)
+- [x] 5.2 Drift on existing docs/designs/ (if present)
+      (evidence: run 2026-12-09, Direct Execution — scope 16 active docs + SITEMAP.md
+      (443,823 B), `archive/` excluded per the owner-accepted framing; tree at `a946ad6`,
+      clean. Scripted extraction (`.scratch/tmp/verify_drift_52.py` →
+      `drift52_extract.txt`) + per-doc adjudication: all 17 SHA tokens `git cat-file`-checked
+      (15 verified; 2 "misses" are file-content sha256 prefixes — false positives), 149
+      unresolved path cites adjudicated by class (bare filenames, external repo, historical
+      leg artifacts, quarantined scratch, allow-listed planned paths —
+      `docs/.link-check-allow:7`/`:11` verified), present-tense numerics re-measured.
+      Findings: SITEMAP 5 (index omits 6 of 16 active docs incl. the defect-review it cites
+      as evidence; `:27` row 3 "next" though archived 2026-12-02 (`c8d709f`); `:9` cites
+      `scratch/egm-20261205/` now quarantined; `:12-16` "approved" understate — all five
+      landed in `bababe4`; `:11` presents the withdrawn print-parity half as live) + 2
+      dated-column minors. Docs: 11-24 header "awaiting author approval" contradicts its own
+      delivery section (`:168` "not yet archived" stale too); 11-29 header "no decisions
+      taken yet" stale (P1 shipped `79ba77b` same day; P3 → four approved designs);
+      12-01-diagram "draft v3" stale (Change A archived 2026-12-02). Minors: post-leg anchor
+      `workflow.py:1244`→`1354`; print-parity "six requirements" now 24; explore-post-update
+      anchor `workflow.py:685-744` gone; 11-28 cites renamed `prompts/probe.md.j2`. 10 of
+      17 files clean. Spot-verified accurate: corpus 21/594/291,688 (manifest totals),
+      design_draft lineage 621/737/843 (quarantine `wc -l`), `render_svg` `mermaid_utils.py:499`,
+      `diagram.py:53` gate, `_step_link_verdicts` `spec.py:1334`, `_mermaid_graph`
+      `spec.py:1118`, `Phase` `schemas.py:343`, `max_concurrency: 1` `config.yaml:26`,
+      `shape_fix_repro.py`/`corpus_definition.py`/`rearm2_20261202`/run-#10 dir exist.
+      No design-doc edits this run (drift skill: design-document edits wait for the owner's
+      post-report decision); fixes proposed in the report for §5.4/G3. Report: Run 2 section
+      of `.scratch/reports/drift/2026-12-09_DRIFT_REPORT.md`. Gates after the tick:
+      check_workspace --strict exit 0, openspec validate --all exit 0 (10/0), doc_link_check
+      exit 0 (50 docs/0 broken).)
+- [x] 5.3 Drift on one openspec/specs/ capability as a trial (if specs exist)
+      (evidence: run 2026-12-09, Direct Execution — target `deliverable-qa`
+      (24 requirements, 464 lines, 25,233 B), chosen because the §5.1/§5.2 findings
+      touched its machinery; spec read-only per §1 rule 4 (spec fixes go through a
+      change). Scripted extraction (`.scratch/tmp/verify_drift_53.py` →
+      `drift53_extract.txt`, 192 lines: every file:line citation resolved with the
+      cited line shown, every backticked token classified, leg ids and numeric lines
+      collected) + targeted probes. 1 finding: stale anchor at spec:288
+      `workflow.py:1363` — that line is now a comment; the source-gated ask/no-ask
+      routing is `askable_text()` at `workflow.py:1425-1429` (gate at `:1429`); the
+      protection is intact, corroborated by the `roles/review.py:285-289` comment.
+      The spec's other explicit citation `review.py:215` is exact (lint-blocker
+      filter). ~20 ZERO-hit tokens adjudicated prose/scenario values, resolved
+      cross-references (`deliverable-rendering` capability exists), or runtime
+      artifact names (`pdf_qa.json`); the 3 leg ids and their figures are dated
+      records (96/39/57 tag figures independently corroborated by the `qa.py:80`
+      comment); the corpus claim matches the §5.2-verified corpus. Behavioral
+      spot-checks all map to matching code: R02 caption math (`qa.py:73`/`:319`),
+      R06 split-aware regex (`qa.py:83`), R12 config log (`e2e_lmstudio.py:271-279`),
+      R13 full chain (reset/re-stamp `review.py:290-293`, fallback-only `degraded=True`
+      `:307`, schema strip `schemas.py:871-880`, `"ai"` coercion), R14 marker
+      (`workflow.py:1711-1712` + `test_pipeline.py:349-350`), R15
+      (`workflow.py:2023`/`:2082-2089` + `test_machine_remediation.py:238`/`:365`),
+      R17 (`workflow.py:791`/`:803` + `_checklist_identity` `:1153-1171`), R18
+      (`config.py:457` + `test_provider_profiles.py:88-92`), R19/R20 field names,
+      table-geometry field names in `qa.py`. No spec edits. Report: Run 3 section of
+      `.scratch/reports/drift/2026-12-09_DRIFT_REPORT.md`. Gates after the tick:
+      check_workspace --strict exit 0 (0/0), openspec validate --all exit 0 (10/0),
+      doc_link_check exit 0 (50 docs/0 broken).)
 - [ ] 5.4 Triage findings and record follow-ups in design.md
 - [ ] 5.5 Gate G3: human approval
 

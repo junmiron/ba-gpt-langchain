@@ -1,6 +1,6 @@
 # Split long diagrams at their edges, not through their labels
 
-Status: **draft v3, 2026-12-01** — the plan section was rewritten against the Stage 9 reviews (implementation
+Status: **draft v3, 2026-12-01 — Change A implemented and archived 2026-12-02 as `fix-diagram-band-cuts-and-page-assembly`; Change B remains deferred (D0, D8)** — the plan section was rewritten against the Stage 9 reviews (implementation
 readiness, codebase details, plan style); Stages 5-8 findings were already applied. Corpus counts are defined
 once, in Terms, and re-derived by `scratch_e2e/diagram_split/corpus_definition.py`; every measured cut table is
 produced by `scratch_e2e/diagram_split/shape_fix_repro.py`, which swaps the specified scan semantics into the
