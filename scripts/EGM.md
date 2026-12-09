@@ -90,8 +90,10 @@ Read stored sessions or run bundles and make no model calls; used to analyse fin
 ### Committed pagination evidence probe (`qa/`)
 
 Baseline evidence cited by `docs/baseline/11-table-pagination.md`; run from the repo root as
-`.venv/Scripts/python scripts/qa/pagination_confirm_numbers.py`, reading the frozen leg-root
-PDF/markdown under gitignored `scratch_e2e/`.
+`.venv/Scripts/python scripts/qa/pagination_confirm_numbers.py`, reading a frozen leg-root
+PDF/markdown. The frozen input (run `ba-20261202-151233-5693eb`) lived under the retired
+`scratch_e2e/` root and was removed from the disk in the 2026-12-09 cleanup; re-running the
+probe needs that bundle restored.
 
 - `pagination_confirm_numbers.py` — re-derive the pagination baseline's measured numbers.
 
