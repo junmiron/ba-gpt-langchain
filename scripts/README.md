@@ -112,7 +112,7 @@ they drive.
 - `demo_offline.py`: binds an HTTP port; reads `config.yaml`; creates or updates session state under the configured state directory; serves the web UI.
 - `e2e_live.py`: makes HTTP requests to the supplied base URL, including session creation, answering, approval, ledger edits, settings patches, pagination, rename, and delete; downloads the session export ZIP in memory.
 - `e2e_lmstudio.py`: starts a local uvicorn server in a daemon thread; performs HTTP client calls; creates session outputs; optionally uploads knowledge and performs post-delivery chat; reads spec and metadata files; stops the server in `finally`.
-- `e2e_offline.py`: creates either a temporary directory or `e2e_outputs/`; writes full deliverable bundles for two sessions; mutates and restores run settings; edits a finished ledger and rebuilds deliverables; deletes the temporary directory unless `--keep` is set.
+- `e2e_offline.py`: creates either a temporary directory or `.scratch/reports/e2e/offline/`; writes full deliverable bundles for two sessions; mutates and restores run settings; edits a finished ledger and rebuilds deliverables; deletes the temporary directory unless `--keep` is set.
 - `fetch_typst.py`: may create `vendor/typst`; downloads a release archive over HTTPS and extracts it; reads the vendored binary location.
 
 ## Verification

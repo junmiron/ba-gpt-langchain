@@ -315,17 +315,23 @@ def main() -> int:
     )
     parser.add_argument("--out", default="docs/baseline", help="directory for the baseline files")
     parser.add_argument(
-        "--keep", action="store_true", help="keep session output in e2e_outputs/baseline instead of a temp dir"
+        "--keep",
+        action="store_true",
+        help="keep session output in .scratch/reports/e2e/baseline instead of a temp dir",
     )
     parser.add_argument("--deadline-minutes", type=float, default=30.0, help="per-run cap; live runs need one")
     parser.add_argument(
         "--root",
-        default="e2e_outputs/baseline",
+        default=".scratch/reports/e2e/baseline",
         help="session state/output directory; use a distinct one per run so runs do not share a SQLite file",
     )
     args = parser.parse_args()
 
-    root = ROOT / args.root if args.keep else Path(tempfile.mkdtemp(prefix="ba_baseline_"))
+    if args.keep:
+        root = ROOT / args.root
+        root.mkdir(parents=True, exist_ok=True)
+    else:
+        root = Path(tempfile.mkdtemp(prefix="ba_baseline_"))
     config = AppConfig(root=root)
     services = Services.create(config)
     if args.mode == "offline":

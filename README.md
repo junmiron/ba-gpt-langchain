@@ -251,8 +251,8 @@ locally from the vendored JS; the PDF simply omits that figure and the QA report
 
 Keep credentials out of YAML, source, docs and commits. Provider, model and limit settings belong in
 `config.yaml`; keys and tokens stay in environment variables or an untracked `.env`. `data/.gitkeep` is
-the only tracked file under `data/`; `state/`, `outputs/`, `e2e_outputs/`, `logs/` and `uploads/` are
-gitignored run by-products.
+the only tracked file under `data/`; `state/`, `outputs/`, `logs/` and `uploads/` are gitignored run
+by-products; E2E leg outputs live under `.scratch/reports/e2e/` (gitignored via `.scratch/`).
 
 ## Global Invariants
 

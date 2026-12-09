@@ -255,10 +255,16 @@ def run_session(manager: SessionManager, gate: Gate, label: str, *, transcript: 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--keep", action="store_true", help="write outputs into ./e2e_outputs instead of a temp dir")
+    parser.add_argument(
+        "--keep", action="store_true", help="write outputs into .scratch/reports/e2e/offline instead of a temp dir"
+    )
     args = parser.parse_args()
 
-    root = ROOT / "e2e_outputs" if args.keep else Path(tempfile.mkdtemp(prefix="ba_e2e_"))
+    if args.keep:
+        root = ROOT / ".scratch" / "reports" / "e2e" / "offline"
+        root.mkdir(parents=True, exist_ok=True)
+    else:
+        root = Path(tempfile.mkdtemp(prefix="ba_e2e_"))
     config = AppConfig(root=root)
     gateway = FakeGateway()
     services = Services.create(config)

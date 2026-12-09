@@ -49,7 +49,6 @@ _SKIP_DIRS = {
     "node_modules",
     "__pycache__",
     "outputs",
-    "e2e_outputs",
     "state",
     ".pytest_cache",
     ".mypy_cache",

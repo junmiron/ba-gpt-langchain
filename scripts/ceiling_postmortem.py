@@ -26,8 +26,8 @@ Read-only everywhere; writes only ``--json``.
 
 Usage::
 
-    python scripts/ceiling_postmortem.py --root state --root e2e_outputs --root scratch_e2e \
-        --root ../scratch/live_state_on_a --outputs outputs [--json report.json]
+    python scripts/ceiling_postmortem.py --root state --root .scratch/reports/e2e \
+        --outputs outputs [--json report.json]
 """
 
 from __future__ import annotations

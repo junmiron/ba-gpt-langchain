@@ -261,9 +261,10 @@ def main() -> int:
 
     global _DRIVER_LOG
     # #39-F1/F2: PID suffix so two legs started in the same second cannot share one file, and
-    # create the scratch root so a fresh clone's tee does not silently no-op.
-    (ROOT / "scratch_e2e").mkdir(parents=True, exist_ok=True)
-    _DRIVER_LOG = ROOT / "scratch_e2e" / f"e2e_driver_{time.strftime('%Y%m%d-%H%M%S')}_{os.getpid()}.log"
+    # create the e2e reports root so a fresh clone's tee does not silently no-op.
+    _e2e_dir = ROOT / ".scratch" / "reports" / "e2e"
+    _e2e_dir.mkdir(parents=True, exist_ok=True)
+    _DRIVER_LOG = _e2e_dir / f"e2e_driver_{time.strftime('%Y%m%d-%H%M%S')}_{os.getpid()}.log"
 
     config = get_config()
     # Durability (leg ba-20261204-060703 left no artifact naming the config that actually loaded

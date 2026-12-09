@@ -19,13 +19,13 @@ fails here instead of mid-leg:
 5. The gateway probe runs fresh (GET `{base_url}/models`) and its cmd + stdout are
    saved to the leg root; `--skip-probe` verifies a saved probe exists instead
    (the re-run case).
-6. `scratch_e2e/` exists (created if missing); any existing driver log carries the
+6. `.scratch/reports/e2e/` exists (created if missing); any existing driver log carries the
    PID suffix the harness opens at launch (`e2e_driver_<ts>_<pid>.log`).
 7. The working tree is clean at the leg's git toplevel (or a pinned worktree).
 
 Usage (git-bash, from the repo root):
 
-    .venv/Scripts/python scripts/e2e_preflight.py --leg-root scratch_e2e/arms/<arm>
+    .venv/Scripts/python scripts/e2e_preflight.py --leg-root .scratch/reports/e2e/<run-id>
     .venv/Scripts/python scripts/e2e_preflight.py --leg-root <dir> \
         [--config <yaml>] [--base-url URL] [--skip-probe]
 
@@ -33,7 +33,7 @@ Usage (git-bash, from the repo root):
 base URL defaults to the config's active provider section (`provider` key, then
 `<provider>.base_url`; `api_key` sent as a bearer token when set); `--base-url`
 overrides. Exit 0 only when every check passes. The script writes only into the
-leg root (probe artifacts) and `scratch_e2e/` (created if missing). Standalone by
+leg root (probe artifacts) and `.scratch/reports/e2e/` (created if missing). Standalone by
 design: it never imports `ba_agent`, so the gate cannot inherit app config state.
 """
 
@@ -223,10 +223,10 @@ def main(argv: list[str] | None = None) -> int:
         (leg_root / f"gateway_probe_{stamp}.stdout.txt").write_text(body, encoding="utf-8")
         record("gateway probe", bool(ok), f"{base_url}/models -- saved gateway_probe_{stamp}.cmd.txt/.stdout.txt")
 
-    # 6 -- scratch_e2e/ present; driver logs carry the PID suffix.
-    scratch = REPO_ROOT / "scratch_e2e"
-    scratch.mkdir(exist_ok=True)
-    logs = sorted(scratch.glob("e2e_driver_*.log"))
+    # 6 -- .scratch/reports/e2e/ present; driver logs carry the PID suffix.
+    e2e_dir = REPO_ROOT / ".scratch" / "reports" / "e2e"
+    e2e_dir.mkdir(parents=True, exist_ok=True)
+    logs = sorted(e2e_dir.glob("e2e_driver_*.log"))
     bad_logs = [p.name for p in logs if not DRIVER_LOG_RE.match(p.name)]
     if bad_logs:
         detail = f"driver log(s) without the PID suffix: {', '.join(bad_logs)}"
@@ -234,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
         detail = f"{len(logs)} driver log(s), all PID-suffixed"
     else:
         detail = "none yet -- the harness opens e2e_driver_<ts>_<pid>.log at launch"
-    record("scratch_e2e + driver log", not bad_logs, f"scratch_e2e/ present; {detail}")
+    record("e2e reports dir + driver log", not bad_logs, f".scratch/reports/e2e/ present; {detail}")
 
     # 7 -- clean tree at the leg's git toplevel.
     status_rc, porcelain = git(["status", "--porcelain"], tree_cwd)

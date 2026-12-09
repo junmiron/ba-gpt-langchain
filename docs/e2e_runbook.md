@@ -12,7 +12,7 @@ Canonical policy: `docs/e2e_policy_20261205.md`.
 - launch_record.txt written with: named question, config sha, launched
   tree git SHA, trigger, pending entries cited.
 - Driver log opened with PID suffix.
-- scratch_e2e/ created.
+- Leg root staged under `.scratch/reports/e2e/<run-id>/` (created if missing).
 - Working tree clean (or leg running from a pinned worktree).
 
 ## Environment (Windows)

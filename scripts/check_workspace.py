@@ -66,10 +66,6 @@ ALLOWED_TOP_LEVEL_DIRS = {
     # cannot be project-redirected (audit finding F5). Removal condition: drop if the
     # root __pycache__ ever stops being created (e.g. PYTHONDONTWRITEBYTECODE everywhere).
     "__pycache__",
-    # Temporary exception (owner ruling, phase 3, 2026-12-07): live E2E leg roots, driver
-    # logs and frozen qa evidence; moving it breaks e2e_lmstudio/e2e_preflight/qa readers.
-    # removal: after redirect-e2e-outputs is archived; that change re-points the driver, preflight and qa readers and quarantines this folder
-    "scratch_e2e",
 }
 
 # Empty at the end of phase 3 (owner G1 table edit, 2026-12-07): the three tool caches
