@@ -17,7 +17,7 @@ from html import escape
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
-_SEP_ROW_RE = re.compile(r"^\s*\|[\s|:-]+\|\s*$")
+_SEP_ROW_RE = re.compile(r"^\s*\|[\s:|-]*-[\s:|-]*\|\s*$")
 _LIST_RE = re.compile(r"^(\s*)([-*+]\s+)(.*)$")
 _ORDERED_RE = re.compile(r"^(\s*)(\d+\.\s+)(.*)$")
 _FENCE_RE = re.compile(r"^\s*```(.*)$")
@@ -301,7 +301,20 @@ def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str
             while index < len(lines) and _TABLE_ROW_RE.match(lines[index]):
                 table.append(lines[index])
                 index += 1
-            if len(table) >= 2 and _SEP_ROW_RE.match(table[1]):
+            if len(table) >= 2 and _SEP_ROW_RE.match(table[0]):
+                # The block OPENS with the separator row: the writer emitted no header at all
+                # (ba-20261204-181552-1ee5a4 sections 4.2-4.5 - 11 raw `<p>| ... |` paragraphs in
+                # the deliverable). Render it as a headerless table: content preserved, nothing
+                # invented; the lint `table_without_header` names the writer's omission.
+                head_cells: list[str] = []
+                body_cells = [_cells(row) for row in table[1:]]
+                head = ""
+                body = "".join(
+                    "<tr>" + "".join(f"<td>{_inline(cell)}</td>" for cell in row) + "</tr>" for row in body_cells
+                )
+                wrapped = f"<table>{head}<tbody>{body}</tbody></table>"
+                out.append(f'<div class="table-scroll">{wrapped}</div>')
+            elif len(table) >= 2 and _SEP_ROW_RE.match(table[1]):
                 head_cells = _cells(table[0])
                 body_cells = [_cells(row) for row in table[2:]]
                 # A headerless table (`| | |`) gets no <thead>: an all-blank header row drew a solid black bar

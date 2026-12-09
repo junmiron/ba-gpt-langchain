@@ -9,7 +9,13 @@ import pytest
 
 from ba_agent.jsonx import extract_json
 from ba_agent.knowledge import KnowledgeService, chunk_text, extract_main_content
-from ba_agent.mermaid_utils import clean_mermaid, close_open_blocks, quote_risky_labels, validate_mermaid
+from ba_agent.mermaid_utils import (
+    clean_mermaid,
+    close_open_blocks,
+    quote_risky_labels,
+    unwrap_label,
+    validate_mermaid,
+)
 from ba_agent.sanitize import ensure_table_separators, table_headers_without_separator
 from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
 from ba_agent.spec import (
@@ -1225,6 +1231,28 @@ def test_section_7_reads_the_swimlane_lanes_off_its_own_diagram():
     assert swimlane_unattributed_steps(state) == 2
 
 
+def test_the_pdf_lane_recognises_only_the_exact_disclosure_row():
+    """The PDF renderer lifts the swimlane truncation row out of the grid by matching the emitter's shape.
+
+    Matcher and template live in spec.py together so they cannot drift; a near-miss row (a real
+    `…` row with content, or an amended note) must stay exactly where it is.
+    """
+    from ba_agent.spec import is_swimlane_disclosure_row, swimlane_truncation_note
+
+    note = swimlane_truncation_note(27)
+    assert note == "_truncated at 25 of 27 steps — see the diagram in section 7.2._"
+    assert is_swimlane_disclosure_row(["…", "", "", note])
+    # Every row the emitter actually emits is recognised, cell split included.
+    emitted_cells = [cell.strip() for cell in f"| … | | | {note} |".strip().strip("|").split("|")]
+    assert is_swimlane_disclosure_row(emitted_cells)
+    # Near-misses are left alone.
+    assert not is_swimlane_disclosure_row(["…", "", "", "_truncated at 25 steps — see the diagram in section 7.2._"])
+    assert not is_swimlane_disclosure_row(["…", "Unattributed", "", note])
+    assert not is_swimlane_disclosure_row(["…", "", "", note + " (and see the appendix)"])
+    assert not is_swimlane_disclosure_row(["…", "", "", note, "fifth cell"])
+    assert not is_swimlane_disclosure_row(["FR-001", "", "", note])
+
+
 def test_a_truncated_swimlane_table_says_how_much_it_dropped():
     """A generated table that stops early owes the reader the total, or the gap is invisible.
 
@@ -1280,7 +1308,8 @@ def test_a_flow_diagram_declares_the_canonical_status_set_and_excludes_its_gates
         }
     ]
     out = render_process_flow(state)
-    assert "### Canonical Status Model" in out, out
+    assert "### Status Model (proposed — derived from the diagram, not yet canonical)" in out, out
+    assert "no ledger row states the lifecycle" in out, out
     assert "| Status | Entered from | Exits to |" in out, out
     assert "| Claim registered | Claim valid? | — (terminal) |" in out, out
     assert "| Rejection notice | Claim valid? | — (terminal) |" in out, out
@@ -1289,6 +1318,178 @@ def test_a_flow_diagram_declares_the_canonical_status_set_and_excludes_its_gates
     from ba_agent.spec import status_model_rows
 
     assert [row[0] for row in status_model_rows(state)[0]] == ["Claim registered", "Rejection notice"], out
+
+
+def test_a_recorded_lifecycle_is_printed_and_the_channel_decides_the_heading():
+    """Task 1.2 (design D2): the section consumes the model the ledger records, never the adjacency dump.
+
+    Measured basis: the 2026-12-02 final leg recorded its complete lifecycle in FACT-453 (9 states) and
+    FACT-454 (11 transitions) on the `simulated` channel, while §7.4 printed 18 rows of diagram adjacency under
+    "Canonical". The record drives the table; the channel of the rows decides the heading.
+    """
+    from ba_agent.schemas import LedgerItem as LI
+    from ba_agent.spec import render_process_flow
+
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": (
+                "flowchart TD\n"
+                '    A["Broker submits claim"] --> B{"Claim valid?"}\n'
+                '    B -- "yes" --> C["Claim registered"]\n'
+            ),
+        }
+    ]
+    state.ledger.extend(
+        [
+            LI(
+                id="FACT-900",
+                kind="fact",
+                body="The claim lifecycle has exactly 2 states: Drafted, and Closed.",
+                source_channel="human",
+            ),
+            LI(id="FACT-901", kind="fact", body="Allowed transitions: Drafted -> Closed.", source_channel="human"),
+        ]
+    )
+    out = render_process_flow(state)
+    assert "### Canonical Status Model" in out, out
+    assert "| Drafted | — (entry point) | Closed |" in out, out
+    assert "| Closed | Drafted | — (terminal) |" in out, out
+    assert "FACT-900, FACT-901" in out, out
+    # The figure is a comparison against the record now, not a second table.
+    assert out.count("| Status | Entered from | Exits to |") == 1, out
+    assert "figure states the record does not name" in out, out
+
+    # The same rows through the simulated channel: the model is recorded but cannot be called canonical.
+    for item in state.ledger:
+        if item.id in ("FACT-900", "FACT-901"):
+            item.source_channel = "simulated"
+    out2 = render_process_flow(state)
+    assert "### Status Model (recorded — awaiting human confirmation)" in out2, out2
+    assert "no stakeholder has confirmed it" in out2, out2
+    assert "### Canonical Status Model" not in out2, out2
+
+
+def test_a_state_diagram_is_never_demoted_to_proposed():
+    """A stateDiagram is the shape a human-delivered model arrives in: its table keeps the canonical heading."""
+    from ba_agent.spec import render_process_flow
+
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim lifecycle",
+            "code": "stateDiagram-v2\n    [*] --> Drafted\n    Drafted --> Closed: archive\n    Closed --> [*]\n",
+        }
+    ]
+    out = render_process_flow(state)
+    assert "### Canonical Status Model" in out, out
+    assert "not yet canonical" not in out, out
+
+
+def test_wrapped_diagram_labels_reach_prose_as_text_and_not_as_markup():
+    """A label the diagrammer wrapped for Mermaid must not print its break inside the document.
+
+    Measured live (`docs/baseline/17-live-oracle-leg-findings.md` §4): 96 occurrences reached readers, 94 of them
+    inside table cells and 2 in the sentence that names the excluded status flags. The stripping happens at the
+    one point where a diagram is read back into prose, which is what covers the sentence too — it is assembled
+    without the table cell sanitizer, so hardening the cells alone would have left it standing.
+    """
+
+    state = _state_with_sections()
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": (
+                "flowchart TD\n"
+                '    A["Broker logs in via corporate<br/>SSO with the allowed portal list"] --> B{"Claim valid?"}\n'
+                '    B -- "yes<br/>and complete" --> C["Claim registered"]\n'
+                '    B -- "no" --> D["Rejection notice"]\n'
+            ),
+        }
+    ]
+    out = render_process_flow(state)
+    # The fence is the diagram source shown to the reader: it keeps its breaks, by design. Everything outside it
+    # is prose, and prose carries none.
+    fence = re.search(r"```mermaid.*?```", out, re.S)
+    assert fence is not None and fence.group(0).count("<br/>") == 2, out
+    outside = out[: fence.start()] + out[fence.end() :]
+    assert "<br" not in outside, outside
+    assert "Broker logs in via corporate SSO with the allowed portal list" in outside, outside
+    assert "yes and complete" in outside, outside
+    assert "Flags kept out of the status set: 'Claim valid?'" in outside, outside
+
+
+def test_a_stored_snapshot_loses_diagram_markup_without_touching_its_fence():
+    """A session drafted before the fix must not keep shipping the markup through the snapshot path.
+
+    `write_deliverables` ships `state.spec_markdown` when one exists, so the unwrap also runs there — but only
+    outside fenced blocks, because a fence is diagram source the reader is meant to see verbatim.
+    """
+
+    from ba_agent.spec import unwrap_markup_in_prose
+
+    md = (
+        "| Step | Action |\n"
+        "|---|---|\n"
+        "| 1 | Broker logs in via corporate<br/>SSO with the allowed portal list |\n"
+        "```mermaid\n"
+        'flowchart TD\n    A["Broker logs in via corporate<br/>SSO"]\n'
+        "```\n"
+        "Flags kept out of the status set: 'Broker logs in via corporate<br/>SSO'.\n"
+    )
+    out = unwrap_markup_in_prose(md)
+    assert "corporate SSO with the allowed portal list" in out, out
+    assert "corporate SSO'." in out, out  # the sentence, not just the cell
+    fence_body = out.split("```mermaid", 1)[1]
+    assert fence_body.count("<br/>") == 1, fence_body
+    assert out.count("<br/>") == 1, out  # only the fence still holds one
+
+
+def test_unwrap_label_handles_the_breaks_the_wrapper_never_emits():
+    """`_wrap_label` only ever writes `<br/>`, but the labels it splits may already carry other spellings."""
+
+    assert unwrap_label("corporate<br/>SSO") == "corporate SSO"
+    assert unwrap_label("corporate<br>SSO") == "corporate SSO"
+    assert unwrap_label("corporate<br />SSO") == "corporate SSO"
+    assert unwrap_label("a<br/><br/>b") == "a b"  # no double space left behind
+    assert unwrap_label("no markup") == "no markup"
+
+
+def test_diagram_sources_stay_byte_stable_under_the_fix():
+    """The figure stacks labels on `<br/>`, so the diagram side must not change at all.
+
+    Pinned counts, not vibes: the three committed diagram sources hold 16 / 35 / 0 line breaks and survive
+    `clean_mermaid` byte-for-byte, which is what the renderer is handed.
+    """
+
+    from pathlib import Path
+
+    expected = {"tall_flowchart": 16, "wrapped_label_flowchart": 35, "sequence_labels": 0}
+    for name, breaks in expected.items():
+        src = (Path(__file__).parent / "fixtures" / "diagrams" / f"{name}.mmd").read_text(encoding="utf-8")
+        assert src.count("<br/>") == breaks, name
+        assert clean_mermaid(src) == src.strip(), name
+
+
+def test_line_break_markup_is_a_leak_even_when_a_text_layer_splits_the_tag():
+    """The PDF text layer breaks the tag itself: 57 literal `<br/>` against 96 actual markups in one live leg."""
+
+    from ba_agent.artifacts.qa import _text_leaks
+
+    assert any("<br" in leak for leak in _text_leaks("Adjuster updates claim<br/>status"))
+    # 39 of the 96 markups in that leg's PDF come out as an unterminated `<br/` run plus the next run's `>`,
+    # so the split tag is built here without escape sequences: CR and LF straight from the character codes.
+    split = "Adjuster updates claim<br/" + chr(13) + chr(10) + ">status using the 11 approved<br/>status values"
+    leaks = _text_leaks(split)
+    assert any(leak.endswith("x2") for leak in leaks), leaks  # one entry, carrying the count
+    assert not any("<br" in leak for leak in _text_leaks("prose that wraps with a plain space"))
 
 
 def test_a_flowchart_fills_the_status_column_from_its_target_node():
@@ -2451,13 +2652,14 @@ def test_glossary_is_a_term_definition_table_and_the_lint_counts_rows():
 
 
 def test_a_swimlane_actor_says_how_it_became_known():
-    """Of 21 steps in leg C, 3 actors come from a captured role, 3 from the node's wording, 15 from nowhere.
+    """How each lane actor is known, and in what order the evidence is weighed.
 
     The sponsor read the `Unattributed` lane and asked why the actor was missing when it is usually derivable. It is
-    derivable two ways here - a role captured in section 6, or the wording of the node - and those are not equally
-    trustworthy. The strong third option, a link from the diagram node to the ledger row that authorised the step, is
-    data this codebase does not carry: diagram records hold code, svg, title and hashes. So the table reports how each
-    name was arrived at, and its numbers are the tally's own rather than a hand-written count.
+    derivable three ways now - a captured role or system name written in the step's own wording, the register row a
+    verified node→row link ties to the step, or a leading "X submits" phrase that matches a captured name - and
+    those are not equally trustworthy. The precedence and its numbers were measured before they were chosen
+    (`scripts/swimlane_probe.py`, task 1.0 of machine-review-loop-and-swimlane-attribution); the table reports how
+    each name was arrived at, and its numbers are the tally's own rather than a hand-written count.
     """
     from ba_agent.schemas import SummaryDoc
     from ba_agent.spec import _swimlane_rows, render_swimlane_summary
@@ -2478,10 +2680,15 @@ def test_a_swimlane_actor_says_how_it_became_known():
     ]
     _rows, _unattributed, sources = _swimlane_rows(state)
     body = render_swimlane_summary(state)
-    assert sources["role"] + sources["label"] + sources["unnamed"] == len(_rows), sources
-    # No stakeholder role is captured in this fixture, so the one named lane is the node's own words.
-    assert sources == {"role": 0, "label": 1, "unnamed": 2}, sources
-    assert f"{sources['role']} of {len(_rows)} actor(s) name a stakeholder role captured in section 6" in body, body
+    named = sources["label"] + sources["linked_row"] + sources["linked_row_target"] + sources["lane_word"]
+    assert named + sources["unnamed"] == len(_rows), sources
+    # No stakeholder role is captured in this fixture, so there is no vocabulary to gate against: the one named
+    # lane is the node's own wording, on the legacy path.
+    assert sources == {"label": 1, "linked_row": 0, "linked_row_target": 0, "lane_word": 0, "unnamed": 2}, sources
+    # Nothing was inherited from links or a matched phrase, so no evidence-strength caveat prints; the honest
+    # note here is the Unattributed lane itself.
+    assert "2 step(s) sit in the `Unattributed` lane" in body, body
+    assert "leading phrase" not in body, body
 
     # A lane where every actor is a captured role needs no caveat, and printing one anyway is how notes get ignored.
     state.diagrams = [
@@ -2494,8 +2701,8 @@ def test_a_swimlane_actor_says_how_it_became_known():
     ]
     state.summary = SummaryDoc(project_name="Claims Portal", stakeholders=["Broker — submits claims"])
     _rows2, _un2, sources2 = _swimlane_rows(state)
-    assert sources2["label"] == 0, sources2
-    assert "wording of the node" not in render_swimlane_summary(state), render_swimlane_summary(state)
+    assert sources2["label"] == 1 and sources2["linked_row"] == 0, sources2
+    assert "leading phrase" not in render_swimlane_summary(state), render_swimlane_summary(state)
 
 
 def test_spec_stats_carries_the_swimlane_actor_sources():
@@ -2521,10 +2728,16 @@ def test_spec_stats_carries_the_swimlane_actor_sources():
     ]
     body = render_swimlane_summary(state)
     stats = spec_stats(state)
-    assert stats["swimlane_actor_sources"] == {"role": 0, "label": 1, "unnamed": 2}, stats
+    assert stats["swimlane_actor_sources"] == {
+        "label": 1,
+        "linked_row": 0,
+        "linked_row_target": 0,
+        "lane_word": 0,
+        "unnamed": 2,
+    }, stats
     total = sum(stats["swimlane_actor_sources"].values())
     assert total == 3, stats
-    assert "wording of the node" in body  # the footer and the manifest tell the same story
+    assert "2 step(s) sit in the `Unattributed` lane" in body  # the footer and the manifest tell the same story
 
 
 def test_a_verified_step_link_is_counted_and_the_footer_says_so():
@@ -2554,6 +2767,66 @@ def test_a_verified_step_link_is_counted_and_the_footer_says_so():
     assert stats["rows_cited"] == ["FR-004"], stats
     assert "1 step carries a verified ledger link" in body, body
     assert "FR-004" not in body  # the id is not re-printed in the footer; it is in the manifest
+
+
+def test_lane_actor_precedence_link_fills_blanks_never_overwrites_and_gates_invention():
+    """Task 1.1, the three §7.3 defects of the 2026-12-02 final leg in one fixture.
+
+    The shipped table produced an actor literally named `Duplicate`, left 15 lanes unattributed while its own
+    verified links named the doer, and the probe showed a link-FIRST order would demote correctly-named rows. The
+    measured precedence (script `scripts/swimlane_probe.py`, task 1.0): own wording first, then the linked row at
+    either endpoint, then a leading phrase only when it matches a captured name.
+    """
+    from ba_agent.schemas import LedgerItem as LI
+    from ba_agent.schemas import SummaryDoc
+    from ba_agent.spec import _swimlane_rows
+
+    state = _state_with_sections()
+    state.summary = SummaryDoc(
+        project_name="Claims Portal",
+        stakeholders=["Broker — submits claims", "Claims Desk Officer — triages claims"],
+    )
+    state.ledger.extend(
+        [
+            LI(
+                id="INT-010",
+                kind="requirement",
+                title="Duplicate control",
+                body="The Claims Desk Officer shall resolve duplicate candidates.",
+            ),
+            LI(id="FR-101", kind="requirement", title="Triage", body="The Claims Desk Officer reviews each claim."),
+        ]
+    )
+    state.diagrams = [
+        {
+            "id": "DIAG-1",
+            "type": "mermaid",
+            "title": "Claim flow",
+            "code": (
+                "flowchart TD\n"
+                '    A["Broker submits claim"] --> D["Duplicate check result"]\n'
+                '    D -- "exact duplicate" --> X["Claim blocked"]\n'
+                '    D -- "clean" --> G["Pre-storage virus scan"]\n'
+                '    G --> F["Claim decided"]\n'
+                '    E["Claims Desk Officer triages claim"] --> F\n'
+            ),
+            "links": [
+                {"step_ref": "D", "row_id": "INT-010"},
+                {"step_ref": "E", "row_id": "FR-101"},
+            ],
+        }
+    ]
+    rows, unattributed, sources = _swimlane_rows(state)
+    actors = {stage: actor for stage, actor, _action, _status in rows}
+    # The lane the shipped table called actor "Duplicate" now inherits the doer named by its verified link.
+    assert actors["Duplicate check result — exact duplicate"] == "Claims Desk Officer", rows
+    # A step whose own wording names the doer keeps it: the verified link at E names the same actor, but a
+    # linked row never overwrites a named one — the order the probe measured.
+    assert actors["Claims Desk Officer triages claim"] == "Claims Desk Officer", rows
+    # G's linked row names no captured role/system and its wording matches nothing: the gap stays reported,
+    # and the regex is not allowed to invent "Pre-storage virus" as an actor.
+    assert actors["Pre-storage virus scan"] == "Unattributed", rows
+    assert sources["linked_row"] >= 1 and sources["lane_word"] == 0 and unattributed == 1, sources
 
 
 def test_a_link_covering_a_dedup_dropped_row_is_dropped_never_mapped_twice():
@@ -2836,11 +3109,8 @@ def test_one_state_flows_through_the_link_actor_and_story_surfaces_consistently(
     assert stats["swimlane_link_sources"]["verified"] == 1, stats["swimlane_link_sources"]
     assert stats["swimlane_link_sources"]["rows_cited"] == ["FR-101"], stats
     assert (
-        stats["swimlane_actor_sources"]["role"]
-        + stats["swimlane_actor_sources"]["label"]
-        + stats["swimlane_actor_sources"]["unnamed"]
-        == 1
-    )
+        sum(stats["swimlane_actor_sources"].values()) == 1
+    )  # one step, named by the role in its own wording (this fixture carries the Broker persona)
     assert stats["permission_matrix"]["actions"] >= 2  # both FRs surface in the matrix evidence
 
     stories = render_user_stories_by_role(state)
@@ -3541,6 +3811,7 @@ def test_an_unsourced_claim_is_named_and_counted():
     )
     state.ledger.append(LedgerItem(id="DECISION-001", kind="decision", body="Ship read-only first"))
     # A note the summary-approval gate wrote is accounted for by its own stamp, not by a question number.
+    # A human-channel label grounds it; a model/simulated self-label does not (A2: grounding rule).
     state.ledger.append(
         LedgerItem(
             id="DECISION-002",
@@ -3548,7 +3819,7 @@ def test_an_unsourced_claim_is_named_and_counted():
             body="The rejected summary dropped the refund path.",
             subject="summary review",
             provenance="standard",
-            source_channel="simulated",
+            source_channel="human",
         )
     )
 
@@ -3558,8 +3829,7 @@ def test_an_unsourced_claim_is_named_and_counted():
     assert "DECISION-002" not in finding.message, finding.message
 
     census = claim_provenance(state)
-    # The census and the finding must agree: DECISION-002 carries a code-written origin, so it is neither
-    # an unsourced claim nor a mystery — it is grounded by its label.
+    # The census and the finding must agree: DECISION-002 carries a human-channel label, so it is grounded.
     assert census["claims_total"] == 4, census
     assert census["claims_grounded"] == 2, census
     assert census["claims_ungrounded"] == 2, census

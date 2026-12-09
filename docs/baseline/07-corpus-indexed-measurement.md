@@ -111,3 +111,26 @@ difference is the candidate window: the audit fuses the full length of each leg,
 Token census for the record: at 900 the corpus median is 81 tokens/chunk with **86 of 594** above 128 tokens and
 **0** above 640 — the ONNX window (§3) is not being crossed at the shipped size, and no size measured here crosses it.
 
+## 4b. The sweep re-run on a state directory that was **not** deleted — 2026-12-02
+
+_Closes the second half of task 2.5's verify clause, in the archived change
+`openspec/changes/archive/2026-12-02-ground-interview-questions-and-coverage/tasks.md`._
+`scripts/corpus_audit.py`, three sizes against **one** state directory, `scratch_e2e/wp1_sweep_20261202/state`, created by
+the first size and reused untouched by the other two — the condition the November note left outstanding, because the
+first version of this sweep crashed twice on a reused directory with `ProgrammingError: Cannot operate on a closed
+database` (§5 defect 1, fixed by the typed `StoreClosedError` guard and the separate refusal counter). No model slot was
+used: the embedder is the CPU ONNX producer._
+
+| `chunk_size` / overlap | chunks | bm25 | dense | fusion 1/1 | fusion 1.5/1 | product `rank()` top-10 | exit |
+|---|---|---|---|---|---|---|---|
+| 900 / 140 | 594 | 0.714 / 0.857 / 0.511 | 0.786 / 0.857 / 0.541 | 0.857 / 0.857 / 0.565 | 0.857 / 0.857 / 0.565 | 0.857 / 0.857 / 0.548 | 0 |
+| 700 / 110 | 687 | 0.714 / 0.857 / 0.521 | 0.714 / 0.786 / 0.547 | 0.786 / 0.857 / 0.627 | 0.786 / 0.786 / 0.562 | 0.786 / 0.857 / 0.651 | 0 |
+| 500 / 80 | 914 | 0.786 / 0.857 / 0.490 | 0.786 / 0.786 / 0.550 | 0.786 / 0.786 / 0.604 | 0.786 / 0.786 / 0.613 | 0.786 / 0.786 / 0.667 | 0 |
+
+**Recall@6 / recall@10 / MRR@10, 14 labelled queries.** Every cell reproduces its §4 row of 2026-11-24 to the third
+decimal — which is the point of re-running it rather than trusting it: the sweep is now reproducible on a dirty state
+directory, the index digest trap (§5 defect 2) is still closed (`force=True` re-indexed at each size, and the manifest
+promise mismatch is reported as a NOTE rather than silently compared), and no closed-store error appeared at any size.
+Machine-readable copies: `scratch_e2e/wp1_sweep_20261202/audit-{900,700,500}.json` (scratch, not committed — the committed
+pins stay `corpus/audit-summary-*.json`, read by `tests/test_corpus_quality.py`, which is unchanged and passes).
+

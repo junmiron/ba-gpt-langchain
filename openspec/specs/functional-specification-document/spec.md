@@ -117,11 +117,26 @@ The glossary SHALL be rendered as a `| Term | Definition |` table, and the gloss
 - **THEN** the linter counts it as adequately populated rather than reporting a thin glossary
 
 ### Requirement: Open questions are uniquely numbered
-The Open Questions and Gaps section SHALL number its items sequentially and avoid near-duplicate entries.
+
+The Open Questions and Gaps section SHALL number its items sequentially and avoid near-duplicate
+entries. Since R6 the near-duplicate decision happens at booking (ADDED requirement above), and
+the render-time re-check (archived `fix-live-leg-instrument-defects`, task 4.3) closes a booked
+gap line whose predicate no longer holds — so the rendered list is a re-checked subset of the
+booked rows, not a fuzzy-folded one.
 
 #### Scenario: Sequential unique open questions
+
 - **WHEN** open questions and unresolved issues are collected
-- **THEN** the section lists them with distinct sequential numbers and without exact-duplicate phrasing
+- **THEN** the section lists them with distinct sequential numbers and without exact-duplicate
+  phrasing
+
+#### Scenario: Residual count reconciles with rendered rows
+
+- **WHEN** the document is assembled after the confirmation pass closed some items
+- **THEN** the register row count (what `metadata.json` reports as OPEN) and the rendered §14
+  list differ only by (a) lines the render-time re-check closed and (b) verbatim repeats folded
+  into their first occurrence — every other booked row renders, and the run record reports the
+  booked count
 
 ### Requirement: Metric rows carry their own identifiers
 Each row of the Core KPIs table SHALL show the identifier of the ledger row the metric was captured
@@ -191,3 +206,168 @@ this way.
 - **WHEN** a drafted section body is empty and the ledger holds rows for it
 - **THEN** the section renders the generated rows, and the lint names the section as auto-filled rather than
   passing silently
+
+### Requirement: Diagram labels reach prose as text
+The generator SHALL strip diagram line-break markup at the point a label is read out of the diagram code into prose, so
+that no reader-visible paragraph or table cell of the document contains that markup.
+
+#### Scenario: a swimlane row
+- **WHEN** a diagrammed step's label was wrapped into segments and that step appears in the swimlane table
+- **THEN** the cell holds the segments joined with single spaces and no line-break markup
+
+#### Scenario: a status-model row
+- **WHEN** a status value or its note comes from a wrapped diagram label
+- **THEN** the row holds those segments as text, with pipe characters and whitespace still escaped as before
+
+#### Scenario: a sentence built outside the cell sanitizer
+- **WHEN** the status model names the flags kept out of the set in a sentence assembled without the table cell sanitizer
+- **THEN** that sentence carries no line-break markup either, because the stripping happens before the sentence is built
+
+#### Scenario: hand-written breaks in model-authored diagram code
+- **WHEN** a diagram label uses `<br>` or `<br />` rather than the form the generator emits
+- **THEN** prose still carries no line-break markup, and the diagram source is left exactly as written
+
+### Requirement: The diagram and its shown source keep their markup
+The generator SHALL leave the diagram source file, the rendered figure and any diagram source shown to the reader
+byte-for-byte as they are today, line-break markup included: the fix belongs to the prose, not to the diagram.
+
+#### Scenario: committed diagram fixtures
+- **WHEN** a run renders the committed diagram fixtures
+- **THEN** the produced diagram source and figure files are byte-identical to the checked-in fixtures, every markup included
+
+#### Scenario: the fenced diagram source in the deliverable
+- **WHEN** the document shows a diagram's source inside a fenced block
+- **THEN** the markup survives at the counts pinned by the fixtures (16, 35 and 0 for the three committed fixtures), and
+  those occurrences are not reported as a defect
+
+### Requirement: The register is checked against coverage floors for every numbered kind
+
+The specification SHALL be checked against coverage floors for each kind of numbered requirement — functional rows,
+non-functional rows spread across the reference categories, and metric rows carrying a baseline, a target, an owner
+and a cadence — and a shortfall SHALL name the kind and the unmet categories. The floors are configured, and a
+finished session reports the shortfall as a warning unless the session asks for enforcement.
+
+#### Scenario: A floor value change is justified, not a quality goal
+
+- **WHEN** a floor value is changed
+- **THEN** the change records the population and reachability reading it was derived from
+- **AND** `coverage.enforce_targets` remains a separate choice; a floor is a coverage check, not a quality goal
+
+#### Scenario: Too few non-functional rows for the brief
+
+- **WHEN** a session ends with fewer non-functional rows than the configured floor
+- **THEN** a finding names the kind, the count reached and the floor
+- **AND** the finding lists the reference categories with no row of their own
+
+#### Scenario: Non-functional rows all in one category
+
+- **WHEN** the non-functional rows all sit in fewer categories than the configured category floor
+- **THEN** a finding names the categories that were never covered
+
+#### Scenario: A metric row without its four fields
+
+- **WHEN** a metric register row is missing a baseline, a target, an owner or a cadence
+- **THEN** a finding names the row and the fields it is missing
+
+#### Scenario: Enforcement is a choice, not a default
+
+- **WHEN** coverage enforcement is configured off and a floor is missed
+- **THEN** the shortfall is reported to the user as a warning and the document ships unchanged
+- **AND** when enforcement is configured on the same shortfall enters the blocker path, so it is asked of the
+  stakeholder or listed in the deliverable as unresolved
+
+### Requirement: Open Questions and Gaps reflects the register lifecycle
+
+The Open Questions and Gaps section SHALL render only register rows still
+unresolved at export time. A row closed by a confirmed stakeholder answer
+SHALL be removed from the section, and each item that does render SHALL keep
+the identifier of its register row so the item can be traced to the question
+asked about it, if any.
+
+#### Scenario: Confirmed answer retires its item
+
+- **WHEN** an open-question row is marked answered from a stakeholder reply
+  before export
+- **THEN** the section no longer lists that item, and the remaining items are
+  still numbered sequentially
+
+#### Scenario: Unresolved item survives with its identifier
+
+- **WHEN** a register row is never answered during the session
+- **THEN** it still renders in the section with its register identifier
+  visible, so the run record can show it was seeded and not closed
+
+#### Scenario: Residual count matches rendered rows
+
+- **WHEN** the document is assembled after the confirmation pass closed some
+  items
+- **THEN** the section's item count equals the number of unresolved register
+  rows, and the run record reports the same number
+
+### Requirement: Coverage floors carry the measurement that set them
+
+The configured coverage floors SHALL be reported alongside the run's measured counts wherever a shortfall is reported, and
+changing a floor value SHALL record the measurement population that justified the change. A floor whose value has no
+recorded population behind it is reported as uncalibrated rather than treated as a quality gate.
+
+#### Scenario: A shortfall names the floor and the measured count together
+
+- **WHEN** a finished session misses a configured floor
+- **THEN** the finding reports the floor, the count reached, and the measurement population that set the floor
+- **AND** the document still ships, enforcement permitting
+
+#### Scenario: A re-based floor says what it was re-based on
+
+- **WHEN** a floor value is changed
+- **THEN** the change records the session population and the reachability reading it was derived from
+- **AND** a reader can reproduce that reading offline from committed stores without a model call
+
+### Requirement: Register lines dedupe at booking, not at render
+
+Near-duplicate suppression for open-question/register lines SHALL happen when the line is
+booked into the ledger; section 14 SHALL render every booked line EXCEPT an exact verbatim
+repeat of a line already booked under an earlier id (the first occurrence carries the content),
+so two lines citing different ids can never be content-dropped at presentation time. A refused
+booking SHALL be counted in the run metrics (`open_question_duplicates_refused`), so the
+suppression is not silent.
+
+#### Scenario: Two observations differing only in cited ids
+
+- **WHEN** final pass observes "Section 10 / KPI-071 …" and "Ledger / DAT-018 …" for the same
+  theme (the leg's OPEN-009/012/020 collapse)
+- **THEN** both lines stay booked and BOTH render in §14
+
+#### Scenario: A verbatim repeat booked under a second id
+
+- **WHEN** the identical body is booked again with a fresh id (an earlier run carried 45 such
+  rows)
+- **THEN** §14 renders the first occurrence only, once
+
+### Requirement: Register tables carry the record, uncut
+
+Every code-generated register table (per-section requirement tables, the traceability appendix
+including acceptance criteria, constraints, risks, user stories, the KPI metric table) SHALL
+render the full ledger text in its cells. Truncating a commitment mid-word with `…` in a
+document the sponsor signs is content loss; row height is a layout problem, not an editing one.
+The QA lane reports the count of `…`-terminated table cells (report-only) so a regression is
+visible.
+
+#### Scenario: A 188-character requirement prints whole
+
+- **WHEN** FR-007's ledger body is 188 characters and lands in the section 3.2 table
+  (ba-20261204-210952-2b9ac6 printed it as `…satisfied or an ap…`)
+- **THEN** the table cell contains the complete sentence and `pdf_qa`'s report-only
+  `ellipsis_cells` counter (cells ending `…`) stays low: only deliberate disclosure markers
+  and bounded grid legends may land in it, and a rise there is triaged, not gated
+
+#### Scenario: A tall row still paginates
+
+- **WHEN** the full acceptance-criteria text makes a traceability row taller than the column
+- **THEN** the existing row-reflow/orphan machinery splits it at a row boundary (no mid-row cut,
+  `split_tails` and `row_overflow` stay 0)
+
+#### Scenario: Grid shapes keep bounded cells
+
+- **WHEN** a cell belongs to a grid/summary shape whose geometry needs bounds — permission-matrix
+  headers, swimlane stage cells, persona previews
+- **THEN** its length limit stays, and the `_cell` docstring names that population

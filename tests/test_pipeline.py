@@ -319,6 +319,38 @@ async def test_summary_rejection_feeds_back_into_the_ledger(services):
 
 
 @pytest.mark.asyncio
+async def test_a_final_pass_that_never_ran_books_its_gate_item(services):
+    """P4 symmetry (design 2026-11-30 G5: "on call failure, the gate proceeds and records
+    final_pass_not_run"). #31 F31-1: run_final_pass returned the success flag and the workflow
+    discarded it, so the promise had no writer and a dead final pass read as a clean gate.
+    """
+    from ba_agent.models import StructuredResult
+    from ba_agent.schemas import Phase
+    from conftest import FakeGateway
+
+    class _DeadFinalPass(FakeGateway):
+        async def structured(self, schema, **kwargs):
+            if kwargs.get("role") == "final_pass":
+                return StructuredResult(parsed=None, raw_text="", method="unreachable", error="backend unresponsive")
+            return await super().structured(schema, **kwargs)
+
+    state = services.store.create_session(brief=BRIEF)
+    services.gateway = _DeadFinalPass()
+    engine = WorkflowEngine(services)
+    state.phase = Phase.FINAL
+    state.spec_markdown = "# Functional Specification\n\n## 1. Introduction\n\n" + "x" * 400
+    events: list[tuple[str, dict]] = []
+
+    async def emit(event_type: str, payload: dict | None = None) -> None:
+        events.append((event_type, payload or {}))
+
+    await engine._step_final(state, emit=emit)
+
+    assert any("final: pass not run" in item for item in state.gate_items), state.gate_items
+    assert state.phase is Phase.FINAL, "the gate still proceeds - the item holds it, the failure does not crash it"
+
+
+@pytest.mark.asyncio
 async def test_final_gate_holds_delivery_until_items_are_resolved_or_acknowledged(services):
     """M6: an unresolved, unacknowledged gate item holds delivery — the recorded leg shipped a run whose
     critic never succeeded once under a green status, and that is exactly the silence this gate removes

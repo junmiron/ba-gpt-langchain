@@ -1,7 +1,7 @@
 # Deliverable defect review: six findings from the Phase-4 artifacts
 
 **Date:** 2026-11-29
-**Status:** Draft for Goldfish review — no decisions taken yet.
+**Status:** review record — the draft's "no decisions taken yet" is superseded: P1 shipped 2026-11-29 (`79ba77b` binds a quoted register id to its row instead of minting a twin; `65e1a0f` gives an unevidenced swimlane step a named lane); P3 points 1-4 became the four approved 2026-11-30 designs (implemented in `bababe4`, 2026-12-01); the F6 diagram-band lineage fed `fix-diagram-band-cuts-and-page-assembly` and `fix-diagram-label-markup-in-reader-text` (both archived 2026-12-02) and `fix-pdf-table-orphan-rows` (archived 2026-12-03). Per-finding closure was not re-audited in the 2026-12-09 drift pass.
 **Evidence:** two delivered legs under `…/cache/scratch/phase4/outputs/`, labelled **C** = `ba-20261129-011059-79e3ea` (96 pages, 23 questions, 69 calls, 2,584 s wall, `too_many_tbd: 127`) and **D** = `ba-20261129-020543-e3169f` (63 pages, 18 questions, 62 calls, 1,840 s wall, `too_many_tbd: 79`). Line anchors below are re-measured against the tree **after** the fixes listed in the review log, because the fixes themselves moved `spec.py`; the reviewers read the pre-fix copies. Cross-leg numbers are never mixed below: separating them changed the sign of three claims in the first draft of this document. Both legs shipped with `pdf_qa.ok=true` **and** at least one `[blocker]` finding in `metadata.json:lint_report` - see F7.
 **Reporter:** the sponsor, reading the delivered PDF. Every finding is reproduced in code before proposing anything.
 

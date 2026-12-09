@@ -1,0 +1,5 @@
+schema: spec-driven
+created: 2026-12-07
+# Workspace-structure alignment only: no spec-level behavior changes.
+# Plan scope: structure, documentation location, tool output, hygiene check.
+skip_specs: true

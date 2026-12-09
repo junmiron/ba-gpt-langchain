@@ -1,0 +1,5 @@
+schema: spec-driven
+created: 2026-12-09
+# Docs-only change: implementation notes in two design docs + two SITEMAP dated-column cells.
+# No spec-level behavior changes; no code or contract edits.
+skip_specs: true

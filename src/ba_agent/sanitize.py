@@ -173,6 +173,70 @@ def table_headers_without_separator(markdown: str) -> list[str]:
     return ["| " + " | ".join(cells) + " |" for _, cells in _header_rows_missing_separator(markdown)]
 
 
+_PIPE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
+_SEP_ONLY_RE = re.compile(r"^\s*\|[\s:|-]*-[\s:|-]*\|\s*$")
+#: A cell that is a register id (`NFR-039`, `FR-004`, `KPI-001`...). A table HEADER starting with one
+#: means the model wrote a data row where the header belongs and consumed it (ba-20261204-181552-1ee5a4
+#: section 4.1: `| NFR-020 | Target | Traces to |` - NFR-020's own text vanished from the table).
+_REGISTER_ID_CELL_RE = re.compile(r"^[A-Z]{2,5}-\d{1,4}$")
+
+
+def _table_blocks(markdown: str) -> list[tuple[int, list[str]]]:
+    """Maximal runs of pipe rows (fence-aware), as ``(start line index, rows)``."""
+    lines = (markdown or "").replace("\r\n", "\n").split("\n")
+    blocks: list[tuple[int, list[str]]] = []
+    fence: str | None = None
+    index = 0
+    while index < len(lines):
+        stripped = lines[index].strip()
+        fence_match = _MD_FENCE_RE.match(stripped)
+        if fence_match:
+            marker = fence_match.group(1)
+            if fence is None:
+                fence = marker
+            elif marker == fence:
+                fence = None
+            index += 1
+            continue
+        if fence is not None or not _PIPE_ROW_RE.match(stripped):
+            index += 1
+            continue
+        start = index
+        rows: list[str] = []
+        while index < len(lines) and _PIPE_ROW_RE.match(lines[index].strip()):
+            rows.append(lines[index].strip())
+            index += 1
+        blocks.append((start, rows))
+    return blocks
+
+
+def separator_first_tables(markdown: str) -> list[str]:
+    """Blocks that open with the ``|---|---|`` separator row and therefore have NO header row.
+
+    The mirror defect of `table_headers_without_separator`: the writer emits the separator and the
+    data rows but never a header (ba-20261204-181552-1ee5a4 shipped four of these in section 4,
+    where the HTML export refused the table and printed 11 raw ``<p>| … |`` paragraphs). The
+    renderers now draw them headerless; the lint names them so the loop and the gate see the
+    writer's omission (openspec: fix-deliverable-table-integrity).
+    """
+    found: list[str] = []
+    for _start, rows in _table_blocks(markdown):
+        if len(rows) >= 2 and _SEP_ONLY_RE.match(rows[0]):
+            found.append(rows[1] if len(rows) > 1 else rows[0])
+    return found
+
+
+def register_id_header_rows(markdown: str) -> list[str]:
+    """Header rows whose FIRST cell is a register id - a data row eaten as the table header."""
+    found: list[str] = []
+    for _start, rows in _table_blocks(markdown):
+        if len(rows) >= 3 and _SEP_ONLY_RE.match(rows[1]) and not _SEP_ONLY_RE.match(rows[0]):
+            cells = split_pipe_row(rows[0])
+            if cells and _REGISTER_ID_CELL_RE.fullmatch(cells[0]):
+                found.append(rows[0])
+    return found
+
+
 #: The `## Functional Specification Document` heading `render_title` writes under the document title.
 _TITLE_SECTION_RE = re.compile(r"^##\s+functional specification document\s*$", re.I)
 _OBJECTIVE_QUOTE_RE = re.compile(r"^>\s*\*\*Objective\.\?\*\*", re.I)

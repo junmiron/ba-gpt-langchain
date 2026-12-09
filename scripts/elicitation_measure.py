@@ -128,21 +128,42 @@ def bundle_metrics(bundle: Path) -> dict[str, Any]:
 
 
 def nfr_categories_covered(document: str, checklist: Path | None) -> dict[str, Any] | None:
-    """How many NFR catalogue categories the document names.
+    """How many NFR catalogue titles the rendered document *mentions* — a reading ruler, not the coverage floor.
 
     The checklist is manifest data (corpus/nfr_categories.yaml, task 4.3), not a document, so it is never a term source
-    for the citation metric — it is only a ruler for this column. Returns None with a reason until it exists.
+    for the citation metric — it is only a ruler for this column. Returns None with a reason until it exists. The
+    coverage floors count ledger rows per category (`spec.nfr_category_census`); read those from
+    `scripts/floor_reachability.py`, not from this column.
     """
     if checklist is None or not checklist.exists():
-        return {"covered": None, "total": None, "reason": "no NFR category checklist yet (task 4.3)"}
-    names = [
-        line.split(":", 1)[0].strip("- ").strip()
-        for line in checklist.read_text(encoding="utf-8").splitlines()
-        if line.strip() and not line.lstrip().startswith("#") and ":" in line
-    ]
+        return {"named_in_document": None, "total": None, "reason": "no NFR category checklist yet (task 4.3)"}
+    # The checklist is YAML (`categories: [- number, title, sources[...]]`), so scraping every line that contains a
+    # colon counted 167 keys — `page`, `pdf`, `number` — as category names, and the denominator in the committed
+    # pair artifact read 167 for that reason. Read the titles the way the engine does (`workflow._coverage_kwargs`),
+    # so this ruler has the 19 titles the floors measure against.
+    import yaml
+
+    try:
+        data = yaml.safe_load(checklist.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError:
+        data = {}
+    entries = data.get("categories") if isinstance(data, dict) else None
+    names = [str(e["title"]) for e in entries or [] if isinstance(e, dict) and e.get("title")]
+    if not names:
+        return {"named_in_document": None, "total": None, "reason": "checklist has no `categories:` titles"}
     low = document.lower()
     hit = [n for n in names if n.lower() in low]
-    return {"covered": len(hit), "total": len(names), "categories": hit}
+    #: Label matters. This counts the catalogue titles the rendered document *mentions*, which is a reading ruler,
+    #: not the coverage floor. The floors count **ledger rows** per category (`spec.nfr_category_census`, replayed by
+    #: `scripts/floor_reachability.py`); on the 2026-12-01 oracle pair this column reads 19/19 on both arms while the
+    #: ledger census reads 12/19 and 7/19 — an FSD template names every category somewhere in its headings and
+    #: glossary. Never quote this as coverage.
+    return {
+        "named_in_document": len(hit),
+        "total": len(names),
+        "categories": hit,
+        "note": "titles mentioned in the document, NOT the coverage floor (ledger census: floor_reachability.py)",
+    }
 
 
 def reference_terms(paths: list[Path]) -> tuple[set[str], list[str]]:
@@ -289,8 +310,8 @@ def main(argv: list[str] | None = None) -> int:
             arm["answer_chars_mean"],
             arm["ledger_entries"],
             arm["rows_with_acceptance"],
-            f"{arm['nfr_categories']['covered']}/{arm['nfr_categories']['total']}"
-            if arm["nfr_categories"]["covered"] is not None
+            f"{arm['nfr_categories']['named_in_document']}/{arm['nfr_categories']['total']}"
+            if arm["nfr_categories"].get("named_in_document") is not None
             else "n/a",
             arm["lint_blockers"],
             "corpus-free" if arm["corpus_free"] else f"indexed {arm['corpus_metric'].get('indexed')}",
@@ -305,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
         "mean answer",
         "ledger",
         "with acceptance",
-        "NFR categories",
+        "cats named in doc",
         "blockers",
         "corpus",
     )

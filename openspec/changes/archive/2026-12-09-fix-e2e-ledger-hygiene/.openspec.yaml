@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-12-09
+
+# Docs-only ledger hygiene: docs/e2e_pending.md is a records artifact, not a spec
+# capability; no spec-level behavior changes, so no delta specs (AGENTS.md section 1).
+skip_specs: true

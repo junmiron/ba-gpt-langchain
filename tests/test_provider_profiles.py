@@ -58,6 +58,42 @@ def test_provider_env_overrides_yaml(tmp_path, monkeypatch):
     assert cfg.active_profile.default_model == "q2_0"
 
 
+def test_ba_config_pointing_nowhere_fails_loud(tmp_path, monkeypatch):
+    """LEG-F1 (leg ba-20261204-060703): an unresolvable BA_CONFIG used to mean "use defaults", so a
+    live leg silently ran on the wrong config (git-bash delivers `/d/Code/...` un-converted). The
+    env-set path must fail with the cygpath hint, while the missing DEFAULT file stays tolerated."""
+    monkeypatch.setenv("BA_CONFIG", str(tmp_path / "nowhere" / "config.yaml"))
+    with pytest.raises(FileNotFoundError, match="cygpath"):
+        load_config()
+    monkeypatch.delenv("BA_CONFIG")
+    with pytest.raises(FileNotFoundError, match="does not exist"):
+        load_config(tmp_path / "also-nowhere.yaml")
+    # (#31 F31-2) the trap must not stay half-armed: probe scripts pass explicit paths, and a
+    # typo'd path must not measure the defaults. Only the implicit DEFAULT file may be absent.
+
+
+def test_config_path_that_is_a_directory_or_broken_yaml_names_the_file(tmp_path):
+    """#31 F31-3/4: a mistyped config gets our words, not a bare PermissionError/ParserError."""
+    d = tmp_path / "config.yaml"
+    d.mkdir()
+    with pytest.raises(ValueError, match="not a readable") as exc:
+        load_config(d)
+    assert str(d) in str(exc.value), "the error names the file, not just the class of failure"
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("provider: [unclosed\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="not valid YAML"):
+        load_config(bad)
+
+
+def test_strata_request_timeout_is_env_overridable(tmp_path, monkeypatch):
+    """LEG-F2 config gap: BA_REQUEST_TIMEOUT_S only reached lmstudio; strata legs need the knob too."""
+    monkeypatch.setenv("STRATA_REQUEST_TIMEOUT_S", "300")
+    cfg_file = tmp_path / "c.yaml"
+    cfg_file.write_text("provider: strata\n", encoding="utf-8")
+    cfg = load_config(cfg_file)
+    assert cfg.strata.request_timeout_s == 300.0
+
+
 def test_unknown_provider_rejected(tmp_path):
     cfg_path = tmp_path / "config.yaml"
     cfg_path.write_text("provider: claude\n", encoding="utf-8")

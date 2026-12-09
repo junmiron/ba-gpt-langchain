@@ -10,8 +10,11 @@ the search index as 22 chunks of bookkeeping).
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from pathlib import Path
+
+import pytest
 
 import ba_agent.knowledge as knowledge_module
 from ba_agent.config import AppConfig
@@ -239,6 +242,42 @@ def test_a_corpusless_run_with_the_escape_hatch_proceeds_and_records_the_choice(
     assert "not installed" in (corpus_metric["reason"] or ""), corpus_metric
 
 
+def test_the_run_records_which_census_universe_it_measured(services) -> None:
+    """QA-OBS-2b (task 4.2): a count dispute about the census universe was unresolvable from a
+    shipped bundle because the checklist identity was never recorded. It now rides in metrics,
+    and the file's own header must agree with its entries."""
+
+    import yaml
+
+    from ba_agent.config import PROJECT_ROOT
+    from ba_agent.workflow import WorkflowEngine
+
+    engine = WorkflowEngine(services)
+    absent = engine._checklist_identity()
+    assert absent == {"file": services.config.knowledge.nfr_checklist, "present": False}, absent
+
+    # A checklist that IS present: the identity records exactly those bytes.
+    path = services.config.root / services.config.knowledge.nfr_checklist
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        'generated: "2026-12-04T00:00:00Z"\ncount: 2\ncategories:\n'
+        '  - number: 1\n    title: "Availability"\n  - number: 2\n    title: "Backup"\n',
+        encoding="utf-8",
+    )
+    identity = engine._checklist_identity()
+    assert identity["present"] and identity["count"] == 2 and identity["generated"], identity
+    assert identity["sha256_16"] == hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+    # And the SHIPPED universe must be internally consistent - the count dispute QA-OBS-2b
+    # could not be settled because nobody had pinned this.
+    shipped = PROJECT_ROOT / "corpus" / "nfr_categories.yaml"
+    data = yaml.safe_load(shipped.read_text(encoding="utf-8"))
+    assert data["count"] == len(data["categories"]), (
+        f"corpus header says {data['count']}, the file holds {len(data['categories'])} categories - "
+        "rerun scripts/nfr_categories.py"
+    )
+
+
 def test_a_corpus_without_vectors_is_a_degrade_and_not_a_halt(services) -> None:
     """BM25-only over the real corpus is allowed; an empty index is not.
 
@@ -418,3 +457,28 @@ def test_the_manifest_checker_refuses_a_checklist_that_is_not_on_disk(tmp_path: 
     stripped.pop("checklists")
     scratch.write_text(json.dumps(stripped), encoding="utf-8")
     assert module.check(scratch, REPO / "corpus") == 1, "a manifest with no checklist has nothing to measure with"
+
+
+@pytest.mark.asyncio
+async def test_interview_plan_records_ask_side_retrieval_counters(services):
+    """A4.1: plan/question retrieval goes through answer_context(kind='interview') and is counted."""
+    from ba_agent.roles.interview import make_plan, next_question
+
+    state = services.store.create_session(brief="Rent portal for a small landlord with 8 units.")
+    plan = await make_plan(services, state)
+    assert plan.subjects
+    state.plan = plan
+    from ba_agent.schemas import SubjectState
+
+    state.subjects = [SubjectState(name=s.name, why=s.why, priority=s.priority) for s in plan.subjects]
+    # counters recorded under interview kind
+    assert state.metrics.get("knowledge_interview_queries", 0) >= 1
+    assert "knowledge_interview_chars" in state.metrics
+    assert "knowledge_interview_empty" in state.metrics
+    # distinct from gap/critic counters (not touched)
+    assert state.metrics.get("knowledge_gap_queries", 0) == 0
+    assert state.metrics.get("knowledge_critic_queries", 0) == 0
+
+    # next_question also counts
+    await next_question(services, state, state.subjects[0].name)
+    assert state.metrics.get("knowledge_interview_queries", 0) >= 2

@@ -1,0 +1,13 @@
+sequenceDiagram
+  participant Ops as Claims Operations
+  participant Portal as Broker Portal
+  participant Core as Policy Core
+  Ops->>Portal: Request premium reminder
+  Note over Portal: Premium overdue more than 30 days
+  Portal->>Core: Check policy standing
+  Core-->>Portal: Policy suspended, reinstatement blocked
+  Portal->>Ops: Report suspension and block reason
+  Note over Ops,Core: Reinstatement needs underwriting approval
+  Ops->>Core: Submit reinstatement request
+  Core-->>Ops: Underwriting decision pending
+  Ops->>Portal: Notify broker of pending decision

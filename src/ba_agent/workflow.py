@@ -146,6 +146,35 @@ def _ledger_footprint(state: SessionState) -> tuple[int, int]:
     return len(state.ledger), sum(len(item.acceptance) for item in state.ledger)
 
 
+#: Register-id tokens inside an observation body ("KPI-071", "DAT-018"). Two observations that
+#: cite DIFFERENT ids are distinct findings, never near-duplicates (R6 rule, openspec
+#: fix-deliverable-table-integrity): the cited id is the whole content of the observation.
+_CITED_IDS_RE = re.compile(r"\b[A-Z]{2,5}-\d{1,4}\b")
+
+
+def _booking_near_duplicate(text: str, existing: list[str]) -> bool:
+    """True when *text* repeats an already-booked open question, unless they cite different ids.
+
+    R6 moved near-duplicate suppression from render time (where it silently dropped
+    OPEN-009/012/020 from the shipped register of ba-20261204-181552-1ee5a4) to booking time,
+    where the decision is auditable. A ratio of 0.85 mirrors the render-side fuzzy threshold
+    without importing the interview dedupe.
+    """
+    import difflib
+
+    norm = re.sub(r"\s+", " ", (text or "").strip()).lower()
+    mine = set(_CITED_IDS_RE.findall(text or ""))
+    for body in existing:
+        bnorm = re.sub(r"\s+", " ", (body or "").strip()).lower()
+        if not bnorm:
+            continue
+        if mine ^ set(_CITED_IDS_RE.findall(body or "")):
+            continue  # different cited registers: always distinct
+        if norm == bnorm or difflib.SequenceMatcher(None, norm, bnorm).ratio() >= 0.85:
+            return True
+    return False
+
+
 class WorkflowEngine:
     def __init__(self, services: Services) -> None:
         self.services = services
@@ -458,7 +487,6 @@ class WorkflowEngine:
                     question.text,
                     usable,
                     question_id=question.id,
-                    witness_knowledge_chars=question.knowledge_chars,
                     source_channel=channel,
                     emit=emit,
                 )
@@ -470,7 +498,6 @@ class WorkflowEngine:
                     question.text,
                     usable,
                     question_id=question.id,
-                    witness_knowledge_chars=question.knowledge_chars,
                     source_channel=channel,
                     emit=emit,
                 )
@@ -770,6 +797,10 @@ class WorkflowEngine:
             "promised_chunks": gate.get("promised_chunks"),
             "reason": gate.get("reason"),
             "failed": len(gate.get("failed") or []),
+            # QA-OBS-2b (task 4.2): the census universe a run measured against must be falsifiable
+            # after the fact - a count dispute ("the leg ran 20 titles") was unresolvable from the
+            # shipped bundle because the checklist identity was never recorded.
+            "nfr_checklist": self._checklist_identity(),
         }
         if block:
             await emit(EventType.WARNING, {"phase": state.phase.value, "message": block})
@@ -849,10 +880,12 @@ class WorkflowEngine:
             )
             if still_open:
                 self._goto(state, Phase.INTERVIEW)
-            elif gaps:
-                self._goto(state, Phase.CLARIFY)
             else:
-                self._goto(state, Phase.SUMMARY)
+                await self._end_interview(state, emit)
+                if gaps:
+                    self._goto(state, Phase.CLARIFY)
+                else:
+                    self._goto(state, Phase.SUMMARY)
             await emit(
                 EventType.SESSION,
                 {
@@ -873,6 +906,27 @@ class WorkflowEngine:
 
         self._goto(state, Phase.INTERVIEW)
 
+    async def _end_interview(self, state: SessionState, emit: Emitter) -> None:
+        """Tell the stakeholder the interview is over and what runs next, unprompted and un-blocked.
+
+        Owner ruling, 2026-12-02: after the interview the BA says it will now run the review and fix
+        loops on its own, with the completion notification unchanged afterwards. This is the human-facing
+        seam between the questioning half and the machine half; the card is rendered by the `session`
+        handler in web/app.js (`interview_handoff`).
+        """
+        await emit(
+            EventType.SESSION,
+            {
+                "event": "interview_handoff",
+                "message": (
+                    "The interview rounds are finished. Any remaining clarification gaps are asked now, and "
+                    "the summary and scope still get your confirmation; after that the review and fix passes "
+                    "run on their own, filling in everything the record already evidences, and anything only "
+                    "you can decide will be listed for sign-off in the final document."
+                ),
+            },
+        )
+
     async def _step_interview(self, state: SessionState, emit: Emitter) -> None:
         cfg = self.config.interview
 
@@ -888,11 +942,13 @@ class WorkflowEngine:
                 if not subject.closed:
                     subject.status = "skipped"
                     subject.notes = subject.notes or "budget exhausted"
+            await self._end_interview(state, emit)
             self._goto(state, Phase.CLARIFY)
             return
 
         target = state.next_subject()
         if target is None:
+            await self._end_interview(state, emit)
             self._goto(state, Phase.CLARIFY)
             return
 
@@ -930,6 +986,7 @@ class WorkflowEngine:
         if asked is None:  # budget consumed between the check above and here
             target.status = "skipped"
             target.notes = "question budget exhausted"
+            await self._end_interview(state, emit)
             self._goto(state, Phase.CLARIFY)
 
     async def _propose_confirm(
@@ -1092,6 +1149,35 @@ class WorkflowEngine:
                 titles = [str(e["title"]) for e in entries or [] if isinstance(e, dict) and e.get("title")]
                 self._nfr_categories = titles or None
         return {"coverage": self.config.coverage, "nfr_categories": self._nfr_categories}
+
+    def _checklist_identity(self) -> dict[str, Any]:
+        """Identify the census universe this run measured against (QA-OBS-2b, task 4.2).
+
+        The bundle must be able to answer "which 19 categories did this leg count?" without a
+        git bisect: file, presence, title count, sha256[:16] of the exact bytes, and the
+        generation stamp the corpus script wrote.
+        """
+        rel = self.config.knowledge.nfr_checklist
+        path = self.config.root / rel
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            return {"file": rel, "present": False}
+        identity: dict[str, Any] = {
+            "file": rel,
+            "present": True,
+            "count": None,
+            "sha256_16": hashlib.sha256(raw).hexdigest()[:16],
+            "generated": "",
+        }
+        try:
+            data = yaml.safe_load(raw.decode("utf-8")) or {}
+            entries = data.get("categories") if isinstance(data, dict) else None
+            identity["count"] = len(entries or [])
+            identity["generated"] = str(data.get("generated") or "") if isinstance(data, dict) else ""
+        except (UnicodeDecodeError, yaml.YAMLError):
+            pass
+        return identity
 
     async def _step_clarify(self, state: SessionState, emit: Emitter) -> None:
         cfg = self.config.interview
@@ -1476,6 +1562,14 @@ class WorkflowEngine:
             return False
         if any(item.kind == "open_question" and item.body == text for item in state.ledger):
             return False
+        if _booking_near_duplicate(text, [i.body for i in state.ledger if i.kind == "open_question"]):
+            # R6: near-duplicate suppression belongs HERE (booking), never at render - and lines
+            # citing different register ids are always distinct observations (OPEN-009 vs 012).
+            # The refusal is counted in metrics so the suppression is not silent.
+            state.metrics["open_question_duplicates_refused"] = (
+                int(state.metrics.get("open_question_duplicates_refused") or 0) + 1
+            )
+            return False
         state.ledger.append(
             LedgerItem(
                 id=state.mint_id("open_question"),
@@ -1606,11 +1700,30 @@ class WorkflowEngine:
 
         state.final_fixes = []
         if self.config.final_pass.enabled:
-            report, _observations, _succeeded = await final_pass_role.run_final_pass(
+            report, _gate_observations, _succeeded = await final_pass_role.run_final_pass(
                 self.services, state, findings, document=document, emit=emit
             )
+            if not _succeeded:
+                # P4 symmetry with the critic marker (design 2026-11-30, G5: "on call failure the
+                # gate proceeds and records final_pass_not_run"). The flag is set only by the call
+                # site in roles/final_pass - never by model output (LEG-F3 class; #31 F31-1: the
+                # promise existed, the write never did, so a dead final pass read as clean).
+                marker = "final: pass not run — the gate proceeds with lint findings and story decisions"
+                if marker not in state.gate_items:
+                    state.gate_items.append(marker)
             if report is not None:
                 state.final_fixes = final_pass_role.fixes_as_dicts(report)
+            if _gate_observations:
+                # Keep the gate pass's own human-class observations: the loop's record and §14 carry them
+                # (review 24, design-critic F4 — an unasked finding must never be a discarded return value).
+                state.machine_remediation = {
+                    **state.machine_remediation,
+                    "observations": list(
+                        dict.fromkeys(
+                            list(state.machine_remediation.get("observations", [])) + list(_gate_observations)
+                        )
+                    ),
+                }
         # `final_pass.enabled = False` is not a recorded gate item: the pass was never promised, so its
         # absence holds nothing back — the gate still runs on lint findings and story decisions.
 
@@ -1765,6 +1878,14 @@ class WorkflowEngine:
         for fix in state.final_fixes:
             if fix_decisions.get(fix["id"], "applied") != "applied":
                 continue
+            # R3 (openspec fix-deliverable-table-integrity): a front-matter fix approved at the gate
+            # writes the plan field. The gate is the human decision point, so an approved value may
+            # replace an existing one; the machine loop keeps the no-overwrite rule.
+            if fix["item_id"] == final_pass_role.PLAN_ITEM_ID and fix["field"] in final_pass_role.PLAN_FIELDS:
+                if state.plan is not None:
+                    setattr(state.plan, fix["field"], fix["value"])
+                    applied.append(fix["id"])
+                continue
             target = items.get(fix["item_id"])
             if target is None or fix["field"] not in final_pass_role.WRITABLE_FIELDS:
                 continue
@@ -1790,6 +1911,13 @@ class WorkflowEngine:
             )
             return
 
+        # Machine-only remediation (design D3/D4): the hold check above means every human loop has now
+        # closed — questions, summary, approval, review, and this gate. The loop fills register fields the
+        # record already evidences, re-renders and re-lints, and stops on green, on the cap, on no-progress
+        # or on a missing model lane. It never sets `awaiting` and never emits a question.
+        await self._remediate(state, emit)
+        await self._list_loop_findings(state, emit)
+
         state.error = None
         state.awaiting = AwaitKind.NONE
         await emit(
@@ -1805,6 +1933,173 @@ class WorkflowEngine:
         )
         await self._publish_spec(state, emit)
         self._goto(state, Phase.DELIVER)
+
+    async def _list_loop_findings(self, state: SessionState, emit: Emitter) -> None:
+        """Findings still open after remediation are listed for sign-off, never asked.
+
+        They join the durable open-question register (rendered in section 14) rather than raw
+        `open_issues`, which the next review cycle clears — and the engine channel stamp keeps a machine
+        listing distinguishable from a human attestation (A1 rules, design D7).
+        """
+        listed: list[str] = [f"Final-gate finding for sign-off: {item}" for item in self._gate_open_items(state)]
+        record = state.machine_remediation
+        for conflict in record.get("conflicts", []):
+            listed.append(
+                f"Proposed fill for {conflict.get('item_id', '?')}.{conflict.get('field', '')} "
+                f"('{conflict.get('proposed', '')}') conflicts with the recorded value "
+                f"('{conflict.get('recorded', '')}') — confirm or replace to change it "
+                f"(evidence: {conflict.get('evidence', '')})."
+            )
+        for observation in record.get("observations", []):
+            listed.append(f"Final-pass observation for sign-off: {observation}")
+        for text in listed:
+            if self._append_open_question(state, text, "machine remediation"):
+                await emit(
+                    EventType.LEDGER,
+                    {"action": "open_question", "subject": "machine remediation", "text": text[:300]},
+                )
+
+    async def _remediate(self, state: SessionState, emit: Emitter) -> dict[str, Any]:
+        """The machine-only remediation loop — one bounded while-loop inside the FINAL step, never a park.
+
+        Each round re-runs the read-only final pass over the current document and applies only writes inside
+        `WRITABLE_FIELDS` (the same guard the gate's fix application uses) whose value differs from what the
+        register holds today — that is what *progress* means, and a round without it ends the loop, so 12
+        rounds can never be burned restating the same fill. The record of rounds, applied fixes with their
+        evidence, and the stop cause lands in `state.machine_remediation` and the event log; §14 and the run
+        log say which cause it was (design D4: machine exhaustion, never "the human stopped answering").
+
+        The loop lives inside one engine step, so `_step_budget` needs no term for it: the guard counts
+        iterations, and there is exactly one here — the bound that matters is `review.machine_rounds` plus
+        the no-progress rule.
+        """
+        cfg = self.config.review
+        items = {item.id: item for item in state.requirements()}
+        # The gate's single pass (in `_step_final`) already produced observations; they ride into the loop's
+        # record so `_list_loop_findings` lists them for sign-off instead of them being discarded.
+        observations_seen: list[str] = list(state.machine_remediation.get("observations", []))
+        # A gate fix the sponsor already applied (or skipped) is settled: re-proposing it is not progress.
+        seen: set[tuple[str, str]] = {
+            (str(fix.get("item_id", "")), str(fix.get("field", ""))) for fix in state.final_fixes
+        }
+        applied: list[dict[str, str]] = []
+        # A proposed fill that clashes with a value the register already holds is a human decision, never a
+        # machine overwrite (D7): collected here, listed for sign-off by `_list_loop_findings`.
+        conflicts: list[dict[str, str]] = []
+        rounds = 0
+        stop = "clean_first_pass"
+        open_blockers: list = []
+        thin_rows: list = []
+        while True:
+            if not self.config.final_pass.enabled:
+                stop = "final_pass_disabled"
+                break
+            if rounds >= cfg.machine_rounds:
+                stop = f"machine_rounds={cfg.machine_rounds}"
+                break
+            findings = lint_spec(
+                state,
+                min_functional_requirements=cfg.min_functional_requirements,
+                document=state.spec_markdown or "",
+                **self._coverage_kwargs(),
+            )
+            # An acknowledged gate item is the sponsor's decision, not an open blocker (the gate's own hold
+            # filter at `_R3_GATE_CODES` respects the same acknowledgement).
+            open_blockers = [
+                f for f in findings if f.severity == "blocker" and f.line() not in state.gate_acknowledgements
+            ]
+            # The owner/cadence/baseline class the loop exists for is a *warning* (`metric_row_incomplete`),
+            # so warning-only thinness still wakes it — otherwise the owner's "as many loops as the record
+            # supports" never starts on a lint-green document (review 24, design-critic F1).
+            thin_rows = [f for f in findings if f.code == "metric_row_incomplete"]
+            if not open_blockers and not thin_rows and not self._gate_open_items(state):
+                stop = "green" if applied else "clean_first_pass"
+                break
+            rounds += 1
+            report, observations, succeeded = await final_pass_role.run_final_pass(
+                self.services, state, findings, document=state.spec_markdown or "", emit=emit
+            )
+            if report is None or not succeeded:
+                stop = "no_model_lane"
+                break
+            observations_seen.extend(observations)
+            progress = False
+            for fix in report.fixes:
+                key = (fix.item_id, fix.field)
+                # R3: the front-matter fields join the machine loop's write surface ONLY as
+                # item_id="PLAN" writes; a non-empty value still only lists a conflict below.
+                is_plan_fix = fix.item_id == final_pass_role.PLAN_ITEM_ID and fix.field in final_pass_role.PLAN_FIELDS
+                target = state.plan if is_plan_fix else items.get(fix.item_id)
+                # The same write surface the gate applies (roles/final_pass.WRITABLE_FIELDS): the loop
+                # fills evidenced register fields, it never rewrites a signed requirement.
+                if target is None or key in seen or not (is_plan_fix or fix.field in final_pass_role.WRITABLE_FIELDS):
+                    continue
+                seen.add(key)
+                current = str(getattr(target, fix.field, "") or "")
+                if current == str(fix.value):
+                    continue  # a restatement is not a fix; counting it would keep the loop spinning
+                if current.strip():
+                    # Non-empty means somebody (or an earlier pass) already stated a value. The machine does
+                    # not silently overwrite the record — the conflict is listed for the human to decide.
+                    conflicts.append(
+                        {
+                            "item_id": fix.item_id,
+                            "field": fix.field,
+                            "recorded": current[:120],
+                            "proposed": fix.value[:120],
+                            "evidence": fix.evidence[:200],
+                        }
+                    )
+                    continue
+                setattr(target, fix.field, fix.value)
+                applied.append(
+                    {
+                        "id": f"MFIX-{len(applied) + 1:03d}",
+                        "item_id": fix.item_id,
+                        "field": fix.field,
+                        "value": fix.value,
+                        "evidence": fix.evidence,
+                    }
+                )
+                progress = True
+            # The loop's work has to reach the published document, and the re-lint decides what is still open.
+            state.spec_markdown = assemble_spec(state)
+            self._refresh_gate_items(state)
+            await emit(
+                EventType.SESSION,
+                {"event": "machine_remediation_round", "round": rounds, "applied": len(applied)},
+            )
+            if not progress:
+                stop = "no_progress"
+                break
+        state.machine_remediation = {
+            "rounds": rounds,
+            "applied": applied,
+            "conflicts": conflicts,
+            "observations": list(dict.fromkeys(observations_seen)),
+            "stop": stop,
+        }
+        if stop == "no_model_lane":
+            # The remediation lane is an INSTRUMENT: when it dies, disclosure never depends on whether
+            # something else happened to stay unresolved (goldfish #32 F32-4 - same class as the critic
+            # and final-pass markers; an unremediated document must say the lane never ran, even if the
+            # linter entered green and only the warning-class thinness needed it).
+            self._append_open_question(
+                state,
+                "Machine remediation could not run: the remediation lane produced no verdict (cause: no_model_lane).",
+                "machine remediation",
+            )
+        elif stop not in {"green", "clean_first_pass"} and (open_blockers or thin_rows or self._gate_open_items(state)):
+            # D4's honest-exhaustion line: §14 and the run log say which cause ended the loop, so a
+            # machine-stopped run is never mistaken for "the human stopped answering".
+            self._append_open_question(
+                state, f"Machine remediation ended without closing every finding (cause: {stop})", "machine remediation"
+            )
+        await emit(
+            EventType.SESSION,
+            {"event": "machine_remediation", "rounds": rounds, "applied": len(applied), "stop": stop},
+        )
+        return state.machine_remediation
 
     async def _step_deliver(self, state: SessionState, emit: Emitter) -> None:
         # Reassemble when the spec is missing (a post-delivery ledger edit clears it) so the bundle always

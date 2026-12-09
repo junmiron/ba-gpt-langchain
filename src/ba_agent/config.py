@@ -228,6 +228,14 @@ class ReviewConfig(BaseModel):
     #: separate confirmation pass that used to run after it is retired (design D3, option A), so the rounds
     #: that remain have to be enough to drain what the linter found.
     max_review_rounds: int = 3
+    #: Anti-infinite-loop cap for the machine-only remediation loop that runs after EVERY human loop has
+    #: closed (change `machine-review-loop-and-swimlane-attribution`, design D4). Owner ruling, 2026-12-02:
+    #: interview and review question budgets protect the human's attention and stay as they are; once the
+    #: questioning is done the system "should be able to do as many review and fix loops as possible if the
+    #: information exist, a cap can be set up to avoid infinite loop but should it be high". 12 is that high
+    #: cap; the everyday exit is the no-progress stop, not this number. Config-only in v1: deliberately
+    #: absent from the BA_* overrides map and the settings UI, so SETTABLE/BOUNDS/app.js parity are untouched.
+    machine_rounds: int = Field(default=12, ge=1, le=50)
     min_functional_requirements: int = 5
     require_acceptance_criteria: bool = True
     #: The single post-assembly gate (docs/designs/2026-11-30-post-leg-defect-fixes.md): after the diagram
@@ -238,8 +246,8 @@ class ReviewConfig(BaseModel):
 
 class FinalPassConfig(BaseModel):
     #: The read-only final pass over the assembled markdown (R5). Off = the gate still runs with story
-    #: decisions and lint findings; only the one LLM call is skipped, and `final_pass_not_run` is not
-    #: recorded (the pass was never promised).
+    #: decisions and lint findings; only the one LLM call is skipped, and the "final: pass not run"
+    #: gate marker is not booked (the pass was never promised when disabled).
     enabled: bool = True
 
 
@@ -253,12 +261,16 @@ class CoverageConfig(BaseModel):
     blocking 25 would make ordinary runs unusable. Set the floors to 0 to switch the reports off entirely.
     """
 
-    min_functional: int = 25
-    min_non_functional: int = 12
+    # Re-based 2026-12-02 (candidate A, docs/baseline/11-floors-and-provenance.md §4) from the
+    # 20 post-floor substantive sessions in docs/baseline/10-floor-reachability-all.json: volume floors
+    # at the observed median, nfr_categories kept as a breadth gate. The previous 25/12/5/8 cleared
+    # 2 distinct sessions / blocked 9 of 11 finished post-floor legs.
+    min_functional: int = 17
+    min_non_functional: int = 10
     #: Reporting (KPI-) rows the metrics section needs to have anything measurable in it.
-    min_metrics: int = 5
-    #: How many of the NFR categories the reference catalogue lists a run should touch.
-    min_nfr_categories: int = 8
+    min_metrics: int = 2
+    #: How many of the 19 NFR categories the reference catalogue lists a run should touch.
+    min_nfr_categories: int = 7
     #: False: a shortfall is a `warning` finding for the stakeholder. True: it is a sign-off `blocker`.
     enforce_targets: bool = False
 
@@ -309,6 +321,10 @@ class KnowledgeConfig(BaseModel):
     # Sized per prompt because the answers they feed measured 139-299 characters (docs/baseline/08 §3).
     knowledge_block_chars_gaps: int = 1600
     knowledge_block_chars_critic: int = 1200
+    #: Corpus block for the review-family machine passes — the final pass and the remediation rounds
+    #: (change `machine-review-loop-and-swimlane-attribution`, design D5). Owner ruling 2026-12-02: the
+    #: post-interview machine loops "should have ALL the information collected available including the RAG".
+    knowledge_block_chars_review: int = 1200
     #: WP1 precondition: `advance()` refuses to plan an interview while the pinned corpus is not in the
     #: index. The measured state before this phase was a live run that indexed 1 document / 281 bytes and
     #: asked 26 questions against it (docs/baseline/03-corpus-and-quality-gap.md). The rule is on the
@@ -436,6 +452,9 @@ _ENV_MAP: dict[str, tuple[str | None, str, Callable[[str], Any]]] = {
     "BA_PROVIDER": (None, "provider", str),
     "STRATA_BASE_URL": ("strata", "base_url", str),
     "STRATA_MODEL": ("strata", "default_model", str),
+    # LEG-F2 (leg ba-20261204-060703): BA_REQUEST_TIMEOUT_S reaches only lmstudio, so a strata
+    # leg could not raise its per-chunk read timeout without editing YAML.
+    "STRATA_REQUEST_TIMEOUT_S": ("strata", "request_timeout_s", float),
     "STRATA_STRUCTURED_RUNGS": (
         "strata",
         "structured_output_rungs",
@@ -451,13 +470,34 @@ _ENV_MAP: dict[str, tuple[str | None, str, Callable[[str], Any]]] = {
 
 
 def load_config(path: str | Path | None = None) -> AppConfig:
-    """Load configuration from YAML + env. Missing file is fine (defaults are usable)."""
+    """Load configuration from YAML + env. A missing DEFAULT file is fine; an unresolvable
+    BA_CONFIG is not (LEG-F1: a live leg silently ran on defaults because git-bash hands the
+    POSIX path un-converted — `/d/Code/...` is not a Windows path — and the old code read that
+    as "no file, use defaults")."""
     load_dotenv(PROJECT_ROOT / ".env")
 
     raw: dict[str, Any] = {}
-    cfg_path = Path(path) if path else Path(os.environ.get("BA_CONFIG", PROJECT_ROOT / "config.yaml"))
+    env_cfg = os.environ.get("BA_CONFIG") if path is None else None
+    cfg_path = Path(path) if path is not None else Path(env_cfg or PROJECT_ROOT / "config.yaml")
+    # LEG-F1 + #31 F31-2: ANY named config - env-set or passed explicitly - must resolve, or the
+    # caller gets defaults silently and every number measured afterwards describes the wrong run.
+    # Only the implicit DEFAULT file may be absent ("defaults are usable").
+    if (env_cfg is not None or path is not None) and not cfg_path.exists():
+        origin = f" (from BA_CONFIG={env_cfg!r})" if env_cfg else ""
+        raise FileNotFoundError(
+            f"config file {cfg_path}{origin} does not exist. From git-bash/MSYS shells paths reach "
+            "native Windows python un-converted (e.g. /d/Code/...); use a native D:/... path or "
+            'BA_CONFIG="$(cygpath -w path/to/config.yaml)".'
+        )
     if cfg_path.exists():
-        loaded = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+        try:
+            text = cfg_path.read_text(encoding="utf-8")
+        except (IsADirectoryError, PermissionError, UnicodeDecodeError) as exc:
+            raise ValueError(f"config path {cfg_path} is not a readable UTF-8 file: {exc}") from exc
+        try:
+            loaded = yaml.safe_load(text) or {}
+        except yaml.YAMLError as exc:
+            raise ValueError(f"{cfg_path} is not valid YAML: {exc}") from exc
         if not isinstance(loaded, dict):
             raise ValueError(f"{cfg_path} must contain a YAML mapping")
         raw = loaded

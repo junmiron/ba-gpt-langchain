@@ -1,0 +1,31 @@
+# E2E runbook (launch details)
+
+Linked from AGENTS.md. Everything here supports a leg the user has approved.
+Canonical policy: `docs/e2e_policy_20261205.md`.
+
+## Arm checklist (enforced by scripts/e2e_preflight.py, which must fail fast)
+- Config absolute `paths:` repointed to the leg root.
+- Full copy of repo `prompts/` staged into the leg root, diff-identical
+  (TemplateNotFound kills a leg with an empty dir; a partial copy fails later
+  anyway, so the preflight must DIFF the copy, not just check it exists).
+- Gateway probe run; its stdout + cmd saved to the leg root.
+- launch_record.txt written with: named question, config sha, launched
+  tree git SHA, trigger, pending entries cited.
+- Driver log opened with PID suffix.
+- Leg root staged under `.scratch/reports/e2e/<run-id>/` (created if missing).
+- Working tree clean (or leg running from a pinned worktree).
+
+## Environment (Windows)
+- Legs run with persist_on_release.
+- Export BA_CONFIG as a Windows path (cygpath -w).
+- Unset BA_CONFIG before offline pytest (env persists). A conftest guard
+  should fail offline pytest if BA_CONFIG is set.
+
+## During the run
+- Continue offline work in a separate checkout; do not poll live transcripts.
+- Per-rung timeout override: 300 s.
+
+## After the run
+- PASS: move entries whose SHA is contained in the launched tree to
+  Verified, with the run id and the launched tree SHA.
+- FAIL: see the failure rule in AGENTS.md.

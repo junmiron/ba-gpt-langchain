@@ -1,6 +1,6 @@
 # Grounded writer, layered reviewer, pinned corpus — design draft v2
 
-**Status:** draft v2 — Goldfish findings folded in; awaiting author approval
+**Status:** approved 2026-11-24 — Goldfish findings folded in; implemented as OpenSpec changes: WP0+WP3+WP4 in `fix-deterministic-spine-and-telemetry` and WP9+WP1 (corpus gate) in `add-cpu-embedding-corpus-phase` (both archived 2026-11-24); change 3 `ground-interview-questions-and-coverage` authored and archived 2026-12-02; changes 4-5 (`add-claims-and-coverage-review`, `extend-spec-template-tiered`) still unauthored — see the SITEMAP delivery table
 **Date:** 2026-11-24
 **Author:** jm
 **Supersedes:** `archive/2026-11-24-grounded-writer-reviewer-pinned-corpus-v1.md`
@@ -165,7 +165,7 @@ step budget already scales as `2 * max_review_rounds` (`workflow.py:1083`). The 
 self-repairing-findings half of WP5 are not implemented; change 4 `add-claims-and-coverage-review` is still
 unauthored.
 
-Phase 2 (`add-cpu-embedding-corpus-phase`) is partly applied and not yet archived. The pinned corpus is a shipped
+Phase 2 (`add-cpu-embedding-corpus-phase`) was applied and archived 2026-11-24 (tasks 1.1-7.3 ticked except 1.4, open by decision). The pinned corpus is a shipped
 artifact: 12 PDFs, 9 cleaned web documents, 1 link recorded unavailable with its reason (HTTP 403) — **21 documents,
 594 chunks, 291,688 characters** in `corpus/manifest.json`, hash-checked, with `check` refusing drift, a source that
 collapses to one oversized chunk, or a listed link with neither text nor recorded reason. The web-chunking defect is

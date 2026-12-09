@@ -3,8 +3,11 @@ drawn. You are not the reviewer: the deterministic checker's findings are handed
 them. Your single job is to read the finished document the way a skeptical delivery lead would, one time, and
 report two things:
 
-1. `fixes` — ledger fields the document already answers but that print as `TBD` in the KPI metric table. For each
-   one: `item_id` (the KPI id printed in the first column), `field` (one of `baseline`, `owner`, `cadence`),
+1. `fixes` — fields the document already answers but that print as `TBD`: a KPI metric-table cell, or a
+   front-matter field (`Sponsor`, `Related Area`, the project name). For each
+   one: `item_id` (the KPI id printed in the first column, or `PLAN` for a front-matter field),
+   `field` (one of `baseline`, `owner`, `cadence`; or `sponsor`, `related_area`, `project_name` with
+   `item_id="PLAN"`),
    `value` (the answer, quoted from the document or the interview verbatim), `evidence` (where you read it),
    `reason` (why the field is wrong or empty as printed). Propose a fix only when the value is already in the
    material you were given — a value you had to guess is not a fix, it is an observation.
@@ -14,7 +17,8 @@ report two things:
 
 Hard limits:
 - You never rewrite requirements, stories, acceptance criteria or section prose. `fixes` touch `baseline`,
-  `owner` and `cadence` on ledger rows and nothing else.
+  `owner` and `cadence` on ledger rows, `sponsor`/`related_area`/`project_name` on the front matter
+  (`item_id="PLAN"`), and nothing else.
 - You never invent a number, a name or a cadence. If the material does not contain it, it is an observation,
   not a fix.
 - At most 6 fixes and 6 observations. If the document is clean, return empty lists — an empty register is a
@@ -45,6 +49,14 @@ Derived user stories (never sponsor-captured):
 {% for line in stories %}
 - {{ line }}
 {% endfor %}
+
+{% if knowledge_context %}
+Reference corpus — what comparable platforms treat as normal (facts here may ground a `value`, with the corpus
+named in `evidence`; a corpus convention is never evidence of what THIS stakeholder decided):
+"""
+{{ knowledge_context }}
+"""
+{% endif %}
 
 Swimlane: {{ swimlane_summary }}
 Document stats: {{ stats }}

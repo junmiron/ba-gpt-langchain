@@ -228,15 +228,19 @@ locally from the vendored JS; the PDF simply omits that figure and the QA report
 
 ## Subdirectories & System Boundaries (EGM)
 
-- `src/` ([src/README.md](src/README.md)) — source root; contains the `ba_agent` package
-- `src/ba_agent/` ([src/ba_agent/README.md](src/ba_agent/README.md)) — core package: config, workflow, roles, knowledge, persistence, models, server, artifacts, tools, web
-  - `artifacts/` ([src/ba_agent/artifacts/README.md](src/ba_agent/artifacts/README.md)) — deterministic deliverable rendering (HTML, PDF, QA)
-  - `roles/` ([src/ba_agent/roles/README.md](src/ba_agent/roles/README.md)) — role implementations
-  - `server/` ([src/ba_agent/server/README.md](src/ba_agent/server/README.md)) — FastAPI app + REST/SSE API
-  - `tools/` ([src/ba_agent/tools/README.md](src/ba_agent/tools/README.md)) — chat tools + sandbox
-  - `web/` ([src/ba_agent/web/README.md](src/ba_agent/web/README.md)) — frontend assets
-- `scripts/` ([scripts/README.md](scripts/README.md)) — operational/demo/e2e scripts
-- `prompts/` ([prompts/README.md](prompts/README.md)) — Jinja2 prompt templates
+Each code directory carries two documents: `README.md` — the human-facing overview — and
+`EGM.md` — the grounded contract (interface, invariants, side effects, verification).
+Links below give the README first, the contract second.
+
+- `src/` ([src/README.md](src/README.md), [src/EGM.md](src/EGM.md)) — source root; contains the `ba_agent` package
+- `src/ba_agent/` ([src/ba_agent/README.md](src/ba_agent/README.md), [src/ba_agent/EGM.md](src/ba_agent/EGM.md)) — core package: config, workflow, roles, knowledge, persistence, models, server, artifacts, tools, web
+  - `artifacts/` ([src/ba_agent/artifacts/README.md](src/ba_agent/artifacts/README.md), [src/ba_agent/artifacts/EGM.md](src/ba_agent/artifacts/EGM.md)) — deterministic deliverable rendering (HTML, PDF, QA)
+  - `roles/` ([src/ba_agent/roles/README.md](src/ba_agent/roles/README.md), [src/ba_agent/roles/EGM.md](src/ba_agent/roles/EGM.md)) — role implementations
+  - `server/` ([src/ba_agent/server/README.md](src/ba_agent/server/README.md), [src/ba_agent/server/EGM.md](src/ba_agent/server/EGM.md)) — FastAPI app + REST/SSE API
+  - `tools/` ([src/ba_agent/tools/README.md](src/ba_agent/tools/README.md), [src/ba_agent/tools/EGM.md](src/ba_agent/tools/EGM.md)) — chat tools + sandbox
+  - `web/` ([src/ba_agent/web/README.md](src/ba_agent/web/README.md), [src/ba_agent/web/EGM.md](src/ba_agent/web/EGM.md)) — frontend assets
+- `scripts/` ([scripts/README.md](scripts/README.md), [scripts/EGM.md](scripts/EGM.md)) — operational/demo/e2e scripts
+- `prompts/` ([prompts/README.md](prompts/README.md)) — Jinja2 prompt templates; frozen surface, no EGM contract (templates are not code under the bootstrap's rules)
 
 ### Repository boundary
 
@@ -251,8 +255,8 @@ locally from the vendored JS; the PDF simply omits that figure and the QA report
 
 Keep credentials out of YAML, source, docs and commits. Provider, model and limit settings belong in
 `config.yaml`; keys and tokens stay in environment variables or an untracked `.env`. `data/.gitkeep` is
-the only tracked file under `data/`; `state/`, `outputs/`, `e2e_outputs/`, `logs/` and `uploads/` are
-gitignored run by-products.
+the only tracked file under `data/`; `state/`, `outputs/`, `logs/` and `uploads/` are gitignored run
+by-products; E2E leg outputs live under `.scratch/reports/e2e/` (gitignored via `.scratch/`).
 
 ## Global Invariants
 

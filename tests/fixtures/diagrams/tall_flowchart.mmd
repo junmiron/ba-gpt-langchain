@@ -1,0 +1,16 @@
+flowchart TD
+  A["Intake: the broker submits a claim draft<br/>through the portal"] --> B["Validate policy status,<br/>coverage window and premium standing"]
+  B --> C{"Premium overdue by more<br/>than thirty days, or the<br/>policy is suspended?"}
+  C -- "yes" --> D["Suspend coverage and notify<br/>underwriting and the broker"]
+  C -- "no" --> E["Price the claim against the<br/>selected schedule of benefits"]
+  D --> E
+  E --> F{"Does the claim exceed the<br/>delegated authority limit for<br/>the assigned adjuster?"}
+  F -- "yes" --> G["Route to senior adjuster<br/>review queue"]
+  F -- "no" --> H["Auto-approve within<br/>delegated authority"]
+  G --> I["Senior adjuster records<br/>the decision and rationale"]
+  H --> J["Generate the settlement<br/>instruction for the finance system"]
+  I --> J
+  J --> K["Post the settlement and<br/>close the claim record"]
+  K --> L["Publish the claim status<br/>event to the broker portal"]
+  L --> M["Archive the claim file and<br/>its evidence bundle"]
+  M --> N["Feed the loss ratio back<br/>into the renewal rating model"]

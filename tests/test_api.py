@@ -247,14 +247,24 @@ def test_interview_over_http_reaches_done_with_downloadable_artifacts(api):
         if state["phase"] == "done":
             break
         if state["awaiting"] == "answer" and state["pending_question"]:
-            response = api.post(
-                f"/api/sessions/{session_id}/answer",
-                json={"question_id": state["pending_question"]["id"], "answer": "Around 400 claims per month."},
-            )
+            try:
+                response = api.post(
+                    f"/api/sessions/{session_id}/answer",
+                    json={"question_id": state["pending_question"]["id"], "answer": "Around 400 claims per month."},
+                )
+            except httpx.HTTPError:
+                # Transient Windows socket reset (WinError 10054) — the condition `_get` retries around.
+                # The loop re-reads state next iteration, so a dropped submit is simply re-issued; the
+                # engine records answers inside its lock, so a genuine double-submit is rejected there.
+                continue
             assert response.status_code == 200, response.text
             answered += 1
         elif state["awaiting"] == "approval":
-            assert api.post(f"/api/sessions/{session_id}/approve", json={"approved": True}).status_code == 200
+            try:
+                response = api.post(f"/api/sessions/{session_id}/approve", json={"approved": True})
+            except httpx.HTTPError:
+                continue
+            assert response.status_code == 200, response.text
         else:
             raise AssertionError(f"stalled in {state['phase']} / {state['awaiting']} error={state['error']}")
 
@@ -262,13 +272,13 @@ def test_interview_over_http_reaches_done_with_downloadable_artifacts(api):
     assert answered >= 1
     assert done["requirements_total"] >= 1
 
-    detail = api.get(f"/api/sessions/{session_id}").json()
+    detail = _get(api, f"/api/sessions/{session_id}").json()
     names = {artifact["name"] for artifact in detail["artifacts"]}
     assert {"functional_specification.md", "interview.jsonl", "deliverable.html", "metadata.json"} <= names
     assert detail["spec_markdown"].strip()
     assert detail["mermaid_code"].startswith("flowchart")
 
-    download = api.get(f"/api/artifacts/{session_id}/functional_specification.md")
+    download = _get(api, f"/api/artifacts/{session_id}/functional_specification.md")
     assert download.status_code == 200
     assert "Functional Specification" in download.text
 

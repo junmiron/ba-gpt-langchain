@@ -77,3 +77,152 @@ print layout of the HTML file.
 - **WHEN** the widened deliverable is printed or typeset to PDF
 - **THEN** the page keeps its existing A4 measure and margins, and the page-count and table-fit checks
   of the previous run still hold
+
+### Requirement: Diagram band cuts land between label rows
+The geometry scan that chooses diagram band cuts SHALL resolve relative SVG length units against the font size
+they apply to (own attribute, else own `style`, else the enclosing `<text>`, else the shipped default), and
+SHALL represent a label of two or more rows as one block spanning all of its rows in addition to its per-row
+boxes. A cut inside a wrapped label SHALL therefore carry that label's weight.
+
+#### Scenario: An em offset is priced in user units
+- **WHEN** the scan meets a label row offset written as `dy="1.1em"` on a 16 px label
+- **THEN** it records a box roughly 17.6 user units tall at the row's painted position, not 1.1 units tall
+
+#### Scenario: A cut inside a wrapped label is not free
+- **WHEN** a candidate cut row falls between two rows of the same wrapped node label
+- **THEN** that row scores the label's block weight, and the packing chooses a row that clears the block
+  instead — the shipped picker searched only half a nominal band either side, which is where this defect
+  survived
+
+#### Scenario: A single-row label gets no block box
+- **WHEN** a `<text>` element carries one row only
+- **THEN** the scan records its row boxes alone, so the block rule adds no phantom weight
+
+### Requirement: Cut rows are chosen as one packing, not one row at a time
+The bander SHALL choose all cut rows of a banded figure together, costing the ink each slice passes near and the
+deviation of every band from the nominal band height, subject to every band fitting the page box and no band
+being a sliver.
+
+#### Scenario: Bands stay close to equal height
+- **WHEN** a tall diagram is banded by the packing
+- **THEN** every band is between the sliver floor and the page box, and the summed deviation from the nominal
+  band height stays inside the bound that floor implies
+
+### Requirement: A chosen cut row is moved off the element it lands inside
+Before drawing a band, the bander SHALL move a chosen cut row to a row that crosses no node box or label,
+staying inside the bounds that keep both neighbouring bands a legal height.
+
+#### Scenario: A row that looks clean in the row grid is snapped off the element
+- **WHEN** a chosen cut row scores a clean window while a node box ends four tenths of a unit past the slice
+- **THEN** the row moves to the nearest row that crosses no element, staying inside the bounds that keep both
+  neighbouring bands a legal height (measured on the `tall_flowchart` fixture: row 417, box
+  `basic label-container#3` ending at y=744.8, cut at 744.4)
+
+### Requirement: An extra band is preferred to a slice through a node
+Where no legal packing at the nominal band count leaves every node and label whole, the bander SHALL add a
+band rather than cut through an element, up to a fixed small ceiling; past that ceiling it SHALL keep the
+packing with the fewest crossings at the smaller band count.
+
+#### Scenario: A page is cheaper than a sliced node
+- **WHEN** no legal packing at the nominal band count leaves every node and label whole
+- **THEN** the bander adds a band (within the ceiling) and reports the resulting band count, instead of
+  shipping a diagram with a decision node cut through its vertex
+
+### Requirement: A band's box is the ink it contains
+Each band's viewport SHALL be rewritten from the elements drawn inside it: the horizontal box to their extent
+plus a fixed pad, the vertical box to the cut span with its empty rows removed but never the last band's
+bottom, and grown outward where drawn ink exceeds the source's declared viewport. The drawn size SHALL be
+recomputed from that box, never above the page width and never above the shipped minimum-scale floor.
+
+#### Scenario: Horizontal dead space stops shipping as whitespace
+- **WHEN** a banded diagram's nodes occupy less width than its declared viewport
+- **THEN** the band is drawn at the width of its content, recovering the column width the cut span wasted
+  (measured 13–28% on the reference diagrams) up to the scale floor
+
+#### Scenario: A box that hangs past the scanned extent renders whole
+- **WHEN** the lowest drawn box in a diagram extends below the extent the scan measured
+- **THEN** the last band's bottom edge stays at or below that box, and the box renders with all its borders
+
+#### Scenario: Ink outside the declared viewport is not clipped
+- **WHEN** a figure's drawn extent exceeds its declared viewport, including a figure too short to be banded
+- **THEN** its box is grown to the drawn extent plus the pad, and no participant box border is cut off
+
+### Requirement: Figure pages read as one figure
+A banded diagram SHALL be numbered as one figure across all of its pages, captioned
+"Figure *i* — <title> — page k of n" with *i* the diagram's position in the deliverable, one figure page to a
+sheet,
+and SHALL carry From/Continue lines in the text flow naming the **absolute** document page numbers of the
+previous and next page of that figure. The ReportLab fallback, which places no page anchors, SHALL instead
+caption its bands "part k of n" and SHALL NOT print page-number citations.
+
+#### Scenario: One figure number, several pages
+- **WHEN** a diagram is banded across three pages
+- **THEN** all three captions carry the same figure number and pages 1, 2 and 3 of 3, and a second diagram in
+  the same deliverable carries a different figure number
+
+#### Scenario: A page reference names the right page
+- **WHEN** the diagram's second page states where its previous and next pages are
+- **THEN** it cites the absolute page numbers the typesetter resolved for those pages, not a page number
+  relative to the diagram
+
+#### Scenario: The fallback stays truthful
+- **WHEN** the deliverable is produced by the ReportLab fallback
+- **THEN** band captions say "part k of n" and no line cites a document page number
+
+#### Scenario: A figure page owns its sheet
+- **WHEN** two band pages of one figure would otherwise fit on the same sheet
+- **THEN** the typesetter starts each band page on a new sheet, so "page k of n" and the From/Continue numbers
+  mean the same sheet to the reader and to the audit
+
+### Requirement: Swimlane lanes are attributed from the stored record, strongest evidence first
+
+The swimlane summary SHALL attribute each step's actor from the strongest information the run already holds, in
+measured order of trust: the step's own wording, then the verified link to its authorising register row, then a
+matched leading phrase — and SHALL NOT print a label-derived phrase as an actor when it names no known role or
+system. A step the record cannot attribute SHALL stay in the named `Unattributed` lane and be counted.
+
+#### Scenario: A linked row names the doer
+
+- **WHEN** a diagram node is verified-linked to a ledger row that names a role or integration system
+- **THEN** the lane for that step reads that role or system, footnoted as derived from the register
+
+#### Scenario: The label regex would invent a doer
+
+- **WHEN** a node label like "Duplicate check result" matches the phrase-before-verb pattern but the phrase is not
+  a known role or system
+- **THEN** no actor is printed for it, and the step is counted in the `Unattributed` lane instead
+
+#### Scenario: Nothing in the record attributes the step
+
+- **WHEN** a step has no verified link naming an actor and no role in its label
+- **THEN** the table shows the `Unattributed` lane and the footnote counts it, stating each such step needs a lane
+  owner before delivery
+
+### Requirement: The status model is read from the record, and the channel says how far it goes
+
+The status-model subsection SHALL present the state set and transitions the ledger records, citing the rows it
+read, and SHALL call it canonical only when those rows came through a human channel; otherwise it SHALL state
+that the recorded model awaits human confirmation. When no ledger row records a lifecycle, it SHALL state the
+gap and mark the diagram-derived set as proposed. Flow-edge adjacency SHALL NOT be rendered as the status model.
+
+#### Scenario: The record holds the model, the interview was simulated
+
+- **WHEN** ledger rows state lifecycle states and allowed transitions but were captured through a non-human channel
+- **THEN** the section prints that recorded table citing its rows and states plainly that it awaits stakeholder
+  confirmation — instead of printing diagram adjacency under a "Canonical" heading
+
+#### Scenario: The figure disagrees with the recorded model
+
+- **WHEN** the run's figure implies states the recorded model does not name, or never reaches recorded states
+- **THEN** the section prints the difference as a finding, not as a second status table
+
+#### Scenario: No recorded states
+
+- **WHEN** the ledger holds no rows defining lifecycle states
+- **THEN** the section names the gap and labels the diagram-derived set as a proposal for the stakeholder to accept
+  or replace
+
+#### Scenario: Flow steps are not statuses
+
+- **WHEN** the only structure available is flow-edge adjacency
+- **THEN** adjacency is not rendered as the status model

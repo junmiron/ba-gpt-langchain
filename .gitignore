@@ -6,7 +6,6 @@
 # local state & artefacts
 state/
 outputs/
-e2e_outputs/
 logs/
 data/*
 !data/.gitkeep
@@ -40,10 +39,11 @@ node_modules/
 # fall back to Libertinus Serif.
 vendor/*
 !vendor/fonts/
-scratch_pdf/
-scratch_e2e/
-# Arm runs, probe scripts and suite logs live here (`scratch/arms/<arm>/…`, `scratch/suite_*.log`); the
-# instruments that matter are promoted into `scripts/`, the runs themselves are not history.
-scratch/
-corpus/audit-detail-*.json
-.scratch_probe/
+
+# OpenSpec workspace policy (AGENTS.md section 11): scratch folder + EGM stray safety net
+.scratch/
+/concepts_brief.md
+/discussion_summary.md
+/design_draft.md
+/*_report.md
+/*_DRIFT_REPORT.md

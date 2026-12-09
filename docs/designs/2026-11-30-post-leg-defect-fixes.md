@@ -136,7 +136,7 @@ Inside `lint_spec` (`spec.py:4277+`), two new findings, both `severity="blocker"
 
 ### P4 robustness — degraded review state
 
-The review verdict gains `degraded: bool = False` (true when zero successful critic calls across all rungs — the recorded leg's shape). `_step_review` (`workflow.py:1244`) enqueues a blocker gate item `review_critic_not_run` when the verdict is degraded, so the item travels to the `Phase.FINAL` gate regardless of lint cleanliness. The final pass gets the symmetric `final_pass_not_run` item on call failure. Neither item is dismissible without an explicit sponsor acknowledgement recorded in metadata.
+The review verdict gains `degraded: bool = False` (true when zero successful critic calls across all rungs — the recorded leg's shape). `_step_review` (`workflow.py:1354`) enqueues a blocker gate item `review_critic_not_run` when the verdict is degraded, so the item travels to the `Phase.FINAL` gate regardless of lint cleanliness. The final pass gets the symmetric `final_pass_not_run` item on call failure. Neither item is dismissible without an explicit sponsor acknowledgement recorded in metadata.
 
 ### R4 — quote-or-ask story rows
 
@@ -205,7 +205,7 @@ The KPI guidance (`spec.py:150-152`) states the exception explicitly: the metric
 
 #### 3. `src/ba_agent/workflow.py` (Modify)
 
-*   **Phase A:** `_step_review` (`workflow.py:1244`) — when the verdict is degraded, enqueue the `review_critic_not_run` blocker gate item so it reaches `Phase.FINAL` (Phase B) or, when `final_gate` is off, surfaces in the deliver metadata as a recorded warning (the gate item has a home in both modes).
+*   **Phase A:** `_step_review` (`workflow.py:1354`) — when the verdict is degraded, enqueue the `review_critic_not_run` blocker gate item so it reaches `Phase.FINAL` (Phase B) or, when `final_gate` is off, surfaces in the deliver metadata as a recorded warning (the gate item has a home in both modes).
 *   **Phase B:** new `_step_final` handler; dispatch table entry (`workflow.py:192-200`); module docstring phase list (`workflow.py:15`) gains `final`. Handler: fresh `lint_spec` over `assemble_spec(state)` → final-pass role call (or recorded failure) → present gate (story rows + fix register + gate items) via the existing `AwaitKind.APPROVAL` plumbing with the extended payload → on decisions: apply story decisions and applied fixes, mark dirty sections, reassemble once (`state.spec_markdown = assemble_spec(state)`), re-run the deterministic lint to verify blocker findings cleared (unresolved ones require explicit acknowledgement) → `Phase.DELIVER`. Flag-off path: `Phase.DIAGRAM` goes straight to `Phase.DELIVER` (today's behavior).
 
 #### 4. `src/ba_agent/schemas.py` (Modify)
@@ -286,6 +286,7 @@ The KPI guidance (`spec.py:150-152`) states the exception explicitly: the metric
 *   **Live leg (the plan's optional verification) passed.** One oracle-persona run on the 8080 lane (model `Qwen3.8-27B QUASAR NVFP4`), session `ba-20261130-203440-1f8f3c`: the driver died at ~70 min on its own polling GET (a 30 s client read timeout against a busy server event loop) — harness fix: the polling GET uses `timeout=120.0` and retries the tick instead of dying (`scripts/e2e_lmstudio.py`); resumed with `--resume` and reached `Phase.DONE` with `E2E RESULT: Pass`. The gate arrived with 49 story items and 5 fix items, decisions applied, `metadata.json` carries the decision/acknowledgement records. Evidence retained at `scratch_e2e/e2e_oracle_20261130/` (bundle, state db, driver logs, scratch config, resume/re-render scripts) — the bundle there is the post-follow-up re-render.
 *   **Follow-up found in the delivered artifact, outside R1–R5 scope — §10.3 Dashboard Requirements.** The 10.3 builder selected with a nine-word substring matcher (`report`, `view`, `log`, …), so on this leg it dragged 55 junk requirement rows into its table (MFA via `log`⊂`logins`, access-review via `view`⊂`review`, 7-year retention via `report`) and jammed 113 of 117 metrics into one cross-reference sentence. Fixed as a single register: every requirement whose sentence states a display obligation (word-boundary verb+object test `_states_a_display` in `src/ba_agent/spec.py`) renders as ONE table with the obligation text leading and the id in a reference column — the text-leading shape is what keeps a KPI id from being dashed as a 10.1 repeat by `align_register_rows`, and the prose cross-reference no longer exists. Verified on the re-rendered bundle: 21 rows, 0 dashed rows, 0 prose cross-reference, lint 19 warnings / 0 blockers, `duplicate_register_ids` quiet.
 *   **Nothing left open in this plan's scope.** Both CUJs have their evidence on disk.
+*   **Landing record:** the work shipped directly as `bababe4` (2026-12-01); no OpenSpec change carries it — the commit and this section are the record.
 
 --------------------------------------------------------------------------------
 

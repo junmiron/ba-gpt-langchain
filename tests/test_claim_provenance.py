@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from ba_agent.models import TextResult
 from ba_agent.roles.analysis import merge_triage
 from ba_agent.schemas import (
@@ -27,7 +29,7 @@ from ba_agent.schemas import (
     SessionState,
     TriageResult,
 )
-from ba_agent.spec import claim_provenance, render_traceability
+from ba_agent.spec import claim_provenance, lint_spec, render_traceability
 from conftest import FakeGateway
 
 
@@ -246,29 +248,11 @@ def test_provenance_is_actually_assigned_somewhere():
     assert writers, "no producer assigns provenance: the census will read every row as `said` again"
 
 
-def test_the_triage_prompt_says_which_answers_had_conventions_in_front_of_them():
-    """Task 5.2: the extractor can only label a convention if the fact that it was shown is in front of it.
-
-    `claim_provenance` read every row of every live run as `said` (docs/baseline/09 section 5, repeated by the two
-    plumbing legs in docs/baseline/10 section 5). The reason is not that the model refuses the field: nothing in the
-    triage input distinguishes a claim the stakeholder produced from a convention the witness was handed. The engine
-    records the size of the retrieved block on the question at answer time, and this block turns it into a rule the
-    extractor can apply.
+def test_extraction_prompt_does_not_claim_a_reference_block_the_witness_never_saw():
+    """A3.1: the witness lane is retrieval-free (D4). The dead `witness_knowledge_chars` marker was
+    retired; extraction prompts must not claim reference conventions were shown unless a real lane supplies them.
     """
     from ba_agent.prompts import render
-
-    shown = render(
-        "triage",
-        subject=type("S", (), {"name": "Payments"})(),
-        question="Should the ledger be backed up nightly?",
-        answer="Yes, that sounds right.",
-        existing_titles=[],
-        witness_knowledge_chars=1234,
-    )
-    card = shown[0] + "\n" + shown[1]
-    assert "1234 characters" in card, card
-    assert "NOT `said`" in card, "the block has to rule the default out, not merely mention standards"
-    assert "standard" in card and "confirmed" in card
 
     plain = render(
         "triage",
@@ -276,11 +260,10 @@ def test_the_triage_prompt_says_which_answers_had_conventions_in_front_of_them()
         question="How many claims arrive a month?",
         answer="About 300.",
         existing_titles=[],
-        witness_knowledge_chars=0,
     )
-    assert "Reference conventions were in front" not in plain[1], (
-        "a prompt that claims a reference library the witness never saw is the lie this change prevents"
-    )
+    card = plain[0] + "\n" + plain[1]
+    assert "Reference conventions were in front" not in card
+    assert "witness_knowledge_chars" not in card
 
 
 async def test_a_simulated_answer_is_stamped_with_the_channel_that_produced_it(services) -> None:
@@ -315,7 +298,7 @@ async def test_a_simulated_answer_is_stamped_with_the_channel_that_produced_it(s
     state.questions.append(q)
     assert state.current_question is q, "the harness is not driving the question it thinks it is"
     await engine._simulate_stakeholder_answer(state, emit=null_emitter)
-    assert q.knowledge_chars == 0, "the stakeholder persona must not be handed retrieved conventions"
+    assert not hasattr(q, "knowledge_chars"), "dead witness marker should be retired from QuestionState"
 
     human_prompts = [(system, user) for role, _step, system, user in services.gateway.prompts if role == "human"]
     assert human_prompts, "the persona call was never made, so nothing here was actually answered"
@@ -346,7 +329,162 @@ async def test_a_session_with_an_index_still_gives_the_persona_no_block(services
     q = QuestionState(id=1, subject="Billing", text="What has to hold here with a corpus indexed?", emitted=True)
     state.questions.append(q)
     await engine._simulate_stakeholder_answer(state, emit=null_emitter)
-    assert q.knowledge_chars == 0, "the persona path still writes a corpus marker it no longer earns"
+    assert not hasattr(q, "knowledge_chars"), "dead witness marker should be retired from QuestionState"
     assert state.metrics.get("knowledge_witness_queries", 0) == 0, (
         "the stakeholder lane retrieved for the witness, which design D4 puts out of the lane"
     )
+
+
+def test_claim_provenance_reports_class_and_channel_split():
+    """A1: class totals preserved; per-channel split exposes who stood behind each label."""
+    state = _state("s-channel-split")
+    # human said
+    merge_triage(
+        state,
+        TriageResult(
+            requirements=[RequirementDraft(title="Human req", description="Tenant said this.", origin="said")],
+        ),
+        subject_name="S",
+        q_index=1,
+        source_channel="human",
+    )
+    # simulated standard (model self-label)
+    merge_triage(
+        state,
+        TriageResult(
+            risks=[RiskDraft(risk="Sim risk", impact="bad", origin="standard")],
+        ),
+        subject_name="S",
+        q_index=2,
+        source_channel="simulated",
+    )
+    # human confirmed
+    merge_triage(
+        state,
+        TriageResult(
+            constraints=[ConstraintDraft(constraint="Human confirmed constraint", impact="limits", origin="confirmed")],
+        ),
+        subject_name="S",
+        q_index=3,
+        source_channel="human",
+    )
+
+    census = claim_provenance(state)
+    assert census["claims_by_provenance"] == {"said": 0, "confirmed": 1, "standard": 1}
+    # claim kinds only: requirement is not in _CLAIM_KINDS
+    assert census["claims_total"] == 2
+    assert census["claims_by_provenance_channel"]["confirmed"] == {"human": 1}
+    assert census["claims_by_provenance_channel"]["standard"] == {"simulated": 1}
+    assert census["claims_dominant_channel"]["standard"] == "simulated"
+    assert census["claims_self_labelled"] is False  # confirmed row has human channel
+
+
+def test_model_self_labels_do_not_count_as_grounded():
+    """A2: saturation case - model-channel non-said rows are ungrounded, not grounded."""
+    state = _state("s-self-label")
+    merge_triage(
+        state,
+        TriageResult(
+            risks=[
+                RiskDraft(risk="R1", impact="i", origin="standard"),
+                RiskDraft(risk="R2", impact="i", origin="standard"),
+            ],
+            constraints=[ConstraintDraft(constraint="C1", impact="i", origin="confirmed")],
+        ),
+        subject_name="S",
+        q_index=1,
+        source_channel="simulated",
+    )
+
+    census = claim_provenance(state)
+    assert census["claims_total"] == 3
+    assert census["claims_by_provenance"] == {"said": 0, "confirmed": 1, "standard": 2}
+    # All model-channel: none grounded, despite having non-said labels.
+    assert census["claims_grounded"] == 0
+    assert census["claims_ungrounded"] == 3
+    assert census["claims_self_labelled"] is True
+
+    findings = {f.code: f for f in lint_spec(state) if f.code == "ungrounded_claims"}
+    assert "ungrounded_claims" in findings
+    msg = findings["ungrounded_claims"].message
+    assert "RISK-" in msg or "CONSTRAINT-" in msg
+
+
+def test_human_confirmed_non_said_is_grounded_but_simulated_is_not():
+    state = _state("s-mixed-ground")
+    # human-channel confirmed -> grounded
+    state.ledger.append(
+        LedgerItem(
+            id="DECISION-001",
+            kind="decision",
+            body="Human confirmed this.",
+            subject="S",
+            source_q=1,
+            source_channel="human",
+            provenance="confirmed",
+        )
+    )
+    # simulated-channel standard -> ungrounded (self-label)
+    state.ledger.append(
+        LedgerItem(
+            id="DECISION-002",
+            kind="decision",
+            body="Model inferred standard.",
+            subject="S",
+            source_q=2,
+            source_channel="simulated",
+            provenance="standard",
+        )
+    )
+    census = claim_provenance(state)
+    assert census["claims_total"] == 2
+    assert census["claims_grounded"] == 1
+    assert census["claims_ungrounded"] == 1
+    assert census["claims_self_labelled"] is False
+
+
+@pytest.mark.asyncio
+async def test_triage_event_log_carries_origin_and_channel(services):
+    """A2.1: origin assigned at extraction is recoverable from event log without a re-run."""
+    from ba_agent.roles.analysis import triage
+    from ba_agent.schemas import RequirementDraft, SessionState, TriageResult
+
+    state = SessionState(session_id="s-origin-event", title="t", brief="b")
+    events = []
+
+    async def emit(kind, payload=None):
+        events.append((kind, payload or {}))
+
+    # script gateway to return a standard-origin draft
+    from ba_agent.models import StructuredResult
+
+    orig_structured = services.gateway.structured
+
+    async def scripted(schema, **kw):
+        if kw.get("role") == "triage" and kw.get("step") == "triage:Payments":
+            parsed = TriageResult(
+                requirements=[
+                    RequirementDraft(title="Nightly backup", description="Back up nightly.", origin="standard")
+                ]
+            )
+            return StructuredResult(parsed=parsed, raw_text="", method="scripted", attempts=1)
+        return await orig_structured(schema, **kw)
+
+    services.gateway.structured = scripted
+    added = await triage(
+        services,
+        state,
+        "Payments",
+        "How is backup handled?",
+        "We follow industry standard nightly backup.",
+        question_id=1,
+        source_channel="simulated",
+        emit=emit,
+    )
+    assert added and added[0].provenance == "standard"
+    ledger_events = [p for k, p in events if k == "ledger"]
+    assert ledger_events, events
+    row = ledger_events[0]["added"][0]
+    assert row["provenance"] == "standard"
+    assert row["source_channel"] == "simulated"
+    assert row["id"] == added[0].id

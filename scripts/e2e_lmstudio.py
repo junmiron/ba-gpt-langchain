@@ -48,6 +48,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import socket
 import sys
@@ -164,8 +165,22 @@ def free_port() -> int:
         return int(probe.getsockname()[1])
 
 
+#: F31-7 (task 4.1): the durability record used to be stdout-only - a crash before the shell's
+#: redirection was set up, or a launch that forgot `> leg.log`, lost the config sha, deadline and
+#: provider lines that every later forensic pass had to reconstruct. Every log() line also lands
+#: in a per-run driver log file, opened at main() start, independent of redirection.
+_DRIVER_LOG: Path | None = None
+
+
 def log(msg: str) -> None:
-    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+    line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+    print(line, flush=True)
+    if _DRIVER_LOG is not None:
+        try:
+            with _DRIVER_LOG.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        except OSError:
+            pass  # a log file must never sink the leg it is logging
 
 
 def main() -> int:
@@ -244,10 +259,30 @@ def main() -> int:
             "drop it, or let the sponsor lane decide (a 'changes' verdict is what the approver prompt asks for)"
         )
 
+    global _DRIVER_LOG
+    # #39-F1/F2: PID suffix so two legs started in the same second cannot share one file, and
+    # create the e2e reports root so a fresh clone's tee does not silently no-op.
+    _e2e_dir = ROOT / ".scratch" / "reports" / "e2e"
+    _e2e_dir.mkdir(parents=True, exist_ok=True)
+    _DRIVER_LOG = _e2e_dir / f"e2e_driver_{time.strftime('%Y%m%d-%H%M%S')}_{os.getpid()}.log"
+
     config = get_config()
+    # Durability (leg ba-20261204-060703 left no artifact naming the config that actually loaded
+    # or the deadline flag it ran under - both were reconstructed from memory afterwards).
+    _cfg_src = Path(os.environ.get("BA_CONFIG") or (ROOT / "config.yaml"))
+    try:
+        _cfg_sha = hashlib.sha256(_cfg_src.read_bytes()).hexdigest()[:16]
+    except OSError:
+        _cfg_sha = "MISSING"
+    log(
+        f"config source: {_cfg_src} sha256={_cfg_sha}; deadline_minutes={args.deadline_minutes}; "
+        f"provider={config.provider} (cli override={args.provider})"
+    )
     if args.provider:
         config.provider = args.provider
     persona_hash = ""
+    persona_target: Path | None = None
+    persona_saved: bytes | None = None
     if args.persona_file:
         persona_path = Path(args.persona_file)
         if not persona_path.exists():
@@ -274,9 +309,22 @@ def main() -> int:
         prompts_dest = Path(config.root) / config.paths.prompts_dir
         if not prompts_dest.exists():
             shutil.copytree(ROOT / "prompts", prompts_dest)
-        shutil.copy2(persona_path, prompts_dest / "human.md.j2")
+        # copy2 leaves no way back, and with the repo-root config (`get_config` ignores BA_CONFIG) the
+        # staged persona lands ON the committed prompts/human.md.j2 and stays there after the run -
+        # observed on the 2026-12-03 leg, where the oracle overwrote the shipped persona. Snapshot the
+        # target first; the finally unstages it.
+        persona_target = prompts_dest / "human.md.j2"
+        persona_saved = persona_target.read_bytes() if persona_target.exists() else None
+        shutil.copy2(persona_path, persona_target)
         persona_hash = hashlib.sha256(persona_path.read_bytes()).hexdigest()[:16]
         log(f"persona staged: {persona_path} -> {prompts_dest / 'human.md.j2'} sha256={persona_hash}")
+    # Provenance for forensics (task 4.8b): an arm config's `paths:` entries are ABSOLUTE, so
+    # the store/artifacts can land in a directory the operator did not intend - the 2026-12-04
+    # re-arm run wrote to the morning leg's root until the yaml was repointed. Name them up front.
+    log(
+        f"state store: {config.root / config.paths.state_dir}; outputs: "
+        f"{config.root / config.paths.outputs_dir}; prompts: {config.root / config.paths.prompts_dir}"
+    )
     port = free_port()
     server = uvicorn.Server(uvicorn.Config(create_app(config), host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, name="e2e-server", daemon=True).start()
@@ -622,6 +670,16 @@ def main() -> int:
                 failures.extend(f"pdf_qa warning: {w}" for w in qa.get("warnings", []))
             if not qa.get("html", {}).get("ok", True):
                 failures.append("pdf_qa html checks failed")
+            checks = qa.get("checks", {})
+            log(
+                "pdf geometry census: "
+                f"rules={checks.get('table_rules')} rule_free_pages={checks.get('table_rule_free_pages')} "
+                f"orphan_candidates={len(checks.get('table_orphan_rows', []))} "
+                f"split_tails={len(checks.get('table_split_row_tails', []))} "
+                f"unverified={len(checks.get('table_unverified_continuations', []))} "
+                f"row_boundary_splits={len(checks.get('table_row_boundary_splits', []))} "
+                "(report-only, never gates PASS)"
+            )
 
         # -- proof of the post-leg fixes (docs/designs/2026-11-30-post-leg-defect-fixes.md) ------------
         # Every assertion targets the recorded leg's defect CLASS against the delivered artifact, not the code
@@ -667,6 +725,26 @@ def main() -> int:
                 f"(discarded={len(discarded)}) proposed={len(final_gate.get('proposed_fixes') or [])} "
                 f"applied={len(final_gate.get('applied_fixes') or [])} acknowledged={len(final_gate.get('acknowledged') or [])}"
             )
+            # Machine review loop (archived change 2026-12-02-machine-review-loop-and-swimlane-attribution;
+            # owner instruction 2026-12-02: every oracle leg doubles as a leg for the loop). The loop must
+            # have recorded itself, and the review lane must have queried the corpus at least once - the
+            # corpus is a leg precondition, so zero retrieval is a regression, not a clean run.
+            loop = final_gate.get("machine_remediation")
+            if loop is None:
+                failures.append("machine loop: metadata carries no final_gate.machine_remediation record")
+            else:
+                metrics = meta.get("metrics") or {}
+                log(
+                    f"machine loop: rounds={loop.get('rounds')} applied={len(loop.get('applied') or [])} "
+                    f"conflicts={len(loop.get('conflicts') or [])} stop={loop.get('stop')} "
+                    f"knowledge_review={metrics.get('knowledge_review_queries', 0)}q/"
+                    f"{int(metrics.get('knowledge_review_chars', 0))}c"
+                )
+                if not metrics.get("knowledge_review_queries", 0):
+                    failures.append(
+                        "machine loop: knowledge_review_queries=0 - the final-gate/remediation lane never "
+                        "queried the corpus"
+                    )
             # M13 cross-check: a discarded story must surface as the named gap in section 14, not vanish.
             if discarded and delivered:
                 for story_id in discarded[:5]:
@@ -681,6 +759,12 @@ def main() -> int:
     finally:
         server.should_exit = True
         client.close()
+        if persona_target is not None:
+            if persona_saved is None:
+                persona_target.unlink(missing_ok=True)
+            else:
+                persona_target.write_bytes(persona_saved)
+            log(f"persona unstaged: restored {persona_target}")
 
 
 if __name__ == "__main__":

@@ -186,7 +186,6 @@ async def triage(
     answer_text: str,
     *,
     question_id: int | None = None,
-    witness_knowledge_chars: int = 0,
     source_channel: SourceChannel = "transcript",
     emit: Emitter = null_emitter,
 ) -> list[LedgerItem]:
@@ -202,10 +201,6 @@ async def triage(
         question=question_text,
         answer=answer_text[:3500],
         existing_titles=existing_titles,
-        # Task 5.2: whether retrieved reference conventions were in front of the answer. The number is recorded by
-        # the engine on the question, so the extractor can label a convention-derived row `standard`/`confirmed`
-        # instead of defaulting it to `said`; nothing here is guessed from the answer's wording afterwards.
-        witness_knowledge_chars=int(witness_knowledge_chars or 0),
     )
     result = await services.gateway.structured(
         TriageResult,
@@ -237,7 +232,17 @@ async def triage(
                 "step": f"triage:{subject_name}",
                 "role": "triage",
                 "subject": subject_name,
-                "added": [{"id": i.id, "kind": i.kind, "title": i.title, "body": i.body[:180]} for i in added],
+                "added": [
+                    {
+                        "id": i.id,
+                        "kind": i.kind,
+                        "title": i.title,
+                        "body": i.body[:180],
+                        "provenance": i.provenance,
+                        "source_channel": i.source_channel,
+                    }
+                    for i in added
+                ],
             },
         )
     return added
@@ -269,7 +274,6 @@ async def analyze_turn(
     answer_text: str,
     *,
     question_id: int | None = None,
-    witness_knowledge_chars: int = 0,
     source_channel: SourceChannel = "human",
     emit: Emitter = null_emitter,
 ) -> tuple[list[LedgerItem], ProbeDecision]:
@@ -290,7 +294,6 @@ async def analyze_turn(
         question=question_text,
         answer=answer_text[:3500],
         existing_titles=[item.title for item in state.requirements()][-40:],
-        witness_knowledge_chars=int(witness_knowledge_chars or 0),
         subject_ledger=[item.as_line() for item in state.ledger if item.subject == subject_name][-12:],
         asked_count=(subject.asked if subject else 1),
         max_questions=cfg.max_questions_per_subject,
@@ -344,7 +347,17 @@ async def analyze_turn(
                 "step": f"turn:{subject_name}",
                 "role": "triage",
                 "subject": subject_name,
-                "added": [{"id": i.id, "kind": i.kind, "title": i.title, "body": i.body[:180]} for i in added],
+                "added": [
+                    {
+                        "id": i.id,
+                        "kind": i.kind,
+                        "title": i.title,
+                        "body": i.body[:180],
+                        "provenance": i.provenance,
+                        "source_channel": i.source_channel,
+                    }
+                    for i in added
+                ],
             },
         )
     return added, decision

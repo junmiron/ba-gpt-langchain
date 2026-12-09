@@ -9,6 +9,12 @@ Classify every issue:
 - `user` — only the stakeholder can answer it (unknown volume, undecided integration, unclear scope boundary,
   missing compliance target). Give the exact `question_for_user`, one question per issue.
 
+Mark every issue additionally by who can close it WITHOUT a new question to the stakeholder:
+- `resolvable: "machine"` — a register field the record already evidences (owner/cadence/baseline readable off
+  sibling rows). The post-gate machine passes attempt those fills and list what stays open for sign-off; do not
+  also make it a `question_for_user`.
+- `resolvable: "human"` — an undecided position only the stakeholder can take.
+
 Overall status:
 - `complete` — good enough to ship; at most cosmetic warnings.
 - `auto_fixable` — every blocker is `internal`.
@@ -36,4 +42,4 @@ Draft document:
 {{ spec_markdown }}
 """
 
-Return JSON {status, summary, issues:[{section_id, kind, severity, description, fix_hint, question_for_user}]}.
+Return JSON {status, summary, issues:[{section_id, kind, severity, resolvable, description, fix_hint, question_for_user}]}.

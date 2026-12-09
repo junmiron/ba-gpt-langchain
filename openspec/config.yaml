@@ -9,24 +9,116 @@ schema: spec-driven
 #     Designs and tasks must cover Windows, macOS, and Linux
 #     Write all artifacts in Spanish
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  design:
+    - If .scratch/changes/<change>/design_draft.md exists (an EGM draft), use it as the basis for design.md and keep its decisions and structure.
+    - Requirements belong in specs, not in design.md.
+  tasks:
+    - Derive tasks from the design's "Detailed Implementation" section when it has one.
+    - Each delta-spec Scenario maps to a test task, or a task states why it has none.
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - Run the targeted tests per task, then the Tier 2 checks of AGENTS.md section 8 before the last task.
+      - Mark a task done only with evidence (command, exit code, pass and fail counts).
+  archive:
+    guidance:
+      - Archive only when Tier 2 passed after the last edit, then delete .scratch/changes/<change>/.
+
+lifecycle:
+  actions:
+    offer-ideation:
+      title: Brainstorm or draft before proposing?
+      description: Large, ambiguous or HIGH-risk work benefits from an EGM brainstorm and design draft first.
+      instructions: |
+        Skip this action when the request is small and clear, is LOW class
+        (AGENTS.md section 13), or a concepts brief or design draft already
+        exists under .scratch/changes/_pending/.
+        Otherwise offer: 1) egm-brainstorm, then egm-draft (default for HIGH);
+        2) continue with the proposal now (default otherwise).
+        If accepted, run the skills following AGENTS.md section 7, with explicit
+        output paths under .scratch/changes/_pending/. Report the result in two
+        lines, then continue with the proposal.
+        If declined, continue.
+
+    adopt-pending-files:
+      title: Move pending EGM working files into the change
+      instructions: |
+        If .scratch/changes/_pending/ holds files that belong to this change,
+        move them to .scratch/changes/<change>/. If there are none, or they
+        belong to something else, skip. Never delete them.
+
+    offer-design-review:
+      title: Independent EGM review of the plan before implementation
+      description: Zero-context reviewers check design.md. A full review runs about 10 reviewer sessions, so it is not offered for small changes.
+      instructions: |
+        Skip for LOW-class changes, and when review reports for the current
+        design.md already exist in .scratch/changes/<change>/.
+        Otherwise offer, naming what acceptance covers:
+        1) HIGH class (default): egm-review of openspec/changes/<change>/design.md
+           with Step=uninterrupted (all stages, one consolidated report), then
+           egm-resolve with "auto accept" for the proposed fixes;
+        2) MEDIUM class (default): egm-review with Step=implementation only
+           (the implementation-plan stages), then egm-resolve the same way;
+        3) skip.
+        Accepting authorizes that review and that auto accept, nothing else.
+        Give the skill explicit paths under .scratch/changes/<change>/
+        (AGENTS.md section 7). Edits to design.md are tracked by git.
+        Contested and escalated findings are never auto-resolved: summarize
+        them for the human in three lines each and wait. If resolving changed
+        requirements or scope, revise the specs and tasks with the OpenSpec
+        update skill and say so. Offer another round only when Blocker or
+        Major findings remain, at most two rounds unless the human asks for
+        more (egm-review-loop runs up to five).
+
+    offer-verify:
+      title: Verify the implementation against the change
+      description: Checks that the code matches the change's artifacts. A fresh session is more independent.
+      instructions: |
+        Run only after Tier 2 passed (AGENTS.md section 8). Skip if verify
+        already ran after the last edit.
+        Offer openspec-verify-change, and recommend a fresh session.
+
+    offer-contract-refresh:
+      title: Refresh directory contracts
+      instructions: |
+        List the source directories whose public interface, invariants or side
+        effects changed in this change. If there are none, skip.
+        Otherwise offer egm-bootstrap on those directories only, one named
+        subtree per run, with target_filename=EGM.md when the subtree has any
+        README.md. Follow AGENTS.md section 7: clean working tree, show the
+        diff, the human commits.
+
+    offer-drift-check:
+      title: Drift check of documents against code
+      description: Not needed after every change; offered after large ones or after several small ones.
+      instructions: |
+        Run only if this change touched 10 or more source files or changed a
+        public interface, or 5 or more changes were archived since the newest
+        report in .scratch/reports/drift/ (or none exists). Otherwise skip.
+        Offer egm-drift-report on the affected capability folders under
+        openspec/specs/ and on the contract directories, with the report going
+        to .scratch/reports/drift/.
+        Findings are inputs, resolved per AGENTS.md section 7: never edit
+        openspec/specs/ directly.
+
+  triggers:
+    - on: change.create.before
+      action: offer-ideation
+      mode: suggest
+    - on: change.create.completed
+      action: adopt-pending-files
+      mode: auto
+    - on: change.apply.before
+      action: offer-design-review
+      mode: suggest
+    - on: change.apply.completed
+      action: offer-verify
+      mode: suggest
+    - on: change.archive.completed
+      action: offer-contract-refresh
+      mode: suggest
+    - on: change.archive.completed
+      action: offer-drift-check
+      mode: suggest

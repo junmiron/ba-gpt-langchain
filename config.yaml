@@ -98,6 +98,8 @@ review:
   # parks at the final gate with the fresh lint's placeholder/KPI-trace findings plus story and fix
   # decisions. Off = legacy behaviour, the diagram phase goes straight to deliver.
   final_gate: true
+  # machine-only remediation cap after all human loops close (owner ruling 2026-12-02)
+  machine_rounds: 12
 
 final_pass:
   # The one read-only LLM pass over the assembled markdown at the final gate (R5). Off = the gate still
@@ -105,14 +107,17 @@ final_pass:
   enabled: true
 
 coverage:
-  # What a finished register should hold. These are targets, not the hard floor above: with
-  # enforce_targets false a shortfall is a warning naming the gap, and the run still ships.
-  # The phase-3 arms produced 5 functional / 2 non-functional / 2 metrics rows and nothing said
-  # how far under the reference deliverable that was (docs/baseline/09 §2).
-  min_functional: 25
-  min_non_functional: 12
-  min_metrics: 5                 # reporting (KPI-) rows behind section 10
-  min_nfr_categories: 8          # of the categories the pinned NFR catalogue lists
+  # What a finished register should hold. Targets, not a hard floor: with enforce_targets false a
+  # shortfall is a warning naming the gap, and the run still ships.
+  # Re-based 2026-12-02 (candidate A) from docs/baseline/10-floor-reachability-all.json: 35 stores /
+  # 215 sessions, 100 substantive, 20 post-floor (>= 2026-11-24). The old 25/12/5/8 cleared 3 records /
+  # 2 distinct sessions and would have blocked 9/11 finished post-floor legs. Volume floors sit at the
+  # observed median of that population; nfr_categories stays a breadth gate (7/19) — see
+  # docs/baseline/11-floors-and-provenance.md §2-§4. enforce_targets stays false.
+  min_functional: 17
+  min_non_functional: 10
+  min_metrics: 2                 # reporting (KPI-) rows behind section 10
+  min_nfr_categories: 7          # of the 19 categories the pinned NFR catalogue lists
   enforce_targets: false         # true turns every shortfall into a sign-off blocker
 
 diagram:
@@ -150,13 +155,19 @@ knowledge:
   # index, not on vectors - `local-embed` is optional, so BM25-only is a reported degrade).
   require_corpus: true
   # Retrieved blocks for the gap analyst and the critic. Ledger extraction deliberately gets none -
-  # "Ledger extraction stays free of retrieved text", openspec/changes/ground-interview-questions-and-coverage/specs/knowledge-retrieval/spec.md.
+  # "Ledger extraction stays free of retrieved text", archived requirement in
+  # openspec/changes/archive/2026-12-02-ground-interview-questions-and-coverage/specs/knowledge-retrieval/spec.md (promoted
+  # into openspec/specs/knowledge-retrieval/spec.md).
   # The stakeholder lane has no block since design D4 (option B,
   # docs/designs/2026-11-28-deliverables-latency-and-agents-redesign.md): the thin-answer problem (docs/baseline/08
   # 3) is fixed by the persona plus the last eight question/answer pairs, not by showing the simulator retrieved
   # conventions - so the old `knowledge_block_chars_witness` knob had nothing left to size and was deleted.
   knowledge_block_chars_gaps: 1600
   knowledge_block_chars_critic: 1200
+  # Change `machine-review-loop-and-swimlane-attribution` (D5): the final-gate pass and the machine remediation
+  # rounds read the corpus too — owner ruling 2026-12-02, the post-interview loops "should have ALL the
+  # information collected available including the RAG".
+  knowledge_block_chars_review: 1200
 
 
 paths:

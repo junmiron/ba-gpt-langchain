@@ -15,6 +15,9 @@ Resolution order for a citation:
        documents quote that codebase on purpose, so a citation resolving only there is legitimate
     3. the allow-list (default `docs/.link-check-allow`): paths a named OpenSpec change has not created yet
 
+`scratch/` (untracked working drafts and archived source snapshots) is excluded from the file index, so bare-name cites
+resolve against the live tree only and never bind to a stale snapshot copy of a `src/` module.
+
 Recognised citation forms:
     src/ba_agent/spec.py            docs/baseline/03-notes.md        (a repo-rooted path)
     knowledge.py:646-710            CONTRIBUTING.md:29               (a bare name with a line anchor)
@@ -46,11 +49,15 @@ _SKIP_DIRS = {
     "node_modules",
     "__pycache__",
     "outputs",
-    "e2e_outputs",
     "state",
     ".pytest_cache",
     ".mypy_cache",
     ".ruff_cache",
+    # Untracked working scratch (EGM/design drafts, probe scripts, and archived
+    # source snapshots under scratch/goldfish/*/src*, scratch/gf32/src_pre).
+    # Bare-name cites must never bind to those stale copies of src/ modules —
+    # they resolve against the live tree only. (Q5.4, owner-confirmed 2026-12-07.)
+    "scratch",
 }
 _index: dict[Path, dict[str, list[Path]]] = {}
 

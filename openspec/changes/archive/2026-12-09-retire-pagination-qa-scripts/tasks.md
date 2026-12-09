@@ -1,0 +1,23 @@
+# Tasks
+
+## 1. Retirement
+
+- [x] 1.1 Delete `scripts/qa/pagination_flow_acceptance.py` and `scripts/qa/pagination_rerender_determinism.py` from the working tree (`rm`; do NOT commit — the owner's commit records the deletion). Verify: `ls scripts/qa/` shows only `pagination_confirm_numbers.py`; `git status --short` shows the two deletions as unstaged (` D`). (evidence 2026-12-09: rm done; `ls scripts/qa/` → only pagination_confirm_numbers.py; `git status --short scripts/qa/` → " D" ×2, unstaged.)
+- [x] 1.2 Refresh `scripts/EGM.md`: Overview `:9-11` (three → one probe), `:13-14` (probes → probe), Interface intro `:20-21` (three → one), section `:90-98` (title singular; remove the two retired bullets; adjust `:92-94` to the remaining probe's actual reads — frozen leg-root artifacts under gitignored `scratch_e2e/`, `.gitignore:44`), Side Effects `:113` (plural → singular). Verify: read-back; `grep -nE "pagination_flow_acceptance|pagination_rerender_determinism" scripts/EGM.md` → no hits (rc 1). (evidence 2026-12-09: all five sites refreshed — Overview singular, :13-14 singular, Interface intro singular, section title+body+single bullet, Side Effects singular; grep for the two retired names → no hits (rc 1); probe-wording sweep clean (remaining plural "probes" are the 14 offline measurement probes); the `.gitignore:44` fact rendered as "gitignored `scratch_e2e/`" without the line anchor — line numbers rot.)
+- [x] 1.3 Add the two allowlist lines to `docs/.link-check-allow` (retirement pattern, cf. lines 5-6): each retired path + comment (retired 2026-12-09, owner decision; fixtures were in the quarantined-then-deleted `scratch/goldfish/` trees; cited historically in `docs/baseline/11-table-pagination.md` — "the citation stays and the file does not"). Verify: read-back; the file gains exactly two lines. (evidence 2026-12-09: two lines inserted after the fill_probe/test_confirmation_session retirement pair; `git diff --numstat` → 2 added / 0 deleted; comments carry the retirement pattern (owner decision 2026-12-09, quarantined-then-deleted fixtures, baseline-11 historical citations — flow_acceptance :88/:214, rerender :226).)
+
+## 2. Verification
+
+- [x] 2.1 The remaining probe still runs: `.venv/Scripts/python scripts/qa/pagination_confirm_numbers.py` from the repo root → exit 0, prints the baseline numbers (read-only; imports `ba_agent.artifacts.qa` from the project env). Verify: exit code + output head. (evidence 2026-12-09: exit 0; output head — frozen proven bands min 31.0 max 156.0, two low-band proofs (p105→106, p110→111), flow-declined notes 0, p14-p18 full-width rules, wordless pages 0.)
+- [x] 2.2 `python scripts/doc_link_check.py` → exit 0 (50 docs, 0 broken; the retired scripts' baseline-11 citations resolve via the new allowlist lines). (evidence 2026-12-09: shared Tier 2 run — "checked 50 document(s), 13 allow-listed pattern(s) … 0 broken citation(s)", exit 0; allow-listed patterns 11→13 = the two new retirement lines; baseline-11's citations of both retired scripts resolve through them.)
+- [x] 2.3 `python scripts/check_workspace.py --strict` → exit 0. (evidence 2026-12-09: shared Tier 2 run — "0 error(s), 0 warning(s)", exit 0; the unstaged qa/ deletions did not trip it.)
+- [x] 2.4 `openspec validate --all` → exit 0. (evidence 2026-12-09: shared Tier 2 run — "11 passed, 0 failed (11 items)", exit 0.)
+- [x] 2.5 Statics (vacuous for this diff but per §8 step 3): `uv run --frozen ruff check src tests scripts`, `uv run --frozen ruff format --check src tests scripts`, `uv run --frozen mypy src` → all exit 0. (evidence 2026-12-09: shared Tier 2 run — ruff check "All checks passed!", ruff format --check "169 files already formatted" (171→169: the two retired qa/ scripts left the tree), mypy "Success: no issues found in 41 source files"; all exit 0.)
+- [x] 2.6 Full offline suite once before close (§8 step 4): `uv run --frozen pytest -q` with BA_CONFIG unset → expect 966 passed, 1 deselected (includes the evidence-document gate `test_evidence_documents_cite_paths_that_exist`). (evidence 2026-12-09: shared Tier 2 run — "966 passed, 1 deselected, 1 warning in 224.08s", exit 0; the evidence-document gate passed with the new allowlist lines in force.)
+
+## Workflow follow-up
+
+- No delta-spec scenarios exist (`skip_specs` declared); proving = the runs + gates above.
+- Owner gates: apply on the owner's word; commit when the owner says commit (the deletion rides that commit).
+- After the commit SHA exists: append the §13 ledger row to `docs/e2e_pending.md` (LOW), committed separately per the established pattern.
+- Archive via the openspec-archive-change workflow after Tier 2 passes on the committed tree.

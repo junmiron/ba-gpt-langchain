@@ -108,10 +108,49 @@ def _state(services, *, functional: int = 0, non_functional: int = 0, reporting:
 
 
 def test_the_coverage_floors_are_the_numbers_the_plan_chose():
+    """5.2: floor values are bound to the committed measurement, not free-standing constants.
+
+    The 2026-12-02 re-base (candidate A, docs/baseline/11-floors-and-provenance.md §4) reads the
+    20 post-floor substantive sessions in docs/baseline/10-floor-reachability-all.json and sets
+    volume floors at the observed median, keeping nfr_categories as a breadth gate. Changing a value
+    here means re-running the reading and updating the baseline doc in the same commit.
+    """
+    import json
+
     cov = AppConfig().coverage
-    assert (cov.min_functional, cov.min_non_functional, cov.min_metrics) == (25, 12, 5)
-    assert cov.min_nfr_categories == 8
+    assert (cov.min_functional, cov.min_non_functional, cov.min_metrics) == (17, 10, 2)
+    assert cov.min_nfr_categories == 7
     assert cov.enforce_targets is False, "targets warn by default; blocking them is a separate decision"
+
+    # The value is not arbitrary: it is the candidate-A reading over the committed population.
+    art = json.loads((REPO / "docs/baseline/10-floor-reachability-all.json").read_text(encoding="utf-8"))
+    sessions = art["sessions"]
+    KINDS = ("functional", "non_functional", "metrics", "nfr_categories")
+    FLOORS = {"functional": 25, "non_functional": 12, "metrics": 5, "nfr_categories": 8}
+
+    def sid_num(s):
+        return s["session"][3:11] + s["session"][12:18]
+
+    post = [s for s in sessions if sid_num(s) >= "20261124000000" and any((s["counts"].get(k) or 0) > 0 for k in KINDS)]
+    assert len(post) == 20
+    # Old floors clear only 2 distinct sessions / 3 records — the documented reason for the re-base.
+    old_clear = [s for s in post if all((s["counts"].get(k) or 0) >= FLOORS[k] for k in KINDS)]
+    assert len({s["session"] for s in old_clear}) == 2
+    # New floors (candidate A) clear the 5 distinct sessions named in the baseline.
+    new_floors = {
+        "functional": cov.min_functional,
+        "non_functional": cov.min_non_functional,
+        "metrics": cov.min_metrics,
+        "nfr_categories": cov.min_nfr_categories,
+    }
+    new_clear = {s["session"] for s in post if all((s["counts"].get(k) or 0) >= v for k, v in new_floors.items())}
+    assert new_clear == {
+        "ba-20261127-100910-1744d3",
+        "ba-20261127-184925-8978b1",
+        "ba-20261201-170611-f4d40c",
+        "ba-20261201-235432-30530a",
+        "ba-20261130-203440-1f8f3c",
+    }
 
 
 @pytest.mark.parametrize("enforce", [False, True])
@@ -120,12 +159,13 @@ def test_a_thin_register_names_every_shortfall_and_the_severity_follows_the_knob
     cov = CoverageConfig(enforce_targets=enforce)
     findings = {f.code: f for f in lint_spec(state, coverage=cov)}
 
-    assert {"functional_shortfall", "non_functional_shortfall", "metrics_shortfall"} <= set(findings), findings
-    assert "Only" not in findings["functional_shortfall"].message  # the target finding is not the hard-floor one
-    assert "captured 5, target is 25 — 20 short" in findings["functional_shortfall"].message
-    assert findings["metrics_shortfall"].message == (
-        "Coverage target: reporting (KPI) requirements captured 2, target is 5 — 3 short."
+    # With candidate-A floors (17/10/2/7) this register is short on FR and NFR only; 2 KPI rows meet the floor.
+    assert {"functional_shortfall", "non_functional_shortfall"} <= set(findings), findings
+    assert "metrics_shortfall" not in findings, (
+        f"2 KPI rows meet the re-based floor of 2: {findings.get('metrics_shortfall')}"
     )
+    assert "Only" not in findings["functional_shortfall"].message  # the target finding is not the hard-floor one
+    assert "captured 5, target is 17 — 12 short" in findings["functional_shortfall"].message
     expected = "blocker" if enforce else "warning"
     assert {f.severity for f in findings.values() if f.code.endswith("_shortfall")} == {expected}
     assert all(f.kind == "user" for f in findings.values() if f.code.endswith("_shortfall"))
@@ -170,7 +210,7 @@ def test_the_engine_measures_against_the_generated_checklist(services, tmp_path)
     """Task 4.4 wiring: the stick is the catalogue's 19 categories, and a missing file falls back out loud.
 
     The stand-in universe is smaller than the catalogue, so a run that never loads the file can still pass
-    `min_nfr_categories: 8` — which is how a missing measuring stick would hide rather than fail.
+    `min_nfr_categories: 7` — which is how a missing measuring stick would hide rather than fail.
     """
     engine = WorkflowEngine(services)
     engine.config = AppConfig(root=REPO)
@@ -248,7 +288,7 @@ async def test_an_unmet_category_becomes_a_gap_a_question_and_an_open_item(servi
 
     engine = WorkflowEngine(services)
     state = _state(services, functional=30, non_functional=12, reporting=5, topics="authentication and audit logging")
-    services.config.coverage.min_nfr_categories = 8
+    services.config.coverage.min_nfr_categories = 7
     services.config.interview.max_gap_questions_per_round = 5
     state.questions = [
         QuestionState(
@@ -307,7 +347,7 @@ def test_the_repair_hint_names_the_uncovered_categories(services):
     engine = WorkflowEngine(services)
     state = _state(services, functional=30, non_functional=0, reporting=5)
     hint = engine._fix_hint_for(state, "non_functional_requirements")
-    assert "Coverage: 0 of 12 non-functional requirements captured — 12 still missing." in hint, hint
+    assert "Coverage: 0 of 10 non-functional requirements captured — 10 still missing." in hint, hint
     assert "Quality-attribute categories with no requirement behind them" in hint, hint
     named = [topic for topic in NFR_TOPICS if topic in hint]
     assert named, hint
@@ -317,7 +357,7 @@ def test_the_metrics_section_gets_its_own_shortfall_and_not_the_quality_hint(ser
     engine = WorkflowEngine(services)
     state = _state(services, functional=30, non_functional=12, reporting=0)
     hint = engine._fix_hint_for(state, "kpis")
-    assert "Coverage: 0 of 5 reporting (KPI) requirements captured — 5 still missing." in hint, hint
+    assert "Coverage: 0 of 2 reporting (KPI) requirements captured — 2 still missing." in hint, hint
     assert "Quality-attribute" not in hint
 
 

@@ -814,6 +814,25 @@ class Issue(_Strict):
         default="internal",
         description="'internal' = the writer can fix it alone; 'user' = only the stakeholder can answer it.",
     )
+
+    #: Who can close this issue without a person being asked (task 2.2, change
+    #: `machine-review-loop-and-swimlane-attribution`): `machine` = a register field the record already
+    #: evidences (owner/cadence/baseline readable from sibling rows); `human` = an undecided position only
+    #: the stakeholder can take. The default `""` — and every payload written before the field — behaves
+    #: exactly as today: nobody classified it. `Issue.kind` and its coercion above stay untouched; this is
+    #: triage the post-gate machine passes and §14 listings ride — it never gates anything by itself.
+    resolvable: Literal["machine", "human", ""] = Field(default="", description="machine | human | '' (unclassified)")
+
+    @field_validator("resolvable", mode="before")
+    @classmethod
+    def _lenient_resolvable(cls, value: Any) -> str:
+        text = str(value or "").strip().lower()
+        if text.startswith("mach") or text in {"auto", "writer", "fix", "fixable"}:
+            return "machine"
+        if text.startswith("hum") or text in {"user", "stakeholder", "ask"}:
+            return "human"
+        return ""
+
     severity: Literal["blocker", "warning"] = "warning"
 
     @field_validator("severity", mode="before")
@@ -827,6 +846,15 @@ class Issue(_Strict):
     #: Who raised it. Lint findings are machine diagnostics; they must not be shown to a stakeholder verbatim.
     source: Literal["critic", "lint"] = "critic"
 
+    @field_validator("source", mode="before")
+    @classmethod
+    def _lenient_source(cls, value: Any) -> Any:
+        # #32 F32-6: this field was a strict Literal failure mode - a model writing source="ai"
+        # failed validation of the WHOLE verdict and threw the critic's work into the degraded
+        # fallback. review.critique re-stamps model issues server-side anyway (4.8a), so a bad
+        # value is noise, not a crash: coerce, never reject.
+        return value if value in ("critic", "lint") else "critic"
+
 
 class CriticVerdict(_Strict):
     #: ``complete`` | ``auto_fixable`` | ``needs_user`` — normalised (and re-derived) in :meth:`_reconcile_status`.
@@ -836,8 +864,20 @@ class CriticVerdict(_Strict):
     #: True when the verdict is the deterministic fallback because NO critic rung produced a parsed verdict —
     #: the recorded leg's shape (calls 0 / failures 3). The workflow turns it into an explicit gate item
     #: instead of letting a fully-failed review read as a clean "complete" (docs/designs/2026-11-30-post-leg-
-    #: defect-fixes.md, M12).
+    #: defect-fixes.md, M12). F31-6/task 4.1: EXCLUDED from the JSON schema the model is shown — it is our
+    #: post-parse marker, and advertising it invites a critic rung to forge its own degraded verdict.
     degraded: bool = False
+
+    @classmethod
+    def model_json_schema(cls, *args: Any, **kwargs: Any) -> dict:
+        schema = super().model_json_schema(*args, **kwargs)
+        schema.get("properties", {}).pop("degraded", None)
+        for definition in schema.get("$defs", {}).values():
+            definition.get("properties", {}).pop("degraded", None)
+        required = schema.get("required")
+        if isinstance(required, list) and "degraded" in required:
+            required.remove("degraded")
+        return schema
 
     @field_validator("status", mode="before")
     @classmethod
@@ -874,7 +914,11 @@ class FinalFixItem(_Strict):
     """
 
     item_id: str = Field(default="", description="The ledger row id the value belongs to (e.g. KPI-003).")
-    field: str = Field(default="", description="Which field: baseline, owner or cadence.")
+    field: str = Field(
+        default="",
+        description="Which field: baseline, owner or cadence on a ledger row; sponsor, "
+        "related_area or project_name with item_id PLAN on the front matter.",
+    )
     value: str = Field(default="", description="The proposed value, quoted from the document.")
     evidence: str = Field(default="", description="Where in the document / interview the value comes from.")
     reason: str = Field(default="", description="Why the field is wrong or empty as printed.")
@@ -1172,11 +1216,6 @@ class QuestionState(BaseModel):
     emitted: bool = False
     answer: str | None = None
     answer_source: Literal["human", "simulated"] = "human"
-    #: Characters of retrieved reference conventions the simulated stakeholder was shown for this question
-    #: (task 5.2). Recorded by the engine at answer time rather than inferred afterwards: it is the only honest
-    #: signal that a convention was in front of the answer, and the extractor needs it to label the resulting row
-    #: `standard`/`confirmed` instead of leaving it at the `said` default.
-    knowledge_chars: int = 0
     #: Ledger row ids this question puts to the stakeholder (`kind="confirm"`). The answer is a judgement about
     #: those rows, not new material to triage: accepting one restamps `provenance="confirmed"`, deferring leaves
     #: it at `standard`. Without the ids there is nothing to restamp, so the answer falls back to normal triage.
@@ -1293,8 +1332,9 @@ class SessionState(BaseModel):
     #: drafts do not provably cover. Stored (not re-minted at render time) so a replay renders byte-identically.
     generated_stories: list[GeneratedStory] = Field(default_factory=list)
     # -- the final gate (docs/designs/2026-11-30-post-leg-defect-fixes.md) ------------------------------
-    #: Items a degraded pass must not ship silently: "review_critic_not_run", "final_pass_not_run", or a
-    #: final-pass observation. Each must be resolved or explicitly acknowledged at the gate.
+    #: Items a degraded pass must not ship silently, as booked by the workflow (prose markers, exact
+    #: strings in _step_review / _step_final: the critic-failure marker and "final: pass not run — ..."),
+    #: or a final-pass observation. Each must be resolved or explicitly acknowledged at the gate.
     gate_items: list[str] = Field(default_factory=list)
     #: Blocker-finding lines the sponsor explicitly acknowledged at the gate — the only way past a blocker
     #: the run cannot resolve. Recorded in metadata.json so a signature never hides an open finding.
@@ -1303,6 +1343,10 @@ class SessionState(BaseModel):
     story_decisions: dict[str, str] = Field(default_factory=dict)
     #: Final-pass fix ids the sponsor applied (ledger fields written from the register).
     applied_fixes: list[str] = Field(default_factory=list)
+    #: The post-gate machine-only remediation loop's record: rounds spent, fills applied (each with its
+    #: evidence), and the honest stop cause — `green`, `no_progress`, `machine_rounds=N`, `no_model_lane`
+    #: or `final_pass_disabled`. Never "the human stopped answering" (design D4).
+    machine_remediation: dict[str, Any] = Field(default_factory=dict)
     #: The fix register as the final pass returned it, stable across gate re-presentations.
     final_fixes: list[dict[str, Any]] = Field(default_factory=list)
     #: The derived story rows presented at the gate, stable across re-presentations.

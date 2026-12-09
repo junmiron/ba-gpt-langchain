@@ -1,0 +1,28 @@
+flowchart TD
+  A["Claims Operations<br/>provisions, disables, or<br/>resets Broker/Broker Firm<br/>Admin accounts (CSV import<br/>or SSO with policy-system<br/>firm code)"] --> B["Broker or Broker Firm Admin<br/>logs in with one active<br/>session"]
+  B --> C["Create or edit claim draft"]
+  C --> D{"Required fields valid?"}
+  D -- "no" --> E["Display validation errors"]
+  E --> C
+  D -- "yes" --> F["Upload attachments<br/>(attachment limit TBD)"]
+  F --> G{"Excluded claim?<br/>litigation/subrogation,<br/>fraud, multi-insurer,<br/>non-standard, unusually<br/>large, manual triage before<br/>intake, health without<br/>HIPAA/BAA"}
+  G -- "yes" --> H["Email fallback (first 20-30<br/>pilot firms or outage) or<br/>exception intake (one<br/>channel per claim; final<br/>fallback rule TBD)"]
+  G -- "no" --> I["Duplicate prevention check"]
+  I --> J{"Duplicate?"}
+  J -- "yes" --> K["No second claim created"]
+  J -- "no" --> L["Policy-system REST check"]
+  L --> M{"Check passed?"}
+  M -- "yes" --> N["Create one claim record and<br/>send immediate submission<br/>confirmation"]
+  M -- "no" --> O["Retry up to 3 times over<br/>about 15 minutes"]
+  O --> P{"Retry succeeded?"}
+  P -- "yes" --> N
+  P -- "no" --> Q["Status: submitted pending verification"]
+  Q --> R["Alert IT Service Desk"]
+  R --> S["Claims Operations exception<br/>queue (authorized Claims<br/>Operations users only;<br/>sorted by age and value;<br/>4-hour first-touch target)"]
+  H --> S
+  S --> T["Manual triage assignment by<br/>Claims Operations"]
+  N --> U["Broker or Broker Firm Admin<br/>views own-firm claim details<br/>and basic reporting<br/>(documents, status,<br/>missing-information<br/>requests, final decision;<br/>internal notes hidden)"]
+  N --> V["Broker Firm Admin status<br/>email within 24 business<br/>hours"]
+  V --> W["Email excludes sensitive attachments"]
+  N --> X["Submitted claim retained 7 years"]
+  C --> Y["Draft deleted after 90 days<br/>if not submitted"]

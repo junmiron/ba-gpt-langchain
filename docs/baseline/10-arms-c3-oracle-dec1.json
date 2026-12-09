@@ -1,0 +1,86 @@
+{
+  "arm": "c3-oracle-dec1",
+  "database": "D:\\Code\\Ba_gpt\\Ba_langchain\\scratch_e2e\\arms\\c3-oracle-dec1\\ba_agent.db",
+  "sessions": [
+    {
+      "claims_by_provenance": {
+        "confirmed": 4,
+        "said": 324,
+        "standard": 17
+      },
+      "claims_grounded": 345,
+      "claims_total": 345,
+      "created_at": "2026-12-01T23:54:32+00:00",
+      "empty_sections": [
+        "process_flow",
+        "user_stories"
+      ],
+      "knowledge_chars": {
+        "max": 0,
+        "nonzero": 0,
+        "questions": 29,
+        "total": 0,
+        "zero": 29
+      },
+      "ledger_by_provenance": {
+        "confirmed": 4,
+        "said": 1086,
+        "standard": 38
+      },
+      "ledger_kinds": {
+        "assumption": 64,
+        "constraint": 78,
+        "decision": 152,
+        "fact": 504,
+        "open_question": 4,
+        "requirement": 275,
+        "risk": 51
+      },
+      "ledger_rows": 1128,
+      "open_question_duplicates": {
+        "rows_duplicated": 0,
+        "texts_duplicated": 0
+      },
+      "phase": "done",
+      "phase_seconds": {
+        "approval": 27.0,
+        "clarify": 1944.4,
+        "deliver": 9.2,
+        "diagram": 167.0,
+        "draft": 561.6,
+        "final": 59.4,
+        "intake": 10.6,
+        "interview": 975.0,
+        "review": 1356.0,
+        "summary": 427.0
+      },
+      "phase_steps": {
+        "approval": 4,
+        "clarify": 22,
+        "deliver": 1,
+        "diagram": 1,
+        "draft": 2,
+        "final": 2,
+        "intake": 1,
+        "interview": 11,
+        "review": 22,
+        "summary": 2
+      },
+      "questions": 29,
+      "review_rounds": 3,
+      "session": "ba-20261201-235432-30530a",
+      "status": "done",
+      "updated_at": "2026-12-02T01:26:50+00:00",
+      "warnings": [
+        {
+          "count": 1,
+          "message": "gap-round budget (2) exhausted \u2014 2 remaining gap(s) recorded as open questions"
+        },
+        {
+          "count": 1,
+          "message": "review round budget (3) reached \u2014 4 unresolved blocker(s) are listed in the deliverable"
+        }
+      ]
+    }
+  ]
+}

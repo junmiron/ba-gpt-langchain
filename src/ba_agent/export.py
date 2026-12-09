@@ -22,7 +22,15 @@ from .context import render_summary_markdown
 from .prompts import template_identity
 from .schemas import ArtifactRef, RunStatus, SessionState
 from .services import Services
-from .spec import assemble_spec, cover_fields, document_status, document_version, lint_spec, own_table_ids
+from .spec import (
+    assemble_spec,
+    cover_fields,
+    document_status,
+    document_version,
+    lint_spec,
+    own_table_ids,
+    unwrap_markup_in_prose,
+)
 
 
 @dataclass
@@ -68,6 +76,10 @@ def write_deliverables(services: Services, state: SessionState) -> list[WrittenA
     # `spec_markdown` held 15 rows whose ID cell was a dash, leg B's 28 - none of them visible to the assembler's
     # subsection rules, because the snapshot is the path that runs when the writer batch completed.
     spec_markdown, minted, filled, dropped = own_table_ids(state, spec_markdown)
+    # Same reasoning for the other thing a snapshot can carry: a session drafted before the generator stopped
+    # echoing a diagram label's `<br/>` into prose would otherwise ship it as authored. Fence-aware, so the
+    # diagram source the document shows on purpose keeps its line breaks.
+    spec_markdown = unwrap_markup_in_prose(spec_markdown)
     written.append(_write(directory, "functional_specification.md", spec_markdown))
 
     if state.summary:
@@ -144,6 +156,10 @@ def write_deliverables(services: Services, state: SessionState) -> list[WrittenA
         "applied_fixes": state.applied_fixes,
         "gate_items": state.gate_items,
         "acknowledged": state.gate_acknowledgements,
+        # The machine-only remediation that ran after this gate closed (change
+        # `machine-review-loop-and-swimlane-attribution`, D4): rounds spent, the fills applied with their
+        # evidence, and the honest stop cause. Absent/empty on runs predating the loop.
+        "machine_remediation": state.machine_remediation,
     }
     written.append(_write(directory, "metadata.json", json.dumps(metadata, ensure_ascii=False, indent=2)))
 

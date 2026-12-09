@@ -257,6 +257,18 @@ honest denominator is the 8 that captured something:
 **0 of 8 clear the floors, and the one session that ever reached `done` misses all four.** The medians across those
 runs are 17 FR / 7 NFR / 1 metrics row / 3 categories, against floors of 25 / 12 / 5 / 8.
 
+**Correction (2026-12-02), and it changes 6.4's argument.** That sentence held for the 119-session store set as of
+2026-11-25. The leg preserved in §5.13 — `ba-20261201-170611-f4d40c`, finished end to end — clears all four
+(36 / 60 / 77 / 12 of 19, `-> none`), and its corpus-off twin (§5.13b) clears three of four (80 / 55 / 101, categories
+7/19), so the refreshed `docs/baseline/10-floor-reachability.json` reads **1 of 10** substantive sessions clearing every
+floor, with per-kind misses FR 7/10, NFR 8/10, metrics 6/10, categories 7/10. *(Superseded 2026-12-02 by §5.14: that
+denominator is six stores chosen in November; over every store on the machine the figure is **2 distinct clearing sessions
+out of 20 substantive sessions recorded since the floors shipped**.)* What does
+not change is the shape of the argument: one leg out of nine, on a footing no other session shares, and that leg clears
+the floors on row counts its own lint calls 86 near-duplicate pairs (§5.13). Floors 25/12/5/8 are therefore **reachable**,
+which retires the "guarantee that every run ends blocked" reading, and they are still not a **quality gate**, because a
+volume-heavy run passes them.
+
 Two readings, and they pull in different directions, which is why this is a decision rather than a fix.
 
 * **The conjunction is what blocks, not any single floor.** Per-kind misses: FR 7/8, NFR 8/8, metrics 6/8, categories
@@ -460,6 +472,8 @@ deliver 108.1, draft 95.6, diagram 55.6, approval 25.1, done 6.3.
 
 The witness path is real and it fires. `knowledge_chars` is non-zero on **15 of 15 questions**, 1,193 each, 17,895
 characters total — against zero on all 30 questions of the 75-minute enforced leg and all 72 of the `c1` legs (§5.7).
+**That sentence is dated to this tree, and §5.13c supersedes it:** `da5cdbb` put the marker there, `9b6615b` took it back
+out.
 Every answer carries `answer_source='simulated'`; the canned table never fired, so §5.6's nine-rule ceiling is off this
 leg.
 
@@ -599,6 +613,144 @@ exactly that shape; an out-of-family brief would measure topic fit rather than t
 index it ran. And a critical sponsor is not free: a `changes` verdict costs a clarify→summary round trip, and `c6` spent
 1,463.8 s of its 2,400 s in `review`, so legs that model the sign-off need the 50-minute cap, not 40.
 
+### 5.13 The first leg that clears every floor — and the one instrument that cannot see the witness
+
+_Replayed offline from the leg's own store and bundle; no model call. Artifacts moved out of prunable temp to
+`scratch_e2e/arms/c1-oracle-dec1/` (`ba_agent.db` + `-wal` + `-shm`, `ba_agent.log`, the leg's `config.yaml`, and the
+whole `outputs/` bundle), which is where the two instruments below were pointed._
+
+`ground-interview-questions-and-coverage` task 6.2 stalled for a week on a precondition no arm met: a run that reaches
+sign-off and leaves a `metadata.json` for `scripts/elicitation_measure.py` to read. One exists. It is not an arm leg — it
+is the deliverable-lane oracle run of `docs/baseline/17-*` — but it meets the footing 6.5 asked for, so it is recorded here
+as evidence rather than re-run.
+
+| what | reading |
+|---|---|
+| session / verdict | `ba-20261201-170611-f4d40c`, `phase=done status=done`, 24 questions, 888 ledger entries |
+| footing | provider `strata`, lane `127.0.0.1:47831/v1` serving `iq3_s`; `--persona oracle` (`persona_hash.txt a09f41beeefee1c7`); `--simulate-all --brief-index 0` (brief 186 chars); cap 210 min, wall **8,421.8 s** (140.4 min), `model_seconds` 7,938.1, calls 72, failures 14 |
+| the 6.5 test | `model_overrides: {default: iq3_s, human: iq3_s, approver: iq3_s}` — the sponsor lane signed, so the only scripted product input was the brief paragraph. n=1, brief 0 |
+| corpus | `metrics["corpus"]`: `required: True, indexed: 21, chunks: 594, promised_chunks: 594, skipped: 0, failed: 0, blocked: False` |
+| owned register | `elicitation_measure.py`: **ids printed 180 = ids owned 180** (FR 36 / NFR 60 / KPI 77 / INT 7); `floor_reachability.py --ids`: 192 ledger rows = 192 document ids, the extra 12 being `DAT` rows. The two agree once `DAT` is counted |
+| floors | FR 36≥25, NFR 60≥12, KPI 77≥5, categories **12/19 ≥ 8** → **no floor missed**. The first and so far only such session on this machine |
+| provenance census | `claim_provenance`: `said 299 / confirmed 4 / standard 11` — 15 of 314 non-`said`. Task 5.2's letter ("a run where every row is `said` is a failure") now passes on a finished run |
+
+Two things the numbers do not mean, and one gap they exposed in the instrumentation:
+
+* **The provenance labels are not witness-origin — and an earlier revision of this bullet named the wrong producers.**
+  Corrected 2026-12-02 after two Goldfish lenses re-derived it per row, because the sentence below was repeated into the
+  6.4 decision brief and the 5.2 ruling brief before it was checked. Over the pair, in `claim_provenance`'s own scope
+  (`_CLAIM_KINDS`), the 36 non-`said` rows are: **24 `standard` from the answer→triage extractor**
+  (`roles/analysis.py`, `provenance=draft.origin`, each with a `source_q`), **4 `standard` from the summary-review gate**
+  (`workflow.py:713`), **7 `confirmed` from the `confirm_ids` restamp** (`workflow.py:445-446`, upgrade-only: it is
+  guarded on `provenance == "standard"`, so it can never overwrite a witness row), and **1 `confirmed` keyword-minted** by
+  `_coerce_origin` (`schemas.py:553-554`). `spec.py:2435` contributes **nothing in this scope** — it mints
+  `kind="requirement"` rows, which are the 40 register `standard` rows, outside the census. So the triage path **does**
+  assign labels, which is what 5.1 shipped and what makes 5.2 tick; what it does not do is source them from the corpus.
+  The labels come from word-matching the model's own prose (`_coerce_origin`, `schemas.py:546-555`:
+  `standard|convention|policy|regulator|industry|best practice` → `standard`), every one of the 36 carries
+  `source_channel="simulated"`, and the **corpus-off leg minted more of them than the corpus-on leg: 17 against 11**, on a
+  store with 0 chunks against 594. 5.2's wording passes; what its intent assumed — a retrieved convention becoming a
+  labelled row — has never happened, and on the current design cannot (see the bullet above on the retrieval-free answer
+  lane).
+* **The split, now printed in two columns instead of argued in prose** (2026-12-02). Three drafts of this attribution
+  disagreed — 32, then 24, then 25 — so `scripts/row_provenance.py` now derives it from the fields the engine writes, and
+  its run over this pair is committed as `docs/baseline/10-row-provenance-dec-pair.txt`. Over the 36 non-`said` claim rows:
+  **labelled by** — answer triage (extractor) 25, propose-and-confirm restamp 7, approval-notes lane 4; **written by** —
+  answer triage 32, approval-notes lane 4. Both are right because they answer different questions: the triage pass
+  *creates* every row carrying a `source_q`, and a stakeholder acceptance *relabels* 7 of those rows from `standard` to
+  `confirmed`. One instrument bug was found getting there: `confirm_ids` holds ledger **identifiers** (`"ASSUMPTION-008"`),
+  not database row ids, and an `int` comparison silently charged all seven restamps to the extractor.
+* **Clearing the floors is not the same as covering the project.** The same `metadata.json` carries 25 lint findings
+  including `near_duplicate_register_rows` — 86 pairs at content-word overlap ≥ 0.80, `KPI-003~KPI-017` and
+  `FR-008~FR-020` both at 1.00 — `too_many_tbd` (118 gap notes), `kpi_rows_uncaptured` for five section-10 metric
+  groups, and 15 `metric_row_incomplete`. A `true` `enforce_targets` on this population gates volume, not coverage.
+* **The witness block is not counted anywhere, so no arm can prove it.** The counted entry is
+  `KnowledgeService.answer_context` (`src/ba_agent/knowledge.py:1123`, `prefix = f"knowledge_{kind}"`), and its counters
+  are live on this leg: `knowledge_gaps_queries 2 / _chars 3186 / _empty 0 / _refused 0` and
+  `knowledge_critic_queries 4 / _chars 4772 / 0 / 0`. But `roles/interview.py:46` builds the ask-side block through
+  `services.knowledge.context_block(...)` directly, which records nothing — so `scripts/arm_census.py`'s
+  `knowledge_chars` row reads `{questions: 24, zero: 24, nonzero: 0}` on a leg where the corpus was indexed and
+  retrieved from. Treat that row as "not instrumented", not as "the interview ran without the corpus".
+* **The citation column is a diagnostic, and this row was an artifact.** Measured over the corpus-on leg alone it
+  credited 20/24 answers (83.3 %); measured over the pair in one pass (§5.13b) the same leg credits 4/24 (16.7 %). The
+  eligible term set fills with ordinary English (`abilities`, `accordance`, `achieved`) and shifts with which arms are in
+  the pass. Reported because task 6.2's verify clause asks for the row; never evidence of grounding.
+
+**Corrects one standing bullet in §6.** "`metadata.json` still reports `status: running` on finished runs" no longer
+applies to this leg: it ships `status: done` / `phase: done`, which the later `Phase.FINAL` gate work fixed.
+
+### 5.13b The twin landed: the first corpus on/off pair run at one footing
+
+_Corpus-off leg `ba-20261201-235432-30530a`, preserved at `scratch_e2e/arms/c3-oracle-dec1/` (store + WAL, `leg.log`,
+`config.yaml`, full `outputs/`). Same `--persona oracle --simulate-all --brief-index 0`, same 210-min cap; its
+`config.yaml` differs from the c1 leg's by two treatment lines — `corpus_manifest: corpus/manifest.arm-off.json`
+(deliberately absent) and `require_corpus: false` — plus four lines that are the arm's own scratch paths, keeping the
+treatment itself single-variable per §5.4c, and it logged c3's
+signature verbatim: `pinned corpus not indexed: no corpus manifest at
+D:\Code\Ba_gpt\Ba_langchain\corpus\manifest.arm-off.json`. Its store has `kb_chunks = 0`. Both legs reached
+`done`; §5.5c's comparison could previously only be made between non-comparable footings._
+
+| measure | c1 corpus **on** | c3 corpus **off** |
+|---|---|---|
+| session | `ba-20261201-170611-f4d40c` | `ba-20261201-235432-30530a` |
+| questions / ledger entries | 24 / 888 | 29 / 1128 |
+| owned ids (`elicitation_measure`) | 180 = 180 printed | 251 = 251 printed |
+| FR / NFR / KPI / INT | 36 / 60 / 77 / 7 | **80** / 55 / **101** / 15 |
+| NFR categories (floor 8 of 19) | **12** ✓ | 7 ✗ |
+| floors missed | none | `nfr_categories` |
+| claims `said / confirmed / standard` | 299 / 4 / 11 | 324 / 4 / 17 |
+| lint blockers | 0 | 1 — `drafted_identifiers_invented: NFR-01 (use_cases)` |
+| interview seconds / wall | 4,320.7 / 8,421.8 | 975.0 / 5,537.2 |
+
+What the pair supports, and what it does not:
+
+* **The category axis favours the corpus in this pair, and that direction is not settled.** Category coverage is 12/19
+  with the corpus and 7/19 without it, and the only floor either leg misses is the corpus-off leg's category floor —
+  categories are what the checklist and the gap candidate bank are for. But §5.11's earlier unblocked pair reads the
+  other way: `c4` with the corpus indexed covered **8 of 19** categories and 0 `NFR-…` rows, while `c6` with the corpus
+  off covered **15 of 19** and 14 `NFR-…` rows. Two unblocked pairs, one leg per side, opposite directions. What survives
+  is *the mechanism fires and the category floor discriminates between finished legs*, not *the corpus raises category
+  coverage*. **Withdrawn:** the previous revision of this bullet called the 12-vs-7 reading "the first corpus effect
+  measured in the designed direction"; §5.11 is counter-evidence the same document already carried, and this section
+  failed to cite it. What separates the pairs is elicitation time — 4,321 s against 975 s here, 390 s of it in `c4`
+  there — which is the confound §5.11 named and which task 6.5's brief-index rotation is built to break.
+* **Volume moves the other way, and that difference is not attributable to the treatment.** Corpus-off printed more
+  owned ids (251 vs 180) and far more FR rows (80 vs 36), but the two legs spent their clocks differently — 975 s of
+  interview against 4,321 s — and both finished, so nothing forced that allocation. One leg per arm with that much
+  freedom in the middle is a direction, not an effect size; §5.5c's ±3 FR ceiling at one leg per treatment still applies
+  to anything this pair says about counts.
+* **The citation column is not a signal and is now visibly unstable.** Measured over this pair in one pass
+  (`docs/baseline/10-elicitation-oracle-pair.json`), the corpus-**on** leg scores 4/24 = **16.7 %** and the
+  corpus-**off** leg 20/29 = **69.0 %** — the same corpus-on leg that scored 83.3 % when it was measured alone
+  above. Leave-one-out exclusivity moves with which arms are in the pass, and the eligible set fills with ordinary
+  English (`abilities`, `accordance`, `achieved`). Fourth falsification, recorded: this column may be reported, never
+  gated on, and never quoted from a single-arm pass.
+* **Neither arm of this pair put a corpus passage in front of an answer — by design.** `knowledge_chars` is 0 on **53 of
+  53 questions** (24 + 29), with `answer_source="simulated"` on all 53, even though the corpus-on store holds 21 documents
+  and 594 chunks. That is not a broken instrument: `workflow.py:529-540` answers the stakeholder lane from the persona,
+  because the factuality fix "is fixed on the persona, not by handing the witness retrieved conventions", and
+  `tests/test_claim_provenance.py:318` and `:349` pin both halves — `knowledge_chars == 0` and
+  `knowledge_witness_queries == 0` ("design D4 puts [it] out of the lane"). Nothing in `src/` writes a non-zero value
+  today. Retrieval reached the other lanes on the corpus-on leg — critic 4,772 characters, gaps 3,186 — so what this pair
+  can say about the corpus is about the plan, the next question, the critic, the gap bank and the writer. What it cannot
+  say, in **either** arm, is anything about a convention in front of an answer. That is a second, independent reason the
+  12-vs-7 category reading is not a corpus effect size, and §5.9's 15-of-15 witness-path result belongs to the tree before
+  `9b6615b`.
+* **One lever moves two metrics, so the census cannot be read as grounding.** `_claim_is_grounded` (`spec.py:5338-5353`)
+  returns True whenever `provenance != "said"`, and `lint_spec`'s ungrounded-claim finding (`spec.py:5251`) reads the same
+  rule. Measured from each leg's own `metadata.json` → `spec_stats`: `claims_grounded == claims_total` on **both** legs
+  (314/314 and 345/345) and `claims_ungrounded = 0`. The same self-classification that makes the provenance census
+  non-trivial also silences the check that would question it. The cheap fix, which needs no leg, is a
+  provenance × `source_channel` split in `claim_provenance` (`spec.py:5369`).
+* **The 12/19 and 7/19 category readings come from the ledger census, not the bundle instrument.** They are
+  `scripts/floor_reachability.py --ids` output, i.e. `spec.nfr_category_census` over the 19 catalogue titles in
+  `corpus/nfr_categories.yaml`. `scripts/elicitation_measure.py` has a different category column and it was wrong in
+  two ways, now fixed and the committed pair artifact regenerated: it scraped every YAML line containing a colon, so
+  the denominator read **167** (the keys `page`, `pdf`, `number` counted as categories), and with the 19 titles read
+  the way the engine reads them it reports **19/19 on both arms** — because an FSD template names every category
+  somewhere in its headings and glossary. The column is relabelled `named_in_document` with an inline note, and the
+  table header reads `cats named in doc`, so it cannot be mistaken for the floor. The floors count ledger rows.
+
 ## 6. What is deliberately not claimed
 * The spine probe measures verdicts, not elicitation. Whether the interview asks **better** questions because of the
   checklist is a live-arm measurement (§5), and `docs/baseline/09` §3 is the standing warning that a ±1-row delta on
@@ -607,7 +759,8 @@ index it ran. And a critical sponsor is not free: a `changes` verdict costs a cl
   them: 21 documents / 594 chunks. The checklist is excluded from the index on purpose, so a category name reaching the
   interview comes from the census, not from a retrieved chunk.
 * `metadata.json` still reports `status: running` on finished runs (the defect recorded in `docs/baseline/09` §5). It
-  was not touched by this change and the arm rows above read the run's own event log for status instead.
+  was not touched by this change and the arm rows above read the run's own event log for status instead. **No longer true
+  of the 2026-12-01 leg**, which ships `status: done` (§5.13); the defect is fixed downstream of this change, not by it.
 * The `c2` legs of §5.4 are evidence for that section and **not** clean 6.2 repeats: a leaked driver from an earlier
   chain left two legs writing one arm store at once. They are censused per session because `created_at` separates
   them, and counted as zero clean repeats for everything else.
@@ -622,4 +775,50 @@ index it ran. And a critical sponsor is not free: a `changes` verdict costs a cl
   split on a real witness-path run is `said 54 / confirmed 0 / standard 0` — the §5.7 schema ceiling, reproduced with
   retrieval in front of the stakeholder. What stays unclaimed is the *distribution*: §5.9 and §5.11 are one session per
   side of the corpus on/off pair, taken at different caps (50 min, which `c4` finished inside; 40 min, which cut `c6`
-  mid-draft), so the pair says the corpus did not raise coverage there — it does not size the effect either way.
+  mid-draft), so the pair says the corpus did not raise coverage there — it does not size the effect either way.*
+
+  ### 5.14 Reachability re-measured over **every** store on the machine — 2026-12-02 (no model call)
+
+  Every floor number in this document so far was measured over a handful of stores picked at the time. The instrument was
+  then pointed at **all 35 session stores on this disk**:
+  `scripts/floor_reachability.py --json docs/baseline/10-floor-reachability-all.json $(every ba_agent.db outside .venv)`.
+  The artifact is committed; 215 sessions, replayed from each store's `state_json`, no model call, nothing re-run.
+
+  | population | sessions | substantive (≥ 1 register row) | clear all four floors |
+  |---|---|---|---|
+  | every store, any date | 215 | 100 | 3 records / **2 distinct sessions** |
+  | recorded since the floors shipped (≥ 2026-11-24) | — | 20 | **2** |
+  | finished (`phase: done`) since the floors shipped | — | 11 | **2** |
+
+  The two sessions that clear, and only these two in the repository's history:
+
+  | session | FR | NFR | KPI | cats | brief | corpus | store |
+  |---|---|---|---|---|---|---|---|
+  | `ba-20261201-170611-f4d40c` (§5.13) | 36 | 60 | 77 | **12/19** | 186 ch | on (21 / 594) | `scratch_e2e/arms/c1-oracle-dec1/` |
+  | `ba-20261130-203440-1f8f3c` (**not in this change's evidence before today**) | 123 | 99 | 117 | **9/19** | 971 ch | on (21 / 594) | `scratch_e2e/e2e_oracle_20261130/` |
+
+  The third clearing *record* is `ba-20261201-170611-f4d40c` again, at `phase: deliver` in
+  `scratch_e2e/diagram_split/rerender_fixed/ba_agent.db` — the same session re-loaded for the diagram re-render, not a third
+  clearing run. Per-kind readings over the 20 post-floor substantive sessions: FR median 17 (14/20 under 25), NFR median 10
+  (12/20 under 12), KPI median 2 (13/20 under 5), categories median 8 (8/20 under 8).
+
+  **What that does to the 6.4 argument, in both directions.**
+
+  - The base rate improves and the finished-leg sample more than doubles: 2 of the 11 finished legs since the floors shipped
+    clear them, so `enforce_targets: true` would have blocked **9 of 11** — not "every run". That strengthens P1's
+    "reachable, but not yet a quality gate" reading and retires the "guarantee that every run ends blocked" reading for
+    good.
+  - **The binding floor is `nfr_categories`, and it is not a volume problem.** Three legs with large registers miss
+    *only* categories: `ba-20261127-100910-1744d3` 115 / 92 / 23 at 7/19, `ba-20261127-184925-8978b1` 83 / 106 / 18 at 7/19,
+    and the corpus-off twin (§5.13b) 80 / 55 / 101 at 7/19. Meanwhile the thinnest registers clear categories and nothing
+    else: `ba-20261127-170103-004a03` 1 FR / 16 categories, `ba-20261127-064608-690046` 2 FR / 14 categories. A floor set
+    whose hardest constraint is breadth, and which a 1-row register can satisfy on breadth alone, is mis-specified — that is
+    the case for **P5 (re-base the floors)**, now on a 20-session population instead of 10.
+  - **The brief axis is no longer hypothetical.** The two clearing legs read 186-character and 971-character briefs, and the
+    stores on disk carry briefs of 46, 59, 186, 655 and 971 characters. Task 6.5's `--brief-index` rotation was designed to
+    break the one-brief confound; the legs already run for that rotation are the six of 2026-11-25 in
+    `scratch_e2e/b3_on_{0,1,2}.log` and `b3_off_{0,1,2}.log` (sessions `…-2f1af3`, `…-aa88bc`, `…-667b7c`, `…-a1fcf5`,
+    `…-b80351`, `…-c21662`) — **logs only**: the chain script wipes its own state directory per leg, so their stores are
+    gone, and all six stopped at `summary`, never `done`. They cannot fill a 6.2 cell, and never could; that is the honest
+    reason the rotation was ever on the table, and equally the reason a re-run is an *optional* follow-on rather than a
+    promote gate.

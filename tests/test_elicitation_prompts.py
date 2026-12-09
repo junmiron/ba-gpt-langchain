@@ -74,6 +74,47 @@ async def test_a_block_is_counted_at_render_time_not_at_search_time(services: Se
     assert state.metrics["knowledge_gaps_chars"] == 0
 
 
+async def test_the_machine_remediation_lane_retrieves_under_its_own_kind(services: Services) -> None:
+    """Design D5 (change `machine-review-loop-and-swimlane-attribution`): the owner ruled the post-interview
+    machine loops must have "ALL the information collected available including the RAG". The final pass that
+    drives them retrieves under `kind="review"`, counted like every other kind; the critique block keeps
+    `kind="critic"` so its measured census (4q/4772c) stays comparable."""
+    await _corpus_ready(services)
+    state = SessionState(session_id="s-review", title="Ledger pilot", brief="Rent portal.")
+    block = await services.knowledge.answer_context(state, CORPUS_QUERY, kind="review", max_chars=600)
+    assert block, "the review lane got no block from a corpus the fixture installed"
+    assert state.metrics["knowledge_review_queries"] == 1
+    assert state.metrics["knowledge_review_chars"] == len(block)
+
+    system, user = render(
+        "final_pass",
+        document="# doc",
+        lint_findings=["(none)"],
+        interviews=["(none)"],
+        ledger=["(none)"],
+        stories=["(none)"],
+        swimlane_summary="all steps attributed",
+        stats="sections=14",
+        knowledge_context=block,
+    )
+    assert block in (system + user), "the corpus block never reached the final-pass prompt"
+    assert "reference corpus" in (system + user).lower(), "the review block must be labelled as reference material"
+    # A fix grounded in the corpus must name it — a corpus convention is not a stakeholder decision (D7).
+    assert "never evidence" in (system + user).lower() or "not evidence" in (system + user).lower()
+
+    bare_system, bare_user = render(
+        "final_pass",
+        document="# doc",
+        lint_findings=["(none)"],
+        interviews=["(none)"],
+        ledger=["(none)"],
+        stories=["(none)"],
+        swimlane_summary="all steps attributed",
+        stats="sections=14",
+    )
+    assert block not in (bare_system + bare_user), "no block, no section — the prompt is unchanged"
+
+
 async def test_the_block_is_labelled_reference_material_in_every_answer_side_prompt(
     services: Services, config: AppConfig
 ) -> None:
@@ -112,6 +153,17 @@ async def test_the_block_is_labelled_reference_material_in_every_answer_side_pro
     # The stakeholder persona is not in this list because it is not given a block at all (design D4, option B):
     # the contract has no variable to put one in, so corpus wording cannot become a stakeholder fact.
     assert "knowledge_context" not in prompt_context.PROMPT_CONTRACTS["human"].model_fields
+    # A3.2: no witness retrieval kind call site in src.
+    from pathlib import Path
+
+    src_root = Path(__file__).resolve().parents[1] / "src" / "ba_agent"
+    hits = []
+    for fp in src_root.rglob("*.py"):
+        txt = fp.read_text(encoding="utf-8", errors="replace")
+        for i, line in enumerate(txt.splitlines(), 1):
+            if 'kind="witness"' in line or "kind='witness'" in line:
+                hits.append(f"{fp}:{i}:{line.strip()}")
+    assert not hits, "witness retrieval kind reintroduced:\n" + "\n".join(hits)
 
     # Without a block the prompts are unchanged apart from the absent section.
     bare_system, bare_user = render(

@@ -12,12 +12,22 @@ Two deliberate choices:
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Literal, Protocol, TypedDict
 
-from .sanitize import ensure_table_separators, table_headers_without_separator
+import yaml
+
+from .mermaid_utils import unwrap_label
+from .sanitize import (
+    ensure_table_separators,
+    register_id_header_rows,
+    separator_first_tables,
+    table_headers_without_separator,
+)
 from .schemas import (
     OPEN_GAP_MARKER,
     GeneratedStory,
@@ -374,6 +384,16 @@ _CATEGORY_CENSUS_RE = re.compile(
     r"categories and the ledger touches (?P<have>\d+)\.$"
 )
 
+#: The fixed-sentence gap texts deterministic_gaps() can raise, as named constants so the render-time
+#: recount and the generator can never drift apart (openspec: fix-live-leg-instrument-defects 4.3).
+_BOUNDARY_GAP_TEXT = "The boundary of the project (what is in and out of scope) is still undefined."
+_NO_NFR_TARGETS_TEXT = "No non-functional targets (performance, security, availability) were captured."
+_NO_DECISIONS_TEXT = "No explicit design decisions recorded yet — which options were ruled out matters to delivery."
+_FUNCTIONAL_FLOOR_RE = re.compile(
+    r"^Only \d+ functional requirement\(s\) captured \(expected at least (?P<floor>\d+)\)"
+)
+_QUALITY_UNTOUCHED_RE = re.compile(r"^These quality attributes are untouched: (?P<names>.+)\.$")
+
 
 def _recount_gap_line(state: SessionState, text: str) -> str:
     """Rewrite a stored coverage-gap sentence against the ledger as it now stands; empty when the gap has closed.
@@ -401,7 +421,39 @@ def _recount_gap_line(state: SessionState, text: str) -> str:
             f"Quality-attribute categories still untouched: {census.group('names')} — the target is {floor} "
             f"categories and the ledger touches {len(touched)}."
         )
+    # The same predicates that RAISED the gap line, re-evaluated at render time (ruling 7.3: if the
+    # information exists, the register must stop showing it as missing - ba-20261204-060703 shipped
+    # OPEN-002 "boundary still undefined" while Q24 had answered the boundary 26 minutes earlier).
+    if text == _BOUNDARY_GAP_TEXT:
+        return "" if (state.summary and state.summary.scope_in) else text
+    if text == _NO_NFR_TARGETS_TEXT:
+        if any(req.category and req.category.value == "non_functional" for req in state.requirements()):
+            return ""
+        return text
+    if text == _NO_DECISIONS_TEXT:
+        return "" if any(entry.kind == "decision" for entry in state.ledger) else text
+    floor_match = _FUNCTIONAL_FLOOR_RE.match(text)
+    if floor_match:
+        have = sum(1 for req in state.requirements() if req.category and req.category.value == "functional")
+        floor = int(floor_match.group("floor"))
+        if have >= floor:
+            return ""
+        return (
+            f"Only {have} functional requirement(s) captured (expected at least {floor}) — "
+            f"we need the main capabilities the system must provide."
+        )
+    untouched = _QUALITY_UNTOUCHED_RE.match(text)
+    if untouched:
+        joined = " ".join((entry.body + " " + entry.title) for entry in state.ledger)
+        missing = sorted(set(NFR_TOPICS) - nfr_topics_mentioned(joined))
+        if len(missing) < NFR_UNCOVERED_THRESHOLD:
+            return ""
+        return "These quality attributes are untouched: " + ", ".join(missing) + "."
     return text
+
+
+#: A line that carries a register id prefix ("OPEN-012: ...") - a booked row, rendered verbatim.
+_BOOKED_LINE_RE = re.compile(r"^[A-Z]{2,5}-\d+:\s")
 
 
 def render_open_questions(state: SessionState) -> str:
@@ -420,10 +472,24 @@ def render_open_questions(state: SessionState) -> str:
     if state.summary:
         items.extend(state.summary.open_questions)
 
+    # R6 (openspec: fix-deliverable-table-integrity): booked register lines are NEVER
+    # fuzzy-collapsed at render. The collapse dropped OPEN-009/012/020 from the shipped section
+    # 14 of ba-20261204-181552-1ee5a4 even though the lines cite different ids - content loss at
+    # presentation time. Dedupe belongs at booking; here the unstructured lists (raised issues,
+    # the analyst's own summary questions) still fold against everything kept, and verbatim
+    # repeats of a booked line fold into the booked line.
     unique: list[str] = []
-    for item in items:
+    for item in items:  # source order kept; booked lines and free lists interleave as before
         text = re.sub(r"\s+", " ", (item or "").strip())
         if not text:
+            continue
+        if _BOOKED_LINE_RE.match(text):
+            # Booked lines render always, EXCEPT an exact verbatim repeat booked under a second
+            # id (prefix stripped) - the earlier booking already carries the content.
+            body = _BOOKED_LINE_RE.sub("", text, count=1)
+            if body in {_BOOKED_LINE_RE.sub("", u, count=1) for u in unique if _BOOKED_LINE_RE.match(u)}:
+                continue
+            unique.append(text)
             continue
         # The same gap arrives three ways in a real session: as a logged open question, as an
         # unanswered raised issue, and in the analyst's own list. Case folding catches verbatim
@@ -458,9 +524,9 @@ def render_traceability(state: SessionState) -> str:
         #  actually lives — printed `Q7` for a standard practice and for the stakeholder's own words alike.
         source += _provenance_suffix(item)
         rows.append(
-            f"| {item.id} | {_cell(_register_row_text(item))} | "
+            f"| {item.id} | {_cell(_register_row_text(item), None)} | "
             f"{item.category.value if item.category else '—'} | "
-            f"{item.priority.value if item.priority else '—'} | {_cell(acceptance)} | {source} |"
+            f"{item.priority.value if item.priority else '—'} | {_cell(acceptance, None)} | {source} |"
         )
     return "\n".join(rows)
 
@@ -480,6 +546,16 @@ def _register_row_text(item: LedgerItem) -> str:
 
 
 def _cell(text: str, limit: int | None = 160) -> str:
+    """One table cell: whitespace-normalized, escaped, optionally length-bounded.
+
+    R7 (openspec fix-register-cell-truncation): every REGISTER table passes ``limit=None`` -
+    requirement/traceability/constraint/risk/story/KPI cells carry the sponsor-signed record,
+    and cutting it mid-word with '...' was silent content loss (302 lines in
+    ba-20261204-210952-2b9ac6). The 160 default stays ONLY for bounded grid/summary shapes:
+    permission-matrix role headers (24) and its legend-cited action column, swimlane stage/
+    status cells, state-transition tables, platform chips (90), KPI-fill grouping labels (90),
+    the glossary (80/400) and decision rows (60/70).
+    """
     clean = re.sub(r"\s+", " ", (text or "").strip()).replace("|", "\\|")
     if limit is None:
         return clean
@@ -698,7 +774,7 @@ def _role_capabilities(state: SessionState, role: str) -> list[str]:
         if any(needle in subject or needle in text for needle in variants) or (
             subject and any(subject in needle for needle in variants)
         ):
-            label = _cell(item.body or item.title, 160)
+            label = _cell(item.body or item.title, None)
             if label and label not in out:
                 out.append(label)
     return out
@@ -714,7 +790,7 @@ def _role_permissions(state: SessionState, role: str) -> list[str]:
         text = (item.body or item.title or "").strip()
         normalised = " ".join(text.split()).lower()
         if any(needle in normalised for needle in variants) and text not in out:
-            out.append(_cell(text, 200))
+            out.append(_cell(text, None))
     return out
 
 
@@ -731,7 +807,8 @@ def _role_summary_table(state: SessionState, roles: list[str]) -> str:
         actions = "; ".join(c.rstrip(".") for c in capabilities[:3]) if capabilities else TBD
         access = "; ".join(_role_permissions(state, role)[:2]) if _role_permissions(state, role) else TBD
         lines.append(
-            f"| {_cell(role)} | {_cell(needs.get(_role_key(role)) or TBD)} | {_cell(access)} | {_cell(actions)} |"
+            f"| {_cell(role, None)} | {_cell(needs.get(_role_key(role)) or TBD, None)} "
+            f"| {_cell(access, None)} | {_cell(actions, None)} |"
         )
     return "\n".join(lines)
 
@@ -1045,6 +1122,11 @@ def _mermaid_graph(
 
     Deliberately shallow: it reads node labels, edges and the trigger written after a state transition
     (``Booked --> CheckedIn: staff checks items in``), nothing else. A flow it cannot read yields no rows.
+
+    This is also the one point where a diagram becomes prose, so it is where the diagram's line breaks are
+    joined out: every caller of this function builds reader-facing text, and the labels arrive already wrapped
+    by ``clean_mermaid``. The diagram itself is untouched — the stored code, the ``.mmd`` and the rendered SVG
+    keep their ``<br/>``, because the figure stacks on it.
     """
     labels: dict[str, str] = {}
     decisions: set[str] = set()
@@ -1052,17 +1134,17 @@ def _mermaid_graph(
         node, label = match.group(1), next((g for g in match.groups()[1:] if g), "")
         if not label:
             continue
-        labels.setdefault(node, label.strip())
-        if _MMD_DECISION_RE.match(match.group(0)[len(node) :]) or label.strip().endswith("?"):
+        labels.setdefault(node, unwrap_label(label))
+        if _MMD_DECISION_RE.match(match.group(0)[len(node) :]) or unwrap_label(label).endswith("?"):
             decisions.add(node)
     edges: list[tuple[str, str, str]] = []
     for match in _MMD_EDGE_RE.finditer(code):
-        source, branch, target = match.group(1), (match.group(2) or match.group(3) or "").strip(), match.group(4)
+        source, branch, target = match.group(1), unwrap_label(match.group(2) or match.group(3) or ""), match.group(4)
         if source != target:
             edges.append((source, branch, target))
     triggers: dict[tuple[str, str], str] = {}
     for match in _MMD_TRIGGER_RE.finditer(code):
-        text = match.group(3).strip()
+        text = unwrap_label(match.group(3))
         if text:
             triggers.setdefault((match.group(1), match.group(2)), text)
     return labels, decisions, edges, triggers
@@ -1072,42 +1154,83 @@ def _mermaid_graph(
 _UNATTRIBUTED_LANE = "Unattributed"
 
 
-def _lane_actor_source(label: str, roles: list[str]) -> tuple[str, str]:
-    """Who performs a step, and how strongly that is known: `role`, `label` or `unnamed`.
+def _known_name_in(text: str, names: list[str]) -> str:
+    """The first known role/system name evidenced in `text`: exact substring, or every >3-letter word present.
 
-    The sponsor's question was never "why is this lane blank" but "who does this, and how do you know". A real actor can
-    come from two places only - a stakeholder role captured in section 6, or the wording of the node itself - and the two
-    are not equally trustworthy. The data for a third, a link from a diagram node to the ledger row that authorised it,
-    does not exist: diagram records carry code, svg, title and hashes. So the derivation is reported instead of being
-    dressed up as knowledge.
+    The word test is deliberately narrow: a row that says "the claims desk officer confirms" evidences
+    "Claims Desk Officer", while a row that says only "the system shall" evidences no name at all — and an
+    unattributed lane stays a finding instead of becoming a guess.
     """
+    lowered = text.lower()
+    for name in names:
+        if name.lower() in lowered:
+            return name
+        words = [w for w in name.lower().replace("/", " ").split() if len(w) > 3]
+        if words and all(w in lowered for w in words):
+            return name
+    return ""
+
+
+def _lane_actor_source(
+    label: str, roles: list[str], systems: list[str], linked_rows: list[LedgerItem | None]
+) -> tuple[str, str]:
+    """Who performs a step, and what evidence names them: `label`, `linked_row`, `linked_row_target` or `lane_word`.
+
+    The precedence was measured before it was chosen (`scripts/swimlane_probe.py`, task 1.0 of
+    `machine-review-loop-and-swimlane-attribution`): a captured role or system name written in the step's own
+    wording is direct evidence; the diagram's own node→ledger-row links — whose verdicts are re-derived at render
+    exactly as the design in docs/designs/2026-11-30-swimlane-node-row-link.md requires — fill the lanes the
+    wording leaves blank, strong enough to attribute a lane but never to overwrite a named actor; a leading
+    "Broker submits" phrase counts only when it matches a captured name, which deletes the `Duplicate`-class
+    actors by construction. On the 2026-12-02 final leg this moved 15 unattributed lanes to 3, the only residue
+    being the virus-scan steps whose system genuinely is not in the register. A named lane that says "we do not
+    know" is more useful in a printed table than a placeholder: the gate keys on `_UNATTRIBUTED_LANE`, not on a
+    guess.
+    """
+    known = roles + systems
     lowered = label.lower()
-    for role in roles:
-        if role.lower() in lowered:
-            return role, "role"
+    for name in known:
+        if name.lower() in lowered:
+            return name, "label"
+    for row, origin in zip(linked_rows, ("linked_row", "linked_row_target"), strict=True):
+        if row is None:
+            continue
+        text = " ".join([row.title, row.body, row.owner, " ".join(row.acceptance)])
+        hit = _known_name_in(text, known)
+        if hit:
+            return hit, origin
     match = _MMD_ACTOR_RE.match(label)
     if match:
-        actor = " ".join(match.group(1).split())
-        return actor[:1].upper() + actor[1:], "label"
-    # A named lane that says "we do not know" is more useful in a printed table than a `_TBD_` placeholder, and
-    # `swimlane_actors` still counts the row: the gate keys on this constant, not on the placeholder.
+        capture = " ".join(match.group(1).split()).lower()
+        if not known:
+            # With no captured role or system vocabulary anywhere in the run there is nothing to gate
+            # against; the diagram's own leading phrase is all the document has, and it is the step's
+            # wording, not an invention — the old behaviour stays, origin `label` included.
+            actor = " ".join(match.group(1).split())
+            return actor[:1].upper() + actor[1:], "label"
+        cap_words = set(capture.split())
+        for name in known:
+            words = set(name.lower().replace("/", " ").split())
+            if cap_words and cap_words <= words and (len(cap_words) >= 2 or name in roles):
+                return name, "lane_word"
     return _UNATTRIBUTED_LANE, "unnamed"
 
 
-def _lane_actor(label: str, roles: list[str]) -> str:
-    return _lane_actor_source(label, roles)[0]
+def _swimlane_derivation(state: SessionState) -> dict[str, Any]:
+    """One pass over the run's diagrams: every derived step with its endpoint nodes, the verified node→row map
+    produced by the model's own step links, and how each actor came to be named.
 
-
-def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]], int, dict[str, int]]:
-    """``(stage, actor, system action, status)`` rows, the count naming no actor, and a tally of how each actor is known.
-
-    Deliberately shallow: it reads whatever node labels and edges the Mermaid source carries. A flow it cannot read
-    yields no rows, and the renderer says so rather than inventing a lane.
+    The swimlane table, the link footer and the `swimlane_link_coverage` lint all read this single derivation;
+    the duplicated row-derivation copies this replaced had already drifted. Deliberately shallow: it reads
+    whatever node labels and edges the Mermaid source carries, and a flow it cannot read yields no rows —
+    the renderer says so rather than inventing a lane.
     """
     roles = _stakeholder_roles(state) or _story_roles(state)
-    rows: list[tuple[str, str, str, str]] = []
-    unattributed = 0
-    sources = {"role": 0, "label": 0, "unnamed": 0}
+    systems = [group["name"] for group in _integration_systems(state)]
+    ledger_by_id = {item.id: item for item in state.ledger}
+    entries: list[dict[str, Any]] = []
+    verdicts: list[dict[str, str]] = []
+    node_row: dict[str, LedgerItem] = {}
     seen: set[tuple[str, str]] = set()
     for diagram in state.diagrams or []:
         if not isinstance(diagram, dict) or not (diagram.get("code") or "").strip():
@@ -1115,6 +1238,7 @@ def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]]
         code = diagram.get("code") or ""
         is_state = "stateDiagram" in code
         labels, decisions, edges, triggers = _mermaid_graph(code)
+        start = len(entries)
         for source, branch, target in edges:
             stage = labels.get(source, " ".join(source.split()))
             if branch:
@@ -1126,59 +1250,23 @@ def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]]
             if (stage, action) in seen:
                 continue
             seen.add((stage, action))
-            actor, origin = _lane_actor_source(labels.get(source, ""), roles)
-            sources[origin] += 1
-            if actor == _UNATTRIBUTED_LANE:
-                unattributed += 1
             # Design line 109's swimlane repair: in a flowchart the target node is the state the system is in
             # after this action, exactly as in a state diagram, so the Status column reads from it too. It used
             # to be TBD for every non-stateDiagram row, which left the reference document's fourth column empty
             # on the diagram shape the writer actually produces. A decision node is not a status: it stays
             # marked as the gate it is.
-            rows.append((stage, actor, action, outcome))
-    return rows, unattributed, sources
-
-
-def _pl(n: int, singular: str, plural: str | None = None) -> str:
-    return f"{n} {singular}" if n == 1 else f"{n} {plural or singular + 's'}"
-
-
-def _step_link_verdicts(state: SessionState) -> dict:
-    """The ledger-link verdict for every model-emitted step link in the run's diagrams — re-derived every render.
-
-    The model stores the claim on the diagram record; the verdict is derived in code at assembly time, from the
-    shipped code and the register, exactly as the design (docs/designs/2026-11-30-swimlane-node-row-link.md)
-    requires. A link is verified only when its step_ref names a node that appears in a surviving derived row of
-    the shipped code AND its row_id exists in the ledger. Everything else is dropped and counted — never shipped
-    as verified. Legacy legs carry no links: they report zero verified and simply fall back to inference.
-    """
-    ledger_ids = {item.id for item in state.ledger}
-    seen: set[tuple[str, str]] = set()
-    rows = []
-    verdicts = []
-    for diagram in state.diagrams or []:
-        if not isinstance(diagram, dict):
-            continue
-        links = diagram.get("links") or []
-        code = (diagram.get("code") or "").strip()
-        if not code:
-            continue
-        is_state = "stateDiagram" in code
-        labels, decisions, edges, triggers = _mermaid_graph(code)
-        diagram_rows = []
-        for source, branch, target in edges:
-            stage = labels.get(source, " ".join(source.split()))
-            if branch:
-                stage = f"{stage} — {branch}"
-            state_to = labels.get(target, " ".join(target.split()))
-            outcome = f"{state_to} (decision)" if target in decisions and not is_state else state_to
-            action = triggers.get((source, target)) or outcome
-            if (stage, action) in seen:
-                continue
-            seen.add((stage, action))
-            rows.append({"stage": stage, "action": action, "source": source, "target": target})
-            diagram_rows.append(rows[-1])
-        for link in links:
+            entries.append(
+                {
+                    "stage": stage,
+                    "action": action,
+                    "status": outcome,
+                    "node_label": labels.get(source, ""),
+                    "source": source,
+                    "target": target,
+                }
+            )
+        nodes = {e["source"] for e in entries[start:]} | {e["target"] for e in entries[start:]}
+        for link in diagram.get("links") or []:
             if not isinstance(link, dict):
                 continue
             step_ref = str(link.get("step_ref") or "").strip()
@@ -1187,9 +1275,7 @@ def _step_link_verdicts(state: SessionState) -> dict:
                 verdicts.append(
                     {"step_ref": step_ref, "row_id": row_id, "verdict": "unverified", "reason": "malformed link"}
                 )
-                continue
-            touched = any(r["source"] == step_ref or r["target"] == step_ref for r in diagram_rows)
-            if not touched:
+            elif step_ref not in nodes:
                 verdicts.append(
                     {
                         "step_ref": step_ref,
@@ -1198,7 +1284,7 @@ def _step_link_verdicts(state: SessionState) -> dict:
                         "reason": "step_ref not in shipped code",
                     }
                 )
-            elif row_id not in ledger_ids:
+            elif row_id not in ledger_by_id:
                 verdicts.append(
                     {
                         "step_ref": step_ref,
@@ -1208,13 +1294,58 @@ def _step_link_verdicts(state: SessionState) -> dict:
                     }
                 )
             else:
+                # A node's first verified link in emitted order wins the lane; later claims on the same node
+                # still count as verified, but the actor is attributed from one row only, deterministically.
                 verdicts.append({"step_ref": step_ref, "row_id": row_id, "verdict": "verified", "reason": ""})
-    verified = [v for v in verdicts if v["verdict"] == "verified"]
-    dropped = [v for v in verdicts if v["verdict"] == "unverified"]
-    # A row whose only claim was dropped falls back to inference exactly as a row with no claim does: the
-    # footer's "M steps fall back to inference" must mean "no verified link", never "no claim at all".
+                node_row.setdefault(step_ref, ledger_by_id[row_id])
+    unattributed = 0
+    sources = {"label": 0, "linked_row": 0, "linked_row_target": 0, "lane_word": 0, "unnamed": 0}
+    for entry in entries:
+        actor, origin = _lane_actor_source(
+            entry["node_label"],
+            roles,
+            systems,
+            [node_row.get(entry["source"]), node_row.get(entry["target"])],
+        )
+        entry["actor"] = actor
+        sources[origin] += 1
+        if actor == _UNATTRIBUTED_LANE:
+            unattributed += 1
+    return {
+        "entries": entries,
+        "unattributed": unattributed,
+        "sources": sources,
+        "verified": [v for v in verdicts if v["verdict"] == "verified"],
+        "dropped": [v for v in verdicts if v["verdict"] == "unverified"],
+    }
+
+
+def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]], int, dict[str, int]]:
+    """``(stage, actor, system action, status)`` rows, the count naming no actor, and a tally of how each is known."""
+    derived = _swimlane_derivation(state)
+    rows = [(e["stage"], e["actor"], e["action"], e["status"]) for e in derived["entries"]]
+    return rows, derived["unattributed"], derived["sources"]
+
+
+def _pl(n: int, singular: str, plural: str | None = None) -> str:
+    return f"{n} {singular}" if n == 1 else f"{n} {plural or singular + 's'}"
+
+
+def _step_link_verdicts(state: SessionState) -> dict:
+    """The ledger-link verdict for every model-emitted step link — read from the same derivation the swimlane
+    table renders from, so the footer's counts and the table's actors can never disagree. A link is verified only
+    when its step_ref names a node in a surviving derived row of the shipped code AND its row_id exists in the
+    ledger; everything else is dropped and counted — never shipped as verified. Legacy legs carry no links: they
+    report zero and the table falls back to naming what the steps themselves say.
+    """
+    derived = _swimlane_derivation(state)
+    verified, dropped = derived["verified"], derived["dropped"]
     verified_nodes = {v["step_ref"] for v in verified}
-    unlinked = sum(1 for r in rows if r["source"] not in verified_nodes and r["target"] not in verified_nodes)
+    # A row whose only claim was dropped falls back exactly as a row with no claim does: the footer's
+    # "falls back" count must mean "no verified link", never "no claim at all".
+    unlinked = sum(
+        1 for e in derived["entries"] if e["source"] not in verified_nodes and e["target"] not in verified_nodes
+    )
     return {
         "verified": len(verified),
         "unlinked": unlinked,
@@ -1228,6 +1359,43 @@ def swimlane_unattributed_steps(state: SessionState) -> int:
     """How many process steps the diagram leaves without a lane owner (0 when there is no diagram)."""
     rows, unattributed, _sources = _swimlane_rows(state)
     return unattributed if rows else 0
+
+
+#: The swimlane table's truncation disclosure, as one shared shape instead of a string
+#: that two modules must each guess at. The PDF lane recognises the emitted `…` row by
+#: exactly this (artifacts/typst.py lifts it out of the data grid — an orphaned
+#: one-row fragment on a continuation page, review 25), so the matcher and the emitter
+#: live here together: the template builds the row, the recogniser matches it, and a
+#: near-miss (`…`, empty cells, but no truncation sentence, or any cell carrying a QA
+#: register id) is left exactly where it is.
+SWIMLANE_DISCLOSURE_ROW = (
+    "…",
+    "",
+    "",
+    "_truncated at {shown} of {total} steps — see the diagram in section 7.2._",
+)
+#: The matcher for the disclosure sentence, BUILT FROM the template constant (never restated next
+#: to it, so a template edit cannot silently orphan the regex — goldfish #26 finding 9).
+_SWIMLANE_TRUNCATED_NOTE_RE = re.compile(
+    "^" + re.escape(SWIMLANE_DISCLOSURE_ROW[3]).replace(r"\{shown\}", r"\d+").replace(r"\{total\}", r"\d+") + "$"
+)
+
+
+def swimlane_truncation_note(total: int, shown: int = 25) -> str:
+    """The disclosure sentence itself, with the row counts it must state."""
+    return SWIMLANE_DISCLOSURE_ROW[3].format(shown=shown, total=total)
+
+
+def is_swimlane_disclosure_row(cells: Sequence[str]) -> bool:
+    """True exactly for the truncation row this module emits — four cells, three of them
+    the fixed shape, the fourth the truncation sentence. The anchored sentence regex cannot
+    match around a register id, so an id-bearing row can never be mistaken for the disclosure.
+    (Goldfish #26 removed a separate id guard here: unreachable once shape+regex hold, and its
+    credited test was really testing the shape.)
+    """
+    if len(cells) != 4 or tuple(cells[:3]) != SWIMLANE_DISCLOSURE_ROW[:3]:
+        return False
+    return bool(_SWIMLANE_TRUNCATED_NOTE_RE.match(cells[3].strip()))
 
 
 def render_swimlane_summary(state: SessionState) -> str:
@@ -1255,22 +1423,26 @@ def render_swimlane_summary(state: SessionState) -> str:
         lines.append(f"| {_cell(stage)} | {_cell(actor)} | {_cell(action)} | {_cell(status)} |")
     if len(rows) > 25:
         # A swimlane table longer than this stops being a summary. The reader is owed how much was dropped: a note
-        # that says only "truncated at 25" cannot tell a process of 27 steps from one of 200.
-        lines.append(f"| … | | | _truncated at 25 of {len(rows)} steps — see the diagram in section 7.2._ |")
+        # that says only "truncated at 25" cannot tell a process of 27 steps from one of 200. The row's exact shape
+        # is shared with the PDF lane (`is_swimlane_disclosure_row`), which renders the sentence above the grid
+        # instead of shipping the `…` row to a continuation page alone.
+        lines.append(f"| … | | | {swimlane_truncation_note(len(rows))} |")
     table = "\n".join(lines)
     if unattributed:
         table += (
             f"\n\n_{unattributed} step(s) sit in the `{_UNATTRIBUTED_LANE}` lane: the diagram does not name who performs "
             "them. Each one needs a lane owner before delivery._"
         )
-    if sources["label"]:
-        # The actors that *are* named are not all equally known: one came from a role the sponsor named in section 6,
-        # the other is a phrase the diagram happened to start with. Saying which is which is what makes the column
-        # usable as a checklist instead of as decoration.
+    if sources["linked_row"] or sources["linked_row_target"] or sources["lane_word"]:
+        # Named actors are not all equally known: a captured role or system written into the step's own wording
+        # is direct evidence and needs no caveat (a lane where every actor is of that kind prints nothing here —
+        # that is how notes stop being ignored). The weaker kinds — an actor inherited from the linked register
+        # row, or a leading phrase matched to a captured name — are what this sentence is for.
         table += (
-            f"\n\n_{sources['role']} of {len(rows)} actor(s) name a stakeholder role captured in section 6; "
-            f"{sources['label']} {'' if sources['label'] == 1 else 'are'} the wording of the node "
-            f"{'' if sources['label'] == 1 else 'themselves'}, which is weaker evidence and worth a glance._"
+            f"\n\n_{sources['label']} of {len(rows)} actor(s) name the actor in the step's own wording; "
+            f"{sources['linked_row'] + sources['linked_row_target']} are named by the register row a verified link "
+            f"ties to the step; {sources['lane_word']} rest on a leading phrase that matches a captured name, "
+            "which is weaker evidence and worth a glance._"
         )
     link_stats = _step_link_verdicts(state)
     if link_stats["verified"] or link_stats["unverified"]:
@@ -1342,10 +1514,137 @@ def status_model_rows(state: SessionState) -> tuple[list[tuple[str, list[str], l
     return rows, [flag for flag in flags if flag not in enters]
 
 
+#: Ledger prose that defines a lifecycle: an enumeration of states and/or transition pairs. The final leg
+#: recorded "The claim lifecycle has exactly 9 states: Submitted, ... and Closed." and "Only 11 transitions are
+#: allowed: Submitted -> Intake Validated; ..." — FACT/FR rows the §7.4 renderer used to ignore entirely while
+#: dumping 18 rows of diagram adjacency under a "Canonical" heading (change machine-review-loop... task 1.2).
+_LIFECYCLE_PROSE_RE = re.compile(r"lifecycle|state machine|states?[\s:=]|→|->", re.I)
+_STATE_ENUM_RE = re.compile(r"\bstates?\s*(?:are|:)\s*(.+?)(?:\.|;|$)", re.I | re.S)
+_TRANSITION_PAIR_RE = re.compile(r"([A-Za-z][\w' \-]{1,40}?)\s*(?:→|->)\s*([A-Za-z][\w' \-]{1,40}?)(?=\s*[;.]|$)", re.M)
+
+
+def _recorded_status_model(state: SessionState) -> dict[str, Any] | None:
+    """The state set and transitions the ledger itself records, with the row ids it was read from.
+
+    Deliberately textual: the record only counts as holding a model when its prose enumerates states or names
+    transition pairs — "lifecycle events" or "lifecycle section" prose proves nothing and yields nothing. Every
+    row kind can carry the model (the final leg carried it in FACT and FR rows); the channel of the rows that
+    contributed decides how far the section may call it canonical.
+    """
+    states: list[str] = []
+    enters: dict[str, list[str]] = {}
+    exits: dict[str, list[str]] = {}
+    pairs: set[tuple[str, str]] = set()
+    cited: list[str] = []
+    channels: set[str] = set()
+    for item in state.ledger:
+        text = f"{item.title} {item.body}"
+        if not _LIFECYCLE_PROSE_RE.search(text):
+            continue
+        clean = " ".join(text.replace("**", "").split())
+        contributed = False
+        enum = _STATE_ENUM_RE.search(clean)
+        if enum:
+            for part in re.split(r",|\band\b", enum.group(1)):
+                name = " ".join(part.split()).strip(" .:")
+                if (
+                    1 <= len(name.split()) <= 4
+                    and re.fullmatch(r"[A-Z][A-Za-z][\w' \-]{1,38}", name)
+                    and name not in states
+                ):
+                    states.append(name)
+                    contributed = True
+        for raw_a, raw_b in _TRANSITION_PAIR_RE.findall(clean):
+            a, b = " ".join(raw_a.split()), " ".join(raw_b.split())
+            for name in (a, b):
+                if name not in states:
+                    states.append(name)
+            if (a, b) in pairs:
+                continue  # the same transition restated in another row is one transition, cited once
+            pairs.add((a, b))
+            enters.setdefault(b, []).append(a)
+            exits.setdefault(a, []).append(b)
+            contributed = True
+        if contributed:
+            cited.append(item.id)
+            channels.add(str(item.source_channel))
+    if not states:
+        return None
+    return {
+        "states": states,
+        "enters": enters,
+        "exits": exits,
+        "transitions": len(pairs),
+        "cited": cited,
+        "channels": sorted(channels),
+        "canonical": bool(channels) and channels <= _HUMAN_SOURCE_CHANNELS,
+    }
+
+
 def _canonical_status_block(state: SessionState) -> list[str]:
-    """§7's status-model subsection: the table, and the flags excluded from it, or the honest statement that
-    neither could be read."""
+    """§7's status-model subsection: the recorded model first and channel-disclosed, the figure only ever a
+    comparison against it — or the proposed set, or the honest statement that nothing could be read."""
+    recorded = _recorded_status_model(state)
     rows, flags = status_model_rows(state)
+    if recorded:
+        heading = (
+            "### Canonical Status Model"
+            if recorded["canonical"]
+            else "### Status Model (recorded — awaiting human confirmation)"
+        )
+        lines = [
+            "",
+            heading,
+            "",
+            "| Status | Entered from | Exits to |",
+            "|---|---|---|",
+        ]
+        for status in recorded["states"]:
+            froms = dict.fromkeys(recorded["enters"].get(status, []))
+            tos = dict.fromkeys(recorded["exits"].get(status, []))
+            lines.append(
+                f"| {_cell(status)} | {_cell(', '.join(froms) or '— (entry point)')} "
+                f"| {_cell(', '.join(tos) or '— (terminal)')} |"
+            )
+        table = "\n".join(lines)
+        ids = ", ".join(recorded["cited"])
+        transitions = recorded["transitions"]
+        if recorded["canonical"]:
+            table += (
+                f"\n\n_{len(recorded['states'])} states and {transitions} transitions quoted from ledger rows "
+                f"{ids} — the record the stakeholder stood behind._"
+            )
+        else:
+            table += (
+                f"\n\n_{len(recorded['states'])} states and {transitions} transitions quoted from ledger rows "
+                f"{ids}, recorded through the {'/'.join(recorded['channels'])} channel: the run holds the model, "
+                "but no stakeholder has confirmed it — confirm or replace these rows to make the model canonical._"
+            )
+        if rows:
+            implied = {status for status, _e, _x in rows}
+            never_reached = [s for s in recorded["states"] if s not in implied]
+            unnamed = sorted(implied - set(recorded["states"]))
+            parts = []
+            if never_reached:
+                parts.append(
+                    "recorded states the figure never reaches: "
+                    + ", ".join(map(repr, never_reached[:6]))
+                    + (" …" if len(never_reached) > 6 else "")
+                )
+            if unnamed:
+                parts.append(
+                    "figure states the record does not name: "
+                    + ", ".join(map(repr, unnamed[:6]))
+                    + (" …" if len(unnamed) > 6 else "")
+                )
+            if parts:
+                table += (
+                    "\n\n_The run's figure disagrees with the recorded model — "
+                    + "; ".join(parts)
+                    + " — a finding for the diagram's author, not a second status model._"
+                )
+        return [table, ""]
+
     if not rows:
         return [
             "",
@@ -1354,13 +1653,27 @@ def _canonical_status_block(state: SessionState) -> list[str]:
             f"_{TBD}: no status set could be read from this run's diagram, so no lifecycle can be declared. "
             "Name the states the object passes through, from intake to its final disposition._",
         ]
+
+    is_state_diagram = any(
+        "stateDiagram" in (d.get("code") or "") for d in (state.diagrams or []) if isinstance(d, dict)
+    )
     lines = [
         "",
-        "### Canonical Status Model",
+        # A real stateDiagram is the shape a human-delivered model takes: it keeps the canonical heading.
+        # A flowchart's adjacency does not: it is a proposal until the ledger records states, and the section
+        # says so instead of presenting an inferred table as fact.
+        "### Canonical Status Model"
+        if is_state_diagram
+        else "### Status Model (proposed — derived from the diagram, not yet canonical)",
         "",
-        "| Status | Entered from | Exits to |",
-        "|---|---|---|",
     ]
+    if not is_state_diagram:
+        lines += [
+            f"_{TBD}: no ledger row states the lifecycle, so the set below is derived from the run's figure and "
+            "is a proposal — accept or replace it._",
+            "",
+        ]
+    lines += ["| Status | Entered from | Exits to |", "|---|---|---|"]
     for status, sources, targets in rows:
         lines.append(
             f"| {_cell(status)} | {_cell(', '.join(dict.fromkeys(sources)) or '— (entry point)')} "
@@ -1567,10 +1880,10 @@ def render_user_stories_by_role(state: SessionState) -> str:
             source = _by_id(state).get(entry.get("source_fr", ""))
             quoted = "; ".join(c.strip() for c in (source.acceptance if source else []) if c and c.strip())
             acceptance = quoted or f"_no acceptance captured for {entry['source_fr']}_"
-            story_cell = f"{_cell(entry['story'])} _(source: {entry['source_fr']})_"
+            story_cell = f"{_cell(entry['story'], None)} _(source: {entry['source_fr']})_"
             role_cell = f"| {_cell(entry.get('role', ''))} " if with_role else ""
             return f"| {entry['id']} {role_cell}| {story_cell} | {acceptance} |"
-        story_cell = f"{_cell(entry['story'])} _(derived — not sponsor-captured; {entry['source_fr']})_"
+        story_cell = f"{_cell(entry['story'], None)} _(derived — not sponsor-captured; {entry['source_fr']})_"
         role_cell = f"| {_cell(entry.get('role', ''))} " if with_role else ""
         return f"| {entry['id']} {role_cell}| {story_cell} | derived — no acceptance criteria captured |"
 
@@ -1587,7 +1900,7 @@ def render_user_stories_by_role(state: SessionState) -> str:
                     blocks.append(row)
             else:
                 blocks.append(
-                    f"| {entry['id']} | {_cell(entry['story'])} | {_cell(entry['acceptance']) or MISSING_ACCEPTANCE} |"
+                    f"| {entry['id']} | {_cell(entry['story'], None)} | {_cell(entry['acceptance'], None) or MISSING_ACCEPTANCE} |"
                 )
         blocks.append("")
 
@@ -1605,8 +1918,8 @@ def render_user_stories_by_role(state: SessionState) -> str:
                     blocks.append(row)
             else:
                 blocks.append(
-                    f"| {entry['id']} | {_cell(entry['role'])} | {_cell(entry['story'])} "
-                    f"| {_cell(entry['acceptance']) or MISSING_ACCEPTANCE} |"
+                    f"| {entry['id']} | {_cell(entry['role'])} | {_cell(entry['story'], None)} "
+                    f"| {_cell(entry['acceptance'], None) or MISSING_ACCEPTANCE} |"
                 )
         claims = ", ".join(dict.fromkeys(entry["role"] for entry in extras))
         blocks.append(
@@ -1993,7 +2306,7 @@ def _requirement_table(items: list[LedgerItem]) -> str:
     for item in items:
         text = item.body if item.body and not item.body.startswith(TBD) else item.title
         priority = _MOSCOW_LABEL.get(item.priority.value, TBD) if item.priority else TBD
-        lines.append(f"| {item.id} | {_cell(text)} | {priority} |")
+        lines.append(f"| {item.id} | {_cell(text, None)} | {priority} |")
     return "\n".join(lines)
 
 
@@ -2010,7 +2323,7 @@ def _dashboard_table(items: list[LedgerItem]) -> str:
     for item in items:
         text = item.body if item.body and not item.body.startswith(TBD) else item.title
         priority = _MOSCOW_LABEL.get(item.priority.value, TBD) if item.priority else TBD
-        lines.append(f"| {_cell(text)} | {item.id} | {priority} |")
+        lines.append(f"| {_cell(text, None)} | {item.id} | {priority} |")
     return "\n".join(lines)
 
 
@@ -2195,8 +2508,8 @@ def _constraints_block(state: SessionState) -> str:
     lines = ["| Constraint | Type | Impact | Source |", "|---|---|---|---|"]
     for item in items:
         lines.append(
-            f"| {_cell(item.body or item.title)} | {_cell(item.constraint_type or TBD)} "
-            f"| {_cell(item.impact or TBD)} | {_source_label(item)} |"
+            f"| {_cell(item.body or item.title, None)} | {_cell(item.constraint_type or TBD)} "
+            f"| {_cell(item.impact or TBD, None)} | {_source_label(item)} |"
         )
     return "\n".join(lines)
 
@@ -2209,7 +2522,7 @@ def _risks_block(state: SessionState) -> str:
     lines = ["| ID | Risk | Impact | Severity |", "|---|---|---|---|"]
     for item in items:
         lines.append(
-            f"| {item.id} | {_cell(item.body or item.title)} | {_cell(item.impact or TBD)} "
+            f"| {item.id} | {_cell(item.body or item.title, None)} | {_cell(item.impact or TBD, None)} "
             f"| {_cell(item.severity or TBD)} |"
         )
     return "\n".join(lines)
@@ -2437,6 +2750,35 @@ def _attribute_nfr_rows(block: str, state: SessionState) -> tuple[str, list[str]
         rest = cells if id_less else cells[1:]
         out.append("| " + " | ".join([item.id, *rest]) + " |")
     return "\n".join(out), minted, filled, dropped
+
+
+#: A fenced block opener/closer, mirroring `sanitize._MD_FENCE_RE`: a fence is source shown to the reader,
+#: and its line breaks are correct there.
+_SNAPSHOT_FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
+
+
+def unwrap_markup_in_prose(markdown: str) -> str:
+    """Join diagram line-break markup in stored document text, leaving fenced blocks exactly as they are.
+
+    The generator strips the markup where a label leaves the diagram, but `write_deliverables` ships
+    `state.spec_markdown` when a writer snapshot exists — so a session drafted before the fix would keep
+    shipping it. Measured on the live leg: re-rendering its stored snapshot reproduces 112 occurrences where a
+    fresh assembly now yields 16, every one of them inside the fenced diagram source. Fence-aware because a
+    fence is source the reader is meant to see verbatim.
+    """
+    out: list[str] = []
+    fence: str | None = None
+    for line in markdown.split("\n"):
+        marker = _SNAPSHOT_FENCE_RE.match(line.strip())
+        if marker:
+            if fence is None:
+                fence = marker.group(1)
+            elif marker.group(1) == fence:
+                fence = None
+            out.append(line)
+            continue
+        out.append(line if fence is not None else unwrap_label(line))
+    return "\n".join(out)
 
 
 def own_table_ids(state: SessionState, markdown: str) -> tuple[str, list[str], int, int]:
@@ -3213,7 +3555,7 @@ def _drafted_metric_matches(candidate: dict[str, str], item: LedgerItem) -> bool
 def _kpi_table(rows: list[dict[str, str]]) -> str:
     lines = ["| " + " | ".join(_KPI_COLUMNS) + " |", "|" + "---|" * len(_KPI_COLUMNS)]
     for row in rows:
-        lines.append("| " + " | ".join(_cell(row.get(column, "") or TBD, 120) for column in _KPI_COLUMNS) + " |")
+        lines.append("| " + " | ".join(_cell(row.get(column, "") or TBD, None) for column in _KPI_COLUMNS) + " |")
     return "\n".join(lines)
 
 
@@ -3912,8 +4254,8 @@ def _integration_summary(groups: list[_SystemGroup]) -> str:
         behaviour = read["behaviours"][0] if read["behaviours"] else TBD
         refs = ", ".join(str(item.id) for item in group["items"] if item.id)
         lines.append(
-            f"| {_cell(group['name'])} | {_cell(read['purpose'], 70)} | {_cell(behaviour)} | "
-            f"{_strongest_priority(group['items'])} | {_cell(refs or TBD)} |"
+            f"| {_cell(group['name'], None)} | {_cell(read['purpose'], None)} | {_cell(behaviour, None)} | "
+            f"{_strongest_priority(group['items'])} | {_cell(refs, None) or TBD} |"
         )
     return "\n".join(lines)
 
@@ -4400,13 +4742,46 @@ def coverage_shortfalls(state: SessionState, *, coverage: CoverageFloors | None)
     return {kind: (counts[kind], floor) for kind, floor in floors.items() if floor > 0 and counts[kind] < floor}
 
 
-def nfr_category_census(state: SessionState, *, checklist: Sequence[str] | None = None) -> tuple[list[str], list[str]]:
+#: Curated evidence phrases per corpus category (corpus/nfr_category_needles.yaml). A census that
+#: credits a category ONLY when its title phrase appears calls a ledger full of "GDPR", "7-year
+#: retention" and "audit log" constraints "Legal & Regulatory ... untouched" - measured on
+#: ba-20261204-060703-4bb476: 12 of 19 categories phrase-blind (QA-OBS-2, openspec task 4.1).
+#: Read once per process; a missing or broken file falls back to title+NFR_TOPICS matching, the
+#: pre-needle behaviour, rather than reporting zero evidence. The path is a module constant so
+#: the fallback branch is testable by pointing it elsewhere.
+NEEDLE_FILE = Path(__file__).resolve().parents[2] / "corpus" / "nfr_category_needles.yaml"
+
+
+@lru_cache(maxsize=1)
+def _curated_category_needles() -> dict[str, tuple[str, ...]]:
+    path = NEEDLE_FILE
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    raw = data.get("needles") if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(title): tuple(str(needle) for needle in needles)
+        for title, needles in raw.items()
+        if isinstance(needles, (list, tuple))
+    }
+
+
+def nfr_category_census(
+    state: SessionState,
+    *,
+    checklist: Sequence[str] | None = None,
+    needles: Mapping[str, Sequence[str]] | None = None,
+) -> tuple[list[str], list[str]]:
     """(touched, untouched) quality-attribute categories, judged against the ledger text.
 
     `checklist` is the numbered category list task 4.3 generates from the pinned NFR catalogue. While that file does
-    not exist the universe is `NFR_TOPICS` — the topic groups the linter has used since phase 1 — and a supplied
-    category counts as touched when its own name appears in the ledger, or when it is one of the topic keys and its
-    needles match. The stand-in is stated where the count is reported, so it never reads as the catalogue itself.
+    not exist the universe is `NFR_TOPICS` — the topic groups the linter has used since phase 1 — and the stand-in is
+    stated where the count is reported, so it never reads as the catalogue itself. A checklist category counts as
+    touched when its own name appears in the ledger OR any of its evidence needles match: `needles` (default: the
+    curated file, joined over the `NFR_TOPICS` groups) makes coverage judgment see evidence, not just the title.
     """
     text = " ".join(
         f"{item.title} {item.body} {item.impact}" for item in state.ledger if item.kind != "open_question"
@@ -4415,10 +4790,13 @@ def nfr_category_census(state: SessionState, *, checklist: Sequence[str] | None 
     # in the open-questions register would otherwise make the next census read those categories as touched.
     if checklist:
         universe = [str(category) for category in checklist]
+        if needles is None:
+            needles = _curated_category_needles()
         touched = [
             category
             for category in universe
             if _mentions(text, category.lower())
+            or any(_mentions(text, needle) for needle in needles.get(category, ()))
             or (category in NFR_TOPICS and any(_mentions(text, needle) for needle in NFR_TOPICS[category]))
         ]
     else:
@@ -4712,6 +5090,35 @@ def lint_spec(
                 "Table header written without a separator row, which renders as text instead of a table: "
                 + "; ".join(malformed_tables[:4])
                 + ("" if len(malformed_tables) <= 4 else f" (+{len(malformed_tables) - 4} more)."),
+                "warning",
+                "internal",
+            )
+        )
+
+    # The mirror defect: the separator row arrives but the header never did
+    # (ba-20261204-181552-1ee5a4 section 4). The renderers now draw these headerless, so the finding
+    # exists for the writer's omission itself - the register's columns would otherwise be nameless.
+    headerless = separator_first_tables(doc)
+    if headerless:
+        findings.append(
+            LintFinding(
+                "table_without_header",
+                "Table written without a header row (rendered headerless): "
+                + "; ".join(headerless[:4])
+                + ("" if len(headerless) <= 4 else f" (+{len(headerless) - 4} more)."),
+                "warning",
+                "internal",
+            )
+        )
+    # A header row that starts with a register id ate a data row as the header, losing that row's
+    # text from this table (section 4.1 shipped `| NFR-020 | Target | Traces to |`).
+    eaten_headers = register_id_header_rows(doc)
+    if eaten_headers:
+        findings.append(
+            LintFinding(
+                "register_id_header_row",
+                "Table header starts with a register id - a data row was consumed as the header and "
+                "its text is missing from this table: " + "; ".join(eaten_headers[:4]),
                 "warning",
                 "internal",
             )
@@ -5218,8 +5625,9 @@ def lint_spec(
         findings.append(
             LintFinding(
                 "ungrounded_claims",
-                f"{len(ungrounded)} claim(s) state no origin: {', '.join(ungrounded[:12])}. Ask who said them, "
-                "or record them as standard practice so the reader knows whose commitment they are.",
+                f"{len(ungrounded)} claim(s) lack a grounded origin: {', '.join(ungrounded[:12])}. "
+                "A model-supplied label is not grounding evidence by itself — record who said it, or have a human "
+                "channel confirm it, so the reader knows whose commitment it is.",
                 "warning",
                 "user",
                 "assumptions_constraints",
@@ -5281,11 +5689,11 @@ def deterministic_gaps(
             f"we need the main capabilities the system must provide."
         )
     if not any(r.category and r.category.value == "non_functional" for r in requirements):
-        gaps.append("No non-functional targets (performance, security, availability) were captured.")
+        gaps.append(_NO_NFR_TARGETS_TEXT)
     if not state.summary or not state.summary.scope_in:
-        gaps.append("The boundary of the project (what is in and out of scope) is still undefined.")
+        gaps.append(_BOUNDARY_GAP_TEXT)
     if not any(i.kind == "decision" for i in state.ledger):
-        gaps.append("No explicit design decisions recorded yet — which options were ruled out matters to delivery.")
+        gaps.append(_NO_DECISIONS_TEXT)
 
     text = " ".join((i.body + " " + i.title) for i in state.ledger)
     missing_topics = sorted(set(NFR_TOPICS) - nfr_topics_mentioned(text))
@@ -5300,29 +5708,38 @@ def deterministic_gaps(
     return gaps
 
 
-def _claim_is_grounded(item: LedgerItem) -> bool:
-    """Is this claim accounted for — by a question, or by a label code wrote at the moment it was born?
+#: Channels that carry a person standing behind the row. `transcript` is human speech captured out of band;
+#: `human` is the live lane. Everything else (simulated, engine, brief-as-code) is not a human attestation.
+_HUMAN_SOURCE_CHANNELS = frozenset({"human", "transcript"})
 
-    `lint_spec`'s ungrounded-claim finding and `claim_provenance`'s census used to run two different rules over
-    the same ledger, and they disagreed on real sessions: 113 claims censused as `said` were also reported as
-    unsourced, while rows the code itself wrote (the brief, the chat, the summary-approval gate) had no question
-    number to cite and looked abandoned. One rule, read by both views, is what a reviewer can act on.
+
+def _claim_is_grounded(item: LedgerItem) -> bool:
+    """Is this claim accounted for — by a stakeholder statement, or by a label a recorded human channel stood behind?
+
+    The grounded/ungrounded lint finding and `claim_provenance` read the same rule. A model-supplied label
+    (`standard`/`confirmed`) on a model/simulated/engine channel is not grounding evidence by itself: it is the
+    extraction pass classifying its own wording, and counting it as grounded silenced the check that would question it
+    (Dec pair: 314/314 and 345/345 grounded; 36 non-`said` rows, all model-channel, 0 human-channel).
     """
-    if item.source_q:
-        return True
-    if item.provenance != "said":
-        # `confirmed`/`standard` are stamps the writers set in code from the channel that produced the row.
-        return True
-    # Code paths with no interview question to point at: rows derived from the brief, from chat, and the notes
-    # the summary-approval gate wrote when a sponsor rejected the summary.
-    return item.subject in {"brief", "chat", "summary review"}
+    if item.provenance == "said":
+        # A stakeholder statement is grounded when it came from an interview turn, or from the fixed code paths
+        # that have no question number but do have an accountable source.
+        if item.source_q:
+            return True
+        return item.subject in {"brief", "chat", "summary review"}
+    # A non-`said` label grounds the row only when a human channel stands behind it. A self-label on a
+    # simulated/engine/model path stays ungrounded even when it came from an interview turn, so the census and
+    # lint can name it honestly instead of letting the label silence the check.
+    return item.source_channel in _HUMAN_SOURCE_CHANNELS
 
 
 def claim_provenance(state: SessionState) -> dict[str, Any]:
     """The register census and the grounded/ungrounded split of the claims the document renders.
 
     Run #9's run metadata reported 215 ledger rows and never said what kinds they were, so a reviewer could
-    not see that the metrics register held one row while the decision log held forty.
+    not see that the metrics register held one row while the decision log held forty. The census now also
+    reports provenance by channel, because a class label without its channel cannot distinguish a stakeholder
+    attestation from the extraction pass classifying its own wording.
     """
     registers: dict[str, int] = {}
     for item in state.ledger:
@@ -5331,13 +5748,33 @@ def claim_provenance(state: SessionState) -> dict[str, Any]:
             registers[prefix] = registers.get(prefix, 0) + 1
     claims = [item for item in state.ledger if item.kind in _CLAIM_KINDS]
     grounded = [item for item in claims if _claim_is_grounded(item)]
-    by_class = {cls: sum(1 for item in claims if item.provenance == cls) for cls in ("said", "confirmed", "standard")}
+    classes = ("said", "confirmed", "standard")
+    by_class = {cls: sum(1 for item in claims if item.provenance == cls) for cls in classes}
+    # class x channel: keeps the per-class totals readable while exposing who stood behind each label.
+    by_class_channel: dict[str, dict[str, int]] = {}
+    for cls in classes:
+        rows = [item for item in claims if item.provenance == cls]
+        channels: dict[str, int] = {}
+        for item in rows:
+            ch = item.source_channel or "unknown"
+            channels[ch] = channels.get(ch, 0) + 1
+        by_class_channel[cls] = dict(sorted(channels.items()))
+    # Dominant channel per non-empty class, so a self-labelled run reads as self-labelled at a glance.
+    dominant_channel: dict[str, str | None] = {}
+    for cls in classes:
+        channels = by_class_channel[cls]
+        dominant_channel[cls] = max(channels, key=lambda k: channels[k]) if channels else None
+    non_said = [item for item in claims if item.provenance != "said"]
+    self_labelled = bool(non_said) and all(item.source_channel not in _HUMAN_SOURCE_CHANNELS for item in non_said)
     return {
         "registers": registers,
         "claims_total": len(claims),
         "claims_grounded": len(grounded),
         "claims_ungrounded": len(claims) - len(grounded),
         "claims_by_provenance": by_class,
+        "claims_by_provenance_channel": by_class_channel,
+        "claims_dominant_channel": dominant_channel,
+        "claims_self_labelled": self_labelled,
         "sections_generated": [sid for sid in _AUTO_FILLABLE_SECTIONS if not (state.sections.get(sid) or "").strip()],
     }
 

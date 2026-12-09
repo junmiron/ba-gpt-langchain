@@ -167,6 +167,25 @@ def _wrap_label(label: str) -> str:
     return "<br/>".join(wrapped)
 
 
+#: Every spelling of a Mermaid line break. `_wrap_label` splits on this pattern, so the prose-side inverse
+#: below matches the same set: a short label never reaches the wrapper, and a model that writes `<br>` by
+#: hand would otherwise carry its markup straight into a table cell.
+LINE_BREAK_RE = re.compile(r"<br\s*/?>", re.I)
+
+
+def unwrap_label(label: str) -> str:
+    """Join a diagram label's line breaks back into one readable line of prose.
+
+    The reader-facing inverse of :func:`_wrap_label`. The figure keeps its `<br/>` — Mermaid stacks a label
+    on it, and the diagram is not to change — but everything the document *echoes* from the diagram (the
+    swimlane rows, the canonical status model, the narrative) has to reach the reader as text. Without this
+    the markup lands in the cells and, worse, in the one sentence the status model assembles without the
+    table cell sanitizer. Whitespace runs the join leaves behind are collapsed; a label with no markup comes
+    back unchanged. `openspec/changes/fix-diagram-label-markup-in-reader-text`.
+    """
+    return re.sub(r"\s+", " ", LINE_BREAK_RE.sub(" ", label)).strip()
+
+
 def wrap_labels(code: str) -> str:
     """Wrap over-long node labels so a flowchart fits the page instead of growing one huge box."""
     if not any(len(line) > LABEL_WRAP_AT for line in code.splitlines()):

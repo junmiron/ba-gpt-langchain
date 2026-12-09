@@ -96,7 +96,7 @@ flowchart TD
 
 ### Pillar 4 — Agents, Prompts & Spec Assembly (Keeping Improvements)
 
-1. **Propose-and-Confirm Elicitation (`prompts/question.md.j2`, `prompts/probe.md.j2`, `roles/interview.py`):**
+1. **Propose-and-Confirm Elicitation (`prompts/question.md.j2`, `prompts/probe.md.j2` [removed in `9b6615b`, 2026-11-28; `prompts/turn.md.j2` replaced the probe+triage ladder], `roles/interview.py`):**
    * When a stakeholder says "not decided", propose concrete industry-standard defaults as a `kind="confirm"` follow-up (recording accepted defaults as `provenance="confirmed"`, deferred conventions as `standard`) rather than closing all subjects empty at `asked=1`.
    * Define `landed` strictly on substantive entries (`requirement`, `decision`, concrete `fact`), not `"X is undecided"` noise, and stop dumping every `coverage_note` into `OPEN-###` mid-interview.
    * Keep `next_question()` on one RAG-backed path (`answer_context`) instead of bypassing RAG and `options` through `probe_coverage`.
