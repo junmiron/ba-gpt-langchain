@@ -68,7 +68,11 @@ def test_a_review_budget_larger_than_the_cap_still_finishes(services):
         "— the step cap silently truncated a legitimate run"
     )
     assert state.review_rounds >= 10, f"expected the review budget to be exercised, got {state.review_rounds}"
-    assert not any("stalled" in payload.get("message", "").lower() for _, payload in events), (
+    # Match the guard's own marker, never a bare substring: "mermaid-cli (mmdc) not installed"
+    # contains "stalled" (in-STALLED), and every mmdc-less host (CI, WSL) emits that diagram
+    # warning legitimately. The budget-exhausted guard's message starts with "stalled:"
+    # (workflow.py's advance-loop else branch).
+    assert not any(payload.get("message", "").lower().startswith("stalled:") for _, payload in events), (
         "a run that legitimately needs more steps than the old flat cap must not be reported as stalled"
     )
 
@@ -102,8 +106,11 @@ def test_an_exhausted_cap_leaves_the_run_resumable(services):
             f"stalled run is reported as {state.status.value}; the UI only offers Resume for "
             f"idle/cancelled/error, so the user cannot continue"
         )
+        # The loose `or "stalled" in ...` clause used to be able to match a "not installed"
+        # diagram warning on mmdc-less hosts — passing this test for the wrong reason. The
+        # guard's message starts with "stalled:"; the prefix match is the exact detector.
         assert any(
-            payload.get("message", "").lower().startswith("stalled") or "stalled" in payload.get("message", "").lower()
+            payload.get("message", "").lower().startswith("stalled:")
             for event_type, payload in events
             if event_type == "warning"
         ), "the cap being hit must be reported, not swallowed"
@@ -207,7 +214,9 @@ def test_the_machine_remediation_cap_bounds_the_loop_without_stalling_the_run(se
     asyncio.run(_drive(engine, state, events))
 
     assert state.phase is Phase.DONE, f"phase={state.phase.value} error={state.error}"
-    assert not any("stalled" in payload.get("message", "").lower() for _, payload in events)
+    # Same marker as the first test: the "stalled:" prefix, never a bare substring
+    # ("mermaid-cli (mmdc) not installed" contains "stalled").
+    assert not any(payload.get("message", "").lower().startswith("stalled:") for _, payload in events)
 
     # The scripted register is lint-clean at the gate, so the driven run's loop stopped clean on its first
     # check. Force the spinning case directly: a defective document plus a final pass that never runs out of
