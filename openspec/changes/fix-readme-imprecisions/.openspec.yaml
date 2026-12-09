@@ -1,0 +1,5 @@
+schema: spec-driven
+created: 2026-12-09
+# Docs-only change: README accuracy fixes from .scratch/reports/readme-imprecisions.md.
+# No spec-level behavior changes; no code edits.
+skip_specs: true

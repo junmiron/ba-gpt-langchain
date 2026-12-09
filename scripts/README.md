@@ -6,11 +6,12 @@ Standalone operational, demo, and end-to-end acceptance utilities for the Ba_lan
 project. These scripts live outside `src/` and are not part of the shipped package; they
 drive the real workflow engine, audit configuration, check workspace hygiene against the
 AGENTS.md policy, run the web UI with a scripted gateway, exercise API/UI surfaces, and
-fetch the optional Typst binary. They insert
-`src/` and `tests/` onto `sys.path` and are invoked directly with `python scripts/<name>.py`.
+fetch the optional Typst binary. Most insert
+`src/` and `tests/` onto `sys.path` — ten never mention it (`check_workspace`, `config_audit`, `doc_link_check`, `e2e_live`, `e2e_preflight`, `fetch_typst`, `nfr_categories`, `probe_state_isolation`, `swimlane_probe`, `table_pagination_control`); all are invoked directly with `python scripts/<name>.py`.
 
-This directory contains direct source files only. The only subdirectory is `__pycache__`,
-which is ignored, so there are no child contract links.
+This directory contains direct source files plus one tracked subdirectory, `qa/` — the
+committed pagination evidence tooling described in `EGM.md`; `__pycache__` is ignored, so
+there are no child contract links.
 
 ## Interface
 
@@ -60,9 +61,40 @@ which is ignored, so there are no child contract links.
   - `main() -> int` — [fetch_typst.py:main]
   - Constants: `REPO_ROOT`, `VENDOR_DIR`, `RELEASE` — [fetch_typst.py:REPO_ROOT]
 
+### Other top-level scripts (purpose level)
+
+Purpose-level entries for the remaining 20 of the 28 top-level scripts (the 8 above carry
+per-function detail). `EGM.md` in this directory is the contract; it groups all 28 by what
+they drive.
+
+- Acceptance / end-to-end:
+  - `e2e_preflight.py` — preflight gate for live E2E legs: the arm checklist, enforced instead of prose.
+- Workspace / config / docs hygiene:
+  - `doc_link_check.py` — check that file paths cited in the evidence chain actually resolve.
+- Corpus / retrieval:
+  - `corpus_audit.py` — measure retrieval quality on the pinned corpus: lexical, dense and weighted fusion.
+  - `corpus_fetch.py` — fetch the pinned reference corpus's web sources into checked-in text.
+  - `corpus_manifest.py` — build (and check) the pinned corpus manifest.
+  - `nfr_categories.py` — extract the numbered non-functional categories from the pinned corpus and write the checklist.
+- Offline measurement probes:
+  - `arm_census.py` — one command, one arm: read a live arm's SQLite session store and print what the run actually did.
+  - `ceiling_postmortem.py` — ceiling post-mortem over every stored session.
+  - `duplicate_asks.py` — does the shipped duplicate guard find duplicates among the questions a live run actually asked?
+  - `elicitation_measure.py` — measure what a finished run actually elicited, from the bundle alone.
+  - `floor_reachability.py` — would the configured coverage floors have blocked the runs this project has actually produced?
+  - `gap_ask_yield.py` — what did an ask actually buy? Rows attributed to each question's answer window.
+  - `gap_counters.py` — canonical gap counters over one or more finished run bundles.
+  - `gap_question_grounding.py` — did the generated checklist reach the stakeholder, or only the analyst's prompt?
+  - `offline_spine_probe.py` — measure the deterministic spine over finished sessions.
+  - `probe_state_isolation.py` — guard: a test run must not grow the product's own state database.
+  - `row_provenance.py` — offline provenance audit: who labelled a row, who wrote it, and what channel stands behind the label.
+  - `swimlane_probe.py` — which evidence level can answer each swimlane actor.
+  - `table_pagination_control.py` — control probe for the `harden-table-pagination-instrument` task 2.2.
+  - `tbd_openquestion_overlap.py` — TBD-row ↔ open-question overlap census.
+
 ## Invariants
 
-- All scripts resolve repository paths from `Path(__file__).resolve().parents[1]`, so they do not depend on the current working directory.
+- Most scripts resolve repository paths from `Path(__file__).resolve().parents[1]`, so they do not depend on the current working directory; four do not (`check_workspace`, `config_audit`, `e2e_live`, `swimlane_probe` — each resolves or receives its paths differently).
 - `baseline_sample.py`: `main()` returns `0` only when every run reaches phase `done` and has no missing deliverables; otherwise returns `1`. Offline mode uses `FakeGateway`; live mode uses providers from `config.yaml`.
 - `check_workspace.py`: exit `0` only when there are no ERROR findings (warnings also fail under `--strict`); the allowlist constants were frozen at gate G1 (2026-12-07) and every exception carries its removal condition in-file. Runs `openspec validate --all` unless `--skip-openspec` is passed. Read-only: runs `git ls-files`/`git rev-parse` and the OpenSpec CLI, writes nothing.
 - `config_audit.py`: returns `0` only when there are no dead `AppConfig` fields and no `config.yaml` drift; returns `1` on any finding.
@@ -85,4 +117,4 @@ which is ignored, so there are no child contract links.
 
 ## Verification
 
-- Run: `python -m pytest -q`
+- Run: `uv run pytest` (`pyproject.toml`: `addopts` carries `-m 'not live'`; `testpaths = ["tests"]`)
