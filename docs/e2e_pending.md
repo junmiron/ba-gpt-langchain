@@ -31,6 +31,7 @@ committed before this rule stay as written.
 | 2026-12-09 | 33aab54 | docs(designs): implementation-status notes for the orphan-row + post-leg docs; SITEMAP row-2 'archived' + 11-24 'three authored changes' | LOW | docs-only (6 files +77/−2); Tier 2 all exit 0: pytest 966/1/1, ruff/format/mypy/config_audit/doc_link/check_workspace/validate |
 | 2026-12-09 | e500b26 | docs(readme): collected inaccuracies fixed in seven READMEs + scripts/README completed to 28 entries | LOW | docs-only (10 files +137/−25); every symbol claim greps-verified in source; Tier 2 all exit 0 (pytest 966/1/1) |
 | 2026-12-09 | c68dd89 | chore(scripts): retire two fixture-less pagination QA probes (completes the a580d75 follow-up); confirm_numbers stays; EGM.md + allowlist refreshed | LOW | probe re-run exit 0; doc_link 50/0/13; evidence-document gate green; Tier 2 all exit 0 (pytest 966/1/1) |
+| 2026-12-09 | 43337e3 | docs(e2e): ledger hygiene — a580d75 row → sanctioned text, HIGH headline counts accepted bf55fde, ~300-char cap rule, three 2026-12-09 rows trimmed | LOW | Tier 2 all exit 0: doc_link 50/13/0, check_workspace 0/0, validate 9/0, ruff/format/mypy, pytest 966/1 in 270.44 s |
 
 **Unverified HIGH entries: 0. Accepted on offline coverage: 1** (`bf55fde`, owner,
 2026-12-07). The named question is carried as a double-check if a live leg runs for
