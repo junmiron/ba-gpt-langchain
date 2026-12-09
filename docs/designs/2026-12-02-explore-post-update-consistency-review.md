@@ -91,7 +91,7 @@ detector that floods worse than 86 pairs will be switched off within a week.
   item_id, field, value, applied/skipped — is the existing, tested shape for "agent proposes, owner accepts."
 - Refusal destroys nothing: the gate re-parks at `AwaitKind.APPROVAL` and change-request notes become ledger rows with
   correct provenance (`workflow.py:1738-1759`).
-- The human-lane invariant is shipped and tested (`tests/test_human_lane.py`; `workflow.py:685-744`), and a modelled
+- The human-lane invariant is shipped and tested (`tests/test_human_lane.py`; `workflow.py:685-744` as of 2026-12-02 — the range has since moved), and a modelled
   approver stamps `source: "simulated"`.
 - Advisory-by-default precedent: coverage shortfalls are `warning` unless `coverage.enforce_targets: true` — "a small
   real project is told about the gap without being failed by it."

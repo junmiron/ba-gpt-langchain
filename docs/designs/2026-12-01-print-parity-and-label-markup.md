@@ -336,7 +336,7 @@ design_critic,zoom_out}.md`. Resolution — each item re-checked against the cod
   (`openspec/changes/archive/2026-12-02-fix-diagram-band-cuts-and-page-assembly/specs/deliverable-qa/spec.md`) and absent from
   `openspec/specs/`, so nothing could be MODIFIED against it: the rules were ADDED with an interaction note in the
   proposal. That resolved as planned on 2026-12-02 — both changes archived, and
-  `openspec/specs/deliverable-qa/spec.md` now carries six requirements: the predecessor's three on cut findings,
+  `openspec/specs/deliverable-qa/spec.md` then carried six requirements (as of the 2026-12-02 resolution): the predecessor's three on cut findings,
   figure-page counting and scan disclosure, plus the three the label change promoted (line-break markup in reader
   text, the shown-source exemption, and the split-tag count in the PDF text layer).
 

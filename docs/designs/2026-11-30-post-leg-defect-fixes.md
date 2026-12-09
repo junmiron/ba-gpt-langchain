@@ -136,7 +136,7 @@ Inside `lint_spec` (`spec.py:4277+`), two new findings, both `severity="blocker"
 
 ### P4 robustness — degraded review state
 
-The review verdict gains `degraded: bool = False` (true when zero successful critic calls across all rungs — the recorded leg's shape). `_step_review` (`workflow.py:1244`) enqueues a blocker gate item `review_critic_not_run` when the verdict is degraded, so the item travels to the `Phase.FINAL` gate regardless of lint cleanliness. The final pass gets the symmetric `final_pass_not_run` item on call failure. Neither item is dismissible without an explicit sponsor acknowledgement recorded in metadata.
+The review verdict gains `degraded: bool = False` (true when zero successful critic calls across all rungs — the recorded leg's shape). `_step_review` (`workflow.py:1354`) enqueues a blocker gate item `review_critic_not_run` when the verdict is degraded, so the item travels to the `Phase.FINAL` gate regardless of lint cleanliness. The final pass gets the symmetric `final_pass_not_run` item on call failure. Neither item is dismissible without an explicit sponsor acknowledgement recorded in metadata.
 
 ### R4 — quote-or-ask story rows
 
@@ -205,7 +205,7 @@ The KPI guidance (`spec.py:150-152`) states the exception explicitly: the metric
 
 #### 3. `src/ba_agent/workflow.py` (Modify)
 
-*   **Phase A:** `_step_review` (`workflow.py:1244`) — when the verdict is degraded, enqueue the `review_critic_not_run` blocker gate item so it reaches `Phase.FINAL` (Phase B) or, when `final_gate` is off, surfaces in the deliver metadata as a recorded warning (the gate item has a home in both modes).
+*   **Phase A:** `_step_review` (`workflow.py:1354`) — when the verdict is degraded, enqueue the `review_critic_not_run` blocker gate item so it reaches `Phase.FINAL` (Phase B) or, when `final_gate` is off, surfaces in the deliver metadata as a recorded warning (the gate item has a home in both modes).
 *   **Phase B:** new `_step_final` handler; dispatch table entry (`workflow.py:192-200`); module docstring phase list (`workflow.py:15`) gains `final`. Handler: fresh `lint_spec` over `assemble_spec(state)` → final-pass role call (or recorded failure) → present gate (story rows + fix register + gate items) via the existing `AwaitKind.APPROVAL` plumbing with the extended payload → on decisions: apply story decisions and applied fixes, mark dirty sections, reassemble once (`state.spec_markdown = assemble_spec(state)`), re-run the deterministic lint to verify blocker findings cleared (unresolved ones require explicit acknowledgement) → `Phase.DELIVER`. Flag-off path: `Phase.DIAGRAM` goes straight to `Phase.DELIVER` (today's behavior).
 
 #### 4. `src/ba_agent/schemas.py` (Modify)
