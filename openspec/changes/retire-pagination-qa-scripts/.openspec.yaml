@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-12-09
+# Tooling retirement: two non-shipped pagination QA probes whose fixtures were deleted
+# with the quarantine; scripts/EGM.md refresh + link-check allowlist lines.
+# No spec-level behavior changes.
+skip_specs: true

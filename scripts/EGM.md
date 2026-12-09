@@ -7,18 +7,18 @@ utilities for the Ba_langchain project. They live outside `src/` and are **not p
 shipped package**. They drive the real workflow engine and web server, audit configuration,
 check workspace hygiene against the AGENTS.md policy, exercise API/UI surfaces, fetch the
 optional Typst binary, and measure finished runs offline. Twenty-eight of them are
-top-level scripts invoked as `python scripts/<name>.py`; one subdirectory, `qa/`, holds
-three committed pagination evidence probes (see Interface).
+top-level scripts invoked as `python scripts/<name>.py`; one subdirectory, `qa/`, holds the
+committed pagination evidence probe (see Interface).
 
-Each top-level script is a `__main__`-guarded command-line entry; the `qa/` probes instead
-run as top-level statements when invoked directly, as their docstrings instruct. Most resolve
+Each top-level script is a `__main__`-guarded command-line entry; the `qa/` probe instead
+runs as a top-level statement when invoked directly, as its docstring instructs. Most resolve
 repository paths relative to `__file__` (`parents[1]`) so they do not depend on the working
 directory; a few take a root/path argument or target a running server instead.
 
 ## Interface
 
-Twenty-eight top-level scripts, grouped by what they drive, plus the three committed
-probes under `qa/`.
+Twenty-eight top-level scripts, grouped by what they drive, plus the committed
+probe under `qa/`.
 
 ### Acceptance, end-to-end and demos
 
@@ -87,15 +87,13 @@ Read stored sessions or run bundles and make no model calls; used to analyse fin
   task 2.2.
 - `tbd_openquestion_overlap.py` — TBD-row ↔ open-question overlap census.
 
-### Committed pagination evidence probes (`qa/`)
+### Committed pagination evidence probe (`qa/`)
 
 Baseline evidence cited by `docs/baseline/11-table-pagination.md`; run from the repo root as
-`.venv/Scripts/python scripts/qa/<name>.py`, reading frozen leg-root and gitignored-scratch
-artifacts.
+`.venv/Scripts/python scripts/qa/pagination_confirm_numbers.py`, reading the frozen leg-root
+PDF/markdown under gitignored `scratch_e2e/`.
 
 - `pagination_confirm_numbers.py` — re-derive the pagination baseline's measured numbers.
-- `pagination_flow_acceptance.py` — acceptance of the text-flow cut rule.
-- `pagination_rerender_determinism.py` — control re-renders are text-identical across trees.
 
 ## Invariants
 
@@ -110,7 +108,7 @@ artifacts.
 
 ## Side Effects
 
-- Hygiene gates, offline probes and the `qa/` evidence probes: read-only (no writes, no
+- Hygiene gates, offline probes and the `qa/` evidence probe: read-only (no writes, no
   model calls).
 - Acceptance/E2E and demos: may create session output directories, bind an HTTP port, make
   network requests, write deliverable bundles, and (for the live variants) call models.
