@@ -31,6 +31,7 @@ from ba_agent.artifacts.qa import audit_html, audit_pdf  # noqa: E402
 from ba_agent.artifacts.typst import find_typst, svg_native_size  # noqa: E402
 from ba_agent.config import AppConfig  # noqa: E402
 from ba_agent.knowledge import KnowledgeService  # noqa: E402
+from ba_agent.mermaid_utils import mermaid_cli  # noqa: E402
 from ba_agent.runtime import SessionManager  # noqa: E402
 from ba_agent.services import Services  # noqa: E402
 from conftest import FakeGateway  # noqa: E402
@@ -149,6 +150,12 @@ def run_session(manager: SessionManager, gate: Gate, label: str, *, transcript: 
     )
     gate.check(result.get("status") != "error", f"{label}: no error status", result.get("error", ""))
 
+    if not directory.is_dir():
+        # The run errored before any artifact landed (intake corpus gate, a crash mid-phase): report the
+        # missing directory as a failed check instead of dying in iterdir — this script's contract is to
+        # print the failing checks, not a traceback.
+        gate.check(False, f"{label}: deliverable directory exists", str(directory))
+        return session_id
     files = {path.name for path in directory.iterdir() if path.is_file()}
     # The `.typ` source only exists when Typst actually typeset the PDF — the ReportLab fallback never
     # writes one. Expecting it unconditionally makes the gate fail on machines without a typst binary.
@@ -163,9 +170,28 @@ def run_session(manager: SessionManager, gate: Gate, label: str, *, transcript: 
     # not just which engine produced the PDF.
     metadata = json.loads((directory / "metadata.json").read_text(encoding="utf-8"))
     gate.check("qa" in metadata, f"{label}: metadata.json carries the QA verdict")
-    gate.check(
-        metadata.get("qa", {}).get("ok") is True, f"{label}: metadata QA verdict is a pass", str(metadata.get("qa"))
-    )
+    qa_meta = metadata.get("qa", {})
+    if mermaid_cli():
+        gate.check(qa_meta.get("ok") is True, f"{label}: metadata QA verdict is a pass", str(qa_meta))
+    else:
+        # No mmdc on this host: the bundle legitimately ships without rendered figures, and the product QA
+        # calls a missing figure a hard failure (qa.py diagram_render_failures) — so the verdict must be
+        # honest, not a pass, and name mmdc as the ONLY cause. Same host-capability logic as the `.typ`
+        # expectation above; any other hard failure still fails this check.
+        causes = [str(c) for c in qa_meta.get("checks", {}).get("diagram_render_failures") or []]
+        other_hard = [
+            k
+            for k in ("markdown_leaks", "requirements_missing", "foreign_object_svgs", "stale_svgs", "label_free_svgs")
+            if qa_meta.get("checks", {}).get(k)
+        ]
+        gate.check(
+            qa_meta.get("ok") is False
+            and bool(causes)
+            and all("mermaid-cli (mmdc) not installed" in c for c in causes)
+            and not other_hard,
+            f"{label}: metadata QA verdict fails honestly, naming mmdc as the only cause",
+            str(qa_meta.get("warnings")),
+        )
     gate.check(
         metadata.get("phase_metrics"),
         f"{label}: metadata.json attributes timing to phases",
@@ -265,7 +291,18 @@ def main() -> int:
         root.mkdir(parents=True, exist_ok=True)
     else:
         root = Path(tempfile.mkdtemp(prefix="ba_e2e_"))
+    # The pinned-corpus gate resolves its manifest and every source under config.root (knowledge.py
+    # ensure_pinned_corpus), so a bare temp root makes intake error against nothing — the exact state the
+    # gate exists to prevent. Ship the real corpus into the root the way a project install does: 1.6 MB,
+    # 29 files; dirs_exist_ok keeps --keep runs idempotent across reruns.
+    shutil.copytree(ROOT / "corpus", root / "corpus", dirs_exist_ok=True)
     config = AppConfig(root=root)
+    # "no model, no VRAM, no network": pin the script to BM25-only retrieval. Under `auto`, a dev box with
+    # fastembed imports it and embeds all 594 chunks at intake — ~60 s of CPU (21.7 s per 191 chunks,
+    # config.py) plus a first-run model download — which outruns the drive loop's round budget, while
+    # CI and WSL have no fastembed at all. `off` is the one lane every host agrees on; the corpus gate
+    # reports BM25-only as a degrade it keeps working through (knowledge.py corpus_block_reason).
+    config.knowledge.embedding_provider = "off"
     gateway = FakeGateway()
     services = Services.create(config)
     services.gateway = gateway
@@ -289,7 +326,13 @@ def main() -> int:
     state = manager.get_state(transcript_session)
     requirement = next((entry for entry in (state.ledger if state else []) if entry.kind == "requirement"), None)
     if requirement is not None:
-        manager.edit_ledger(transcript_session, requirement.id, {"title": "Triage every claim within 24 hours"})
+        # edit_ledger is async (CR-38 serialises it on the session lock); a bare call would leave the
+        # coroutine unawaited and the edit silently unapplied. The lock never contends in this
+        # single-threaded script, so its own asyncio.run is safe — drive() already re-enters the
+        # manager across runs this way.
+        asyncio.run(
+            manager.edit_ledger(transcript_session, requirement.id, {"title": "Triage every claim within 24 hours"})
+        )
         drive(manager, transcript_session, "ok")
         rebuilt = manager.get_state(transcript_session)
         gate.check(

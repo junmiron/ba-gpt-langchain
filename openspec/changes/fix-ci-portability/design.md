@@ -272,6 +272,46 @@ caught it: 1 failed / 971 passed). The walk now skips `.scratch` and any `.venv*
 (task 7.3); the script gate and the pytest gate share one implementation — the test imports the
 script. Windows full suite after the fix: 972 passed, 1 deselected, exit 0.
 
+### Apply-time finding — the offline acceptance script had drifted from the product (group 9)
+
+Run `48352419042` reached the workflow's last step for the first time (Test had always failed before
+it) and the `e2e_offline.py` gate failed on both legs: the script drives the real engine against a
+bare temp root and had drifted from the product in four ways — each latent on every lane (Windows
+reproduced them all; CI was simply the first lane to reach the step):
+
+1. **The corpus gate starved the intake.** `ensure_pinned_corpus` resolves the manifest and every
+   source under `config.root` (knowledge.py), so a temp root with no corpus makes intake error
+   ("the pinned corpus is not in the knowledge index") — the exact state the gate exists to prevent.
+   Fix: the script ships the real corpus into its root (`shutil.copytree`, 1.6 MB / 29 files;
+   `dirs_exist_ok` keeps `--keep` runs idempotent).
+2. **The QA verdict check ignored host capability.** On an mmdc-less host the bundle legitimately
+   lacks rendered figures and the product QA calls a missing figure a hard failure (qa.py
+   `diagram_render_failures` flips `ok`), so `metadata.json` honestly carries `ok: false` — while the
+   script asserted a pass. Fix: the check is host-aware like the `.typ` expectation: with mmdc the
+   verdict must pass; without it, the verdict must fail honestly naming mmdc as the ONLY cause (no
+   other hard-failure list may be non-empty).
+3. **`edit_ledger` went async (CR-38) and the script never followed.** The bare call left the
+   coroutine unawaited ("coroutine ... was never awaited"), the edit silently unapplied, and the
+   rebuild check failed. Fix: `asyncio.run(manager.edit_ledger(...))` — the session lock never
+   contends in this single-threaded script, and `drive()` already re-enters the manager across runs.
+4. **A missing-directory crash replaced the gate report.** `directory.iterdir()` died with
+   `FileNotFoundError` when the run errored before any artifact landed, breaking the script's own
+   contract ("prints the failing checks"). Fix: an explicit failed check plus early return.
+
+A fifth, Windows-only divergence surfaced while proving the fix: with `fastembed` installed in the dev
+venv, `embedding_provider: auto` embeds all 594 chunks at intake (~60 s of CPU — 21.7 s per 191
+chunks, config.py — plus a first-run model download), which outruns the drive loop's 150-round
+budget: the session sat at `intake/running` on Windows while CI and WSL (no fastembed) finished. Fix:
+the script pins `embedding_provider = "off"` (BM25-only), honouring its own "no model, no VRAM, no
+network" contract and making the lane identical on every host; the corpus gate reports BM25-only as a
+degrade it keeps working through.
+
+Evidence: `e2e_offline.py` PASSED (rc=0) on Windows (typst engine, mmdc present → verdict-pass branch,
+48 ok checks) and on WSL (mmdc absent → honest-degrade branch, PASSED in 18.5 s); the pre-fix failures
+reproduced on both lanes (intake corpus error on WSL via a probe; `FileNotFoundError` on Windows);
+ruff check + format clean. Class LOW — harness-script plumbing; no product behaviour changed (the
+product's honest degradations are asserted, not altered).
+
 ## Risks / Trade-offs
 
 - [Regeneration moves a source hash] → `check` exit 0 + diff audit (paths only) + full suite before

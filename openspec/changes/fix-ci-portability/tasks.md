@@ -143,6 +143,23 @@
   entry hashed from its index-blob bytes under the fold rule equals the recorded hash (the Linux
   checkout CI sees); ruff check + format clean on the touched files. Verify: report the counts.
 
+## 9. Offline acceptance script vs product drift (acceptance-time discovery, runs 48352419042 / 48355238048)
+
+- [x] 9.1 `scripts/e2e_offline.py` ships the real corpus into its temp root (the pinned-corpus gate
+  resolves manifest and sources under `config.root`) and reports a missing deliverable directory as a
+  failed check instead of crashing in `iterdir`. Verify: intake no longer errors; the script prints a
+  gate report on every lane.
+- [x] 9.2 The metadata QA verdict check is host-aware: with mmdc it must pass; without mmdc it must
+  fail honestly naming mmdc as the only cause (same host-capability logic as the `.typ` expectation).
+  Verify: the WSL run (mmdc absent) passes the degrade branch; the Windows run (mmdc present) passes
+  the verdict branch.
+- [x] 9.3 `edit_ledger` is awaited (`asyncio.run`) — the CR-38 async change had left the coroutine
+  unawaited and the rebuild check failing. Verify: "ledger edit on a finished run rebuilds the spec"
+  passes on both lanes.
+- [x] 9.4 `embedding_provider` pinned to `off`: a dev venv with fastembed embeds 594 chunks at intake
+  and outruns the drive loop's round budget (Windows sat at intake/running). Verify: the Windows run
+  PASSED (rc=0, 48 ok checks); the WSL run PASSED (rc=0, 18.5 s).
+
 ## Workflow follow-up
 
 - Archive the change with the OpenSpec archive command only after §8 step 6 sign-off reaches the human
