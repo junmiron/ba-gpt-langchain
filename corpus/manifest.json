@@ -6,7 +6,7 @@
   "sources": [
     {
       "kind": "pdf",
-      "path": "corpus\\pdf\\11 Effective Questions that every good BA should ask to gather the answer when starting a project.pdf",
+      "path": "corpus/pdf/11 Effective Questions that every good BA should ask to gather the answer when starting a project.pdf",
       "bytes": 29931,
       "sha256": "23966fe9eff6ca9c9e200b37857166bc4ff448587465f4242ad213210a3af3a2",
       "title": "11 Effective Questions that every good BA should ask to gather the answer when starting a project",
@@ -17,7 +17,7 @@
     },
     {
       "kind": "pdf",
-      "path": "corpus\\pdf\\Business Analyst (BA) crucial questions to gather the requirements.pdf",
+      "path": "corpus/pdf/Business Analyst (BA) crucial questions to gather the requirements.pdf",
       "bytes": 31390,
       "sha256": "e2dcf168038796cc7b8c1634ff21782dd101907cbc7c57c38393029a322b7f4d",
       "title": "Business Analyst (BA) crucial questions to gather the requirements",
@@ -28,7 +28,7 @@
     },
     {
       "kind": "pdf",
-      "path": "corpus\\pdf\\Business Analyst questions for functional requirements interviews.pdf",
+      "path": "corpus/pdf/Business Analyst questions for functional requirements interviews.pdf",
       "bytes": 34609,
       "sha256": "fd1dba288c64a8734c8b5c2d80696b97dd799ced8eb1005d67baa6dba5356d43",
       "title": "Business Analyst questions for functional requirements interviews",
@@ -39,7 +39,7 @@
     },
     {
       "kind": "pdf",
-      "path": "corpus\\pdf\\Functional Requirements Specification Template.doc.pdf",
+      "path": "corpus/pdf/Functional Requirements Specification Template.doc.pdf",
       "bytes": 96377,
       "sha256": "d3d68b3a6f8f54b109c790e521df63b974d0654e1a83c87820a100fea8834e62",
       "title": "Functional Requirements Specification Template.doc",
@@ -50,7 +50,7 @@
     },
     {
       "kind": "pdf",
-      "path": "corpus\\pdf\\NFRs - Catalogue.doc.pdf",
+      "path": "corpus/pdf/NFRs - Catalogue.doc.pdf",
       "bytes": 490425,
       "sha256": "eea6c53ac8f45dd3133c4fca5089316d9fbf78565160513747e9c1499b7ac8c3",
       "title": "NFRs - Catalogue.doc",
@@ -61,7 +61,7 @@
     },
     {
       "kind": "pdf",
-      "path": "corpus\\pdf\\NFRs - RFP Catalogue.doc.pdf",
+      "path": "corpus/pdf/NFRs - RFP Catalogue.doc.pdf",
       "bytes": 145434,
       "sha256": "0d57b802b926b2eaf082ddf1d998b4b4bf0292d0281a62f0215496f4e4db898e",
       "title": "NFRs - RFP Catalogue.doc",
@@ -72,7 +72,7 @@
     },
     {
       "kind": "pdf",
-      "path": "corpus\\pdf\\NFRs Assumptions.doc.pdf",
+      "path": "corpus/pdf/NFRs Assumptions.doc.pdf",
       "bytes": 47736,
       "sha256": "347188f037a8af90fa10e0ac2c3c7bca700b531248b9fa2bba1ca22e222124f9",
       "title": "NFRs Assumptions.doc",
@@ -83,7 +83,7 @@
     },
     {
       "kind": "pdf",
-      "path": "corpus\\pdf\\NFRs Checklist.doc.pdf",
+      "path": "corpus/pdf/NFRs Checklist.doc.pdf",
       "bytes": 121657,
       "sha256": "9b1a95dfef7a25030b1c336e0c3abbd1dcd55b8dced1e5646cbc06c902ddbe86",
       "title": "NFRs Checklist.doc",
@@ -94,7 +94,7 @@
     },
     {
       "kind": "pdf",
-      "path": "corpus\\pdf\\NFRs Guidance.doc.pdf",
+      "path": "corpus/pdf/NFRs Guidance.doc.pdf",
       "bytes": 93634,
       "sha256": "66d4781381b49ab2665b149d791a26b2e275ccc410b999e9bf628f0cc64bd896",
       "title": "NFRs Guidance.doc",
@@ -105,7 +105,7 @@
     },
     {
       "kind": "pdf",
-      "path": "corpus\\pdf\\NFRs Overview.doc.pdf",
+      "path": "corpus/pdf/NFRs Overview.doc.pdf",
       "bytes": 81536,
       "sha256": "94943b2a25ce2831e37b746e9f173fdda0bca4cf6c753cae6025ced8c7de05a2",
       "title": "NFRs Overview.doc",
@@ -116,7 +116,7 @@
     },
     {
       "kind": "pdf",
-      "path": "corpus\\pdf\\Requirements Traceability Matrix (RTM) Guidelines.doc.pdf",
+      "path": "corpus/pdf/Requirements Traceability Matrix (RTM) Guidelines.doc.pdf",
       "bytes": 28549,
       "sha256": "3acafdd855aef12dc813ae0a6481274bcc54b621eefd1c848e861f6279722190",
       "title": "Requirements Traceability Matrix (RTM) Guidelines.doc",
@@ -127,7 +127,7 @@
     },
     {
       "kind": "pdf",
-      "path": "corpus\\pdf\\RequirementsGatheringQuestions.pdf",
+      "path": "corpus/pdf/RequirementsGatheringQuestions.pdf",
       "bytes": 152272,
       "sha256": "7037d5b8cf868888284f68deb38cf1813272debba16d136a8c9c459f01d5b0bd",
       "title": "RequirementsGatheringQuestions",
@@ -138,7 +138,7 @@
     },
     {
       "kind": "web",
-      "path": "corpus\\web\\businessanalyst-requirements-gathering-questions-for-ba.md",
+      "path": "corpus/web/businessanalyst-requirements-gathering-questions-for-ba.md",
       "bytes": 28941,
       "sha256": "b15f83fe4e521f6fa554c8c04f23822d654d07245e79687f77d8390f07c1e8fc",
       "source_url": "https://businessanalyst.techcanvass.com/requirements-gathering-questions-for-ba/",
@@ -152,7 +152,7 @@
     },
     {
       "kind": "web",
-      "path": "corpus\\web\\careertestprep-knowledge-business-analyst-interview-questions.md",
+      "path": "corpus/web/careertestprep-knowledge-business-analyst-interview-questions.md",
       "bytes": 9222,
       "sha256": "85458fd7bae4c701801848440c8b6609c0fb85926053e8df4b219e78b97d6737",
       "source_url": "https://www.careertestprep.com/knowledge/business-analyst-interview-questions",
@@ -166,7 +166,7 @@
     },
     {
       "kind": "web",
-      "path": "corpus\\web\\interviewplan-blog-business-analyst-requirements-gathering-interview-questions-date-2026-1.md",
+      "path": "corpus/web/interviewplan-blog-business-analyst-requirements-gathering-interview-questions-date-2026-1.md",
       "bytes": 13556,
       "sha256": "c7522432f1f40b38ee5f8cdf5bb2a3249d1575b98196cb6b208668cad604f62a",
       "source_url": "https://interviewplan.ai/blog/business-analyst-requirements-gathering-interview-questions-date-2026-11-19",
@@ -180,7 +180,7 @@
     },
     {
       "kind": "web",
-      "path": "corpus\\web\\interviewprep-requirements-analyst-interview-questions.md",
+      "path": "corpus/web/interviewprep-requirements-analyst-interview-questions.md",
       "bytes": 33864,
       "sha256": "dd32c5ff01a404f2c8eeb881b44b26682646bba8be762a1aa523b95bc9b86a8b",
       "source_url": "https://interviewprep.org/requirements-analyst-interview-questions/",
@@ -194,7 +194,7 @@
     },
     {
       "kind": "web",
-      "path": "corpus\\web\\modernanalyst-resources-articles-tabid-115-id-179-8-questions-every-business-analyst-shoul.md",
+      "path": "corpus/web/modernanalyst-resources-articles-tabid-115-id-179-8-questions-every-business-analyst-shoul.md",
       "bytes": 9483,
       "sha256": "a658a74282d8bfc4b235ca4f36220cb3929574b887bafd826bc2b96f1125046b",
       "source_url": "https://www.modernanalyst.com/Resources/Articles/tabid/115/ID/179/8-Questions-Every-Business-Analyst-Should-Ask.aspx",
@@ -208,7 +208,7 @@
     },
     {
       "kind": "web",
-      "path": "corpus\\web\\morebusiness-business-analyst-interview-questions.md",
+      "path": "corpus/web/morebusiness-business-analyst-interview-questions.md",
       "bytes": 23808,
       "sha256": "88113535a3d9fae40d1ac44a340ebe9f9633ef3ee4f00b5fbcf50a7be8a85509",
       "source_url": "https://www.morebusiness.com/business-analyst-interview-questions/",
@@ -222,7 +222,7 @@
     },
     {
       "kind": "web",
-      "path": "corpus\\web\\practicalanalyst-requirements-elicitation-most-valuable-questions.md",
+      "path": "corpus/web/practicalanalyst-requirements-elicitation-most-valuable-questions.md",
       "bytes": 8383,
       "sha256": "44488967c9c89c0ff55555c2275c6161563389cc1c94e2903a9de43245e8e453",
       "source_url": "https://practicalanalyst.com/requirements-elicitation-most-valuable-questions/",
@@ -236,7 +236,7 @@
     },
     {
       "kind": "web",
-      "path": "corpus\\web\\requiment-business-analyst-requirements-gathering-interview-questions-answers.md",
+      "path": "corpus/web/requiment-business-analyst-requirements-gathering-interview-questions-answers.md",
       "bytes": 30994,
       "sha256": "b675bd4f7a40b66c628c8bfaf53fcb9569a0e178f5fadf205def489fad5ed09e",
       "source_url": "https://www.requiment.com/business-analyst-requirements-gathering-interview-questions-answers/",
@@ -250,7 +250,7 @@
     },
     {
       "kind": "web",
-      "path": "corpus\\web\\requiment-the-most-asked-questions-about-requirements-gathering.md",
+      "path": "corpus/web/requiment-the-most-asked-questions-about-requirements-gathering.md",
       "bytes": 22359,
       "sha256": "d4da31e5cfb38a5c52012ae2a229c6082b7f5ac22911334b2f06af2024572be2",
       "source_url": "https://www.requiment.com/the-most-asked-questions-about-requirements-gathering/",

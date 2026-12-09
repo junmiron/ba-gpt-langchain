@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from ba_agent.config import load_config
+from ba_agent.knowledge import manifest_relative
 
 ROOT = Path(__file__).resolve().parents[1]
 CORPUS = ROOT / "corpus"
@@ -58,7 +59,7 @@ def test_every_manifest_source_is_a_file_the_product_can_chunk():
     listed = [entry for entry in manifest["sources"] if entry.get("path")]
     assert listed, "the manifest lists no indexable source at all"
     for entry in listed:
-        path = ROOT / entry["path"]
+        path = ROOT / manifest_relative(entry["path"])
         assert path.exists(), f"manifest promises a missing source: {entry['path']}"
         assert path.stat().st_size > 0, f"manifest source is empty: {entry['path']}"
         assert entry.get("chunks", 0) > 0 and entry.get("sha256"), entry["path"]

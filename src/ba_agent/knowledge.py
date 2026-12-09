@@ -52,6 +52,17 @@ MAX_FETCH_BYTES = 10 * 1024 * 1024
 MAX_REDIRECTS = 5
 
 
+def manifest_relative(raw: str) -> str:
+    """A manifest path as a root-relative POSIX string.
+
+    The builder writes forward slashes on every OS, but manifests authored before that fix carry
+    Windows backslash separators, and on POSIX a backslash is a filename character rather than a
+    separator — joined as-is, every source reads as missing. Every consumer that joins a manifest
+    path with a root goes through this one seam (product gate, `corpus_manifest.py check`, tests).
+    """
+    return raw.replace("\\", "/")
+
+
 # --------------------------------------------------------------------------- chunking
 
 _HEADING_RE = re.compile(r"^(#{1,6}\s.+|\d+(\.\d+)*\s+[A-Z].{2,80})$", re.M)
@@ -695,7 +706,9 @@ class KnowledgeService:
         # visible to this gate, and outside `sources` so the indexer never turns the stick into 19 more chunks.
         checklists = [entry for entry in manifest.get("checklists", []) if entry.get("path")]
         missing_checklists = [
-            str(entry["path"]) for entry in checklists if not (self.config.root / str(entry["path"])).is_file()
+            str(entry["path"])
+            for entry in checklists
+            if not (self.config.root / manifest_relative(str(entry["path"]))).is_file()
         ]
         # The digest identifies the *text*; the chunking settings identify how that text was cut. Idempotency
         # keyed on the digest alone would keep a stale index after `chunk_size` changed — the manifest digest
@@ -737,7 +750,7 @@ class KnowledgeService:
 
         outcomes: list[dict[str, Any]] = []
         for entry in entries:
-            relative = str(entry.get("path", ""))
+            relative = manifest_relative(str(entry.get("path", "")))
             path = self.config.root / relative
             if not path.is_file():
                 outcomes.append({"path": relative, "ok": False, "error": "listed in the manifest, missing on disk"})

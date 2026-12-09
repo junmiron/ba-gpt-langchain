@@ -443,6 +443,84 @@ def test_a_renamed_checklist_makes_the_precondition_refuse(tmp_path: Path) -> No
     assert "scripts/nfr_categories.py" in reason, reason
 
 
+def test_every_committed_manifest_path_is_posix() -> None:
+    """One path shape in the committed artifact — the builder writes forward slashes on every OS.
+
+    The manifest is generated on a Windows workstation and read by the gate on whatever OS runs the
+    interview; backslash-separated paths are filename characters, not separators, on POSIX, which is
+    how a mixed-shape manifest made every source read as missing on Linux (fix-ci-portability).
+    """
+    manifest = _manifest()
+    paths = [entry["path"] for entry in manifest["sources"] if entry.get("path")]
+    paths += [entry["path"] for entry in manifest.get("checklists", []) if entry.get("path")]
+    assert paths, "the manifest lists no paths at all"
+    assert all("\\" not in path for path in paths), [path for path in paths if "\\" in path]
+
+
+def test_a_legacy_backslash_manifest_still_resolves(tmp_path: Path, monkeypatch) -> None:
+    """A manifest written with Windows separators reads the same files everywhere.
+
+    Pre-fix builds stored `corpus\\one.md`; on POSIX that is one filename containing backslashes, so
+    the gate saw every source as missing. Both consumers of manifest paths — the product gate and
+    the script's `check` — resolve through `manifest_relative()`, and this pins both halves.
+    """
+    from ba_agent.knowledge import chunk_text
+
+    root = tmp_path / "root"
+    corpus = root / "corpus"
+    corpus.mkdir(parents=True)
+    body = ("Availability of the platform is reviewed every quarter against a stated target. " * 90).strip()
+    (corpus / "one.md").write_text(body, encoding="utf-8")
+    checklist = corpus / "nfr_categories.yaml"
+    checklist.write_text(
+        'generated: "2026-12-09T00:00:00Z"\ncount: 1\ncategories:\n  - number: 1\n    title: "Availability"\n',
+        encoding="utf-8",
+    )
+    chunks = len(chunk_text(body, 900, 140))
+    manifest = {
+        "generated_by": "test",
+        "chunk_size": 900,
+        "chunk_overlap": 140,
+        "links_listed": 0,
+        "sources": [
+            {
+                "kind": "text",
+                "path": "corpus\\one.md",  # legacy Windows separators
+                "title": "one",
+                "sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
+                "text_chars": len(body),
+                "chunks": chunks,
+            }
+        ],
+        "checklists": [
+            {
+                "kind": "checklist",
+                "path": "corpus/nfr_categories.yaml",
+                "sha256": hashlib.sha256(checklist.read_bytes()).hexdigest(),
+                "count": 1,
+            }
+        ],
+        "totals": {"documents": 1, "chunks": chunks},
+    }
+    (corpus / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    knowledge = _corpus_knowledge(tmp_path, root=root)
+    knowledge.config.knowledge.chunk_size = 900
+    knowledge.config.knowledge.chunk_overlap = 140
+    report = asyncio.run(knowledge.ensure_pinned_corpus())
+    assert report["ok"], report
+    assert report["indexed"] == 1 and report["missing_checklists"] == [], report
+    # The normalized shape rides into the index: the uri is POSIX, not the manifest's legacy form.
+    assert set(_corpus_docs(knowledge)) == {"corpus/one.md"}
+
+    # The script's checker reads the same legacy manifest: no false "gone" or drift reports.
+    module = _script("corpus_manifest")
+    monkeypatch.setattr(module, "ROOT", root)
+    scratch = tmp_path / "legacy-manifest.json"
+    scratch.write_text(json.dumps(manifest), encoding="utf-8")
+    assert module.check(scratch, corpus) == 0
+
+
 def test_the_manifest_checker_refuses_a_checklist_that_is_not_on_disk(tmp_path: Path) -> None:
     module = _script("corpus_manifest")
     manifest = _manifest()

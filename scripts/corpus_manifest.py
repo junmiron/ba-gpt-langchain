@@ -26,7 +26,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from ba_agent.config import load_config
-from ba_agent.knowledge import chunk_text, load_file, load_pdf_file
+from ba_agent.knowledge import chunk_text, load_file, load_pdf_file, manifest_relative
 
 ROOT = Path(__file__).resolve().parents[1]
 _FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.S)
@@ -67,7 +67,7 @@ def build(out_path: Path, corpus_dir: Path) -> int:
         sources.append(
             {
                 "kind": "pdf",
-                "path": str(path.relative_to(ROOT)),
+                "path": path.relative_to(ROOT).as_posix(),
                 "bytes": path.stat().st_size,
                 "sha256": _sha256(path),
                 "title": path.stem,
@@ -90,7 +90,7 @@ def build(out_path: Path, corpus_dir: Path) -> int:
         sources.append(
             {
                 "kind": "web",
-                "path": str(path.relative_to(ROOT)),
+                "path": path.relative_to(ROOT).as_posix(),
                 "bytes": path.stat().st_size,
                 "sha256": _sha256(path),
                 "source_url": fields.get("source_url", ""),
@@ -126,31 +126,39 @@ def build(out_path: Path, corpus_dir: Path) -> int:
     # A checklist is the stick the coverage floors measure with, not content to retrieve. It is listed so its absence
     # is visible to the corpus gate, and kept out of `sources`, which is the list the indexer walks: indexing it would
     # move the 21 sources / 594 chunks every retrieval number in docs/baseline/ is measured against.
+    # Discovery is the configured checklist path (`knowledge.nfr_checklist`, the same file the engine reads in
+    # `workflow.py`), not a `*.yaml` glob: corpus/ legitimately holds other YAML the product owns by name —
+    # `nfr_category_needles.yaml`, the census's evidence file (`spec.py` NEEDLE_FILE) — and a blanket "every corpus
+    # YAML must be a checklist" rule broke the build the day that file joined.
     checklists: list[dict] = []
-    for path in sorted(corpus_dir.glob("*.yaml")):
+    path = corpus_dir / Path(config.knowledge.nfr_checklist).name
+    if not path.is_file():
+        problems.append(
+            f"no category checklist at {config.knowledge.nfr_checklist}: "
+            "regenerate with `python scripts/nfr_categories.py`"
+        )
+    else:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         categories = data.get("categories") if isinstance(data, dict) else None
         if not isinstance(categories, list) or not categories:
-            problems.append(f"{path.name}: a corpus YAML must carry a non-empty `categories:` list")
-            continue
-        count = int(data.get("count") or len(categories))
-        if count != len(categories):
-            problems.append(f"{path.name}: count={count} disagrees with {len(categories)} listed categories")
-        checklists.append(
-            {
-                "kind": "checklist",
-                # Forward slashes on purpose: the document paths above keep the shape this Windows build wrote, and a
-                # mixed manifest is only confusing if something has to read it on another OS. This one does — the
-                # corpus gate resolves it through `AppConfig.root` on whatever machine runs the interview.
-                "path": path.relative_to(ROOT).as_posix(),
-                "bytes": path.stat().st_size,
-                "sha256": _sha256(path),
-                "count": count,
-                "generated": str(data.get("generated") or ""),
-            }
-        )
-    if not checklists:
-        problems.append("no category checklist under corpus/: regenerate with `python scripts/nfr_categories.py`")
+            problems.append(f"{path.name}: the corpus checklist must carry a non-empty `categories:` list")
+        else:
+            count = int(data.get("count") or len(categories))
+            if count != len(categories):
+                problems.append(f"{path.name}: count={count} disagrees with {len(categories)} listed categories")
+            checklists.append(
+                {
+                    "kind": "checklist",
+                    # Forward slashes like every other path in this manifest (see `manifest_relative` in
+                    # `ba_agent.knowledge`): the corpus gate resolves them through `AppConfig.root` on
+                    # whatever machine runs the interview, so no path entry may be OS-specific.
+                    "path": path.relative_to(ROOT).as_posix(),
+                    "bytes": path.stat().st_size,
+                    "sha256": _sha256(path),
+                    "count": count,
+                    "generated": str(data.get("generated") or ""),
+                }
+            )
 
     manifest = {
         "generated_by": "scripts/corpus_manifest.py",
@@ -187,7 +195,7 @@ def check(out_path: Path, corpus_dir: Path) -> int:
     for source in manifest.get("sources", []):
         if source.get("status") == "unavailable":
             continue
-        path = ROOT / source["path"]
+        path = ROOT / manifest_relative(source["path"])
         if not path.exists():
             problems.append(f"listed source is gone: {source['path']}")
             continue
@@ -200,7 +208,7 @@ def check(out_path: Path, corpus_dir: Path) -> int:
     if not checklists:
         problems.append("the manifest lists no category checklist, so the coverage floors have nothing to measure with")
     for entry in checklists:
-        path = ROOT / str(entry.get("path", ""))
+        path = ROOT / manifest_relative(str(entry.get("path", "")))
         if not path.is_file():
             problems.append(
                 f"category checklist is gone: {entry.get('path')} — regenerate with `python scripts/nfr_categories.py`"
