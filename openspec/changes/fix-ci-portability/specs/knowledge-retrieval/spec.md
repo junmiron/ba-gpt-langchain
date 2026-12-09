@@ -32,3 +32,23 @@ carries Windows separators SHALL resolve to the same files instead of being repo
 
 - **WHEN** the manifest builder runs on any supported OS
 - **THEN** every source and checklist path entry it writes uses forward slashes
+
+### Requirement: The corpus manifest pins one content hash per source across checkouts
+
+The manifest's per-source and per-checklist content hashes SHALL be computed over the file's canonical
+bytes — CRLF folded to LF for text sources, raw bytes for binary sources — so the recorded hash does
+not depend on which OS's checkout conventions produced the working file.
+
+#### Scenario: A CRLF worktree and an LF checkout agree
+
+- **WHEN** the checker runs on a working copy whose text sources carry CRLF line endings (a
+  `core.autocrlf` checkout) and on a fresh checkout of the same commit whose text sources are LF
+- **THEN** both runs hash every text source to the manifest's recorded value and report no drift, and
+  binary sources hash identically on both lanes because their checkouts are byte-stable
+
+#### Scenario: Regeneration is hash-idempotent on any lane
+
+- **WHEN** the builder re-runs on a worktree whose text sources carry different line endings than the
+  last build
+- **THEN** it writes the same content hashes the manifest already carries, so a no-op regeneration
+  stays a no-op on every lane

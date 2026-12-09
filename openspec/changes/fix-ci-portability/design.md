@@ -77,6 +77,28 @@ builder now discovers the checklist at the configured path (`knowledge.nfr_check
 legitimately holds product-owned YAML. Manifest output is unchanged: one checklist entry, same
 bytes/hashes. LOW class (deterministic script plumbing); surfaced to the owner per apply guardrails.
 
+**Content hashes are canonical, not checkout-bound (acceptance-time finding, 2026-12-09, group 8).**
+The first pushed CI run that got that far (run 48352419042 died earlier at `uv: command not found`,
+exit 127, both legs — fixed pinned in 8fd0eac) then failed exactly one test per leg:
+`test_units.py::test_the_pinned_corpus_manifest_carries_every_listed_source`, 9 drift problems — 8
+web `.md` sources and the category checklist. Mechanism, measured byte-for-byte: `core.autocrlf`
+stores LF in the index but checks the Windows worktree out as CRLF, and `_sha256` hashed raw worktree
+bytes — so the manifest pinned the authoring lane's bytes (`b15f83fe4e52…`, the worktree) while a
+Linux checkout hashes the index blob (`80d5e6b245af…`, CI's value; the 209-byte delta is exactly the
+CR count). Both local lanes passed because the WSL lane shares the Windows worktree. The product gate
+never compares per-source manifest hashes (its idempotency keys on the manifest file's own digest),
+so only `corpus_manifest.py`'s build/check seam was affected. Fix: `_sha256` folds CRLF → LF for text
+(no NUL byte anywhere — git's own binary signal) and hashes binary raw; the manifest was regenerated
+and exactly 10 sha256 lines moved — the 9 drifted entries plus `modernanalyst…md`, which git
+classifies binary so its bytes are lane-stable and the fold keeps it consistent; totals, chunk counts
+and paths unchanged. Alternatives rejected: `.gitattributes` eol pinning (touches line endings — the
+owner's settled ruling) and hashing index-blob bytes (makes git a runtime dependency of the checker).
+Evidence: targeted corpus sets 29 passed on Windows and on WSL; `check` rc=0 both lanes; CI
+simulation — every entry hashed from its `git cat-file` index-blob bytes under the fold rule — 0
+mismatches over 22 entries; ruff check + format clean; the legacy-manifest test fixture now writes
+LF bytes so its recorded hash is the canonical one. LOW class (deterministic script + artifact
+regeneration; no product surface).
+
 ### D2 — CI installs the lock: `uv sync --frozen --extra dev`, steps via `uv run`
 
 `ci.yml` replaces `pip install -e ".[dev]"` with `uv sync --frozen --extra dev`; ruff, mypy,

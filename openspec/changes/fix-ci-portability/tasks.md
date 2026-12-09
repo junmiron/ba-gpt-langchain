@@ -132,6 +132,17 @@
   `python scripts/doc_link_check.py` rc=0 (50 docs / 0 broken), the citation test passes, and the
   full offline suite is green after the last edit (972 passed, 1 deselected, exit 0).
 
+## 8. Corpus hashes: one value across checkouts (acceptance-time discovery, run 48352419042)
+
+- [x] 8.1 `scripts/corpus_manifest.py` `_sha256` hashes canonical bytes: fold CRLF → LF for text (no
+  NUL byte anywhere — git's binary signal), raw for binary; regenerate `corpus/manifest.json`; the
+  legacy-manifest test fixture writes LF bytes. Verify: `git diff corpus/manifest.json` shows sha256
+  lines only (10 — the 9 CI-drifted entries + `modernanalyst…md`); `check` exits 0; totals, chunk
+  counts and paths unchanged.
+- [x] 8.2 Cross-lane + CI simulation: targeted corpus sets pass on Windows and WSL; every manifest
+  entry hashed from its index-blob bytes under the fold rule equals the recorded hash (the Linux
+  checkout CI sees); ruff check + format clean on the touched files. Verify: report the counts.
+
 ## Workflow follow-up
 
 - Archive the change with the OpenSpec archive command only after §8 step 6 sign-off reaches the human

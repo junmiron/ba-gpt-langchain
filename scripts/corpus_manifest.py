@@ -1,7 +1,8 @@
 """Build (and check) the pinned corpus manifest.
 
 Part of OpenSpec change `add-cpu-embedding-corpus-phase` (task 1.3, and the gate half of 2.2). The manifest is what
-lets a run say "the reference corpus is loaded" instead of hoping: every source carries its sha256, size, title,
+lets a run say "the reference corpus is loaded" instead of hoping: every source carries its sha256 (of its
+canonical bytes — CRLF folded for text), size, title,
 chunk count and embedding state, and indexing refuses a listed source whose bytes drifted from the recorded hash.
 
     python scripts/corpus_manifest.py build [--out corpus/manifest.json]
@@ -33,7 +34,19 @@ _FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.S)
 
 
 def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """sha256 of the file's canonical bytes: CRLF folded to LF unless the file is binary.
+
+    The corpus ships through git. With ``core.autocrlf`` a Windows checkout holds CRLF text
+    while every other checkout (CI runners, POSIX clones) holds the LF index bytes — hashing
+    raw worktree bytes pinned the authoring lane and made CI red (run 48352419042: 9 drift
+    problems, each computed hash equal to the index blob's LF form). Fold CRLF for text (no
+    NUL byte anywhere — git's own binary signal) so one manifest hash holds on every lane;
+    binary sources (the PDFs) hash raw — their checkouts are byte-stable.
+    """
+    data = path.read_bytes()
+    if b"\x00" not in data:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
 
 
 def _front_matter(path: Path) -> dict[str, str]:

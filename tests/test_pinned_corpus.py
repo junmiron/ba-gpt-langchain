@@ -472,9 +472,10 @@ def test_a_legacy_backslash_manifest_still_resolves(tmp_path: Path, monkeypatch)
     body = ("Availability of the platform is reviewed every quarter against a stated target. " * 90).strip()
     (corpus / "one.md").write_text(body, encoding="utf-8")
     checklist = corpus / "nfr_categories.yaml"
-    checklist.write_text(
-        'generated: "2026-12-09T00:00:00Z"\ncount: 1\ncategories:\n  - number: 1\n    title: "Availability"\n',
-        encoding="utf-8",
+    # Bytes, not write_text: on a CRLF worktree write_text stores the fixture's \n as \r\n, and the raw
+    # hash recorded below must BE the canonical one the checker folds to (fix-ci-portability, group 8).
+    checklist.write_bytes(
+        b'generated: "2026-12-09T00:00:00Z"\ncount: 1\ncategories:\n  - number: 1\n    title: "Availability"\n'
     )
     chunks = len(chunk_text(body, 900, 140))
     manifest = {
