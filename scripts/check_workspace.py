@@ -51,7 +51,7 @@ ALLOWED_TOP_LEVEL_DIRS = {
     "prompts",
     # vendored Typst binary + Inter fonts (scripts/fetch_typst.py; gitignored in place)
     "vendor",
-    # app knowledge data: tracked BM25 corpus + local claims_policy corpus (tracked)
+    # app knowledge data: tracked BM25 corpus (corpus/) + local knowledge drops (data/; only .gitkeep tracked)
     "corpus",
     "data",
     # app runtime dirs - code-declared defaults (config.py state_dir/outputs_dir/logs_dir,

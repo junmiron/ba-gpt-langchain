@@ -39,18 +39,6 @@ node_modules/
 # fall back to Libertinus Serif.
 vendor/*
 !vendor/fonts/
-scratch_pdf/
-scratch_e2e/
-# Arm runs, probe scripts and suite logs live here (`scratch/arms/<arm>/…`, `scratch/suite_*.log`); the
-# instruments that matter are promoted into `scripts/`, the runs themselves are not history.
-scratch/
-corpus/audit-detail-*.json
-.scratch_probe/
-scratch_e2e/live_leg_20261204/
-scratch_e2e/pagination_control_20261204/
-scratch_e2e/final_oracle_review_20261204/
-scratch_e2e/rearm_leg_20261204/
-scratch_e2e/rearm_vision_20261204/
 
 # OpenSpec workspace policy (AGENTS.md section 11): scratch folder + EGM stray safety net
 .scratch/
