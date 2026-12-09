@@ -10,9 +10,23 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from ba_agent.mermaid_utils import render_svg_local
 from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
 from ba_agent.spec import align_register_rows, lint_spec
+
+
+@pytest.fixture(autouse=True)
+def _renderer_reports_available(monkeypatch):
+    """CI runs without mermaid-cli: the host's tooling must not decide these tests.
+
+    `render_svg_local` short-circuits with "mmdc not installed" before it ever reaches the
+    `subprocess.run` fakes below, so on a runner without mmdc the retry assertions would count
+    zero calls. Patch the availability seam the way `test_mermaid_render.py` does.
+    """
+    monkeypatch.setattr("ba_agent.mermaid_utils.mermaid_cli", lambda: "mmdc")
+
 
 KPI_TITLE = "Claims Operations daily exception dashboard"
 KPI_BODY = "The system shall provide Claims Operations a daily exception dashboard by 09:00 CET."

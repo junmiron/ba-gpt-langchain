@@ -5,9 +5,11 @@ from __future__ import annotations
 import io
 import json
 import socket
+import subprocess
 import threading
 import time
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -278,8 +280,38 @@ def test_a_transcript_run_ships_the_transcript_in_the_bundle(api):
     ).decode("utf-8")
 
 
-def test_a_finished_run_reports_what_it_was_built_with(api):
+#: A deterministic stand-in for what mmdc writes: a viewBox (so `normalize_svg_root` has a box to
+#: scale) and a `<text>` node (so the QA gate counts the diagram as present, not blank).
+_MMDC_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" width="240" height="120">'
+    '<text x="12" y="24">Claim submission</text></svg>'
+)
+
+
+def _stub_mmdc(monkeypatch) -> None:
+    """Serve diagrams from a fake mmdc so the run's facts do not depend on the host's tooling.
+
+    CI has no mermaid-cli: `render_svg_local` would report every diagram missing and the QA gate
+    would fail the finished run. The fake answers mmdc invocations only — everything else passes
+    through to the real `subprocess.run` (the same seam `test_mermaid_render.py` patches).
+    """
+    real_run = subprocess.run
+
+    def fake_run(cmd, **kwargs):
+        name = Path(str(cmd[0])).name.lower() if isinstance(cmd, (list, tuple)) and cmd else ""
+        if not name.startswith("mmdc"):
+            return real_run(cmd, **kwargs)
+        out = Path(str(cmd[cmd.index("-o") + 1]))
+        out.write_text(_MMDC_SVG, encoding="utf-8")
+        return subprocess.CompletedProcess(args=list(cmd), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("ba_agent.mermaid_utils.mermaid_cli", lambda: "mmdc")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+
+def test_a_finished_run_reports_what_it_was_built_with(api, monkeypatch):
     """The artifacts tab needs the PDF engine, the ladder and the call count — not just a file list."""
+    _stub_mmdc(monkeypatch)
     session_id = api.post("/api/sessions", json={"brief": BRIEF}).json()["session"]["id"]
 
     for _ in range(60):
