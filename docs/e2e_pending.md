@@ -22,9 +22,11 @@ committed before this rule stay as written.
 | 2026-12-09 | d333ce9 | fix(pdf,qa): fallback lane typesets reader text (underscore emphasis, mermaid fence dropped); QA names leak/requirement causes; figure-presence signal = renderer's undrawn-band marker (was object-count false positive) | MEDIUM | reportlab+qa subset green both lanes (113/107); full: Win 972 passed, WSL 959+8 lane-divergent |
 | 2026-12-09 | d51b071 | fix(scripts): doc_link_check walk skips .scratch + .venv*/venv* prefixes — relocated WSL venv no longer hijacks citations; .gitignore lane entry | LOW | doc_link 50/18/0; citation-evidence test green; check_workspace --strict 0/0 |
 | 2026-12-09 | 8fd0eac | ci: install uv pinned (astral-sh/setup-uv@v6, version 0.13.7) — the runner image does not ship it (run 48347544424, exit 127, both legs); S10 guard asserts the pinned install | LOW | yaml parses (9 steps, setup-uv before Install); S10 guard green; version proven against the lock locally (uv 0.13.7) |
+| 2026-12-09 | 37658a0 | fix(corpus): manifest hashes canonical bytes — fold CRLF→LF for text (no NUL), raw for binary; the old pin was Windows-worktree-specific (run 48352419042: 9 drift on Linux checkouts, 1 failed/954 passed per leg); regenerated, 10 sha lines | LOW | diff = sha lines only; check rc=0 Windows+WSL; CI simulation (index-blob bytes) 0/22 mismatches; targeted 29+29; full suite 972/1 |
 
-**Unverified HIGH entries: 0. Pending entries: 8.** The fix-ci-portability batch
-(rows above, 2026-12-09: 7 batch rows + the uv-pin fix row). Before that batch: all rows
+**Unverified HIGH entries: 0. Pending entries: 9.** The fix-ci-portability batch
+(rows above, 2026-12-09: 7 batch rows + the uv-pin fix row + the canonical-hash fix row).
+Before that batch: all rows
 cleared by leg
 ba-20261209-121438-526c30 (2026-12-09, PASS, launched tree 33c4082). bf55fde was
 accepted on offline coverage (owner 2026-12-07) and is now live-confirmed: across
