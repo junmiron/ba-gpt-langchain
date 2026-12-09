@@ -34,6 +34,7 @@ committed before this rule stay as written.
 | 2026-12-09 | 43337e3 | docs(e2e): ledger hygiene — a580d75 row → sanctioned text, HIGH headline counts accepted bf55fde, ~300-char cap rule, three 2026-12-09 rows trimmed | LOW | Tier 2 all exit 0: doc_link 50/13/0, check_workspace 0/0, validate 9/0, ruff/format/mypy, pytest 966/1 in 270.44 s |
 | 2026-12-09 | 834bbd7 | docs(e2e): ledger follow-up — housekeeping consolidation row + standalone 281b88b row (review findings 3+1, owner-decided) | LOW | Tier 2 all exit 0: doc_link 50/13/0, check_workspace 0/0, validate 9/0, ruff/format/mypy, pytest 966/1 in 254.94 s |
 | 2026-12-09 | 4254590 | redirect-e2e-outputs: E2E outputs/record/driver log → .scratch/reports/e2e/<run-id>/; scratch_e2e/ (1,770 files/303M) quarantined under the change folder; cited run ba-20261204-210952-2b9ac6 → quarantine/scratch_e2e/leg_r34_20261204/outputs/ | LOW | pytest 966/1/1 |
+| 2026-12-09 | 8d43825/92bfb62/c012731 | workspace hygiene batch: archive redirect-e2e-outputs; dead .gitignore cleanup; allow-file entries for retired paths; runtime dirs purged (~413M, owner decision) | LOW | pytest 966/1d in 213.35 s; doc_link 50/18/0; check_workspace 0/0 |
 
 **Unverified HIGH entries: 0. Accepted on offline coverage: 1** (`bf55fde`, owner,
 2026-12-07). The named question is carried as a double-check if a live leg runs for
