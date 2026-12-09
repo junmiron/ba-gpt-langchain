@@ -30,11 +30,11 @@
 
 ## 3. Ledger (AGENTS.md section 13 step 4)
 
-- [ ] 3.1 Append the E2E ledger row to `docs/e2e_pending.md` (wording presented to the owner
-  2026-12-09): `2026-12-09 | <SHA> | chore(arch): lift the no-LangGraph prohibition — owner
-  decision; guards keep deepagents ban + umbrella-langchain pin + state-machine rule | LOW |
-  guard tests 3 passed; full offline suite 972 passed; statics + docs gates green`. Blocked: the
-  row cites the commit SHA — pending the owner's commit authorization.
+- [x] 3.1 Append the E2E ledger row to `docs/e2e_pending.md` (wording presented to the owner
+  2026-12-09, approved with the commit authorization): `2026-12-09 | cd8061e |
+  chore(arch): lift the no-LangGraph prohibition — owner decision; guards keep deepagents ban +
+  umbrella-langchain pin + state-machine rule | LOW | guard tests 3 passed; full offline suite
+  972 passed; statics + docs gates green`. Written in the ledger commit carrying this tick.
 
 ## Workflow follow-up
 
