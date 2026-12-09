@@ -1,6 +1,6 @@
 # E2E pending ledger
 
-Changes since the last passing live E2E (`ba-20261204-210952-2b9ac6`).
+Changes since the last passing live E2E (`ba-20261209-121438-526c30`).
 Cleared per-tree: an E2E verifies only entries whose SHA is contained in
 the launched tree; later entries stay pending. Canonical policy:
 `docs/e2e_policy_20261205.md`; agent rules in `AGENTS.md`; runbook in
