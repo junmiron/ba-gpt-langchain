@@ -8,7 +8,7 @@ suites concurrently.
 
 ## 1. Phase 1 — schema + recorder (design items 1, 3, 9)
 
-- [ ] 1.1 `src/ba_agent/store.py` schema + migration: `SCHEMA_VERSION = 4`;
+- [x] 1.1 `src/ba_agent/store.py` schema + migration: `SCHEMA_VERSION = 4`;
   `_migrate_v4` with the `document_versions` DDL (FK `ON DELETE CASCADE`,
   `PRIMARY KEY (session_id, seq)`, seal columns) + `idx_document_versions_session`,
   `CREATE TABLE IF NOT EXISTS` (idempotent); table + index added to the
@@ -17,7 +17,7 @@ suites concurrently.
   sqlite3 online-backup API (`Connection.backup` / `VACUUM INTO`) before the
   first DDL against a `schema_version < 4` store — a failed backup aborts the
   migration; no backup on a fresh DB. Verify: task 1.4 migration tests green.
-- [ ] 1.2 `src/ba_agent/store.py` write path + read methods:
+- [x] 1.2 `src/ba_agent/store.py` write path + read methods:
   `save_state_and_version(state, version_row)` — state blob and version row in
   one transaction under the existing `_lock`, allocating the per-session
   `seq` (`max(seq)+1`) inside it; `list_versions` (metadata rows only, no
@@ -26,7 +26,7 @@ suites concurrently.
   predicate over `shipped`/`rebuilt`; answers `unsealed` with no sealed row).
   The existing `save_state` is unchanged for all other callers. Verify: task
   1.4 predicate + cascade tests green.
-- [ ] 1.3 Create `src/ba_agent/versioning.py`: `VersionRow` dataclass,
+- [x] 1.3 Create `src/ba_agent/versioning.py`: `VersionRow` dataclass,
   `SealIntent`, `VersionRecorder(store)` with
   `record(state, boundary, kind, markdown, sha256=None, sealed=False,
   source=None, approved_at=None, notes=None)` → row or `None`. Lineage-scoped
@@ -37,7 +37,7 @@ suites concurrently.
   `WrittenArtifact.sha256`. `seq` is NOT allocated here (the store allocates
   it under its lock); staleness derivation is a thin wrapper over
   `Store.document_is_current`. Verify: mypy clean; task 1.4 recorder tests.
-- [ ] 1.4 Create `tests/test_document_versions.py` — core suite (extending
+- [x] 1.4 Create `tests/test_document_versions.py` — core suite (extending
   the migration/ratchet patterns of `tests/test_phase3_persistence.py:248-298`
   and `tests/test_server_fixes.py:629-659`):
   v3→v4 upgrade preserves all sessions and state; fresh DB has the table
@@ -55,13 +55,13 @@ suites concurrently.
   asserting `id_seq` and `generated_stories` persist. Note: the v1-fixture
   drift in `test_phase3_persistence.py` is accepted on the record (design).
   Verify: `.venv/Scripts/python -m pytest tests/test_document_versions.py -v`.
-- [ ] 1.5 Migration rehearsal against a copy of the production store
+- [x] 1.5 Migration rehearsal against a copy of the production store
   (procedural, once): copy `state/ba_agent.db` into `.scratch/tmp/` — the
   branch does NOT protect the real gitignored store, so the rehearsal never
   touches the real file — run migration v3→v4 against the copy, and verify:
   `pre-v4.bak` is produced, every session and its state survive, row counts
   match the pre-migration copy, `schema_version=4`.
-- [ ] 1.6 Restore test from the pre-v4 backup: restore `pre-v4.bak` over the
+- [x] 1.6 Restore test from the pre-v4 backup: restore `pre-v4.bak` over the
   migrated rehearsal copy and verify the restored store is complete and
   opens cleanly (v3 semantics), and that the new build re-migrates it back to
   v4 with state intact; encode the backup-validity + restore round-trip as an
@@ -69,11 +69,10 @@ suites concurrently.
 
 ## 2. Phase 2 — engine wiring (design items 2, 4, 6, 10)
 
-- [ ] 2.1 Additive `EventType.VERSION = "version"` in `src/ba_agent/events.py`;
+- [x] 2.1 Additive `EventType.VERSION = "version"` in `src/ba_agent/events.py`;
   register `"version"` in `STREAM_EVENT_TYPES` (`src/ba_agent/web/app.js:546`)
   — without the line the reflection test fails. The client no-op-listens and
-  renders nothing. Verify: `tests/test_stream_event_types.py` green; a
-  recorded row emits one `version` event, a deduped insert emits none.
+  renders nothing. Verify: `tests/test_stream_event_types.py` green; a recorded row emits one `version` event, a deduped insert emits none. (Code landed with phase 1: the 1.4 suite's emission assertions need `EventType.VERSION` + the app.js registration; re-verified in phase 2.)
 - [ ] 2.2 `src/ba_agent/workflow.py` recorder calls at the five recording
   sites, identified by enclosing function (not line number): `_step_review`
   (the critic-judged local assembly — `boundary=review_round`,

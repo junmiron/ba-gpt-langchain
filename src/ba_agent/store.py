@@ -19,15 +19,18 @@ import uuid
 from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .events import EventType
 from .schemas import ArtifactRef, LedgerItem, QAPair, SessionState
 
+if TYPE_CHECKING:
+    from .versioning import VersionRow
+
 log = logging.getLogger(__name__)
 
 #: Version of the layout described by :data:`SCHEMA`. Bump it and add an entry to :data:`MIGRATIONS` for any change.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def _migrate_v2(conn: sqlite3.Connection) -> None:
@@ -82,17 +85,70 @@ def _migrate_v3(conn: sqlite3.Connection) -> None:
     )
 
 
+#: The v4 DDL, shared by both creation paths: the fresh-database :data:`SCHEMA` script and the
+#: upgrade path :func:`_migrate_v4`. ``IF NOT EXISTS`` on both statements keeps every path
+#: idempotent (the :func:`_has_column` discipline), and tests rebuild older layouts by removing
+#: this exact block from :data:`SCHEMA`.
+_DOCUMENT_VERSIONS_DDL = """
+CREATE TABLE IF NOT EXISTS document_versions (
+    session_id     TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    seq            INTEGER NOT NULL,          -- per-session monotonic identity
+    boundary       TEXT NOT NULL,             -- review_round|final_gate|remediation|publish|deliver|post_edit
+    kind           TEXT NOT NULL,             -- critic_seen|stored|shipped|rebuilt
+    version_label  TEXT NOT NULL,             -- cosmetic '1.N' display stamp (spec.py document_version)
+    sha256         TEXT NOT NULL,             -- hash of recorded bytes
+    bytes          INTEGER NOT NULL,
+    markdown       TEXT NOT NULL,             -- authoritative bytes (hash-only rows rejected — Alternative D)
+    sealed         INTEGER NOT NULL DEFAULT 0,
+    source         TEXT,                      -- human|simulated (seal rows only)
+    approved_at    TEXT,                      -- ISO timestamp (seal rows only)
+    notes          TEXT,                      -- (seal rows only)
+    created_at     TEXT NOT NULL,
+    PRIMARY KEY (session_id, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_document_versions_session
+    ON document_versions (session_id, seq);
+"""
+
+
+def _migrate_v4(conn: sqlite3.Connection) -> None:
+    """v3 -> v4: the document version record (OpenSpec change ``add-document-versioning``).
+
+    The table is created by both paths — this migration for older databases and the
+    :data:`SCHEMA` script for fresh ones — from the shared :data:`_DOCUMENT_VERSIONS_DDL`, so
+    re-migration is a no-op. The mandatory pre-upgrade backup is written by
+    :meth:`Store._backup_for_v4_upgrade` *before* any DDL can run; see that method for the
+    WAL-safety rationale (design fix F3).
+    """
+    conn.executescript(_DOCUMENT_VERSIONS_DDL)
+
+
 #: ``version -> upgrade`` for databases created by an older build. Each callable upgrades the schema from
 #: ``version - 1`` to ``version`` and runs inside the migration transaction.
 MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {
     2: _migrate_v2,
     3: _migrate_v3,
+    4: _migrate_v4,
 }
 
 #: Default cap on persisted events per session; older events are trimmed on every state save.
 DEFAULT_EVENT_RETENTION = 5000
 
-SCHEMA = """
+#: Suffix of the mandatory pre-v4 backup, appended to the database path (``ba_agent.db`` ->
+#: ``ba_agent.db.pre-v4.bak``; ``state/`` is gitignored wholesale). Rollback is a manual
+#: restore of this file — the v3 -> v4 step is one-way because an old build refuses a v4
+#: store by design (the ratchet).
+PRE_V4_BACKUP_SUFFIX = ".pre-v4.bak"
+
+#: Metadata columns of ``document_versions`` — everything except ``markdown`` (the
+#: metadata-first read contract, design fix F7): bytes are fetched per ``seq`` with
+#: :meth:`Store.get_version`.
+_VERSION_METADATA_COLUMNS = (
+    "session_id, seq, boundary, kind, version_label, sha256, bytes, sealed, source, approved_at, notes, created_at"
+)
+
+SCHEMA = (
+    """
 CREATE TABLE IF NOT EXISTS sessions (
     id          TEXT PRIMARY KEY,
     title       TEXT NOT NULL DEFAULT '',
@@ -150,6 +206,9 @@ CREATE TABLE IF NOT EXISTS artifacts (
     created_at  TEXT NOT NULL,
     PRIMARY KEY (session_id, name)
 );
+"""
+    + _DOCUMENT_VERSIONS_DDL
+    + """
 
 CREATE TABLE IF NOT EXISTS kb_docs (
     id          TEXT PRIMARY KEY,
@@ -179,6 +238,7 @@ CREATE TABLE IF NOT EXISTS settings (
     value       TEXT NOT NULL
 );
 """
+)
 
 
 def new_session_id() -> str:
@@ -209,6 +269,9 @@ class Store:
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
+            # The pre-v4 backup runs before ANY DDL — including the SCHEMA script — so a failed
+            # backup aborts the migration with the database untouched (design fix F3).
+            self._backup_for_v4_upgrade()
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(SCHEMA)
@@ -237,6 +300,48 @@ class Store:
         """
         if self._closed:
             raise StoreClosedError(f"store is closed ({self.db_path})")
+
+    def _backup_for_v4_upgrade(self) -> None:
+        """Write the pre-v4 backup before any DDL can touch an older store. Caller holds ``self._lock``.
+
+        Two rules keep the rollback trustworthy (design fix F3):
+
+        - The copy goes through the sqlite3 online-backup API, never a file copy: this store's
+          own connection is open in WAL mode while the migration ladder runs, and a plain copy
+          can miss un-checkpointed frames.
+        - It runs before the first DDL — including the :data:`SCHEMA` script — so a failed
+          backup aborts the migration with the database untouched.
+
+        A fresh database (no tables yet) has nothing to lose and gets no backup; neither does
+        a database already at schema version 4 or beyond. The literal ``4`` is deliberate:
+        this backup guards the one-way v3 -> v4 step, so it stays correct if
+        ``SCHEMA_VERSION`` grows.
+        """
+        tables = self._conn.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+        ).fetchone()[0]
+        if not tables:
+            return  # fresh database — nothing to lose
+        stamped = self._conn.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_version'"
+        ).fetchone()[0]
+        current = 0
+        if stamped:
+            current = int(self._conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] or 0)
+        if current >= 4:
+            return  # already at or beyond v4 — nothing to back up for
+        try:
+            target = sqlite3.connect(f"{self.db_path}{PRE_V4_BACKUP_SUFFIX}")
+            try:
+                self._conn.backup(target)
+            finally:
+                target.close()
+        except Exception as exc:  # any backup failure must abort the migration, loudly
+            self._conn.close()
+            raise RuntimeError(
+                f"pre-v4 backup of {self.db_path} failed ({type(exc).__name__}: {exc}); "
+                "aborting the migration — no DDL has touched the database"
+            ) from exc
 
     # -- schema -------------------------------------------------------------
 
@@ -498,6 +603,138 @@ class Store:
                 "SELECT * FROM artifacts WHERE session_id=? ORDER BY name", (session_id,)
             ).fetchall()
         return [dict(row) for row in rows]
+
+    # -- document versions --------------------------------------------------
+
+    def save_state_and_version(self, state: SessionState, version_row: VersionRow | None) -> None:
+        """Save the state blob and one document-version row in a single transaction.
+
+        Recording boundaries call this so the row and the state it describes land together;
+        ``version_row=None`` behaves exactly like :meth:`save_state`. The per-session ``seq``
+        is allocated inside the transaction (``max(seq)+1``), never by the recorder. A
+        recorded row also emits the additive ``version`` event; a ``None`` row emits nothing.
+        """
+        state.touch()
+        payload = state.model_dump_json()
+        with self._lock:
+            self._conn.execute(
+                "UPDATE sessions SET title=?, brief=?, phase=?, status=?, awaiting=?, updated_at=?, state_json=?"
+                " WHERE id=?",
+                (
+                    state.title,
+                    state.brief,
+                    state.phase.value,
+                    state.status.value,
+                    state.awaiting.value,
+                    state.updated_at,
+                    payload,
+                    state.session_id,
+                ),
+            )
+            if version_row is not None:
+                seq = int(
+                    self._conn.execute(
+                        "SELECT COALESCE(MAX(seq), 0) + 1 FROM document_versions WHERE session_id=?",
+                        (state.session_id,),
+                    ).fetchone()[0]
+                )
+                self._conn.execute(
+                    "INSERT INTO document_versions"
+                    " (session_id,seq,boundary,kind,version_label,sha256,bytes,markdown,"
+                    " sealed,source,approved_at,notes,created_at)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        state.session_id,
+                        seq,
+                        version_row.boundary,
+                        version_row.kind,
+                        version_row.version_label,
+                        version_row.sha256,
+                        version_row.bytes,
+                        version_row.markdown,
+                        int(version_row.sealed),
+                        version_row.source,
+                        version_row.approved_at,
+                        version_row.notes,
+                        version_row.created_at,
+                    ),
+                )
+                version_row.seq = seq
+            self._conn.commit()
+        if version_row is not None:
+            self.log_event(
+                state.session_id,
+                EventType.VERSION,
+                {
+                    "seq": version_row.seq,
+                    "boundary": version_row.boundary,
+                    "kind": version_row.kind,
+                    "sha256": version_row.sha256,
+                    "bytes": version_row.bytes,
+                    "sealed": bool(version_row.sealed),
+                    **({"source": version_row.source} if version_row.source else {}),
+                },
+            )
+        self.trim_events(state.session_id, keep=self.event_retention)
+
+    def list_versions(self, session_id: str) -> list[dict[str, Any]]:
+        """Metadata rows only (no ``markdown``), oldest first — the metadata-first read contract
+        (design fix F7). Bytes are fetched per ``seq`` with :meth:`get_version`; a 20-version
+        timeline must not carry megabytes of markdown to answer "what happened".
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT {_VERSION_METADATA_COLUMNS} FROM document_versions WHERE session_id=? ORDER BY seq",
+                (session_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_version(self, session_id: str, seq: int) -> dict[str, Any] | None:
+        """The full row including the markdown bytes, or ``None`` when the session has no such ``seq``."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM document_versions WHERE session_id=? AND seq=?", (session_id, int(seq))
+            ).fetchone()
+        return dict(row) if row else None
+
+    def current_seal(self, session_id: str) -> dict[str, Any] | None:
+        """The newest sealed row's metadata, or ``None`` when the session never sealed.
+
+        Seals are append-only and never superseded in place, so the newest sealed row is the
+        standing one; earlier seals stay historically true in the table.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT {_VERSION_METADATA_COLUMNS} FROM document_versions"
+                " WHERE session_id=? AND sealed=1 ORDER BY seq DESC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def document_is_current(self, session_id: str) -> bool | None:
+        """``True`` current, ``False`` changed-after-sign-off, ``None`` unsealed — never mutated.
+
+        The any-row rule (delta spec): current iff no ``kind IN ('shipped', 'rebuilt')`` row
+        with a sha different from the sealed row's exists *after* the sealed row's ``seq``. A
+        revert to the sealed sha still reports drift, because the audit question is "was
+        anything different shipped after the seal?". With no sealed row at all the answer is
+        ``None`` (unsealed) — neither current nor stale. ``critic_seen``/``stored`` rows never
+        flip it: they record engine-held text, not shipped bytes.
+        """
+        with self._lock:
+            seal = self._conn.execute(
+                "SELECT seq, sha256 FROM document_versions WHERE session_id=? AND sealed=1 ORDER BY seq DESC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if seal is None:
+                return None
+            drift = self._conn.execute(
+                "SELECT 1 FROM document_versions"
+                " WHERE session_id=? AND kind IN ('shipped', 'rebuilt') AND seq > ? AND sha256 != ?"
+                " LIMIT 1",
+                (session_id, int(seal["seq"]), str(seal["sha256"])),
+            ).fetchone()
+        return drift is None
 
     # -- lessons ------------------------------------------------------------
 

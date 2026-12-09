@@ -545,7 +545,7 @@ async function renderDiagrams(diagrams, statusText = "") {
 // missing from this list is dropped in silence: the run keeps emitting, the page shows nothing.
 const STREAM_EVENT_TYPES = [
   "session", "step_start", "step_end", "token", "reasoning", "status", "question", "answer",
-  "ledger", "spec", "diagram", "review", "tool_call", "artifact", "approval", "warning", "error", "log",
+  "ledger", "spec", "diagram", "review", "tool_call", "artifact", "version", "approval", "warning", "error", "log",
 ];
 
 function connectStream(sessionId) {
