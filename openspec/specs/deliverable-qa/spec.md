@@ -285,8 +285,9 @@ rejected.
 - **WHEN** a parsed critic issue carries `source="lint"` (or any out-of-vocabulary value such
   as `"ai"`, which used to fail validation of the whole verdict)
 - **THEN** the returned issue's `source` is `critic`, its description survives unchanged, and
-  the lint-authoritative protections (`source` gates ask/no-ask routing at `workflow.py:1363`
-  and the lint-blocker cap immunity at `review.py:215`) stay reserved to real lint
+  the lint-authoritative protections (`source` gates ask/no-ask routing at `askable_text()`
+  in `_step_review`, and the lint-blocker cap immunity at `review.py:215`) stay reserved to
+  real lint
 
 #### Scenario: The forgery surface is removed, not just patched
 
