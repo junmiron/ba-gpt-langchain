@@ -16,7 +16,10 @@ jobs:
       matrix:
         python-version: ["3.11", "3.13"]
     steps:
-      - uses: actions/checkout@v4
+      # v5 is the first Node-24 major: v4 declares node20, which GitHub now forces onto Node 24 with a
+      # deprecation annotation (runs 48357791358 / 48360715282). The workflow never uses
+      # pull_request_target or workflow_run, so v5's fork-refusal default is inert here.
+      - uses: actions/checkout@v5
 
       # The locked environment IS the tested environment: `uv.lock` is the single source of truth for
       # what CI resolves, and `--frozen` turns lock drift into a loud failure instead of a silent
@@ -33,7 +36,10 @@ jobs:
       # Typst and mermaid-cli are absent in CI: the PDF tests exercise the ReportLab fallback, and
       # the tests that need a diagram renderer stub the `mermaid_cli` availability seam or skip on
       # their own guard.
-      - uses: astral-sh/setup-uv@v6
+      #
+      # The action major (v10) declares the Node-24 runtime; the S10 guard asserts the pinned step,
+      # not the major.
+      - uses: astral-sh/setup-uv@v10
         with:
           version: 0.13.7
 
