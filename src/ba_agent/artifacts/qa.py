@@ -1191,6 +1191,20 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
             )
 
     warnings: list[str] = []
+    # The two silent adjudicators come first: a verdict they decide must never show only unrelated
+    # warnings. `markdown_leaks` and `requirements_missing` are hard failures (below) but had no
+    # warning lines — the WSL verification run's assertion blamed an object warning while the leak
+    # scan was the actual adjudicator (fix-ci-portability D6). Wording mirrors audit_html's leak line.
+    if checks["markdown_leaks"]:
+        warnings.append(
+            f"{len(checks['markdown_leaks'])} unrendered markup snippet(s) in the PDF text: "
+            + "; ".join(checks["markdown_leaks"][:4])
+        )
+    if checks["requirements_missing"]:
+        warnings.append(
+            f"{len(checks['requirements_missing'])} requirement id(s) from the spec are missing from the "
+            f"PDF text: {checks['requirements_missing'][:6]}"
+        )
     if checks["diagram_render_failures"]:
         warnings.append(
             f"{len(checks['diagram_render_failures'])} diagram(s) are missing from the PDF — "
@@ -1239,10 +1253,19 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
             f"diagram band cut slices through ink (weight {checks['band_cut_weight']}) — "
             "it should land in the gap between nodes"
         )
-    if diagrams and engine and engine != "typst" and not resources["form_objects"] and not resources["images"]:
-        # Typst inlines an SVG's vector content into the page, so an empty object list says nothing about it;
-        # the fallback renderers attach a figure as an object, and none means no figure in the document.
-        warnings.append("the PDF embeds no image or vector object — the diagrams are not in the document")
+    if diagrams and engine and engine != "typst":
+        # The object-count premise this replaced was false for the svglib fallback: svg2rlg returns a
+        # Drawing the page draws inline (reportlab_pdf._diagram_block — "no rasterising is needed"), so
+        # form/image XObject counts are zero whether or not figures were drawn; the old warning fired
+        # on every fallback run with diagrams and masked the real verdict cause. The renderer's own
+        # failure marker is the honest signal: an undrawn band leaves its named note in the text
+        # (reportlab_pdf._fallback_note). `form_objects`/`images` stay in `checks` as reported data.
+        undrawn = re.sub(r"\s+", " ", text or "").count("could not be drawn by the fallback engine")
+        if undrawn:
+            warnings.append(
+                f"{undrawn} diagram band(s) could not be drawn by the fallback engine — the figures are "
+                "missing from the document (their source ships in process_diagrams.md)"
+            )
     if engine == "typst" and not any(
         family.casefold() in name.lower() for name in resources["fonts"] for family in BUNDLED_FONT_FAMILIES
     ):

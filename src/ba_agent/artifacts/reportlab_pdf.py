@@ -29,6 +29,12 @@ def _paragraph(text: str) -> str:
     escaped = (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     escaped = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped)
     escaped = re.sub(r"(?<![\w])\*([^*\s][^*]*?)\*(?![\w])", r"<i>\1</i>", escaped)
+    # `_emphasis_` on word boundaries, mirroring html.py's _inline and typst.py's inline_markdown (CR-06):
+    # spec.py prints `_TBD: ..._` in dozens of places and the fallback printed the markers verbatim, so
+    # the QA gate scored every fallback deliverable as an unrendered-emphasis leak. The guards keep
+    # `FR_001` / `snake_case` (one underscore each) literal — the same boundaries qa.py's
+    # _UNRENDERED_EMPHASIS_RE scans with.
+    escaped = re.sub(r"(?<!\w)_([^_\s][^_]*?)_(?!\w)", r"<i>\1</i>", escaped)
     return escaped.replace("\\#", "#")
 
 
@@ -150,15 +156,23 @@ def render_pdf(
     index = 0
     in_code = False
     code: list[str] = []
+    language = ""
     while index < len(lines):
         line = lines[index]
         if line.strip().startswith("```"):
             if in_code:
-                story.append(Paragraph("<br/>".join(_diagram_svg_text(c) for c in code) or "", body))
+                # Drop fenced Mermaid exactly like the Typst lane (typst.py markdown_to_typst:574):
+                # the figure travels as a rendered diagram via `diagrams=`, and printing the source
+                # here leaks the fence markers and the `flowchart TD` line into reader text — the QA
+                # gate's leak scan assumes fences are gone before rendering (qa.py SHOWN_SOURCE_RE
+                # comment); the fallback was the one lane that did not honour it.
+                if language != "mermaid":
+                    story.append(Paragraph("<br/>".join(_diagram_svg_text(c) for c in code) or "", body))
                 code = []
                 in_code = False
             else:
                 in_code = True
+                language = line.strip().lstrip("`").strip().lower()
             index += 1
             continue
         if in_code:
