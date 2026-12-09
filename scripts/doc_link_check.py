@@ -15,8 +15,10 @@ Resolution order for a citation:
        documents quote that codebase on purpose, so a citation resolving only there is legitimate
     3. the allow-list (default `docs/.link-check-allow`): paths a named OpenSpec change has not created yet
 
-`scratch/` (untracked working drafts and archived source snapshots) is excluded from the file index, so bare-name cites
-resolve against the live tree only and never bind to a stale snapshot copy of a `src/` module.
+`.scratch/` (the policy scratch home: working drafts, probe scripts, tool caches — AGENTS.md §3) and the legacy
+`scratch/` (archived source snapshots) are excluded from the file index, as is any `.venv*`/`venv*` environment
+directory, so bare-name cites resolve against the live tree only and never bind to a stale or dependency copy of
+a `src/` module.
 
 Recognised citation forms:
     src/ba_agent/spec.py            docs/baseline/03-notes.md        (a repo-rooted path)
@@ -58,6 +60,10 @@ _SKIP_DIRS = {
     # Bare-name cites must never bind to those stale copies of src/ modules —
     # they resolve against the live tree only. (Q5.4, owner-confirmed 2026-12-07.)
     "scratch",
+    # The policy scratch home (AGENTS.md §3): working drafts, reports and tool caches —
+    # including the WSL verification lane's venv under cache/. §10 gives .scratch/ no
+    # authority, so nothing under it may enter the citation index.
+    ".scratch",
 }
 _index: dict[Path, dict[str, list[Path]]] = {}
 
@@ -69,7 +75,11 @@ def _file_index(root: Path) -> dict[str, list[Path]]:
         return cached
     found: dict[str, list[Path]] = {}
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        # Virtual environments by prefix, not just the exact `.venv`: any environment directory
+        # (`.venv-wsl` at the root, or the WSL lane's `venv-wsl` under `.scratch/cache/`) must not
+        # leak its site-packages into the bare-name index, or a citation like `spec.py:2744` binds
+        # to a 24-line dependency file instead of the project module.
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS and not d.startswith((".venv", "venv"))]
         for name in filenames:
             found.setdefault(name, []).append(Path(dirpath) / name)
     _index[root] = found
