@@ -18,41 +18,42 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: pyproject.toml
-
-      # Offline by design: the only network access is pip fetching packages. No model, no LM Studio, no
-      # external URLs are contacted by the test suite. `pyproject.toml` carries `addopts = "-m 'not live'"`,
-      # so the live provider smoke tests are deselected here. Typst is absent in CI, so the PDF tests
-      # exercise the ReportLab fallback and skip the Typst path.
-      - name: Install
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+      # The locked environment IS the tested environment: `uv.lock` is the single source of truth for
+      # what CI resolves, and `--frozen` turns lock drift into a loud failure instead of a silent
+      # re-resolution. A fresh `pip install -e ".[dev]"` resolved a newer openai SDK that rejects this
+      # project's `httpx.Timeout` objects while the locked stack tolerates it (fix-ci-portability, D2).
+      # uv ships with the ubuntu-latest runner image; if a runner ever lacks it, add a pinned
+      # `pip install uv==<version>` step with the failing run as evidence — do not guess a version.
+      #
+      # Offline by design: the only network access is uv fetching the interpreter and packages. No
+      # model, no LM Studio, no external URLs are contacted by the test suite. `pyproject.toml`
+      # carries `addopts = "-m 'not live'"`, so the live provider smoke tests are deselected here.
+      # Typst and mermaid-cli are absent in CI: the PDF tests exercise the ReportLab fallback, and
+      # the tests that need a diagram renderer stub the `mermaid_cli` availability seam or skip on
+      # their own guard.
+      - name: Install (from uv.lock)
+        run: uv sync --frozen --extra dev --python ${{ matrix.python-version }}
 
       - name: Lint
         run: |
-          ruff check src tests scripts
-          ruff format --check src tests scripts
+          uv run ruff check src tests scripts
+          uv run ruff format --check src tests scripts
 
       - name: Type check
-        run: mypy src
+        run: uv run mypy src
 
       # Every declared config key must be read somewhere, and config.yaml must not drift from the
       # code defaults. Both have bitten this project.
       - name: Config audit
-        run: python scripts/config_audit.py
+        run: uv run python scripts/config_audit.py
 
       - name: Frontend syntax check
         run: node --check src/ba_agent/web/app.js
 
       - name: Test
-        run: pytest -q
+        run: uv run pytest -q
 
       # The pipeline is only "working" if it produces a real, QA-passing deliverable end to end. Unit tests
       # can all pass while the export path is broken, so the offline acceptance run is a separate gate.
       - name: Offline acceptance (no model)
-        run: python scripts/e2e_offline.py
+        run: uv run python scripts/e2e_offline.py

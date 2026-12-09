@@ -750,8 +750,12 @@ def test_s10_ci_workflow_matrix_and_offline_steps_are_declared():
     versions = job["strategy"]["matrix"]["python-version"]
     assert {"3.11", "3.13"} <= {str(v) for v in versions}
     run_text = "\n".join(step.get("run", "") for step in job["steps"])
-    assert 'pip install -e ".[dev]"' in run_text or "pip install -e ." in run_text
+    # fix-ci-portability D2: the lock IS the installer. A fresh `pip install -e ".[dev]"` resolved a
+    # newer openai SDK that rejects this project's httpx.Timeout objects (CI red since 2026-11-30).
+    assert "uv sync --frozen --extra dev" in run_text
     assert "pytest -q" in run_text
+    # The test's name promises the offline acceptance step too; the body never checked it.
+    assert "scripts/e2e_offline.py" in run_text
 
 
 def test_s5_body_is_cut_off_before_being_read_in_full():
