@@ -13,17 +13,20 @@ fixture in test_phase3_persistence.py keeps the v4 table by construction and is 
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
 import sqlite3
+import time
 from pathlib import Path
 
 import pytest
 
-from ba_agent.events import EventType
-from ba_agent.schemas import GeneratedStory, SessionState
+from ba_agent.events import EventType, null_emitter
+from ba_agent.schemas import AwaitKind, GeneratedStory, Phase, RunStatus, SessionState
 from ba_agent.spec import assemble_spec
 from ba_agent.store import _DOCUMENT_VERSIONS_DDL, PRE_V4_BACKUP_SUFFIX, SCHEMA, SCHEMA_VERSION, Store
 from ba_agent.versioning import BOUNDARIES, BOUNDARY_KIND, VersionRecorder
+from ba_agent.workflow import WorkflowEngine
 
 
 def _v3_schema() -> str:
@@ -509,3 +512,238 @@ def test_assemble_save_reload_assemble_is_byte_identical(tmp_path):
         assert assemble_spec(reloaded) == first
     finally:
         store.close()
+
+
+# -- phase 2: engine wiring ------------------------------------------------------
+# The seal intent (task 2.3) and the durable deliver-kind derivation (task 2.4) are
+# exercised through the real engine: a scripted run to the post-assembly gate, then the
+# gate decision a test dictates. ``_run_to`` mirrors ``tests/test_pipeline.drive`` but
+# hands control back at ``Phase.FINAL`` so the test — not the helper — makes the call.
+
+BRIEF = (
+    "We need a portal for insurance brokers to submit and track claims. Today everything is email. "
+    "About 300 brokers, peak in winter, must integrate with the existing policy system over REST."
+)
+ANSWER = "Around 400 claims per month, mostly PDFs."
+
+
+async def _run_to(services, *, stop_at_final: bool, brief: str = BRIEF, max_turns: int = 60):
+    state = services.store.create_session(brief=brief)
+    engine = WorkflowEngine(services)
+    events: list[tuple[str, dict]] = []
+
+    async def emit(event_type: str, payload: dict | None = None) -> None:
+        events.append((event_type, payload or {}))
+
+    await engine.advance(state, emit=emit)
+    for _ in range(max_turns):
+        if state.phase is Phase.DONE or state.status is RunStatus.ERROR:
+            break
+        if stop_at_final and state.phase is Phase.FINAL:
+            break
+        if state.awaiting is AwaitKind.ANSWER:
+            question = state.current_question
+            assert question is not None, "engine said it was waiting but no question is pending"
+            await engine.submit_answer(state, question.id, answer=ANSWER, emit=emit)
+        elif state.awaiting is AwaitKind.APPROVAL:
+            if state.phase is Phase.FINAL:
+                open_items = [i for i in state.gate_items if i not in state.gate_acknowledgements]
+                await engine.set_approval(
+                    state, True, json.dumps({"stories": {}, "fixes": {}, "acknowledge": open_items}), emit=emit
+                )
+            else:
+                await engine.set_approval(state, True, "", emit=emit)
+        else:
+            pytest.fail(f"stalled phase={state.phase.value} awaiting={state.awaiting.value} error={state.error}")
+    return state, engine, events
+
+
+def _deliver_rows(services, state):
+    return [r for r in services.store.list_versions(state.session_id) if r["boundary"] == "deliver"]
+
+
+def _post_edit_rows(services, state):
+    return [r for r in services.store.list_versions(state.session_id) if r["boundary"] == "post_edit"]
+
+
+def _reopen(services, state, *, reopen: bool = True) -> None:
+    """Log the durable LEDGER marker a post-delivery ledger edit writes (runtime._apply_ledger_edit)."""
+    services.store.log_event(
+        state.session_id,
+        EventType.LEDGER,
+        {"event": "edited", "id": "edit-1", "title": "corrected", "reopen_deliverables": reopen},
+    )
+
+
+# -- 2.3 the seal rides on the shipped row --------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_human_lane_seal_carries_its_provenance_and_the_shipped_sha(services):
+    state, engine, _ = await _run_to(services, stop_at_final=True)
+    assert state.phase is Phase.FINAL
+    await engine.set_approval(state, True, "ship it", emit=null_emitter)  # advances through deliver
+
+    deliver = _deliver_rows(services, state)
+    assert len(deliver) == 1, deliver
+    row = deliver[0]
+    assert row["kind"] == "shipped"
+    assert row["sealed"] == 1
+    assert row["source"] == "human"
+    assert row["notes"] == "ship it"
+    assert row["approved_at"], "the accept timestamp rides on the seal"
+    # the seal pins the bytes actually written: the row sha is the artifact sha, and it self-verifies
+    spec_path = services.config.out_dir(state.session_id) / "functional_specification.md"
+    assert row["sha256"] == hashlib.sha256(spec_path.read_bytes()).hexdigest()
+    full = services.store.get_version(state.session_id, row["seq"])
+    assert hashlib.sha256(full["markdown"].encode("utf-8")).hexdigest() == full["sha256"]
+    seal = services.store.current_seal(state.session_id)
+    assert seal is not None and seal["seq"] == row["seq"] and seal["source"] == "human"
+
+
+@pytest.mark.asyncio
+async def test_the_simulated_lane_seal_carries_its_source(services):
+    state, engine, _ = await _run_to(services, stop_at_final=True)
+    assert state.phase is Phase.FINAL
+    await engine._simulate_sponsor_approval(state, emit=null_emitter)
+    await engine.advance(state, emit=null_emitter)
+
+    deliver = _deliver_rows(services, state)
+    assert len(deliver) == 1, deliver
+    assert deliver[0]["sealed"] == 1
+    assert deliver[0]["source"] == "simulated"
+
+
+@pytest.mark.asyncio
+async def test_a_reject_at_the_final_gate_stamps_nothing(services):
+    state, engine, _ = await _run_to(services, stop_at_final=True)
+    assert state.phase is Phase.FINAL
+    await engine.set_approval(state, False, "please add the approval step", emit=null_emitter)
+
+    assert state.phase is Phase.FINAL, "a change request re-presents the gate; it does not deliver"
+    assert _deliver_rows(services, state) == []
+    assert services.store.current_seal(state.session_id) is None
+    assert state.session_id not in engine._seal_intents, "the reject path sets no intent"
+
+
+@pytest.mark.asyncio
+async def test_two_interleaving_sessions_consume_only_their_own_intent(services):
+    state_a, engine, _ = await _run_to(services, stop_at_final=True)
+    state_b, _, _ = await _run_to(services, stop_at_final=True)
+    # one engine serves both sessions; the accepts interleave before either delivers
+    await engine._apply_final_approval(state_a, True, "notes-a", emit=null_emitter)
+    await engine._apply_final_approval(state_b, True, "notes-b", emit=null_emitter)
+    assert set(engine._seal_intents) == {state_a.session_id, state_b.session_id}
+
+    await engine._step_deliver(state_a, emit=null_emitter)
+    await engine._step_deliver(state_b, emit=null_emitter)
+
+    seal_a = _deliver_rows(services, state_a)[0]
+    seal_b = _deliver_rows(services, state_b)[0]
+    assert (seal_a["sealed"], seal_a["notes"]) == (1, "notes-a")
+    assert (seal_b["sealed"], seal_b["notes"]) == (1, "notes-b")
+    assert engine._seal_intents == {}, "each deliver pass popped its own intent"
+
+
+@pytest.mark.asyncio
+async def test_a_crash_between_gate_and_deliver_leaves_an_unsealed_shipped_row(services):
+    state, engine, _ = await _run_to(services, stop_at_final=True)
+    assert state.phase is Phase.FINAL
+    accepted: list[tuple[str, dict]] = []
+
+    async def emit(event_type: str, payload: dict | None = None) -> None:
+        accepted.append((event_type, payload or {}))
+
+    await engine._apply_final_approval(state, True, "ship it", emit=emit)
+    assert state.phase is Phase.DELIVER
+    assert state.session_id in engine._seal_intents, "the accept stashed its intent"
+
+    # the crash: a fresh engine (in-memory intents gone) picks the session up and delivers
+    engine2 = WorkflowEngine(services)
+    assert state.session_id not in engine2._seal_intents
+    await engine2._step_deliver(state, emit=null_emitter)
+
+    deliver = _deliver_rows(services, state)
+    assert len(deliver) == 1
+    assert deliver[0]["sealed"] == 0, "the intent was lost with the crashed process: unsealed"
+    # the APPROVAL accept event remains as the recovery source that the gate did accept
+    assert any(t == EventType.APPROVAL and p.get("approved") is True for t, p in accepted), accepted
+
+
+# -- 2.4 the deliver kind is derived from a durable marker ----------------------
+
+
+@pytest.mark.asyncio
+async def test_deliver_boundary_is_shipped_when_no_reopen_marker_is_in_the_window(services):
+    state = services.store.create_session(brief="boundary")
+    recorder = VersionRecorder(services.store)
+    row = recorder.record(state, "deliver", "shipped", "# v1\n")
+    services.store.save_state_and_version(state, row)
+    assert recorder.deliver_boundary(state) == ("deliver", "shipped")
+    # and with no deliver row at all the whole-log scan still finds no marker
+    fresh = services.store.create_session(brief="boundary-fresh")
+    assert recorder.deliver_boundary(fresh) == ("deliver", "shipped")
+
+
+@pytest.mark.asyncio
+async def test_a_reopen_marker_newer_than_the_last_deliver_row_tags_the_pass_rebuilt(services):
+    state = services.store.create_session(brief="reopen")
+    recorder = VersionRecorder(services.store)
+    row = recorder.record(state, "deliver", "shipped", "# v1\n")
+    services.store.save_state_and_version(state, row)
+    time.sleep(0.01)  # the marker must be strictly newer than the row it windows against
+    _reopen(services, state)
+    assert recorder.deliver_boundary(state) == ("post_edit", "rebuilt")
+
+
+@pytest.mark.asyncio
+async def test_a_second_edit_inside_the_window_cannot_shadow_the_reopen(services):
+    state = services.store.create_session(brief="shadow")
+    recorder = VersionRecorder(services.store)
+    row = recorder.record(state, "deliver", "shipped", "# v1\n")
+    services.store.save_state_and_version(state, row)
+    time.sleep(0.01)
+    _reopen(services, state, reopen=True)
+    time.sleep(0.01)
+    _reopen(services, state, reopen=False)  # a later edit logs false; it must not clear the marker
+    assert recorder.deliver_boundary(state) == ("post_edit", "rebuilt")
+
+
+@pytest.mark.asyncio
+async def test_the_kind_derivation_is_per_session(services):
+    state_a = services.store.create_session(brief="kind-a")
+    state_b = services.store.create_session(brief="kind-b")
+    recorder = VersionRecorder(services.store)
+    for state in (state_a, state_b):
+        row = recorder.record(state, "deliver", "shipped", f"# {state.session_id}\n")
+        services.store.save_state_and_version(state, row)
+    time.sleep(0.01)
+    _reopen(services, state_a, reopen=True)  # only session A is reopened
+    assert recorder.deliver_boundary(state_a) == ("post_edit", "rebuilt")
+    assert recorder.deliver_boundary(state_b) == ("deliver", "shipped")
+
+
+@pytest.mark.asyncio
+async def test_a_reopen_deliver_records_rebuilt_end_to_end(services):
+    state, _, _ = await _run_to(services, stop_at_final=False)  # drive to DONE: a sealed shipped row
+    assert state.phase is Phase.DONE
+    assert len(_deliver_rows(services, state)) == 1
+
+    time.sleep(0.01)
+    _reopen(services, state)
+    # the runtime reopen path: clear the spec, re-enter DELIVER as a running session
+    state.spec_markdown = ""
+    state.phase = Phase.DELIVER
+    state.status = RunStatus.RUNNING
+    state.awaiting = AwaitKind.NONE
+    services.store.save_state(state)
+
+    engine2 = WorkflowEngine(services)  # a rebuild is not a gate accept: no intent
+    await engine2._step_deliver(state, emit=null_emitter)
+
+    rebuilt = _post_edit_rows(services, state)
+    assert len(rebuilt) == 1, rebuilt
+    assert rebuilt[0]["kind"] == "rebuilt"
+    assert rebuilt[0]["sealed"] == 0
+    # the original seal still stands (append-only); the shipped row is untouched
+    assert len(_deliver_rows(services, state)) == 1

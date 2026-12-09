@@ -73,7 +73,7 @@ suites concurrently.
   register `"version"` in `STREAM_EVENT_TYPES` (`src/ba_agent/web/app.js:546`)
   — without the line the reflection test fails. The client no-op-listens and
   renders nothing. Verify: `tests/test_stream_event_types.py` green; a recorded row emits one `version` event, a deduped insert emits none. (Code landed with phase 1: the 1.4 suite's emission assertions need `EventType.VERSION` + the app.js registration; re-verified in phase 2.)
-- [ ] 2.2 `src/ba_agent/workflow.py` recorder calls at the five recording
+- [x] 2.2 `src/ba_agent/workflow.py` recorder calls at the five recording
   sites, identified by enclosing function (not line number): `_step_review`
   (the critic-judged local assembly — `boundary=review_round`,
   `kind=critic_seen`), `_apply_final_approval` (`state.spec_markdown` →
@@ -85,7 +85,7 @@ suites concurrently.
   boundaries use `save_state_and_version`; the advance loop's unconditional
   `save_state` (`workflow.py:342`) stays as-is and writes no rows. Verify:
   targeted workflow tests + task 1.4 suite still green.
-- [ ] 2.3 Seal-intent threading: per-session `dict[str, SealIntent]` on the
+- [x] 2.3 Seal-intent threading: per-session `dict[str, SealIntent]` on the
   engine keyed by `session_id` (NOT a bare attribute, NOT a `SessionState`
   field); set at `_apply_final_approval(approved=True)` accept (the `:1804`
   path; `source`, `notes`, `approved_at`; the simulated lane carries
@@ -98,7 +98,7 @@ suites concurrently.
   sessions interleaving accept→deliver each consume only their own intent;
   crash window — gate persisted, deliver not run → unsealed `shipped` row
   with the APPROVAL accept event remaining as recovery source.
-- [ ] 2.4 Durable kind derivation at deliver time: window-scoped scan of the
+- [x] 2.4 Durable kind derivation at deliver time: window-scoped scan of the
   session's `LEDGER` log for `reopen_deliverables: true` whose `ts` is newer
   than the most recent recorded `deliver`/`post_edit` row's `created_at` (the
   whole `LEDGER` log when no deliver row exists yet) → `rebuilt`; otherwise
@@ -108,7 +108,7 @@ suites concurrently.
   marker and the deliver task (logging `reopen_deliverables: false`) still
   records `rebuilt`; two sessions interleaving reopen→deliver and
   accept→deliver each record their own kind.
-- [ ] 2.5 `tests/test_architecture_rules.py` guards: (a) no module under
+- [x] 2.5 `tests/test_architecture_rules.py` guards: (a) no module under
   `src/ba_agent/` invokes `git` via subprocess (AST scan for subprocess calls
   whose first argument contains `git`; general subprocess use stays allowed —
   `artifacts/typst.py`, `mermaid_utils.py` are legitimate); (b)

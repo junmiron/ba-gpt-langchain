@@ -157,6 +157,25 @@ class VersionRecorder:
             notes=notes,
         )
 
+    def deliver_boundary(self, state: SessionState) -> tuple[str, str]:
+        """Derive ``(boundary, kind)`` for a deliver pass — the durable reopen-marker scan.
+
+        A post-delivery ledger edit reopens a finished session and re-enters ``_step_deliver``.
+        The kind is NOT an in-process flag (a crashed run must not re-stamp ``shipped`` over a
+        rebuild — design fix F5): it is derived from the durable LEDGER log. A
+        ``reopen_deliverables: true`` marker whose ``ts`` is newer than the most recent recorded
+        ``deliver``/``post_edit`` row's ``created_at`` (the whole log when no deliver row exists
+        yet) tags the pass ``post_edit``/``rebuilt``; otherwise ``deliver``/``shipped``. A later
+        edit inside the window logging ``reopen_deliverables: false`` cannot shadow the reopen.
+        """
+        cutoff: str | None = None
+        for row in self._store.list_versions(state.session_id):
+            if row["boundary"] in ("deliver", "post_edit"):
+                cutoff = str(row["created_at"])  # oldest-first: the last match is the newest
+        if self._store.reopen_deliverables_since(state.session_id, cutoff):
+            return "post_edit", "rebuilt"
+        return "deliver", "shipped"
+
     def staleness(self, session_id: str) -> str:
         """``current`` / ``stale`` / ``unsealed`` — a thin wrapper over
         :meth:`ba_agent.store.Store.document_is_current`; the predicate itself lives in the

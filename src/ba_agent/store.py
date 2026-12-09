@@ -736,6 +736,39 @@ class Store:
             ).fetchone()
         return drift is None
 
+    def reopen_deliverables_since(self, session_id: str, since_ts: str | None) -> bool:
+        """Whether a ``reopen_deliverables: true`` LEDGER edit is logged after ``since_ts``.
+
+        The durable marker the deliver-time kind derivation scans (design fix F5, change task
+        2.4): a post-delivery ledger edit that reopens a finished session logs this flag, and the
+        next deliver pass must tag its row ``rebuilt`` rather than ``shipped``. Window-scoped and
+        per-session — one indexed read of the session's LEDGER log (``idx_events_session``).
+        ``since_ts`` ``None`` scans the whole log (no deliver row has been recorded yet).
+
+        A later edit inside the window logging ``reopen_deliverables: false`` does NOT clear the
+        marker: the scan looks for *any* true in the window, so a second edit cannot shadow the
+        reopen that already happened.
+        """
+        with self._lock:
+            if since_ts is None:
+                rows = self._conn.execute(
+                    "SELECT payload FROM events WHERE session_id=? AND type='ledger' ORDER BY id",
+                    (session_id,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT payload FROM events WHERE session_id=? AND type='ledger' AND ts>? ORDER BY id",
+                    (session_id, since_ts),
+                ).fetchall()
+        for row in rows:
+            try:
+                payload = json.loads(row[0]) if row[0] else {}
+            except (ValueError, TypeError):
+                continue
+            if payload.get("reopen_deliverables") is True:
+                return True
+        return False
+
     # -- lessons ------------------------------------------------------------
 
     def add_lesson(self, session_id: str, kind: str, text: str) -> int:

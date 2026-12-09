@@ -22,12 +22,13 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
 from typing import Any, Literal
 
 import yaml
 
 from .context import answered_pairs, known_facts_lines, render_summary_markdown
-from .events import Emitter, EventType, null_emitter
+from .events import Emitter, EventType, now_iso, null_emitter
 from .export import write_deliverables
 from .mermaid_utils import clean_mermaid, validate_mermaid
 from .models import no_model_message
@@ -75,6 +76,7 @@ from .spec import (
     section_title,
     spec_stats,
 )
+from .versioning import SealIntent, VersionRecorder
 
 #: Floor on engine iterations inside one ``advance`` call. The real ceiling is derived from the
 #: configured budgets by :meth:`WorkflowEngine._step_budget` — a fixed number silently truncates a
@@ -181,6 +183,13 @@ class WorkflowEngine:
         self.config = services.config
         #: The generated category checklist, parsed on first use (see `_coverage_kwargs`).
         self._nfr_categories: list[str] | None = None
+        #: The document-version recorder — a passive observer; the store persists what it builds.
+        self._recorder = VersionRecorder(services.store)
+        #: FINAL-gate accepts waiting for their deliver pass, keyed by ``session_id`` (change task
+        #: 2.3). A per-session dict, never a bare attribute (one engine instance serves every
+        #: session) and never a ``SessionState`` field (a crashed run must lose the intent rather
+        #: than re-stamp a seal the gate never completed). Orphaned entries are in-memory only.
+        self._seal_intents: dict[str, SealIntent] = {}
 
     # ------------------------------------------------------------------ public API
 
@@ -1379,6 +1388,11 @@ class WorkflowEngine:
         # its own, so measuring that text would report a row the current ledger already places. Lint and critique
         # the document this ledger would produce — assembly is deterministic, no model call.
         assembled = assemble_spec(state)
+        # Recording boundary (change task 2.2): the bytes the critic is about to judge. The
+        # glossary-feeder assembly in _step_draft stays unpaired; lineage dedup keeps a repeated
+        # identical round quiet.
+        review_row = self._recorder.record(state, "review_round", "critic_seen", assembled)
+        self.services.store.save_state_and_version(state, review_row)
         findings: list[LintFinding] = lint_spec(
             state,
             min_functional_requirements=cfg.min_functional_requirements,
@@ -1895,6 +1909,11 @@ class WorkflowEngine:
 
         # Reassemble so the deliverable reflects the decisions; the fresh lint then decides what still holds.
         state.spec_markdown = assemble_spec(state)
+        # Recording boundary (change task 2.2): the document the gate reassembled from the
+        # sponsor's decisions. The reject path above returns before here, so a change request
+        # records nothing.
+        gate_row = self._recorder.record(state, "final_gate", "stored", state.spec_markdown)
+        self.services.store.save_state_and_version(state, gate_row)
         self._refresh_gate_items(state)
         open_items = self._gate_open_items(state)
         if open_items:
@@ -1932,6 +1951,10 @@ class WorkflowEngine:
             },
         )
         await self._publish_spec(state, emit)
+        # The accept stashes its seal intent for this session's deliver pass (change task 2.3):
+        # the shipped row is sealed with this provenance. Set only on the accept-and-proceed
+        # path — a held gate returned above, and the reject path never reaches here.
+        self._seal_intents[state.session_id] = SealIntent(source=source, approved_at=now_iso(), notes=notes or "")
         self._goto(state, Phase.DELIVER)
 
     async def _list_loop_findings(self, state: SessionState, emit: Emitter) -> None:
@@ -2079,6 +2102,10 @@ class WorkflowEngine:
             "observations": list(dict.fromkeys(observations_seen)),
             "stop": stop,
         }
+        # Recording boundary (change task 2.2): the document the remediation loop settled on. A
+        # loop that changed nothing dedups against the gate's stored row (same lineage, same sha).
+        remediation_row = self._recorder.record(state, "remediation", "stored", state.spec_markdown)
+        self.services.store.save_state_and_version(state, remediation_row)
         if stop == "no_model_lane":
             # The remediation lane is an INSTRUMENT: when it dies, disclosure never depends on whether
             # something else happened to stay unresolved (goldfish #32 F32-4 - same class as the critic
@@ -2120,6 +2147,28 @@ class WorkflowEngine:
                 EventType.ARTIFACT,
                 {"name": item.name, "bytes": item.bytes, "url": f"/api/artifacts/{state.session_id}/{item.name}"},
             )
+
+        # Recording boundary (change tasks 2.2/2.3/2.4): the shipped bytes. The kind comes from the
+        # durable reopen-marker scan, never an in-process flag; the seal intent (set when this
+        # session's FINAL gate accepted) rides on this row. The row carries the bytes actually
+        # written (post-transform) so its sha is WrittenArtifact.sha256 and it self-verifies.
+        intent = self._seal_intents.pop(state.session_id, None)
+        deliver_boundary, deliver_kind = self._recorder.deliver_boundary(state)
+        spec_artifact = next((item for item in written if item.name == "functional_specification.md"), None)
+        if spec_artifact is not None:
+            shipped_markdown = Path(spec_artifact.path).read_bytes().decode("utf-8")
+            deliver_row = self._recorder.record(
+                state,
+                deliver_boundary,
+                deliver_kind,
+                shipped_markdown,
+                sha256=spec_artifact.sha256,
+                sealed=intent is not None,
+                source=intent.source if intent is not None else None,
+                approved_at=intent.approved_at if intent is not None else None,
+                notes=intent.notes if intent is not None else None,
+            )
+            self.services.store.save_state_and_version(state, deliver_row)
 
         lessons = self._record_lessons(state)
         state.artifacts = artifacts
@@ -2451,6 +2500,10 @@ class WorkflowEngine:
         phase produced after the draft phase assembled the document.
         """
         state.spec_markdown = assemble_spec(state)
+        # Recording boundary (change task 2.2): the raw assembled bytes at every publish. Identical
+        # publishes dedup against the newest stored row; a diagram landing in section 7 records.
+        publish_row = self._recorder.record(state, "publish", "stored", state.spec_markdown)
+        self.services.store.save_state_and_version(state, publish_row)
         await emit(EventType.SPEC, {"kind": "document", "markdown": state.spec_markdown, "stats": spec_stats(state)})
         artifact = self._write_text_artifact(state, "functional_specification.md", state.spec_markdown)
         if artifact:
