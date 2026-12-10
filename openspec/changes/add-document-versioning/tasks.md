@@ -143,25 +143,36 @@ suites concurrently.
 
 ## 4. Phase 4 — publication + sign-off (design item 11; AGENTS.md §8)
 
-- [ ] 4.1 `docs/designs/SITEMAP.md`: refresh the spec-versioning row's status
+- [x] 4.1 `docs/designs/SITEMAP.md`: refresh the spec-versioning row's status
   cell (design v5 pending implementation → implementation in progress under
   OpenSpec change `add-document-versioning`). `docs/.link-check-allow`
   already carries both planned paths for this change — keep until the files
   exist; the T2 sibling line stays until T2 publishes.
-- [ ] 4.2 Docs gate green: `.venv/Scripts/python scripts/doc_link_check.py`
+  (Evidence: status cell refreshed; the two planned-path allowlist lines
+  removed now that `versioning.py` / `test_document_versions.py` exist; the
+  T2 sibling line kept.)
+- [x] 4.2 Docs gate green: `.venv/Scripts/python scripts/doc_link_check.py`
   and `.venv/Scripts/python -m pytest tests -k evidence_documents`.
-- [ ] 4.3 Tier 2 after the last edit (AGENTS.md §8): full offline suite
+  (Evidence: doc_link_check 50 docs / 16 patterns / 0 broken, exit 0;
+  evidence_documents 1 passed.)
+- [x] 4.3 Tier 2 after the last edit (AGENTS.md §8): full offline suite
   (`.venv/Scripts/python -m pytest`, addopts carry `-m 'not live'`),
   `ruff check src tests scripts`, `ruff format --check src tests`,
   `mypy src`, `openspec validate add-document-versioning`,
   `python scripts/check_workspace.py`; audit `git status`/`git diff` for
   debug logs and temp files; report per command (command, exit code, pass
   and fail counts).
-- [ ] 4.4 E2E ledger (AGENTS.md §13, after the implementation commit):
+  (Evidence: full suite 1014 passed / 1 deselected / 0 failed, exit 0; ruff
+  check + format clean, exit 0; mypy 42 files clean, exit 0; openspec
+  validate + check_workspace exit 0; git audit = 3 docs files, no temp.
+  Per-command report in the sign-off reply.)
+- [x] 4.4 E2E ledger (AGENTS.md §13, after the implementation commit):
   append the entry to `docs/e2e_pending.md` — date, commit SHA, one-line
   description, class **MEDIUM**, offline coverage. No leg is proposed: a
   MEDIUM change does not by itself justify one, and the design's
   named-question gate is not engaged.
+  (Evidence: ledger row for `f3ab6e4` appended, class MEDIUM; pending tally
+  15→16; no leg proposed.)
 
 ## Scenario → test mapping
 
