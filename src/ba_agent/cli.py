@@ -1,4 +1,4 @@
-"""Command line interface: ``ba-agent serve | doctor | index | sessions | export``."""
+"""Command line interface: ``ba-agent serve | doctor | index | sessions | export | versions``."""
 
 from __future__ import annotations
 
@@ -70,6 +70,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     export.add_argument("session_id")
 
+    versions = sub.add_parser("versions", help="show a session's document version timeline (read-only)")
+    versions.add_argument("session_id")
+    versions.add_argument("--seq", type=int, default=None, help="print the full markdown bytes of one version seq")
+
     args = parser.parse_args(argv)
     config = get_config()
     configure_logging(config, getattr(args, "log_level", "INFO"))
@@ -124,6 +128,52 @@ def main(argv: list[str] | None = None) -> int:
         written = write_deliverables(services, state)
         for item in written:
             print(f"{item.bytes:>9} bytes  {item.path}")
+        return 0
+
+    if args.command == "versions":
+        from .services import Services
+
+        services = Services.create(config)
+        apply_saved_settings(services)
+        store = services.store
+        if store.load_state(args.session_id) is None:
+            print(f"unknown session {args.session_id}", file=sys.stderr)
+            return 2
+        if args.seq is not None:
+            # Document bytes only on an explicit per-seq request (the metadata-first read contract).
+            version = store.get_version(args.session_id, args.seq)
+            if version is None:
+                print(f"unknown version seq {args.seq}", file=sys.stderr)
+                return 2
+            print(f"seq {version['seq']}  {version['boundary']}/{version['kind']}  version {version['version_label']}")
+            print(f"sha256: {version['sha256']}")
+            print(f"bytes:  {version['bytes']}")
+            print(f"created_at: {version['created_at']}  sealed: {bool(version['sealed'])}")
+            if version["sealed"]:
+                print(f"source: {version['source']}  approved_at: {version['approved_at']}")
+                print(f"notes:  {version['notes']}")
+            print("-" * 72)
+            print(version["markdown"])
+            return 0
+        rows = store.list_versions(args.session_id)
+        if not rows:
+            print(f"no document versions recorded for {args.session_id}")
+            return 0
+        print(f"{'seq':>4}  {'boundary':<12} {'kind':<11} {'bytes':>7}  sha256")
+        for r in rows:
+            print(f"{r['seq']:>4}  {r['boundary']:<12} {r['kind']:<11} {r['bytes']:>7}  {r['sha256']}")
+        seal = store.current_seal(args.session_id)
+        if seal is None:
+            print("\nseal:   (none — the session never sealed)")
+        else:
+            print(
+                f"\nseal:   seq={seal['seq']} {seal['boundary']}/{seal['kind']} "
+                f"source={seal['source']} approved_at={seal['approved_at']}"
+            )
+            print(f"        shipped sha256={seal['sha256']}")
+        current = store.document_is_current(args.session_id)
+        staleness = "unsealed" if current is None else ("current" if current else "stale")
+        print(f"status: {staleness}")
         return 0
 
     return 1

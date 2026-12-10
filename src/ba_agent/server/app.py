@@ -474,6 +474,38 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
         )
 
+    # -- document versions ------------------------------------------------
+
+    @app.get("/api/sessions/{session_id}/versions")
+    async def list_document_versions(request: Request, session_id: str) -> dict[str, Any]:
+        """Metadata-first timeline (no ``markdown`` bytes) with the standing seal and staleness.
+
+        The metadata-first read contract (design fix F7): a long version timeline answers "what
+        happened" without shipping megabytes of markdown. Bytes are fetched per ``seq`` on the
+        endpoint below. Read-only — it never mutates the record.
+        """
+        manager = mgr(request)
+        if manager.get_state(session_id) is None:
+            raise HTTPException(status_code=404, detail="unknown session")
+        store = manager.services.store
+        current = store.document_is_current(session_id)
+        return {
+            "versions": store.list_versions(session_id),
+            "seal": store.current_seal(session_id),
+            "staleness": "unsealed" if current is None else ("current" if current else "stale"),
+        }
+
+    @app.get("/api/sessions/{session_id}/versions/{seq}")
+    async def get_document_version(request: Request, session_id: str, seq: int) -> dict[str, Any]:
+        """The full row for one ``seq``, markdown bytes included. Read-only."""
+        manager = mgr(request)
+        if manager.get_state(session_id) is None:
+            raise HTTPException(status_code=404, detail="unknown session")
+        row = manager.services.store.get_version(session_id, seq)
+        if row is None:
+            raise HTTPException(status_code=404, detail="unknown version seq")
+        return row
+
     # -- knowledge ----------------------------------------------------------
 
     @app.get("/api/knowledge/status")

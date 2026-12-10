@@ -120,22 +120,26 @@ suites concurrently.
 
 ## 3. Phase 3 — read surfaces (design items 5, 7, 8)
 
-- [ ] 3.1 `src/ba_agent/cli.py`: new `versions` verb — read-only
+- [x] 3.1 `src/ba_agent/cli.py`: new `versions` verb — read-only
   metadata-only timeline (`seq`, boundary, kind, sha256, bytes) with the seal
   row and staleness state; document bytes only on an explicit per-`seq`
   request. `export` semantics unchanged (local re-assembly). Verify: verb
   renders the timeline for a fixture session; `export` unaffected.
-- [ ] 3.2 `src/ba_agent/server/app.py`: read-only
+  (Evidence: 5 CLI tests green in `tests/test_cli_commands.py -k versions`;
+  the export suite is untouched and green.)
+- [x] 3.2 `src/ba_agent/server/app.py`: read-only
   `GET /api/sessions/{session_id}/versions` (metadata rows) and
   `GET /api/sessions/{session_id}/versions/{seq}` (full row, markdown
   included) — house `{session_id}` convention. The `edit_ledger` route needs
   no change (the reopen path already re-enters `_step_deliver`). Verify: list
   response carries no `markdown`; per-`seq` returns the full row; both
-  read-only.
-- [ ] 3.3 Confirm `src/ba_agent/export.py` is unchanged: the recorder
+  read-only. (Evidence: 5 endpoint tests green in
+  `tests/test_document_versions_api.py`; full offline suite 1014 passed.)
+- [x] 3.3 Confirm `src/ba_agent/export.py` is unchanged: the recorder
   consumes `WrittenArtifact.sha256` from the `list[WrittenArtifact]` that
   `write_deliverables` returns; `_step_deliver` already binds it. No
   transform changes. Verify: `git diff` empty for `export.py`.
+  (Evidence: `git diff --stat -- src/ba_agent/export.py` is empty.)
 
 ## 4. Phase 4 — publication + sign-off (design item 11; AGENTS.md §8)
 

@@ -17,6 +17,7 @@ from ba_agent.config import AppConfig
 from ba_agent.runtime import SessionManager
 from ba_agent.schemas import LedgerItem, Phase, RunStatus, SummaryDoc
 from ba_agent.services import Services
+from ba_agent.versioning import VersionRecorder
 from conftest import FakeGateway
 
 
@@ -124,6 +125,92 @@ def test_export_rebuilds_deliverables_without_a_model(cli_env, capsys):
     directory = cli_env.session_dir(session_id)
     assert (directory / "functional_specification.md").exists()
     assert (directory / "deliverable.html").exists()
+
+
+# --------------------------------------------------------------------------- versions
+
+
+def _seed_versioned_session(config: AppConfig, *, seal: bool = True) -> str:
+    """A session with a small recorded timeline: a publish, a review round, and a (sealed) deliver."""
+    services = Services.create(config)
+    state = services.store.create_session(brief="Claims portal for brokers")
+    recorder = VersionRecorder(services.store)
+    for boundary, kind, markdown in (
+        ("publish", "stored", "# Spec v1\n"),
+        ("review_round", "critic_seen", "# Spec v1 (review)\n"),
+    ):
+        row = recorder.record(state, boundary, kind, markdown)
+        assert row is not None
+        services.store.save_state_and_version(state, row)
+    if seal:
+        row = recorder.record(
+            state,
+            "deliver",
+            "shipped",
+            "# Spec final\n",
+            sealed=True,
+            source="human",
+            approved_at="2026-12-10T00:00:00.000+00:00",
+            notes="ship it",
+        )
+        assert row is not None
+        services.store.save_state_and_version(state, row)
+    return state.session_id
+
+
+def test_versions_renders_the_timeline(cli_env, capsys):
+    session_id = _seed_versioned_session(cli_env)
+    code = main(["versions", session_id])
+    assert code == 0
+    printed = capsys.readouterr().out
+    # one row per boundary: seq, boundary, kind, bytes, sha256
+    assert "publish" in printed and "stored" in printed
+    assert "review_round" in printed and "critic_seen" in printed
+    assert "deliver" in printed and "shipped" in printed
+    # the seal row: source, approved_at and the shipped sha
+    assert "source=human" in printed
+    assert "2026-12-10T00:00:00.000+00:00" in printed
+    # the derived staleness state
+    assert "status: current" in printed
+    # the timeline is metadata-only: the document body is not here
+    assert "# Spec final" not in printed
+
+
+def test_versions_per_seq_prints_the_document_bytes(cli_env, capsys):
+    session_id = _seed_versioned_session(cli_env)
+    code = main(["versions", session_id, "--seq", "3"])
+    assert code == 0
+    printed = capsys.readouterr().out
+    # the bytes appear only on an explicit per-seq request
+    assert "# Spec final" in printed
+
+
+def test_versions_of_a_session_without_versions(cli_env, capsys):
+    services = Services.create(cli_env)
+    session_id = services.store.create_session(brief="Empty timeline").session_id
+    code = main(["versions", session_id])
+    assert code == 0
+    assert "no document versions" in capsys.readouterr().out
+
+
+def test_versions_of_unknown_session_returns_2(cli_env, capsys):
+    assert main(["versions", "does-not-exist"]) == 2
+    assert "unknown session" in capsys.readouterr().err
+
+
+def test_versions_shows_staleness_after_a_rebuild(cli_env, capsys):
+    """A post-delivery rebuild with different bytes flips the derived status to stale."""
+    session_id = _seed_versioned_session(cli_env)
+    services = Services.create(cli_env)
+    state = services.store.load_state(session_id)
+    assert state is not None
+    row = VersionRecorder(services.store).record(state, "post_edit", "rebuilt", "# Spec final, edited\n")
+    assert row is not None
+    services.store.save_state_and_version(state, row)
+
+    main(["versions", session_id])
+    printed = capsys.readouterr().out
+    assert "status: stale" in printed
 
 
 # --------------------------------------------------------------------------- doctor
