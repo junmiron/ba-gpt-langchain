@@ -25,13 +25,15 @@ contract; the human-maintained `README.md` beside it is left untouched.
   - Module constants: `WEB_DIR` (the SPA served from `ba_agent/web`), `REPLAY_PAGE_SIZE`
     (1000 events per keyset page), `MAX_UPLOAD_BYTES` (25 MiB), `MAX_UPLOAD_FILES` (20),
     `DELIVERABLE_CSP`.
-  - HTTP route surface, all declared inside `create_app` (`app.py:227-619`):
+  - HTTP route surface, all declared inside `create_app` (`app.py:227-651`):
     - `GET /api/health`; `GET|POST /api/models`; `GET|PATCH /api/settings`,
       `POST /api/settings/reset`; `GET /api/lessons`.
     - sessions: `GET|POST /api/sessions`, `GET|PATCH|DELETE /api/sessions/{id}`.
     - session actions: `POST .../{id}/answer`, `.../approve`, `.../resume`, `.../cancel`,
       `.../chat`.
     - progress: `GET .../{id}/events`, `GET .../{id}/stream` (SSE).
+    - versions: `GET .../{id}/versions` (metadata-first timeline, seal and staleness),
+      `GET .../{id}/versions/{seq}` (the full row with markdown).
     - knowledge: `GET .../knowledge/status`, `POST .../knowledge/index`, `.../corpus`,
       `.../upload`, `.../search`.
     - `POST .../{id}/ledger/{item_id}`; `GET .../{id}/export`;
@@ -54,7 +56,7 @@ External imports: `fastapi` (plus its middleware / responses / staticfiles), `py
 - Uploads are capped: 25 MiB per request body and per file, at most 20 files per request
   (`MAX_UPLOAD_BYTES`, `MAX_UPLOAD_FILES`).
 - Handlers never block on the model: a command is queued through `SessionManager.schedule`
-  (`app.py:561`) and progress is read back over SSE, replayed from the SQLite backlog in
+  (`app.py:593`) and progress is read back over SSE, replayed from the SQLite backlog in
   keyset pages of `REPLAY_PAGE_SIZE` ordered by `Last-Event-ID`.
 - A served deliverable carries `DELIVERABLE_CSP`: same-origin resources only, no framing, no
   form posts, no plugins.

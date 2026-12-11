@@ -41,8 +41,9 @@ The `ba_agent` package is the business-analyst interview agent, built on LangCha
 - `prompts.py` — template rendering: `render`, `template_identity`, `PromptContextError`.
 
 ### Storage, events and JSON
-- `store.py` — the SQLite session store and its migrations: `Store`, `SCHEMA`, `MIGRATIONS`, `new_session_id`.
-- `events.py` — the event taxonomy and fan-out bus: `EventType`, `EventFanout`, `NullEmitter`.
+- `store.py` — the SQLite session store and its migrations (schema v4 adds the append-only `document_versions` table and its version API): `Store`, `SCHEMA`, `MIGRATIONS`, `new_session_id`, `save_state_and_version`, `list_versions`, `get_version`, `current_seal`, `document_is_current`.
+- `versioning.py` — the passive document-version recorder behind that table: `VersionRecorder`, `BOUNDARIES`, `KINDS`, `BOUNDARY_KIND`, `SealIntent`, `VersionRow`.
+- `events.py` — event taxonomy and fan-out bus: `EventType`, `EventFanout`, `NullEmitter`.
 - `jsonx.py` — JSON extraction and top-level block parsing: `extract_json`, `iter_top_level_blocks`, `dumps`.
 
 ### Subpackages (contracts beside the code)
@@ -58,10 +59,11 @@ The `ba_agent` package is the business-analyst interview agent, built on LangCha
 - All LLM access goes through the model gateway (`models.py`); no module calls a provider directly.
 - Session state and events persist in SQLite (`store.py`), the source of truth for a run; the event bus (`events.py`) fans events out to subscribers.
 - The spec is assembled deterministically by `spec.py`; the lint and coverage QA (`lint_spec`, `coverage_counts`) gate it before export.
+- Document bytes are recorded append-only at the six engine boundaries (`versioning.py`, `store.py`): `document_versions` rows are never edited, superseded or erased in place, a FINAL-gate accept seals the shipped bytes with `source`/`approved_at`/`notes`, and staleness (`current`/`stale`/`unsealed`) is derived from the rows, never stored on one.
 - Uploaded and fetched content is size- and type-guarded (`MAX_UPLOAD_BYTES`, `ALLOWED_UPLOAD_SUFFIXES`, `check_fetch_url`, `MAX_FETCH_BYTES`, `MAX_REDIRECTS`).
 
 ## Side Effects
-- SQLite writes for sessions, events and the ledger (`store.py`).
+- SQLite writes for sessions, events, the ledger and the append-only `document_versions` rows (`store.py`).
 - Outbound LLM and embedding-provider calls (`models.py`, `embeddings.py`).
 - Filesystem writes for the deliverables and the QA record (`export.py`).
 - Network fetches for corpus URLs, guarded by `check_fetch_url` and the redirect/byte caps (`knowledge.py`).
