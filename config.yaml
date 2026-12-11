@@ -106,6 +106,14 @@ final_pass:
   # runs with story decisions and lint findings; only the pass call is skipped.
   enabled: true
 
+# Consistency review (OpenSpec change `add-consistency-check-review`, slice 1): a post-sign-off ledger
+# edit rebuilds the deliverables and the engine reports what changed against the last shipped version —
+# it never blocks the rebuild. Off = exact current behavior (no report computed, no table write). The
+# Mode 1/2/4 knobs arrive with their own changes; the config audit fails on a knob nothing reads yet.
+consistency_check:
+  enabled: false               # master switch; false preserves current behavior exactly
+  mode3_post_edit: false       # Mode 3: post-edit rebuild report (shipped-vs-shipped, one byte lineage)
+
 coverage:
   # What a finished register should hold. Targets, not a hard floor: with enforce_targets false a
   # shortfall is a warning naming the gap, and the run still ships.

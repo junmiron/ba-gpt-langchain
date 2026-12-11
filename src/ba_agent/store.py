@@ -17,11 +17,12 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .events import EventType
+from .events import EventType, now_iso
 from .schemas import ArtifactRef, LedgerItem, QAPair, SessionState
 
 if TYPE_CHECKING:
@@ -109,6 +110,92 @@ CREATE TABLE IF NOT EXISTS document_versions (
 CREATE INDEX IF NOT EXISTS idx_document_versions_session
     ON document_versions (session_id, seq);
 """
+
+#: The consistency-report DDL (OpenSpec change ``add-consistency-check-review``, design D4/D6).
+#: Append-only, one report per ``(session_id, report_id)`` — the primary key makes a recomputation
+#: for an unchanged ``(base, target, version)`` triple an insert-or-ignore no-op, like the version
+#: lineage dedupe. ``target_seq`` is a composite FK onto the ``document_versions`` PK: the report
+#: and the deliver row it describes insert in one transaction, so the FK target always exists at
+#: insert time. Deliberately shipped with **no** ``SCHEMA_VERSION`` bump and no ``MIGRATIONS``
+#: entry: the DDL goes into the idempotent :data:`SCHEMA` script that ``Store.__init__`` runs on
+#: every open, the one-way ratchet compares version stamps only (it stays 4), so old builds open
+#: the database unchanged and never query the table. Reports are derived data; losing them on
+#: rollback is harmless (owner decision 2026-12-10).
+_CONSISTENCY_REPORTS_DDL = """
+CREATE TABLE IF NOT EXISTS consistency_reports (
+    session_id    TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    report_id     TEXT NOT NULL,
+    mode          TEXT NOT NULL,                -- post_edit | final_gate | deep_review
+    target_seq    INTEGER NOT NULL,
+    target_sha256 TEXT NOT NULL,
+    base_seq      INTEGER,                      -- NULL when degraded (no baseline row)
+    base_sha256   TEXT,
+    report_json   TEXT NOT NULL,                -- full ChangedSectionsReport + findings
+    created_at    TEXT NOT NULL,
+    PRIMARY KEY (session_id, report_id),
+    FOREIGN KEY (session_id, target_seq) REFERENCES document_versions(session_id, seq) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_consistency_reports_target
+    ON consistency_reports (session_id, target_seq);
+"""
+
+
+@dataclass
+class ConsistencyReportRow:
+    """One append-only ``consistency_reports`` row, built by the Mode 3 report hook.
+
+    ``target_seq`` stays ``None`` until :meth:`Store.save_state_and_version` allocates it inside
+    the save transaction (the deliver row's ``seq``) — the report and the version row it
+    describes land together, never separately. ``report_json`` carries the full
+    :class:`~ba_agent.schemas.ChangedSectionsReport` dump including findings.
+    """
+
+    report_id: str
+    mode: str
+    target_sha256: str
+    report_json: str
+    base_seq: int | None = None
+    base_sha256: str | None = None
+    created_at: str = field(default_factory=now_iso)
+    target_seq: int | None = None
+
+
+def _consistency_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    """A ``consistency_reports`` row as a dict with ``report_json`` parsed into ``report``.
+
+    The raw JSON string is replaced by the parsed dump (the owner read surface wants the report,
+    not its encoding); a corrupt ``report_json`` degrades to ``report=None`` with a logged
+    warning — the row still reads, so the owner sees the report existed.
+    """
+    item = dict(row)
+    raw = item.pop("report_json", None)
+    try:
+        item["report"] = json.loads(raw) if raw else None
+    except (ValueError, TypeError):
+        log.warning("corrupt consistency report_json for %s/%s", item.get("session_id"), item.get("report_id"))
+        item["report"] = None
+    return item
+
+
+def _consistency_event_summary(report_row: ConsistencyReportRow) -> dict[str, Any]:
+    """The additive ``consistency`` block on the ``version`` event (design D5).
+
+    ``{report_id, mode, changed_count, findings_count, status}`` parsed from ``report_json`` —
+    the summary rides the registered ``version`` event; no new ``EventType`` member is added, so
+    the stream-list registration and the reflection test are untouched.
+    """
+    try:
+        report = json.loads(report_row.report_json) if report_row.report_json else {}
+    except (ValueError, TypeError):
+        report = {}
+    findings = report.get("findings") or []
+    return {
+        "report_id": report_row.report_id,
+        "mode": report_row.mode,
+        "changed_count": int(report.get("changed_count") or 0),
+        "findings_count": len(findings) if isinstance(findings, list) else 0,
+        "status": str(report.get("status") or ""),
+    }
 
 
 def _migrate_v4(conn: sqlite3.Connection) -> None:
@@ -208,6 +295,7 @@ CREATE TABLE IF NOT EXISTS artifacts (
 );
 """
     + _DOCUMENT_VERSIONS_DDL
+    + _CONSISTENCY_REPORTS_DDL
     + """
 
 CREATE TABLE IF NOT EXISTS kb_docs (
@@ -606,14 +694,30 @@ class Store:
 
     # -- document versions --------------------------------------------------
 
-    def save_state_and_version(self, state: SessionState, version_row: VersionRow | None) -> None:
+    def save_state_and_version(
+        self,
+        state: SessionState,
+        version_row: VersionRow | None,
+        report_row: ConsistencyReportRow | None = None,
+    ) -> None:
         """Save the state blob and one document-version row in a single transaction.
 
         Recording boundaries call this so the row and the state it describes land together;
         ``version_row=None`` behaves exactly like :meth:`save_state`. The per-session ``seq``
         is allocated inside the transaction (``max(seq)+1``), never by the recorder. A
         recorded row also emits the additive ``version`` event; a ``None`` row emits nothing.
+
+        ``report_row`` (OpenSpec change ``add-consistency-check-review``, design D6) is the
+        optional consistency report that rides in the SAME transaction: after the version-row
+        insert allocates ``seq``, the report inserts with ``target_seq=<allocated seq>``, so
+        the report and the deliver row commit atomically — a mid-transaction failure leaves
+        neither. The ``version`` event then carries the additive ``consistency`` summary
+        (report id, changed count, findings count, status) parsed from ``report_json`` — no
+        new event type (design D5). A report row without a version row has no ``target_seq``
+        to reference and is refused.
         """
+        if report_row is not None and version_row is None:
+            raise ValueError("a consistency report_row requires the version_row it describes (target_seq)")
         state.touch()
         payload = state.model_dump_json()
         with self._lock:
@@ -660,21 +764,39 @@ class Store:
                     ),
                 )
                 version_row.seq = seq
+                if report_row is not None:
+                    report_row.target_seq = seq
+                    self._conn.execute(
+                        "INSERT OR IGNORE INTO consistency_reports"
+                        " (session_id,report_id,mode,target_seq,target_sha256,base_seq,base_sha256,"
+                        " report_json,created_at)"
+                        " VALUES (?,?,?,?,?,?,?,?,?)",
+                        (
+                            state.session_id,
+                            report_row.report_id,
+                            report_row.mode,
+                            seq,
+                            report_row.target_sha256,
+                            report_row.base_seq,
+                            report_row.base_sha256,
+                            report_row.report_json,
+                            report_row.created_at,
+                        ),
+                    )
             self._conn.commit()
         if version_row is not None:
-            self.log_event(
-                state.session_id,
-                EventType.VERSION,
-                {
-                    "seq": version_row.seq,
-                    "boundary": version_row.boundary,
-                    "kind": version_row.kind,
-                    "sha256": version_row.sha256,
-                    "bytes": version_row.bytes,
-                    "sealed": bool(version_row.sealed),
-                    **({"source": version_row.source} if version_row.source else {}),
-                },
-            )
+            event_payload: dict[str, Any] = {
+                "seq": version_row.seq,
+                "boundary": version_row.boundary,
+                "kind": version_row.kind,
+                "sha256": version_row.sha256,
+                "bytes": version_row.bytes,
+                "sealed": bool(version_row.sealed),
+                **({"source": version_row.source} if version_row.source else {}),
+            }
+            if report_row is not None:
+                event_payload["consistency"] = _consistency_event_summary(report_row)
+            self.log_event(state.session_id, EventType.VERSION, event_payload)
         self.trim_events(state.session_id, keep=self.event_retention)
 
     def list_versions(self, session_id: str) -> list[dict[str, Any]]:
@@ -768,6 +890,47 @@ class Store:
             if payload.get("reopen_deliverables") is True:
                 return True
         return False
+
+    # -- consistency reports --------------------------------------------------
+
+    def get_consistency_report(self, session_id: str, report_id: str) -> dict[str, Any] | None:
+        """One stored report by ``report_id``, or ``None`` when the session has no such report.
+
+        Read-only (the owner read surface, change task 4.1/4.2): the row with ``report_json``
+        parsed into a ``report`` key — the full :class:`~ba_agent.schemas.ChangedSectionsReport`
+        dump including findings. A corrupt ``report_json`` degrades to ``report=None`` with a
+        logged warning; the row itself is still returned so the owner sees the report existed.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM consistency_reports WHERE session_id=? AND report_id=?",
+                (session_id, report_id),
+            ).fetchone()
+        return _consistency_row_to_dict(row) if row else None
+
+    def list_consistency_reports(self, session_id: str) -> list[dict[str, Any]]:
+        """Every report of a session, newest first — the CLI list surface. Read-only."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM consistency_reports WHERE session_id=? ORDER BY created_at DESC, report_id",
+                (session_id,),
+            ).fetchall()
+        return [_consistency_row_to_dict(row) for row in rows]
+
+    def find_consistency_report_by_target(self, session_id: str, target_seq: int) -> dict[str, Any] | None:
+        """The report stored for the version row ``target_seq``, or ``None``.
+
+        The dedupe-outcome lookup (change task 3.2, design D8): when a rebuild's bytes are
+        lineage-deduped no new row exists to attach a report to, so the hook checks whether a
+        report already stands for the dedupe-target row before choosing between the
+        ``consistency_report_recorded`` and ``consistency_no_change`` signals.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM consistency_reports WHERE session_id=? AND target_seq=? ORDER BY created_at DESC",
+                (session_id, int(target_seq)),
+            ).fetchone()
+        return _consistency_row_to_dict(row) if row else None
 
     # -- lessons ------------------------------------------------------------
 

@@ -36,6 +36,37 @@ log = logging.getLogger(__name__)
 TRANSIENT_EVENTS = {EventType.TOKEN, EventType.REASONING}
 
 
+def _ledger_field_diff(previous: LedgerItem, updated: LedgerItem, patch_data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The field-level change an edit applied, as ``{field, before, after}`` records.
+
+    Only keys the patch actually touched are compared, and a key whose value did not change
+    drops out (conservative: unknown/no-effect => no record). Values are rendered JSON-safe so
+    the LEDGER event payload round-trips through the store. This additive payload key is the
+    Mode 3 report's edit context (OpenSpec change ``add-consistency-check-review``, design M2) —
+    no new event type, no ``SessionState`` field.
+    """
+    before = previous.model_dump()
+    after = updated.model_dump()
+    diff: list[dict[str, Any]] = []
+    for key in patch_data:
+        if patch_data[key] is None:
+            continue
+        old, new = before.get(key), after.get(key)
+        if old == new:
+            continue
+        diff.append({"field": key, "before": _json_safe(old), "after": _json_safe(new)})
+    return diff
+
+
+def _json_safe(value: Any) -> Any:
+    """A JSON-serialisable rendering of a ledger field value (enums take their value)."""
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return str(value)
+
+
 def _model_choices(store) -> dict[str, dict[str, Any]]:
     """Saved model lanes, bucketed by provider.
 
@@ -238,7 +269,8 @@ class SessionManager:
         position = next((i for i, item in enumerate(state.ledger) if item.id == item_id), None)
         if position is None:
             return None
-        merged = {**state.ledger[position].model_dump(), **{k: v for k, v in patch_data.items() if v is not None}}
+        previous = state.ledger[position]
+        merged = {**previous.model_dump(), **{k: v for k, v in patch_data.items() if v is not None}}
         try:
             updated = LedgerItem.model_validate(merged)
         except ValidationError as exc:
@@ -254,7 +286,16 @@ class SessionManager:
         self.log_event(
             session_id,
             EventType.LEDGER,
-            {"event": "edited", "id": updated.id, "title": updated.title, "reopen_deliverables": was_finished},
+            {
+                "event": "edited",
+                "id": updated.id,
+                "title": updated.title,
+                "reopen_deliverables": was_finished,
+                # The field-level change the edit applied (additive payload key — OpenSpec change
+                # add-consistency-check-review, design M2): the Mode 3 report's edit context for
+                # `ledger_field_conflict` findings. No new event type, no state field.
+                "fields": _ledger_field_diff(previous, updated, patch_data),
+            },
         )
         return updated.model_dump()
 

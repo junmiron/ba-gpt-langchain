@@ -27,6 +27,7 @@ from typing import Any, Literal
 
 import yaml
 
+from .consistency import build_post_edit_report, collect_edited_rows, next_version_seq, select_baseline_row
 from .context import answered_pairs, known_facts_lines, render_summary_markdown
 from .events import Emitter, EventType, now_iso, null_emitter
 from .export import write_deliverables
@@ -76,6 +77,7 @@ from .spec import (
     section_title,
     spec_stats,
 )
+from .store import ConsistencyReportRow
 from .versioning import SealIntent, VersionRecorder
 
 #: Floor on engine iterations inside one ``advance`` call. The real ceiling is derived from the
@@ -2168,7 +2170,18 @@ class WorkflowEngine:
                 approved_at=intent.approved_at if intent is not None else None,
                 notes=intent.notes if intent is not None else None,
             )
-            self.services.store.save_state_and_version(state, deliver_row)
+            # Mode 3 (feature-flagged, additive — OpenSpec change add-consistency-check-review):
+            # the post-edit change-impact report. Only a post_edit/rebuilt pass reports (D11),
+            # and the flag gate keeps the flag-off path byte-identical to today. A new row
+            # carries its report in the SAME save transaction (D6); a deduped rebuild is never
+            # silent — it signals no-change or report-recorded on the registered log event (D8).
+            report_row = None
+            if deliver_row is None:
+                if self._consistency_report_enabled() and deliver_kind == "rebuilt":
+                    await self._emit_dedupe_signal(state, spec_artifact.sha256, emit)
+            elif self._consistency_report_enabled() and deliver_boundary == "post_edit":
+                report_row = self._build_consistency_report_row(state, shipped_markdown, spec_artifact.sha256)
+            self.services.store.save_state_and_version(state, deliver_row, report_row=report_row)
 
         lessons = self._record_lessons(state)
         state.artifacts = artifacts
@@ -2197,6 +2210,96 @@ class WorkflowEngine:
                 "lessons_recorded": lessons,
             },
         )
+
+    # -- Mode 3 consistency report (feature-flagged, OpenSpec add-consistency-check-review) ----
+
+    def _consistency_report_enabled(self) -> bool:
+        """The Mode 3 gate: the master switch AND the post-edit mode flag must both be on.
+
+        Defaults are off, so a default config preserves the exact current reopen+rebuild path
+        (no report computed, no table write — design Migration Plan).
+        """
+        cfg = self.config.consistency_check
+        return bool(cfg.enabled and cfg.mode3_post_edit)
+
+    def _build_consistency_report_row(self, state: SessionState, shipped_markdown: str, target_sha256: str):
+        """The Mode 3 report row for a rebuilt deliver pass (change task 3.1, design D6).
+
+        Compares the shipped bytes just written against the baseline row's shipped bytes — the
+        same-kind baseline the recorder dedupes against (D2/D3), never assembled-vs-shipped.
+        ``target_seq`` is the seq the save is about to allocate (computed under this session's
+        lock, so no insert can land in between) and feeds the canonical report identity. The
+        edit context comes from the durable LEDGER log, scoped to edits logged after the
+        baseline row: earlier edits are already baked into the baseline's bytes.
+        """
+        store = self.services.store
+        baseline = select_baseline_row(store, state.session_id, kind="rebuilt")
+        base_markdown: str | None = None
+        if baseline is not None:
+            base_row = store.get_version(state.session_id, int(baseline["seq"]))
+            base_markdown = base_row["markdown"] if base_row is not None else None
+        seal = store.current_seal(state.session_id)
+        report = build_post_edit_report(
+            session_id=state.session_id,
+            state=state,
+            baseline=baseline,
+            base_markdown=base_markdown,
+            shipped_markdown=shipped_markdown,
+            target_sha256=target_sha256,
+            target_seq=next_version_seq(store, state.session_id),
+            seal_ref={"seq": seal["seq"], "sha256": seal["sha256"]} if seal is not None else None,
+            edit_rows=collect_edited_rows(
+                store, state.session_id, since=str(baseline["created_at"]) if baseline is not None else None
+            ),
+        )
+        return ConsistencyReportRow(
+            report_id=report.report_id or "",
+            mode=report.mode,
+            target_sha256=target_sha256,
+            report_json=json.dumps(report.model_dump()),
+            base_seq=None if baseline is None else int(baseline["seq"]),
+            base_sha256=None if baseline is None else str(baseline["sha256"]),
+            created_at=report.created_at,
+        )
+
+    async def _emit_dedupe_signal(self, state: SessionState, target_sha256: str, emit: Emitter) -> None:
+        """The dedupe outcome of a byte-identical rebuild (change task 3.2, design D8).
+
+        ``record()`` returned ``None`` — the shipped bytes equal the latest same-kind row, so
+        no row exists to attach a report to. The hook disambiguates so a rebuild is never
+        silent: when a report already stands for the dedupe-target row (the crash window —
+        row + report committed, session not yet DONE) it emits ``consistency_report_recorded``
+        with that report's id; otherwise ``consistency_no_change``. Both ride the registered
+        ``log`` event name with a payload discriminator (D5 — no new EventType).
+        """
+        store = self.services.store
+        target_seq: int | None = None
+        for row in reversed(store.list_versions(state.session_id)):
+            if row["kind"] == "rebuilt":
+                target_seq = int(row["seq"])
+                break
+        baseline = select_baseline_row(store, state.session_id, kind="rebuilt") if target_seq is not None else None
+        payload: dict[str, Any] = {
+            "session_id": state.session_id,
+            "base_seq": None if baseline is None else int(baseline["seq"]),
+            "base_sha256": None if baseline is None else str(baseline["sha256"]),
+            "target_sha256": target_sha256,
+        }
+        existing = (
+            store.find_consistency_report_by_target(state.session_id, target_seq) if target_seq is not None else None
+        )
+        if existing is not None:
+            payload["event"] = "consistency_report_recorded"
+            payload["report_id"] = existing["report_id"]
+            payload["message"] = "report already recorded"
+        else:
+            payload["event"] = "consistency_no_change"
+            payload["message"] = (
+                f"rebuild identical to v{target_seq}"
+                if target_seq is not None
+                else "rebuild identical to the standing row"
+            )
+        await emit(EventType.LOG, payload)
 
     def _record_lessons(self, state: SessionState) -> int:
         """Feed what this run learned back into the store, so the next interview plans around it (Phase 3).

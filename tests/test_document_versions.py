@@ -24,14 +24,26 @@ import pytest
 from ba_agent.events import EventType, null_emitter
 from ba_agent.schemas import AwaitKind, GeneratedStory, Phase, RunStatus, SessionState
 from ba_agent.spec import assemble_spec
-from ba_agent.store import _DOCUMENT_VERSIONS_DDL, PRE_V4_BACKUP_SUFFIX, SCHEMA, SCHEMA_VERSION, Store
+from ba_agent.store import (
+    _CONSISTENCY_REPORTS_DDL,
+    _DOCUMENT_VERSIONS_DDL,
+    PRE_V4_BACKUP_SUFFIX,
+    SCHEMA,
+    SCHEMA_VERSION,
+    Store,
+)
 from ba_agent.versioning import BOUNDARIES, BOUNDARY_KIND, VersionRecorder
 from ba_agent.workflow import WorkflowEngine
 
 
 def _v3_schema() -> str:
-    """The current schema minus the v4 block — a true v3 layout for upgrade fixtures."""
-    stripped = SCHEMA.replace(_DOCUMENT_VERSIONS_DDL, "")
+    """The current schema minus the v4 block — a true v3 layout for upgrade fixtures.
+
+    The ``consistency_reports`` block (additive, shipped with NO version bump — OpenSpec change
+    ``add-consistency-check-review``) post-dates v3 and references ``document_versions`` in a
+    composite FK, so a true v3 layout strips both additive blocks.
+    """
+    stripped = SCHEMA.replace(_DOCUMENT_VERSIONS_DDL, "").replace(_CONSISTENCY_REPORTS_DDL, "")
     assert "document_versions" not in stripped
     return stripped
 

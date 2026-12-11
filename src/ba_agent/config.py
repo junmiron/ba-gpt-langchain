@@ -251,6 +251,22 @@ class FinalPassConfig(BaseModel):
     enabled: bool = True
 
 
+class ConsistencyCheckConfig(BaseModel):
+    """Consistency-review flags (OpenSpec change ``add-consistency-check-review``, slice 1).
+
+    Defaults preserve current behaviour exactly: the Mode 3 post-edit report is the only producer in
+    slice 1 and runs only when BOTH ``enabled`` and ``mode3_post_edit`` are true. The Mode 1/2/4
+    flags and their budgets belong to the later changes named in the design's phased order — this
+    section grows one mode per change, because the config audit (``config_audit.py``) fails on a
+    knob nothing reads yet. Like ``review.machine_rounds`` this section is config-only:
+    deliberately absent from the BA_* overrides map, the SETTABLE knobs and the settings UI, so the
+    UI/config parity surfaces are untouched.
+    """
+
+    enabled: bool = False
+    mode3_post_edit: bool = False
+
+
 class CoverageConfig(BaseModel):
     """What a finished register should hold, kept separate from the hard floors that block a run.
 
@@ -374,6 +390,7 @@ class AppConfig(BaseModel):
     interview: InterviewConfig = Field(default_factory=InterviewConfig)
     review: ReviewConfig = Field(default_factory=ReviewConfig)
     final_pass: FinalPassConfig = Field(default_factory=FinalPassConfig)
+    consistency_check: ConsistencyCheckConfig = Field(default_factory=ConsistencyCheckConfig)
     coverage: CoverageConfig = Field(default_factory=CoverageConfig)
     diagram: DiagramConfig = Field(default_factory=DiagramConfig)
     knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
