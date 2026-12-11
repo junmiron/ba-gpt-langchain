@@ -805,6 +805,20 @@ async function handleEvent(event) {
       break;
     }
 
+    case "log": {
+      // Free-form engine log lines. The consistency signal family (OpenSpec change
+      // add-consistency-check-review, design D8) rides here with an `event` discriminator and a
+      // `message` — rendered as a muted line so a deduped rebuild is never met with silence.
+      // Model-call debug lines (category "model_call") carry no message and stay trace-only,
+      // exactly as before this case existed.
+      const message = payload.message || "";
+      if (!message) break;
+      const { el, body } = card({ role: "engine", time: event.ts, tags: [{ text: payload.event || "log" }] });
+      body.innerHTML = `<p class="muted">${escapeHtml(message)}</p>`;
+      pushCard(el);
+      break;
+    }
+
     default:
       break;
   }

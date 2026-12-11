@@ -8,10 +8,13 @@ that contract against a real in-process app (the house ``{session_id}`` conventi
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
 from ba_agent.server.app import create_app
+from ba_agent.store import ConsistencyReportRow
 from ba_agent.versioning import VersionRecorder
 from conftest import FakeGateway
 
@@ -96,3 +99,89 @@ def test_read_surfaces_do_not_mutate(version_env):
     first = client.get(f"/api/sessions/{session_id}/versions").json()
     second = client.get(f"/api/sessions/{session_id}/versions").json()
     assert first == second
+
+
+# -- consistency reports (OpenSpec change add-consistency-check-review, task 4.2) ----
+
+
+@pytest.fixture()
+def report_env(config, monkeypatch):
+    """A session with one Mode 3 report recorded against its rebuilt deliver row."""
+    monkeypatch.setattr("ba_agent.services.get_gateway", lambda _config: FakeGateway())
+    app = create_app(config)
+    client = TestClient(app)
+    client.__enter__()
+    try:
+        store = app.state.manager.services.store
+        state = store.create_session(brief="Claims portal for brokers")
+        recorder = VersionRecorder(store)
+        row = recorder.record(state, "deliver", "shipped", "# Spec final\n")
+        assert row is not None
+        store.save_state_and_version(state, row)
+        report_row = ConsistencyReportRow(
+            report_id="rep-test-0001",
+            mode="post_edit",
+            target_sha256=row.sha256,
+            base_seq=row.seq,
+            base_sha256=row.sha256,
+            report_json=json.dumps(
+                {
+                    "report_id": "rep-test-0001",
+                    "mode": "post_edit",
+                    "status": "complete",
+                    "degraded": False,
+                    "changed_count": 1,
+                    "changed_section_ids": ["2-functional-requirements"],
+                    "sections": [],
+                    "findings": [
+                        {
+                            "id": "f-0001",
+                            "kind": "section_changed",
+                            "detector": "deterministic:section_diff",
+                            "severity": "info",
+                            "audience": "owner",
+                            "status": "open",
+                            "source_mode": "mode3_post_edit",
+                            "statements": [],
+                        }
+                    ],
+                    "created_at": "2026-12-11T00:00:00.000+00:00",
+                }
+            ),
+            created_at="2026-12-11T00:00:00.000+00:00",
+        )
+        rebuilt = recorder.record(state, "post_edit", "rebuilt", "# Spec final, edited\n")
+        assert rebuilt is not None
+        store.save_state_and_version(state, rebuilt, report_row=report_row)
+        yield client, state.session_id, "rep-test-0001"
+    finally:
+        client.__exit__(None, None, None)
+
+
+def test_consistency_report_endpoint_returns_the_report_with_findings(report_env):
+    client, session_id, report_id = report_env
+    body = client.get(f"/api/sessions/{session_id}/consistency/reports/{report_id}").json()
+    assert body["report_id"] == report_id
+    assert body["mode"] == "post_edit"
+    report = body["report"]
+    assert report["status"] == "complete"
+    assert [f["kind"] for f in report["findings"]] == ["section_changed"]
+
+
+def test_consistency_report_endpoint_is_read_only(report_env):
+    """Task 4.2: a repeat call returns the identical report — the read never mutates it."""
+    client, session_id, report_id = report_env
+    url = f"/api/sessions/{session_id}/consistency/reports/{report_id}"
+    first = client.get(url).json()
+    second = client.get(url).json()
+    assert first == second
+
+
+def test_consistency_report_endpoint_404s_on_unknown_id(report_env):
+    client, session_id, report_id = report_env
+    # unknown report id under a real session
+    missing = client.get(f"/api/sessions/{session_id}/consistency/reports/does-not-exist")
+    assert missing.status_code == 404
+    # a real report id under an unknown session
+    unknown_session = client.get(f"/api/sessions/nope/consistency/reports/{report_id}")
+    assert unknown_session.status_code == 404

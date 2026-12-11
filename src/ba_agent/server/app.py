@@ -506,6 +506,23 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="unknown version seq")
         return row
 
+    # -- consistency reports (OpenSpec change add-consistency-check-review) ----
+
+    @app.get("/api/sessions/{session_id}/consistency/reports/{report_id}")
+    async def get_consistency_report(request: Request, session_id: str, report_id: str) -> dict[str, Any]:
+        """The full consistency report for one id — row metadata + the parsed report JSON
+        (findings included). Read-only (change task 4.2): it never mutates the report or the
+        version record. An unknown session or report id is a 404. The authoritative CLI read
+        is ``ba consistency show <session_id> [<report_id>]``.
+        """
+        manager = mgr(request)
+        if manager.get_state(session_id) is None:
+            raise HTTPException(status_code=404, detail="unknown session")
+        row = manager.services.store.get_consistency_report(session_id, report_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="unknown consistency report")
+        return row
+
     # -- knowledge ----------------------------------------------------------
 
     @app.get("/api/knowledge/status")

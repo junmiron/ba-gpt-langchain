@@ -17,6 +17,7 @@ from ba_agent.config import AppConfig
 from ba_agent.runtime import SessionManager
 from ba_agent.schemas import LedgerItem, Phase, RunStatus, SummaryDoc
 from ba_agent.services import Services
+from ba_agent.store import ConsistencyReportRow
 from ba_agent.versioning import VersionRecorder
 from conftest import FakeGateway
 
@@ -211,6 +212,102 @@ def test_versions_shows_staleness_after_a_rebuild(cli_env, capsys):
     main(["versions", session_id])
     printed = capsys.readouterr().out
     assert "status: stale" in printed
+
+
+# --------------------------------------------------------------------------- consistency
+
+
+def _seed_reported_session(config: AppConfig) -> tuple[str, str]:
+    """A session with one recorded version row plus one Mode 3 report row attached to it."""
+    services = Services.create(config)
+    state = services.store.create_session(brief="Claims portal for brokers")
+    recorder = VersionRecorder(services.store)
+    row = recorder.record(state, "deliver", "shipped", "# Spec final\n")
+    assert row is not None
+    services.store.save_state_and_version(state, row)
+    report_row = ConsistencyReportRow(
+        report_id="rep-test-0001",
+        mode="post_edit",
+        target_sha256=row.sha256,
+        base_seq=row.seq,
+        base_sha256=row.sha256,
+        report_json=json.dumps(
+            {
+                "report_id": "rep-test-0001",
+                "mode": "post_edit",
+                "status": "complete",
+                "degraded": False,
+                "changed_count": 2,
+                "changed_section_ids": ["title", "2-functional-requirements"],
+                "sections": [],
+                "findings": [
+                    {
+                        "id": "f-0001",
+                        "kind": "section_changed",
+                        "detector": "deterministic:section_diff",
+                        "severity": "info",
+                        "audience": "owner",
+                        "status": "open",
+                        "source_mode": "mode3_post_edit",
+                        "statements": [],
+                    }
+                ],
+                "created_at": "2026-12-11T00:00:00.000+00:00",
+            }
+        ),
+        created_at="2026-12-11T00:00:00.000+00:00",
+    )
+    rebuilt = recorder.record(state, "post_edit", "rebuilt", "# Spec final, edited\n")
+    assert rebuilt is not None
+    # the report rides the rebuilt row's transaction — exactly how the engine writes it
+    services.store.save_state_and_version(state, rebuilt, report_row=report_row)
+    return state.session_id, "rep-test-0001"
+
+
+def test_consistency_show_lists_reports(cli_env, capsys):
+    session_id, report_id = _seed_reported_session(cli_env)
+    code = main(["consistency", "show", session_id])
+    assert code == 0
+    printed = capsys.readouterr().out
+    # one row per report: id, mode, target/base seq, changed count, findings count, status
+    assert report_id[:18] in printed
+    assert "post_edit" in printed
+    assert "complete" in printed
+    # the list is metadata-only: the report body (findings detail) is not here
+    assert "section_changed" not in printed
+
+
+def test_consistency_show_one_prints_the_full_report_read_only(cli_env, capsys):
+    """Task 4.1: the per-id form prints the report (findings included) and never mutates state."""
+    session_id, report_id = _seed_reported_session(cli_env)
+    code = main(["consistency", "show", session_id, report_id])
+    assert code == 0
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed["report_id"] == report_id
+    assert parsed["report"]["status"] == "complete"
+    assert [f["kind"] for f in parsed["report"]["findings"]] == ["section_changed"]
+
+    # read-only: a second Services over the same root sees the same rows, unchanged
+    check = Services.create(cli_env)
+    assert len(check.store.list_versions(session_id)) == 2
+    assert len(check.store.list_consistency_reports(session_id)) == 1
+    assert check.store.get_consistency_report(session_id, report_id) == parsed
+
+
+def test_consistency_show_of_a_session_without_reports(cli_env, capsys):
+    services = Services.create(cli_env)
+    session_id = services.store.create_session(brief="No reports here").session_id
+    code = main(["consistency", "show", session_id])
+    assert code == 0
+    assert "no consistency reports" in capsys.readouterr().out
+
+
+def test_consistency_show_unknown_session_and_report_return_2(cli_env, capsys):
+    session_id, _ = _seed_reported_session(cli_env)
+    assert main(["consistency", "show", "does-not-exist"]) == 2
+    assert "unknown session" in capsys.readouterr().err
+    assert main(["consistency", "show", session_id, "does-not-exist"]) == 2
+    assert "unknown consistency report" in capsys.readouterr().err
 
 
 # --------------------------------------------------------------------------- doctor

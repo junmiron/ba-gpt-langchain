@@ -1,4 +1,4 @@
-"""Command line interface: ``ba-agent serve | doctor | index | sessions | export | versions``."""
+"""Command line interface: ``ba-agent serve | doctor | index | sessions | export | versions | consistency``."""
 
 from __future__ import annotations
 
@@ -73,6 +73,14 @@ def main(argv: list[str] | None = None) -> int:
     versions = sub.add_parser("versions", help="show a session's document version timeline (read-only)")
     versions.add_argument("session_id")
     versions.add_argument("--seq", type=int, default=None, help="print the full markdown bytes of one version seq")
+
+    consistency = sub.add_parser(
+        "consistency", help="show a session's consistency reports (read-only)", parents=[common]
+    )
+    cons_sub = consistency.add_subparsers(dest="consistency_command", required=True)
+    cons_show = cons_sub.add_parser("show", help="list the session's reports, or print one by id")
+    cons_show.add_argument("session_id")
+    cons_show.add_argument("report_id", nargs="?", default=None, help="print the full report JSON for one report id")
 
     args = parser.parse_args(argv)
     config = get_config()
@@ -174,6 +182,40 @@ def main(argv: list[str] | None = None) -> int:
         current = store.document_is_current(args.session_id)
         staleness = "unsealed" if current is None else ("current" if current else "stale")
         print(f"status: {staleness}")
+        return 0
+
+    if args.command == "consistency":
+        from .services import Services
+
+        services = Services.create(config)
+        apply_saved_settings(services)
+        store = services.store
+        if store.load_state(args.session_id) is None:
+            print(f"unknown session {args.session_id}", file=sys.stderr)
+            return 2
+        if args.report_id is not None:
+            # The full report (metadata + parsed JSON incl. findings) only on an explicit per-id request.
+            found = store.get_consistency_report(args.session_id, args.report_id)
+            if found is None:
+                print(f"unknown consistency report {args.report_id}", file=sys.stderr)
+                return 2
+            print(json.dumps(found, indent=2, ensure_ascii=False))
+            return 0
+        rows = store.list_consistency_reports(args.session_id)
+        if not rows:
+            print(f"no consistency reports recorded for {args.session_id}")
+            return 0
+        print(
+            f"{'report_id':<18} {'mode':<10} {'target':>6} {'base':>6} {'changed':>7} {'findings':>8}  {'status':<10} created_at"
+        )
+        for row in rows:
+            payload = row.get("report") or {}
+            base_seq = row["base_seq"] if row["base_seq"] is not None else "-"
+            print(
+                f"{row['report_id'][:18]:<18} {row['mode']:<10} {row['target_seq']:>6} {base_seq!s:>6} "
+                f"{payload.get('changed_count', '-')!s:>7} {len(payload.get('findings') or []):>8}  "
+                f"{payload.get('status', '-')!s:<10} {row['created_at']}"
+            )
         return 0
 
     return 1
