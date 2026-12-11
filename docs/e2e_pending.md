@@ -30,10 +30,11 @@ committed before this rule stay as written.
 | 2026-12-09 | b3b37b1 | docs(design): spec-versioning v5 — external review fixes F1–F8 + hygiene; revision history added; scratch citations marked provenance-only | LOW | doc_link_check 50 docs 0 broken; check_workspace --strict 0/0; evidence-documents test 1 passed |
 | 2026-12-09 | cd8061e | chore(arch): lift the no-LangGraph prohibition — owner decision; guards keep deepagents ban + umbrella-langchain pin + state-machine rule | LOW | guard tests 3 passed; full offline suite 972 passed; statics + docs gates green |
 | 2026-12-10 | f3ab6e4 | document-versioning implementation (phases 1–3, 76da0db..f3ab6e4): document_versions table (schema v4, online-backup migration), VersionRecorder at the six engine boundaries, FINAL-gate seal, derived staleness, metadata-first CLI `versions` verb + read-only server endpoints | MEDIUM | full offline suite 1014 passed; migration rehearsed + restored on a prod-store copy; mypy/ruff + docs gates green; no leg — MEDIUM, named-question gate not engaged |
+| 2026-12-11 | c323948..499c175 | consistency-review slice 1 (add-consistency-check-review): post-sign-off edit impact report - consistency.py diff + tolerant detectors, consistency_reports (no schema bump, same transaction with the rebuilt row), flag-gated Mode 3 hook (dedupe never silent), CLI verb + endpoint + log render | MEDIUM | full offline suite 1059 passed; 38 new tests (diff/store/engine/UI); statics + docs gates green; no leg - MEDIUM, named-question gate not engaged; split per AGENTS.md 13: engine MEDIUM (c323948) + read surfaces LOW (499c175) |
 
-**Unverified HIGH entries: 0. Pending entries: 16.** The fix-ci-portability batch
+**Unverified HIGH entries: 0. Pending entries: 17.** The fix-ci-portability batch
 (rows above, 2026-12-09: 7 batch rows + the uv-pin fix row + the canonical-hash fix row + the
-e2e-script drift row) + the Node-20 bump row + the README refresh row + the SHA-pin correction row + the design-v5 row + the LangGraph-lift row + the document-versioning implementation row (2026-12-10). Before that batch: all rows
+e2e-script drift row) + the Node-20 bump row + the README refresh row + the SHA-pin correction row + the design-v5 row + the LangGraph-lift row + the document-versioning implementation row (2026-12-10) + the consistency-review implementation row (2026-12-11). Before that batch: all rows
 cleared by leg
 ba-20261209-121438-526c30 (2026-12-09, PASS, launched tree 33c4082). bf55fde was
 accepted on offline coverage (owner 2026-12-07) and is now live-confirmed: across
