@@ -1,0 +1,45 @@
+flowchart TD
+    subgraph lane_ic["Incident Commander"]
+        s0(["Sev-1 Alert"])
+        decl["Declare Sev-1 & trigger DR runbook"]
+        a_outer_s{"Fan out DR"}
+        a_outer_j{"Join readiness"}
+        smoke["Run synthetic end-to-end smoke suite"]
+        x_ok{"Health probes green?"}
+        close_br["Resolve bridge & schedule postmortem"]
+        e0(["Recovered"])
+    end
+    subgraph lane_db["Database SRE"]
+        db_prom["Promote secondary PostgreSQL cluster"]
+        rollback_db["Re-sync replica & throttle traffic"]
+    end
+    subgraph lane_net["Network SRE"]
+        dns_sw["Shift Anycast DNS weights"]
+    end
+    subgraph lane_comms["Comms Lead"]
+        status_up["Publish customer status banner"]
+    end
+    subgraph lane_comp["Compliance Officer"]
+        x_pii{"PII exposed?"}
+        reg_notice["Log preliminary regulator notice"]
+        skip_reg["Record non-PII triage waiver"]
+    end
+    s0 --> decl
+    decl --> a_outer_s
+    a_outer_s --> db_prom
+    a_outer_s --> dns_sw
+    a_outer_s --> status_up
+    a_outer_s --> x_pii
+    x_pii -.->|PII suspected| reg_notice
+    x_pii -.->|no PII impact| skip_reg
+    db_prom --> a_outer_j
+    dns_sw --> a_outer_j
+    status_up --> a_outer_j
+    reg_notice --> a_outer_j
+    skip_reg --> a_outer_j
+    a_outer_j --> smoke
+    smoke --> x_ok
+    x_ok -.->|probes red| rollback_db
+    rollback_db -->|retest| smoke
+    x_ok -.->|probes green| close_br
+    close_br --> e0

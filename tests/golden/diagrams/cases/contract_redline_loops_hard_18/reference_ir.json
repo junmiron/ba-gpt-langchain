@@ -1,0 +1,207 @@
+{
+  "kind": "process",
+  "title": "Enterprise Contract Redline and Multi-Loop Sign-Off",
+  "lanes": [
+    {
+      "id": "desk",
+      "name": "Deal Desk"
+    },
+    {
+      "id": "legal",
+      "name": "Legal Counsel"
+    },
+    {
+      "id": "sec",
+      "name": "Security & Privacy"
+    },
+    {
+      "id": "cfo",
+      "name": "CFO"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s0",
+      "kind": "start",
+      "label": "Start Deal",
+      "lane": "desk",
+      "step_ref": null
+    },
+    {
+      "id": "gen_msa",
+      "kind": "task",
+      "label": "Generate MSA from playbook",
+      "lane": "desk",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "leg_rev",
+      "kind": "task",
+      "label": "Review counterparty redlines",
+      "lane": "legal",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "x_cap",
+      "kind": "xor",
+      "label": "Liability cap acceptable?",
+      "lane": "legal",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "renegotiate",
+      "kind": "task",
+      "label": "Return fallback clauses to Deal Desk",
+      "lane": "desk",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "sec_rev",
+      "kind": "task",
+      "label": "Audit DPA & subprocessor terms",
+      "lane": "sec",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "x_dpa",
+      "kind": "xor",
+      "label": "DPA approved?",
+      "lane": "sec",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "rev_dpa",
+      "kind": "task",
+      "label": "Draft privacy addendum revision",
+      "lane": "legal",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "cfo_rev",
+      "kind": "task",
+      "label": "Evaluate non-standard payment terms",
+      "lane": "cfo",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "x_dso",
+      "kind": "xor",
+      "label": "DSO <= 60 days?",
+      "lane": "cfo",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "reprice",
+      "kind": "task",
+      "label": "Adjust discount & payment schedule",
+      "lane": "desk",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "esign",
+      "kind": "task",
+      "label": "Send DocuSign envelope & sync ERP",
+      "lane": "desk",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "e0",
+      "kind": "end",
+      "label": "Executed",
+      "lane": "desk",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s0",
+      "dst": "gen_msa",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "gen_msa",
+      "dst": "leg_rev",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "leg_rev",
+      "dst": "x_cap",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_cap",
+      "dst": "renegotiate",
+      "label": "cap breached",
+      "conditional": true
+    },
+    {
+      "src": "renegotiate",
+      "dst": "leg_rev",
+      "label": "counter-redline",
+      "conditional": false
+    },
+    {
+      "src": "x_cap",
+      "dst": "sec_rev",
+      "label": "cap approved",
+      "conditional": true
+    },
+    {
+      "src": "sec_rev",
+      "dst": "x_dpa",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_dpa",
+      "dst": "rev_dpa",
+      "label": "DPA rejected",
+      "conditional": true
+    },
+    {
+      "src": "rev_dpa",
+      "dst": "sec_rev",
+      "label": "re-verify DPA",
+      "conditional": false
+    },
+    {
+      "src": "x_dpa",
+      "dst": "cfo_rev",
+      "label": "DPA passed",
+      "conditional": true
+    },
+    {
+      "src": "cfo_rev",
+      "dst": "x_dso",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_dso",
+      "dst": "reprice",
+      "label": "DSO > 60",
+      "conditional": true
+    },
+    {
+      "src": "reprice",
+      "dst": "leg_rev",
+      "label": "re-verify MSA",
+      "conditional": false
+    },
+    {
+      "src": "x_dso",
+      "dst": "esign",
+      "label": "terms approved",
+      "conditional": true
+    },
+    {
+      "src": "esign",
+      "dst": "e0",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

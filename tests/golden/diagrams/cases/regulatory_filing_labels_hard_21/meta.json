@@ -1,0 +1,11 @@
+{
+  "case_id": "regulatory_filing_labels_hard_21",
+  "domain": "sec-compliance",
+  "size_class": "typical",
+  "tags": [
+    "hard",
+    "long_labels"
+  ],
+  "source": "synthetic",
+  "notes": "Long labels (65-78 chars) with brackets, parentheses, pipes, colons, slashes, and math operators"
+}

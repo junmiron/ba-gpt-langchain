@@ -1,0 +1,26 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Disclosure Team",
+    "kind": "FR",
+    "text": "Assemble SEC Form 10-K/8-K packet [XBRL v2.4 | GAAP Taxonomy (2026)]."
+  },
+  {
+    "id": "FR-002",
+    "actor": "SOX Auditor",
+    "kind": "FR",
+    "text": "Verify SOX-404 controls (precision >= 99.5% & zero unmapped accounts [A/B])."
+  },
+  {
+    "id": "FR-003",
+    "actor": "General Counsel",
+    "kind": "FR",
+    "text": "Sign officer certification (Rule 13a-14(a): CEO/CFO attestation [USD/EUR])."
+  },
+  {
+    "id": "INT-001",
+    "actor": "EDGAR Gateway",
+    "kind": "INT",
+    "text": "Submit encrypted XBRL archive via HTTPS/MTOM and archive accession receipt."
+  }
+]

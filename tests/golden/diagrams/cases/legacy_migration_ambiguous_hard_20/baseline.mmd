@@ -1,0 +1,35 @@
+flowchart TD
+    subgraph lane_ops["Migration Ops"]
+        s0(["Window Open"])
+        chk_lock["Audit schema diff & DB locks"]
+        abort_mig["Abort & restore DB2 read/write grants"]
+        e0(["Done"])
+    end
+    subgraph lane_dba["DBA"]
+        clr_lock["Terminate idle mainframe sessions"]
+        x_sev{"Bad rows <= 100?"}
+        patch_rows["Hot-patch malformed row keys"]
+    end
+    subgraph lane_etl["ETL Pipeline"]
+        run_cdc["Execute CDC batch sync & checksums"]
+        x_chk{"Checksum valid?"}
+        cut_rw["Flip RW pointer & lock DB2 writes"]
+    end
+    subgraph lane_cab["CAB Lead"]
+        esc_cab["Escalate cutover exception to CAB"]
+        x_cab{"CAB verdict?"}
+    end
+    s0 --> chk_lock
+    chk_lock --> clr_lock
+    clr_lock --> run_cdc
+    run_cdc --> x_chk
+    x_chk -.->|checksum ok| cut_rw
+    x_chk -.->|mismatch| x_sev
+    x_sev -.->|<= 100 rows| patch_rows
+    patch_rows -->|reverify| run_cdc
+    x_sev -.->|> 100 rows| esc_cab
+    esc_cab --> x_cab
+    x_cab -.->|waiver granted| cut_rw
+    x_cab -.->|abort cutover| abort_mig
+    abort_mig --> e0
+    cut_rw --> e0

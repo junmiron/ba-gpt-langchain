@@ -1,0 +1,346 @@
+{
+  "kind": "process",
+  "title": "Phase III Adverse Event Escalation & DSMB Safety Gate",
+  "lanes": [
+    {
+      "id": "site",
+      "name": "Site Investigator"
+    },
+    {
+      "id": "med",
+      "name": "Safety Physician"
+    },
+    {
+      "id": "lab",
+      "name": "Central Lab"
+    },
+    {
+      "id": "dsmb",
+      "name": "DSMB Board"
+    },
+    {
+      "id": "reg",
+      "name": "FDA MedWatch"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s0",
+      "kind": "start",
+      "label": "SAE Detected",
+      "lane": "site",
+      "step_ref": null
+    },
+    {
+      "id": "log_sae",
+      "kind": "task",
+      "label": "Capture serious adverse event eCRF (Protocol v4.2, <= 24h regulatory SLA)",
+      "lane": "site",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "triage_ae",
+      "kind": "task",
+      "label": "Verify Grade 3/4 severity & concomitant meds",
+      "lane": "med",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "x_comp",
+      "kind": "xor",
+      "label": "eCRF fields complete?",
+      "lane": "med",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "query_site",
+      "kind": "task",
+      "label": "Resolve missing source labs & dose timing",
+      "lane": "site",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "a_par1",
+      "kind": "and",
+      "label": "Parallel workup",
+      "lane": "med",
+      "step_ref": null
+    },
+    {
+      "id": "unblind",
+      "kind": "task",
+      "label": "Execute emergency IWRS treatment unblinding",
+      "lane": "med",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "run_pk",
+      "kind": "task",
+      "label": "Run confirmatory PK/biomarker assay (HL7)",
+      "lane": "lab",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "draft_cioms",
+      "kind": "task",
+      "label": "Draft CIOMS-I causality narrative (v4.2)",
+      "lane": "med",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "a_join1",
+      "kind": "and",
+      "label": "Merge workup",
+      "lane": "med",
+      "step_ref": null
+    },
+    {
+      "id": "x_susar",
+      "kind": "xor",
+      "label": "SUSAR criteria met?",
+      "lane": "med",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "a_par2",
+      "kind": "and",
+      "label": "Parallel filings",
+      "lane": "dsmb",
+      "step_ref": null
+    },
+    {
+      "id": "conv_dsmb",
+      "kind": "task",
+      "label": "Convene emergency DSMB boundary review",
+      "lane": "dsmb",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "send_fda",
+      "kind": "task",
+      "label": "Transmit Form 3500A E2B(R3) XML report (<= 7d FDA regulatory SLA)",
+      "lane": "reg",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "a_join2",
+      "kind": "and",
+      "label": "Merge filings",
+      "lane": "dsmb",
+      "step_ref": null
+    },
+    {
+      "id": "x_halt",
+      "kind": "xor",
+      "label": "Safety boundary crossed?",
+      "lane": "dsmb",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "halt_arm",
+      "kind": "task",
+      "label": "Suspend Cohort (Dose >= 50mg/mL) enrollment",
+      "lane": "site",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "amend_prot",
+      "kind": "task",
+      "label": "Issue urgent protocol safety amendment",
+      "lane": "med",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "cont_arm",
+      "kind": "task",
+      "label": "Record DSMB continuation approval",
+      "lane": "dsmb",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "arch_tmf",
+      "kind": "task",
+      "label": "Archive signed safety packet in eTMF",
+      "lane": "med",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "close_sae",
+      "kind": "task",
+      "label": "Follow patient to SAE resolution",
+      "lane": "site",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "e0",
+      "kind": "end",
+      "label": "Closed",
+      "lane": "dsmb",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s0",
+      "dst": "log_sae",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "log_sae",
+      "dst": "triage_ae",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "triage_ae",
+      "dst": "x_comp",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_comp",
+      "dst": "query_site",
+      "label": "missing data",
+      "conditional": true
+    },
+    {
+      "src": "query_site",
+      "dst": "triage_ae",
+      "label": "re-query",
+      "conditional": false
+    },
+    {
+      "src": "x_comp",
+      "dst": "a_par1",
+      "label": "complete",
+      "conditional": true
+    },
+    {
+      "src": "a_par1",
+      "dst": "unblind",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_par1",
+      "dst": "run_pk",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_par1",
+      "dst": "draft_cioms",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "unblind",
+      "dst": "a_join1",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "run_pk",
+      "dst": "a_join1",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "draft_cioms",
+      "dst": "a_join1",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_join1",
+      "dst": "x_susar",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_susar",
+      "dst": "close_sae",
+      "label": "non-SUSAR",
+      "conditional": true
+    },
+    {
+      "src": "x_susar",
+      "dst": "a_par2",
+      "label": "SUSAR confirmed",
+      "conditional": true
+    },
+    {
+      "src": "a_par2",
+      "dst": "conv_dsmb",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_par2",
+      "dst": "send_fda",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "conv_dsmb",
+      "dst": "a_join2",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "send_fda",
+      "dst": "a_join2",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_join2",
+      "dst": "x_halt",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_halt",
+      "dst": "halt_arm",
+      "label": "boundary crossed",
+      "conditional": true
+    },
+    {
+      "src": "halt_arm",
+      "dst": "amend_prot",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "amend_prot",
+      "dst": "arch_tmf",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_halt",
+      "dst": "cont_arm",
+      "label": "safe to continue",
+      "conditional": true
+    },
+    {
+      "src": "cont_arm",
+      "dst": "arch_tmf",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "arch_tmf",
+      "dst": "e0",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "close_sae",
+      "dst": "e0",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

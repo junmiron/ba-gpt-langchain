@@ -1,0 +1,130 @@
+{
+  "kind": "process",
+  "title": "SEC Form 10-K / SOX-404 Electronic Filing Workflow",
+  "lanes": [
+    {
+      "id": "disc",
+      "name": "Disclosure Team"
+    },
+    {
+      "id": "sox",
+      "name": "SOX Auditor"
+    },
+    {
+      "id": "gc",
+      "name": "General Counsel"
+    },
+    {
+      "id": "edgar",
+      "name": "EDGAR Gateway"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s0",
+      "kind": "start",
+      "label": "Start",
+      "lane": "disc",
+      "step_ref": null
+    },
+    {
+      "id": "build_xbrl",
+      "kind": "task",
+      "label": "Compile Form 10-K/8-K (XBRL v2.4: US-GAAP 2026) and verify tag links",
+      "lane": "disc",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "chk_sox",
+      "kind": "task",
+      "label": "Audit SOX-404 controls (accuracy >= 99.5%, zero GL/Sub-Ledger gaps)",
+      "lane": "sox",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "x_ties",
+      "kind": "xor",
+      "label": "SOX tie-out >= 99.5% clean?",
+      "lane": "sox",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "fix_tags",
+      "kind": "task",
+      "label": "Remediate unmapped XBRL axis/member footnotes & re-tag statements",
+      "lane": "disc",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "sign_cert",
+      "kind": "task",
+      "label": "Approve Rule 13a-14(a) officer certification (CEO/CFO attestation)",
+      "lane": "gc",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "post_edgar",
+      "kind": "task",
+      "label": "Transmit HTTPS/MTOM archive to SEC EDGAR & store accession receipt",
+      "lane": "edgar",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "e0",
+      "kind": "end",
+      "label": "Filed",
+      "lane": "edgar",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s0",
+      "dst": "build_xbrl",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "build_xbrl",
+      "dst": "chk_sox",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "chk_sox",
+      "dst": "x_ties",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_ties",
+      "dst": "fix_tags",
+      "label": "variance / unmapped tags",
+      "conditional": true
+    },
+    {
+      "src": "fix_tags",
+      "dst": "chk_sox",
+      "label": "re-audit (SOX)",
+      "conditional": false
+    },
+    {
+      "src": "x_ties",
+      "dst": "sign_cert",
+      "label": "verified (>= 99.5%)",
+      "conditional": true
+    },
+    {
+      "src": "sign_cert",
+      "dst": "post_edgar",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "post_edgar",
+      "dst": "e0",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

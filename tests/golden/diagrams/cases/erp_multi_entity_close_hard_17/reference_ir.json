@@ -1,0 +1,359 @@
+{
+  "kind": "process",
+  "title": "Multi-Entity Month-End Financial Close",
+  "lanes": [
+    {
+      "id": "sub",
+      "name": "Subsidiary Accountant"
+    },
+    {
+      "id": "fx",
+      "name": "Treasury FX Engine"
+    },
+    {
+      "id": "cons",
+      "name": "Consolidation Engine"
+    },
+    {
+      "id": "tax",
+      "name": "Tax Analyst"
+    },
+    {
+      "id": "ctrl",
+      "name": "Controller"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s0",
+      "kind": "start",
+      "label": "Start Close",
+      "lane": "sub",
+      "step_ref": null
+    },
+    {
+      "id": "lock_ap",
+      "kind": "task",
+      "label": "Lock subsidiary AP/AR cutoff",
+      "lane": "sub",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "a_split1",
+      "kind": "and",
+      "label": "Parallel inputs",
+      "lane": "sub",
+      "step_ref": null
+    },
+    {
+      "id": "pull_fx",
+      "kind": "task",
+      "label": "Import closing FX rates",
+      "lane": "fx",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "prep_tb",
+      "kind": "task",
+      "label": "Extract entity trial balances",
+      "lane": "sub",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "a_join1",
+      "kind": "and",
+      "label": "Join inputs",
+      "lane": "cons",
+      "step_ref": null
+    },
+    {
+      "id": "match_ic",
+      "kind": "task",
+      "label": "Match intercompany balances",
+      "lane": "cons",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "x_var",
+      "kind": "xor",
+      "label": "Variance <= $500?",
+      "lane": "cons",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "post_adj",
+      "kind": "task",
+      "label": "Post intercompany adjustment journal",
+      "lane": "sub",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "a_split2",
+      "kind": "and",
+      "label": "Parallel close packs",
+      "lane": "cons",
+      "step_ref": null
+    },
+    {
+      "id": "fx_reval",
+      "kind": "task",
+      "label": "Compute CTA FX translation",
+      "lane": "fx",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "calc_tax",
+      "kind": "task",
+      "label": "Compute deferred tax provisions",
+      "lane": "tax",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "calc_vat",
+      "kind": "task",
+      "label": "Reconcile statutory VAT accruals",
+      "lane": "tax",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "elim_ic",
+      "kind": "task",
+      "label": "Run intercompany eliminations",
+      "lane": "cons",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "a_join2",
+      "kind": "and",
+      "label": "Merge close packs",
+      "lane": "cons",
+      "step_ref": null
+    },
+    {
+      "id": "gen_tb",
+      "kind": "task",
+      "label": "Assemble consolidated trial balance",
+      "lane": "cons",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "ctrl_rev",
+      "kind": "task",
+      "label": "Review balance sheet & P&L flux",
+      "lane": "ctrl",
+      "step_ref": "FR-005"
+    },
+    {
+      "id": "x_sign",
+      "kind": "xor",
+      "label": "Controller approves?",
+      "lane": "ctrl",
+      "step_ref": "FR-005"
+    },
+    {
+      "id": "reopen_accrual",
+      "kind": "task",
+      "label": "Reopen entity period for accrual fix",
+      "lane": "sub",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "sign_off",
+      "kind": "task",
+      "label": "Execute digital close sign-off",
+      "lane": "ctrl",
+      "step_ref": "FR-005"
+    },
+    {
+      "id": "lock_erp",
+      "kind": "task",
+      "label": "Freeze consolidated ledger permanently",
+      "lane": "cons",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "pub_dw",
+      "kind": "task",
+      "label": "Publish statements to warehouse",
+      "lane": "cons",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "e0",
+      "kind": "end",
+      "label": "Period Closed",
+      "lane": "ctrl",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s0",
+      "dst": "lock_ap",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "lock_ap",
+      "dst": "a_split1",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_split1",
+      "dst": "pull_fx",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_split1",
+      "dst": "prep_tb",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "pull_fx",
+      "dst": "a_join1",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "prep_tb",
+      "dst": "a_join1",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_join1",
+      "dst": "match_ic",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "match_ic",
+      "dst": "x_var",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_var",
+      "dst": "post_adj",
+      "label": "variance > $500",
+      "conditional": true
+    },
+    {
+      "src": "post_adj",
+      "dst": "match_ic",
+      "label": "rerun match",
+      "conditional": false
+    },
+    {
+      "src": "x_var",
+      "dst": "a_split2",
+      "label": "within tolerance",
+      "conditional": true
+    },
+    {
+      "src": "a_split2",
+      "dst": "fx_reval",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_split2",
+      "dst": "calc_tax",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_split2",
+      "dst": "calc_vat",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_split2",
+      "dst": "elim_ic",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "fx_reval",
+      "dst": "a_join2",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "calc_tax",
+      "dst": "a_join2",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "calc_vat",
+      "dst": "a_join2",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "elim_ic",
+      "dst": "a_join2",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_join2",
+      "dst": "gen_tb",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "gen_tb",
+      "dst": "ctrl_rev",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "ctrl_rev",
+      "dst": "x_sign",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_sign",
+      "dst": "reopen_accrual",
+      "label": "rejected",
+      "conditional": true
+    },
+    {
+      "src": "reopen_accrual",
+      "dst": "a_split2",
+      "label": "resubmit close",
+      "conditional": false
+    },
+    {
+      "src": "x_sign",
+      "dst": "sign_off",
+      "label": "approved",
+      "conditional": true
+    },
+    {
+      "src": "sign_off",
+      "dst": "lock_erp",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "lock_erp",
+      "dst": "pub_dw",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "pub_dw",
+      "dst": "e0",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

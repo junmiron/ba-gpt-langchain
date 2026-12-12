@@ -1,0 +1,14 @@
+{
+  "case_id": "clinical_trial_complex_hard_22",
+  "domain": "clinical-safety",
+  "size_class": "large",
+  "tags": [
+    "hard",
+    "large",
+    "loop",
+    "parallel",
+    "long_labels"
+  ],
+  "source": "synthetic",
+  "notes": "22-node 5-lane Phase III trial safety + DSMB workflow combining size cap, loops, parallel forks, and long labels"
+}

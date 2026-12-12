@@ -1,0 +1,25 @@
+flowchart TD
+    subgraph lane_disc["Disclosure Team"]
+        s0(["Start"])
+        build_xbrl["Compile Form 10-K/8-K (XBRL v2.4: US-GAAP 2026) and verify tag links"]
+        fix_tags["Remediate unmapped XBRL axis/member footnotes & re-tag statements"]
+    end
+    subgraph lane_sox["SOX Auditor"]
+        chk_sox["Audit SOX-404 controls (accuracy >= 99.5%, zero GL/Sub-Ledger gaps)"]
+        x_ties{"SOX tie-out >= 99.5% clean?"}
+    end
+    subgraph lane_gc["General Counsel"]
+        sign_cert["Approve Rule 13a-14(a) officer certification (CEO/CFO attestation)"]
+    end
+    subgraph lane_edgar["EDGAR Gateway"]
+        post_edgar["Transmit HTTPS/MTOM archive to SEC EDGAR & store accession receipt"]
+        e0(["Filed"])
+    end
+    s0 --> build_xbrl
+    build_xbrl --> chk_sox
+    chk_sox --> x_ties
+    x_ties -.->|variance / unmapped tags| fix_tags
+    fix_tags -->|re-audit (SOX)| chk_sox
+    x_ties -.->|verified (>= 99.5%)| sign_cert
+    sign_cert --> post_edgar
+    post_edgar --> e0

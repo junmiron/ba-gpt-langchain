@@ -1,0 +1,32 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Migration Ops",
+    "kind": "FR",
+    "text": "Run schema diff; either DBA or Migration Ops clears blocking locks before ETL."
+  },
+  {
+    "id": "INT-001",
+    "actor": "ETL Pipeline",
+    "kind": "INT",
+    "text": "Stream CDC batches from Mainframe DB2 unless lag/checksum fails."
+  },
+  {
+    "id": "FR-002",
+    "actor": "DBA",
+    "kind": "FR",
+    "text": "If checksum mismatch occurs, pause stream and escalate or patch bad rows depending on count."
+  },
+  {
+    "id": "FR-003",
+    "actor": "CAB Lead",
+    "kind": "FR",
+    "text": "Authorize emergency cutover waiver or abort back to freeze window before 04:00 UTC."
+  },
+  {
+    "id": "INT-002",
+    "actor": "Target Postgres",
+    "kind": "INT",
+    "text": "Switch read-write pointer and retire DB2 write grants if cutover holds."
+  }
+]

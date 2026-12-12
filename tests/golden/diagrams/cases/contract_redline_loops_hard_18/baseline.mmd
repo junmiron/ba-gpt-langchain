@@ -1,0 +1,37 @@
+flowchart TD
+    subgraph lane_desk["Deal Desk"]
+        s0(["Start Deal"])
+        gen_msa["Generate MSA from playbook"]
+        renegotiate["Return fallback clauses to Deal Desk"]
+        reprice["Adjust discount & payment schedule"]
+        esign["Send DocuSign envelope & sync ERP"]
+        e0(["Executed"])
+    end
+    subgraph lane_legal["Legal Counsel"]
+        leg_rev["Review counterparty redlines"]
+        x_cap{"Liability cap acceptable?"}
+        rev_dpa["Draft privacy addendum revision"]
+    end
+    subgraph lane_sec["Security & Privacy"]
+        sec_rev["Audit DPA & subprocessor terms"]
+        x_dpa{"DPA approved?"}
+    end
+    subgraph lane_cfo["CFO"]
+        cfo_rev["Evaluate non-standard payment terms"]
+        x_dso{"DSO <= 60 days?"}
+    end
+    s0 --> gen_msa
+    gen_msa --> leg_rev
+    leg_rev --> x_cap
+    x_cap -.->|cap breached| renegotiate
+    renegotiate -->|counter-redline| leg_rev
+    x_cap -.->|cap approved| sec_rev
+    sec_rev --> x_dpa
+    x_dpa -.->|DPA rejected| rev_dpa
+    rev_dpa -->|re-verify DPA| sec_rev
+    x_dpa -.->|DPA passed| cfo_rev
+    cfo_rev --> x_dso
+    x_dso -.->|DSO > 60| reprice
+    reprice -->|re-verify MSA| leg_rev
+    x_dso -.->|terms approved| esign
+    esign --> e0

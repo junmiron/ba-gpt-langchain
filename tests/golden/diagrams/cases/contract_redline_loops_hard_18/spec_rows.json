@@ -1,0 +1,32 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Deal Desk",
+    "kind": "FR",
+    "text": "Generate draft MSA from approved pricing playbook."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Legal Counsel",
+    "kind": "FR",
+    "text": "Review customer redlines; loop back to Deal Desk or Counterparty if liability caps change."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Security & Privacy",
+    "kind": "FR",
+    "text": "Verify DPA clauses; bounce back to Legal Counsel if subprocessor addendum is rejected."
+  },
+  {
+    "id": "FR-004",
+    "actor": "CFO",
+    "kind": "FR",
+    "text": "Approve non-standard payment terms; force renegotiation if DSO > 60 days."
+  },
+  {
+    "id": "INT-001",
+    "actor": "eSign Vault",
+    "kind": "INT",
+    "text": "Execute DocuSign envelope and push active contract record to Billing ERP."
+  }
+]

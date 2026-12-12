@@ -1,0 +1,12 @@
+{
+  "case_id": "legacy_migration_ambiguous_hard_20",
+  "domain": "data-migration",
+  "size_class": "typical",
+  "tags": [
+    "hard",
+    "ambiguous",
+    "loop"
+  ],
+  "source": "synthetic",
+  "notes": "Ambiguous shared-responsibility spec phrasing where actors, retries, and CAB overrides overlap"
+}

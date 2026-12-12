@@ -1,0 +1,194 @@
+{
+  "kind": "process",
+  "title": "Mainframe DB2 to Postgres Cutover (Shared Ownership)",
+  "lanes": [
+    {
+      "id": "ops",
+      "name": "Migration Ops"
+    },
+    {
+      "id": "dba",
+      "name": "DBA"
+    },
+    {
+      "id": "etl",
+      "name": "ETL Pipeline"
+    },
+    {
+      "id": "cab",
+      "name": "CAB Lead"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s0",
+      "kind": "start",
+      "label": "Window Open",
+      "lane": "ops",
+      "step_ref": null
+    },
+    {
+      "id": "chk_lock",
+      "kind": "task",
+      "label": "Audit schema diff & DB locks",
+      "lane": "ops",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "clr_lock",
+      "kind": "task",
+      "label": "Terminate idle mainframe sessions",
+      "lane": "dba",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "run_cdc",
+      "kind": "task",
+      "label": "Execute CDC batch sync & checksums",
+      "lane": "etl",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "x_chk",
+      "kind": "xor",
+      "label": "Checksum valid?",
+      "lane": "etl",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "x_sev",
+      "kind": "xor",
+      "label": "Bad rows <= 100?",
+      "lane": "dba",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "patch_rows",
+      "kind": "task",
+      "label": "Hot-patch malformed row keys",
+      "lane": "dba",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "esc_cab",
+      "kind": "task",
+      "label": "Escalate cutover exception to CAB",
+      "lane": "cab",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "x_cab",
+      "kind": "xor",
+      "label": "CAB verdict?",
+      "lane": "cab",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "abort_mig",
+      "kind": "task",
+      "label": "Abort & restore DB2 read/write grants",
+      "lane": "ops",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "cut_rw",
+      "kind": "task",
+      "label": "Flip RW pointer & lock DB2 writes",
+      "lane": "etl",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "e0",
+      "kind": "end",
+      "label": "Done",
+      "lane": "ops",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s0",
+      "dst": "chk_lock",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "chk_lock",
+      "dst": "clr_lock",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "clr_lock",
+      "dst": "run_cdc",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "run_cdc",
+      "dst": "x_chk",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_chk",
+      "dst": "cut_rw",
+      "label": "checksum ok",
+      "conditional": true
+    },
+    {
+      "src": "x_chk",
+      "dst": "x_sev",
+      "label": "mismatch",
+      "conditional": true
+    },
+    {
+      "src": "x_sev",
+      "dst": "patch_rows",
+      "label": "<= 100 rows",
+      "conditional": true
+    },
+    {
+      "src": "patch_rows",
+      "dst": "run_cdc",
+      "label": "reverify",
+      "conditional": false
+    },
+    {
+      "src": "x_sev",
+      "dst": "esc_cab",
+      "label": "> 100 rows",
+      "conditional": true
+    },
+    {
+      "src": "esc_cab",
+      "dst": "x_cab",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_cab",
+      "dst": "cut_rw",
+      "label": "waiver granted",
+      "conditional": true
+    },
+    {
+      "src": "x_cab",
+      "dst": "abort_mig",
+      "label": "abort cutover",
+      "conditional": true
+    },
+    {
+      "src": "abort_mig",
+      "dst": "e0",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "cut_rw",
+      "dst": "e0",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

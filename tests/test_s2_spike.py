@@ -87,17 +87,19 @@ def _sample_rows() -> list[dict[str, str]]:
 
 def test_golden_set_structure_mix_and_clean_validation() -> None:
     cases = load_golden_cases(GOLDEN_CASES_DIR)
-    assert len(cases) == 16
+    assert len(cases) >= 22
 
     clean = [c for c in cases if "clean" in c.meta.get("tags", [])]
     loop_par = [c for c in cases if any(t in c.meta.get("tags", []) for t in ("loop", "parallel"))]
     cap = [c for c in cases if c.meta.get("size_class") == "large"]
     long_lbl = [c for c in cases if "long_labels" in c.meta.get("tags", [])]
+    hard = [c for c in cases if "hard" in c.meta.get("tags", [])]
 
-    assert len(clean) == 8
-    assert len(loop_par) == 4
-    assert len(cap) == 2
-    assert len(long_lbl) == 2
+    assert len(clean) >= 8
+    assert len(loop_par) >= 4
+    assert len(cap) >= 2
+    assert len(long_lbl) >= 2
+    assert len(hard) >= 6
 
     taxonomy_types: set[str] = set()
     seeded_total = 0

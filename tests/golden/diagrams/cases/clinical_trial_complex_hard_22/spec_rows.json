@@ -1,0 +1,32 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Site Investigator",
+    "kind": "FR",
+    "text": "Log SAE report within 24h [Protocol v4.2 (Dose >= 50mg/mL)] and lock eCRF."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Safety Physician",
+    "kind": "FR",
+    "text": "Unblind cohort and classify Grade 3/4 AE causality across parallel labs."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Central Lab",
+    "kind": "INT",
+    "text": "Run confirmatory PK/biomarker assay and transmit HL7 FHIR result."
+  },
+  {
+    "id": "FR-003",
+    "actor": "DSMB Board",
+    "kind": "FR",
+    "text": "Evaluate unblinded risk/benefit; halt cohort if stopping boundary crossed."
+  },
+  {
+    "id": "INT-002",
+    "actor": "FDA MedWatch",
+    "kind": "INT",
+    "text": "Submit 7-day IND safety report (Form 3500A [XML E2B(R3)]) to regulator."
+  }
+]

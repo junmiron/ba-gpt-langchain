@@ -1,0 +1,13 @@
+{
+  "case_id": "erp_multi_entity_close_hard_17",
+  "domain": "enterprise-finance",
+  "size_class": "large",
+  "tags": [
+    "hard",
+    "large",
+    "loop",
+    "parallel"
+  ],
+  "source": "synthetic",
+  "notes": "23-node 5-lane multi-entity month-end close with FX parallel checks and accrual rollback loop"
+}

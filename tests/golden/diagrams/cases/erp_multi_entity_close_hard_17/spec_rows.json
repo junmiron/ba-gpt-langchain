@@ -1,0 +1,44 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Subsidiary Accountant",
+    "kind": "FR",
+    "text": "Lock subsidiary AP and AR subledgers for period cutoff."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Treasury FX Engine",
+    "kind": "INT",
+    "text": "Import daily spot and closing FX rates from treasury feed."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Consolidation Engine",
+    "kind": "FR",
+    "text": "Run intercompany balance matching across entities."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Subsidiary Accountant",
+    "kind": "FR",
+    "text": "Post correcting intercompany journal if variance exceeds threshold."
+  },
+  {
+    "id": "FR-004",
+    "actor": "Tax Analyst",
+    "kind": "FR",
+    "text": "Compute deferred tax and statutory VAT accruals."
+  },
+  {
+    "id": "FR-005",
+    "actor": "Controller",
+    "kind": "FR",
+    "text": "Review consolidated trial balance and sign off close."
+  },
+  {
+    "id": "INT-002",
+    "actor": "ERP Archive",
+    "kind": "INT",
+    "text": "Publish locked financial statements to regulatory warehouse."
+  }
+]

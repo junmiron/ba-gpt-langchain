@@ -1,0 +1,60 @@
+flowchart TD
+    subgraph lane_site["Site Investigator"]
+        s0(["SAE Detected"])
+        log_sae["Capture serious adverse event eCRF (Protocol v4.2, <= 24h regulatory SLA)"]
+        query_site["Resolve missing source labs & dose timing"]
+        halt_arm["Suspend Cohort (Dose >= 50mg/mL) enrollment"]
+        close_sae["Follow patient to SAE resolution"]
+    end
+    subgraph lane_med["Safety Physician"]
+        triage_ae["Verify Grade 3/4 severity & concomitant meds"]
+        x_comp{"eCRF fields complete?"}
+        a_par1{"Parallel workup"}
+        unblind["Execute emergency IWRS treatment unblinding"]
+        draft_cioms["Draft CIOMS-I causality narrative (v4.2)"]
+        a_join1{"Merge workup"}
+        x_susar{"SUSAR criteria met?"}
+        amend_prot["Issue urgent protocol safety amendment"]
+        arch_tmf["Archive signed safety packet in eTMF"]
+    end
+    subgraph lane_lab["Central Lab"]
+        run_pk["Run confirmatory PK/biomarker assay (HL7)"]
+    end
+    subgraph lane_dsmb["DSMB Board"]
+        a_par2{"Parallel filings"}
+        conv_dsmb["Convene emergency DSMB boundary review"]
+        a_join2{"Merge filings"}
+        x_halt{"Safety boundary crossed?"}
+        cont_arm["Record DSMB continuation approval"]
+        e0(["Closed"])
+    end
+    subgraph lane_reg["FDA MedWatch"]
+        send_fda["Transmit Form 3500A E2B(R3) XML report (<= 7d FDA regulatory SLA)"]
+    end
+    s0 --> log_sae
+    log_sae --> triage_ae
+    triage_ae --> x_comp
+    x_comp -.->|missing data| query_site
+    query_site -->|re-query| triage_ae
+    x_comp -.->|complete| a_par1
+    a_par1 --> unblind
+    a_par1 --> run_pk
+    a_par1 --> draft_cioms
+    unblind --> a_join1
+    run_pk --> a_join1
+    draft_cioms --> a_join1
+    a_join1 --> x_susar
+    x_susar -.->|non-SUSAR| close_sae
+    x_susar -.->|SUSAR confirmed| a_par2
+    a_par2 --> conv_dsmb
+    a_par2 --> send_fda
+    conv_dsmb --> a_join2
+    send_fda --> a_join2
+    a_join2 --> x_halt
+    x_halt -.->|boundary crossed| halt_arm
+    halt_arm --> amend_prot
+    amend_prot --> arch_tmf
+    x_halt -.->|safe to continue| cont_arm
+    cont_arm --> arch_tmf
+    arch_tmf --> e0
+    close_sae --> e0

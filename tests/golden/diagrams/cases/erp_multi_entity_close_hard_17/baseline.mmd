@@ -1,0 +1,62 @@
+flowchart TD
+    subgraph lane_sub["Subsidiary Accountant"]
+        s0(["Start Close"])
+        lock_ap["Lock subsidiary AP/AR cutoff"]
+        a_split1{"Parallel inputs"}
+        prep_tb["Extract entity trial balances"]
+        post_adj["Post intercompany adjustment journal"]
+        reopen_accrual["Reopen entity period for accrual fix"]
+    end
+    subgraph lane_fx["Treasury FX Engine"]
+        pull_fx["Import closing FX rates"]
+        fx_reval["Compute CTA FX translation"]
+    end
+    subgraph lane_cons["Consolidation Engine"]
+        a_join1{"Join inputs"}
+        match_ic["Match intercompany balances"]
+        x_var{"Variance <= $500?"}
+        a_split2{"Parallel close packs"}
+        elim_ic["Run intercompany eliminations"]
+        a_join2{"Merge close packs"}
+        gen_tb["Assemble consolidated trial balance"]
+        lock_erp["Freeze consolidated ledger permanently"]
+        pub_dw["Publish statements to warehouse"]
+    end
+    subgraph lane_tax["Tax Analyst"]
+        calc_tax["Compute deferred tax provisions"]
+        calc_vat["Reconcile statutory VAT accruals"]
+    end
+    subgraph lane_ctrl["Controller"]
+        ctrl_rev["Review balance sheet & P&L flux"]
+        x_sign{"Controller approves?"}
+        sign_off["Execute digital close sign-off"]
+        e0(["Period Closed"])
+    end
+    s0 --> lock_ap
+    lock_ap --> a_split1
+    a_split1 --> pull_fx
+    a_split1 --> prep_tb
+    pull_fx --> a_join1
+    prep_tb --> a_join1
+    a_join1 --> match_ic
+    match_ic --> x_var
+    x_var -.->|variance > $500| post_adj
+    post_adj -->|rerun match| match_ic
+    x_var -.->|within tolerance| a_split2
+    a_split2 --> fx_reval
+    a_split2 --> calc_tax
+    a_split2 --> calc_vat
+    a_split2 --> elim_ic
+    fx_reval --> a_join2
+    calc_tax --> a_join2
+    calc_vat --> a_join2
+    elim_ic --> a_join2
+    a_join2 --> gen_tb
+    gen_tb --> ctrl_rev
+    ctrl_rev --> x_sign
+    x_sign -.->|rejected| reopen_accrual
+    reopen_accrual -->|resubmit close| a_split2
+    x_sign -.->|approved| sign_off
+    sign_off --> lock_erp
+    lock_erp --> pub_dw
+    pub_dw --> e0

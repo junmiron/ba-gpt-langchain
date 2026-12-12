@@ -1,0 +1,249 @@
+{
+  "kind": "process",
+  "title": "Multi-Region Sev-1 Parallel Failover Orchestration",
+  "lanes": [
+    {
+      "id": "ic",
+      "name": "Incident Commander"
+    },
+    {
+      "id": "db",
+      "name": "Database SRE"
+    },
+    {
+      "id": "net",
+      "name": "Network SRE"
+    },
+    {
+      "id": "comms",
+      "name": "Comms Lead"
+    },
+    {
+      "id": "comp",
+      "name": "Compliance Officer"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s0",
+      "kind": "start",
+      "label": "Sev-1 Alert",
+      "lane": "ic",
+      "step_ref": null
+    },
+    {
+      "id": "decl",
+      "kind": "task",
+      "label": "Declare Sev-1 & trigger DR runbook",
+      "lane": "ic",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "a_outer_s",
+      "kind": "and",
+      "label": "Fan out DR",
+      "lane": "ic",
+      "step_ref": null
+    },
+    {
+      "id": "db_prom",
+      "kind": "task",
+      "label": "Promote secondary PostgreSQL cluster",
+      "lane": "db",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "dns_sw",
+      "kind": "task",
+      "label": "Shift Anycast DNS weights",
+      "lane": "net",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "status_up",
+      "kind": "task",
+      "label": "Publish customer status banner",
+      "lane": "comms",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "x_pii",
+      "kind": "xor",
+      "label": "PII exposed?",
+      "lane": "comp",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "reg_notice",
+      "kind": "task",
+      "label": "Log preliminary regulator notice",
+      "lane": "comp",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "skip_reg",
+      "kind": "task",
+      "label": "Record non-PII triage waiver",
+      "lane": "comp",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "a_outer_j",
+      "kind": "and",
+      "label": "Join readiness",
+      "lane": "ic",
+      "step_ref": null
+    },
+    {
+      "id": "smoke",
+      "kind": "task",
+      "label": "Run synthetic end-to-end smoke suite",
+      "lane": "ic",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "x_ok",
+      "kind": "xor",
+      "label": "Health probes green?",
+      "lane": "ic",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "rollback_db",
+      "kind": "task",
+      "label": "Re-sync replica & throttle traffic",
+      "lane": "db",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "close_br",
+      "kind": "task",
+      "label": "Resolve bridge & schedule postmortem",
+      "lane": "ic",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "e0",
+      "kind": "end",
+      "label": "Recovered",
+      "lane": "ic",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s0",
+      "dst": "decl",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "decl",
+      "dst": "a_outer_s",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_outer_s",
+      "dst": "db_prom",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_outer_s",
+      "dst": "dns_sw",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_outer_s",
+      "dst": "status_up",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_outer_s",
+      "dst": "x_pii",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_pii",
+      "dst": "reg_notice",
+      "label": "PII suspected",
+      "conditional": true
+    },
+    {
+      "src": "x_pii",
+      "dst": "skip_reg",
+      "label": "no PII impact",
+      "conditional": true
+    },
+    {
+      "src": "db_prom",
+      "dst": "a_outer_j",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "dns_sw",
+      "dst": "a_outer_j",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "status_up",
+      "dst": "a_outer_j",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "reg_notice",
+      "dst": "a_outer_j",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "skip_reg",
+      "dst": "a_outer_j",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "a_outer_j",
+      "dst": "smoke",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "smoke",
+      "dst": "x_ok",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "x_ok",
+      "dst": "rollback_db",
+      "label": "probes red",
+      "conditional": true
+    },
+    {
+      "src": "rollback_db",
+      "dst": "smoke",
+      "label": "retest",
+      "conditional": false
+    },
+    {
+      "src": "x_ok",
+      "dst": "close_br",
+      "label": "probes green",
+      "conditional": true
+    },
+    {
+      "src": "close_br",
+      "dst": "e0",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

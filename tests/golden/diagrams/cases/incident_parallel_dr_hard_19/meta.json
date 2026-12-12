@@ -1,0 +1,12 @@
+{
+  "case_id": "incident_parallel_dr_hard_19",
+  "domain": "sre-disaster-recovery",
+  "size_class": "typical",
+  "tags": [
+    "hard",
+    "parallel",
+    "loop"
+  ],
+  "source": "synthetic",
+  "notes": "Nested parallel AND splits/joins across 5 SRE/Comms/Compliance lanes plus failover abort loop"
+}

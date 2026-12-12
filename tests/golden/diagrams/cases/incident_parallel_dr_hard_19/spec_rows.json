@@ -1,0 +1,38 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Incident Commander",
+    "kind": "FR",
+    "text": "Declare Sev-1 regional outage and authorize DR failover."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Database SRE",
+    "kind": "INT",
+    "text": "Promote read replica and verify zero WAL replication lag."
+  },
+  {
+    "id": "INT-002",
+    "actor": "Network SRE",
+    "kind": "INT",
+    "text": "Shift BGP/DNS traffic weights to secondary region."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Comms Lead",
+    "kind": "FR",
+    "text": "Post customer status page update and enterprise SLA alert."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Compliance Officer",
+    "kind": "FR",
+    "text": "File 72-hour regulatory incident pre-notice when PII impact is suspected."
+  },
+  {
+    "id": "FR-004",
+    "actor": "Incident Commander",
+    "kind": "FR",
+    "text": "Confirm synthetic smoke probes pass before closing bridge."
+  }
+]

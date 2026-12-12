@@ -1,0 +1,11 @@
+{
+  "case_id": "contract_redline_loops_hard_18",
+  "domain": "legal-clm",
+  "size_class": "typical",
+  "tags": [
+    "hard",
+    "loop"
+  ],
+  "source": "synthetic",
+  "notes": "Three nested/overlapping contract negotiation, tax/compliance, and executive approval loops"
+}
