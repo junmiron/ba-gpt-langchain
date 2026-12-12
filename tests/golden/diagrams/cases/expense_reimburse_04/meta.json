@@ -1,0 +1,10 @@
+{
+  "case_id": "expense_reimburse_04",
+  "domain": "hr-finance",
+  "size_class": "typical",
+  "tags": [
+    "clean"
+  ],
+  "source": "synthetic",
+  "notes": "Employee expense claim submission, approval, and ACH payout"
+}

@@ -1,0 +1,20 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Coordinator",
+    "kind": "FR",
+    "text": "Verify active IRB protocol version and present digital trial disclosure."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Participant",
+    "kind": "FR",
+    "text": "Complete comprehension quiz and apply timestamped electronic signature."
+  },
+  {
+    "id": "INT-001",
+    "actor": "EDC System",
+    "kind": "INT",
+    "text": "Archive signed consent PDF and enroll participant cohort in EDC."
+  }
+]

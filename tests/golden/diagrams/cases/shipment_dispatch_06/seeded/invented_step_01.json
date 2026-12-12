@@ -1,0 +1,150 @@
+{
+  "case_id": "shipment_dispatch_06",
+  "mutation": "insert_ungrounded_step",
+  "diagram_ir": {
+    "kind": "process",
+    "title": "Warehouse Shipment Dispatch",
+    "lanes": [
+      {
+        "id": "wh",
+        "name": "Warehouse"
+      },
+      {
+        "id": "car",
+        "name": "Carrier API"
+      },
+      {
+        "id": "cust",
+        "name": "Customer"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "s_shp",
+        "kind": "start",
+        "label": "Start",
+        "lane": "wh",
+        "step_ref": null
+      },
+      {
+        "id": "pick_pack",
+        "kind": "task",
+        "label": "Pick and pack parcel",
+        "lane": "wh",
+        "step_ref": "FR-001"
+      },
+      {
+        "id": "size_xor",
+        "kind": "xor",
+        "label": "Standard parcel?",
+        "lane": "wh",
+        "step_ref": "FR-002"
+      },
+      {
+        "id": "book_freight",
+        "kind": "task",
+        "label": "Schedule oversized freight",
+        "lane": "wh",
+        "step_ref": "FR-002"
+      },
+      {
+        "id": "gen_label",
+        "kind": "task",
+        "label": "Request label and tracking id",
+        "lane": "car",
+        "step_ref": "INT-001"
+      },
+      {
+        "id": "dispatch",
+        "kind": "task",
+        "label": "Hand off parcel to driver",
+        "lane": "wh",
+        "step_ref": "FR-002"
+      },
+      {
+        "id": "notify_track",
+        "kind": "task",
+        "label": "Send tracking link email",
+        "lane": "cust",
+        "step_ref": "FR-003"
+      },
+      {
+        "id": "e_shp",
+        "kind": "end",
+        "label": "Dispatched",
+        "lane": "cust",
+        "step_ref": null
+      },
+      {
+        "id": "customs_audit",
+        "kind": "task",
+        "label": "Perform manual customs broker audit",
+        "lane": "wh",
+        "step_ref": null
+      }
+    ],
+    "edges": [
+      {
+        "src": "s_shp",
+        "dst": "pick_pack",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "size_xor",
+        "dst": "gen_label",
+        "label": "standard",
+        "conditional": true
+      },
+      {
+        "src": "size_xor",
+        "dst": "book_freight",
+        "label": "oversized",
+        "conditional": true
+      },
+      {
+        "src": "book_freight",
+        "dst": "gen_label",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "gen_label",
+        "dst": "dispatch",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "dispatch",
+        "dst": "notify_track",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "notify_track",
+        "dst": "e_shp",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "pick_pack",
+        "dst": "customs_audit",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "customs_audit",
+        "dst": "size_xor",
+        "label": "",
+        "conditional": false
+      }
+    ]
+  },
+  "expected": [
+    {
+      "type": "invented_step",
+      "spec_ref": "FR-001",
+      "description": "Inserted 'Perform manual customs broker audit' not mentioned in spec rows."
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "kind": "process",
+  "title": "Online Order Checkout",
+  "lanes": [
+    {
+      "id": "shopper",
+      "name": "Shopper"
+    },
+    {
+      "id": "gateway",
+      "name": "Payment Gateway"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "start_co",
+      "kind": "start",
+      "label": "Start",
+      "lane": "shopper",
+      "step_ref": null
+    },
+    {
+      "id": "submit_cart",
+      "kind": "task",
+      "label": "Submit cart and address",
+      "lane": "shopper",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "auth_card",
+      "kind": "task",
+      "label": "Authorise card charge",
+      "lane": "gateway",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "auth_xor",
+      "kind": "xor",
+      "label": "Authorised?",
+      "lane": "gateway",
+      "step_ref": null
+    },
+    {
+      "id": "send_receipt",
+      "kind": "task",
+      "label": "Confirm order and send receipt",
+      "lane": "gateway",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "notify_fail",
+      "kind": "task",
+      "label": "Notify payment failure",
+      "lane": "shopper",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "end_ok",
+      "kind": "end",
+      "label": "Order Confirmed",
+      "lane": "gateway",
+      "step_ref": null
+    },
+    {
+      "id": "end_fail",
+      "kind": "end",
+      "label": "Checkout Cancelled",
+      "lane": "shopper",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "start_co",
+      "dst": "submit_cart",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "submit_cart",
+      "dst": "auth_card",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "auth_card",
+      "dst": "auth_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "auth_xor",
+      "dst": "send_receipt",
+      "label": "approved",
+      "conditional": true
+    },
+    {
+      "src": "auth_xor",
+      "dst": "notify_fail",
+      "label": "declined",
+      "conditional": true
+    },
+    {
+      "src": "send_receipt",
+      "dst": "end_ok",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "notify_fail",
+      "dst": "end_fail",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

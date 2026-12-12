@@ -1,0 +1,10 @@
+{
+  "case_id": "supplier_registration_08",
+  "domain": "procurement",
+  "size_class": "typical",
+  "tags": [
+    "clean"
+  ],
+  "source": "synthetic",
+  "notes": "Vendor registration with Tax-ID validation before ERP activation"
+}

@@ -1,0 +1,20 @@
+flowchart TD
+    subgraph lane_shopper["Shopper"]
+        start_co(["Start"])
+        submit_cart["Submit cart and address"]
+        notify_fail["Notify payment failure"]
+        end_fail(["Checkout Cancelled"])
+    end
+    subgraph lane_gateway["Payment Gateway"]
+        auth_card["Authorise card charge"]
+        auth_xor{"Authorised?"}
+        send_receipt["Confirm order and send receipt"]
+        end_ok(["Order Confirmed"])
+    end
+    start_co --> submit_cart
+    submit_cart --> auth_card
+    auth_card --> auth_xor
+    auth_xor -.->|approved| send_receipt
+    auth_xor -.->|declined| notify_fail
+    send_receipt --> end_ok
+    notify_fail --> end_fail

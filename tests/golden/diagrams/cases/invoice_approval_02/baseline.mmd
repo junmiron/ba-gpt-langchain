@@ -1,0 +1,27 @@
+flowchart TD
+    subgraph lane_vendor["Vendor"]
+        start_inv(["Start"])
+        upload_inv["Upload invoice and PO ref"]
+        end_rej(["Rejected"])
+    end
+    subgraph lane_ap["AP System"]
+        match_po["Validate PO match in ERP"]
+        amt_xor{"Amount over 5000?"}
+        queue_pay["Queue invoice for payout"]
+        notify_rej["Notify vendor of rejection"]
+        end_paid(["Queued"])
+    end
+    subgraph lane_mgr["Manager"]
+        mgr_review["Review high-value invoice"]
+        mgr_xor{"Approved?"}
+    end
+    start_inv --> upload_inv
+    upload_inv --> match_po
+    match_po --> amt_xor
+    amt_xor -.->|over 5000| mgr_review
+    amt_xor -.->|up to 5000| queue_pay
+    mgr_review --> mgr_xor
+    mgr_xor -.->|approved| queue_pay
+    mgr_xor -.->|rejected| notify_rej
+    queue_pay --> end_paid
+    notify_rej --> end_rej

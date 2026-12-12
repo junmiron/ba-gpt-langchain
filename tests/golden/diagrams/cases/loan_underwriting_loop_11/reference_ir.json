@@ -1,0 +1,148 @@
+{
+  "kind": "process",
+  "title": "Loan Underwriting Workflow",
+  "lanes": [
+    {
+      "id": "app",
+      "name": "Applicant"
+    },
+    {
+      "id": "uw",
+      "name": "Underwriter"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s_ln",
+      "kind": "start",
+      "label": "Start",
+      "lane": "app",
+      "step_ref": null
+    },
+    {
+      "id": "submit_ln",
+      "kind": "task",
+      "label": "Submit application and proof",
+      "lane": "app",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "pull_score",
+      "kind": "task",
+      "label": "Pull credit bureau score",
+      "lane": "uw",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "docs_xor",
+      "kind": "xor",
+      "label": "Docs complete?",
+      "lane": "uw",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "upload_extra",
+      "kind": "task",
+      "label": "Upload requested documents",
+      "lane": "app",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "credit_xor",
+      "kind": "xor",
+      "label": "Risk acceptable?",
+      "lane": "uw",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "issue_offer",
+      "kind": "task",
+      "label": "Issue approved loan offer",
+      "lane": "uw",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "issue_decl",
+      "kind": "task",
+      "label": "Send decline explanation",
+      "lane": "uw",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "e_ln_ok",
+      "kind": "end",
+      "label": "Funded",
+      "lane": "uw",
+      "step_ref": null
+    },
+    {
+      "id": "e_ln_no",
+      "kind": "end",
+      "label": "Declined",
+      "lane": "uw",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s_ln",
+      "dst": "submit_ln",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "submit_ln",
+      "dst": "pull_score",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "pull_score",
+      "dst": "docs_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "docs_xor",
+      "dst": "upload_extra",
+      "label": "missing docs",
+      "conditional": true
+    },
+    {
+      "src": "upload_extra",
+      "dst": "pull_score",
+      "label": "resubmitted",
+      "conditional": false
+    },
+    {
+      "src": "docs_xor",
+      "dst": "credit_xor",
+      "label": "complete",
+      "conditional": true
+    },
+    {
+      "src": "credit_xor",
+      "dst": "issue_offer",
+      "label": "acceptable",
+      "conditional": true
+    },
+    {
+      "src": "credit_xor",
+      "dst": "issue_decl",
+      "label": "high risk",
+      "conditional": true
+    },
+    {
+      "src": "issue_offer",
+      "dst": "e_ln_ok",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "issue_decl",
+      "dst": "e_ln_no",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

@@ -1,0 +1,318 @@
+{
+  "kind": "process",
+  "title": "Enterprise Procure to Pay",
+  "lanes": [
+    {
+      "id": "req",
+      "name": "Requester"
+    },
+    {
+      "id": "proc",
+      "name": "Procurement"
+    },
+    {
+      "id": "fin",
+      "name": "Finance"
+    },
+    {
+      "id": "sup",
+      "name": "Supplier"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s_p2p",
+      "kind": "start",
+      "label": "Start",
+      "lane": "req",
+      "step_ref": null
+    },
+    {
+      "id": "create_pr",
+      "kind": "task",
+      "label": "Create purchase requisition",
+      "lane": "req",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "chk_cat",
+      "kind": "task",
+      "label": "Check catalog item availability",
+      "lane": "proc",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "cat_xor",
+      "kind": "xor",
+      "label": "In catalog?",
+      "lane": "proc",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "send_rfq",
+      "kind": "task",
+      "label": "Issue RFQ to candidate vendors",
+      "lane": "proc",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "sup_quote",
+      "kind": "task",
+      "label": "Return commercial RFQ quote",
+      "lane": "sup",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "select_q",
+      "kind": "task",
+      "label": "Select winning vendor quote",
+      "lane": "proc",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "chk_bud",
+      "kind": "task",
+      "label": "Validate department budget",
+      "lane": "fin",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "bud_xor",
+      "kind": "xor",
+      "label": "Budget available?",
+      "lane": "fin",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "rej_pr",
+      "kind": "task",
+      "label": "Return insufficient budget notice",
+      "lane": "fin",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "emit_po",
+      "kind": "task",
+      "label": "Send PO via supplier EDI",
+      "lane": "proc",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "ack_po",
+      "kind": "task",
+      "label": "Confirm PO delivery schedule",
+      "lane": "sup",
+      "step_ref": "FR-005"
+    },
+    {
+      "id": "ship_gds",
+      "kind": "task",
+      "label": "Deliver goods to receiving dock",
+      "lane": "sup",
+      "step_ref": "FR-005"
+    },
+    {
+      "id": "log_grn",
+      "kind": "task",
+      "label": "Record goods receipt note",
+      "lane": "req",
+      "step_ref": "FR-006"
+    },
+    {
+      "id": "send_inv",
+      "kind": "task",
+      "label": "Submit supplier invoice",
+      "lane": "sup",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "match_3w",
+      "kind": "task",
+      "label": "Run ERP 3-way match",
+      "lane": "fin",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "m3w_xor",
+      "kind": "xor",
+      "label": "Match clean?",
+      "lane": "fin",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "hold_inv",
+      "kind": "task",
+      "label": "Resolve quantity variance",
+      "lane": "proc",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "pay_sup",
+      "kind": "task",
+      "label": "Execute vendor wire payout",
+      "lane": "fin",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "close_po",
+      "kind": "task",
+      "label": "Archive closed PO record",
+      "lane": "fin",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "e_p2p_ok",
+      "kind": "end",
+      "label": "Paid & Closed",
+      "lane": "fin",
+      "step_ref": null
+    },
+    {
+      "id": "e_p2p_no",
+      "kind": "end",
+      "label": "Budget Declined",
+      "lane": "req",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s_p2p",
+      "dst": "create_pr",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "create_pr",
+      "dst": "chk_cat",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "chk_cat",
+      "dst": "cat_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "cat_xor",
+      "dst": "chk_bud",
+      "label": "catalog match",
+      "conditional": true
+    },
+    {
+      "src": "cat_xor",
+      "dst": "send_rfq",
+      "label": "custom item",
+      "conditional": true
+    },
+    {
+      "src": "send_rfq",
+      "dst": "sup_quote",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "sup_quote",
+      "dst": "select_q",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "select_q",
+      "dst": "chk_bud",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "chk_bud",
+      "dst": "bud_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "bud_xor",
+      "dst": "emit_po",
+      "label": "approved",
+      "conditional": true
+    },
+    {
+      "src": "bud_xor",
+      "dst": "rej_pr",
+      "label": "over budget",
+      "conditional": true
+    },
+    {
+      "src": "rej_pr",
+      "dst": "e_p2p_no",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "emit_po",
+      "dst": "ack_po",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "ack_po",
+      "dst": "ship_gds",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "ship_gds",
+      "dst": "log_grn",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "log_grn",
+      "dst": "send_inv",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "send_inv",
+      "dst": "match_3w",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "match_3w",
+      "dst": "m3w_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "m3w_xor",
+      "dst": "pay_sup",
+      "label": "matched",
+      "conditional": true
+    },
+    {
+      "src": "m3w_xor",
+      "dst": "hold_inv",
+      "label": "variance",
+      "conditional": true
+    },
+    {
+      "src": "hold_inv",
+      "dst": "match_3w",
+      "label": "adjusted",
+      "conditional": false
+    },
+    {
+      "src": "pay_sup",
+      "dst": "close_po",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "close_po",
+      "dst": "e_p2p_ok",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

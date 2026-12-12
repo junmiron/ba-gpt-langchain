@@ -1,0 +1,23 @@
+flowchart TD
+    subgraph lane_coord["Coordinator"]
+        s_con(["Start"])
+        chk_irb["Confirm active IRB protocol version and share study disclosure packet"]
+        quiz_xor{"Comprehension passed?"}
+        reexplain["Conduct coordinator counseling session for missed consent sections"]
+    end
+    subgraph lane_part["Participant"]
+        take_quiz["Review study risks and complete participant comprehension assessment"]
+        sign_doc["Record Part-11 compliant electronic consent signature with timestamp"]
+    end
+    subgraph lane_edc["EDC System"]
+        enroll_edc["Archive signed consent artifact and assign randomized trial cohort"]
+        e_con(["Enrolled"])
+    end
+    s_con --> chk_irb
+    chk_irb --> take_quiz
+    take_quiz --> quiz_xor
+    quiz_xor -.->|needs review| reexplain
+    reexplain -->|retake| take_quiz
+    quiz_xor -.->|passed| sign_doc
+    sign_doc --> enroll_edc
+    enroll_edc --> e_con

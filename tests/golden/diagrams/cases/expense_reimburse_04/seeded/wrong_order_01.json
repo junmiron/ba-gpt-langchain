@@ -1,0 +1,144 @@
+{
+  "case_id": "expense_reimburse_04",
+  "mutation": "swap_order",
+  "diagram_ir": {
+    "kind": "process",
+    "title": "Employee Expense Reimbursement",
+    "lanes": [
+      {
+        "id": "emp",
+        "name": "Employee"
+      },
+      {
+        "id": "mgr",
+        "name": "Manager"
+      },
+      {
+        "id": "pay",
+        "name": "Payroll"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "s_exp",
+        "kind": "start",
+        "label": "Start",
+        "lane": "emp",
+        "step_ref": null
+      },
+      {
+        "id": "submit_claim",
+        "kind": "task",
+        "label": "Submit claim with receipt",
+        "lane": "emp",
+        "step_ref": "FR-001"
+      },
+      {
+        "id": "mgr_check",
+        "kind": "task",
+        "label": "Review expense claim",
+        "lane": "mgr",
+        "step_ref": "FR-002"
+      },
+      {
+        "id": "mgr_dec",
+        "kind": "xor",
+        "label": "Claim approved?",
+        "lane": "mgr",
+        "step_ref": "FR-002"
+      },
+      {
+        "id": "ach_pay",
+        "kind": "task",
+        "label": "Execute ACH reimbursement",
+        "lane": "pay",
+        "step_ref": "INT-001"
+      },
+      {
+        "id": "send_conf",
+        "kind": "task",
+        "label": "Send payout confirmation",
+        "lane": "emp",
+        "step_ref": "FR-003"
+      },
+      {
+        "id": "send_decl",
+        "kind": "task",
+        "label": "Review decline notice",
+        "lane": "emp",
+        "step_ref": "FR-003"
+      },
+      {
+        "id": "end_ok",
+        "kind": "end",
+        "label": "Reimbursed",
+        "lane": "emp",
+        "step_ref": null
+      },
+      {
+        "id": "end_no",
+        "kind": "end",
+        "label": "Closed",
+        "lane": "emp",
+        "step_ref": null
+      }
+    ],
+    "edges": [
+      {
+        "src": "s_exp",
+        "dst": "submit_claim",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "submit_claim",
+        "dst": "ach_pay",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "ach_pay",
+        "dst": "mgr_check",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "mgr_check",
+        "dst": "mgr_dec",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "mgr_dec",
+        "dst": "send_conf",
+        "label": "approved",
+        "conditional": true
+      },
+      {
+        "src": "mgr_dec",
+        "dst": "send_decl",
+        "label": "declined",
+        "conditional": true
+      },
+      {
+        "src": "send_conf",
+        "dst": "end_ok",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "send_decl",
+        "dst": "end_no",
+        "label": "",
+        "conditional": false
+      }
+    ]
+  },
+  "expected": [
+    {
+      "type": "wrong_order",
+      "spec_ref": "INT-001",
+      "description": "ACH reimbursement executes before Manager approval."
+    }
+  ]
+}

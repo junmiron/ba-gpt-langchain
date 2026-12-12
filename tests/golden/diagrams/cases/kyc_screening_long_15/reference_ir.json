@@ -1,0 +1,152 @@
+{
+  "kind": "process",
+  "title": "Corporate KYC and Sanctions Screening",
+  "lanes": [
+    {
+      "id": "rm",
+      "name": "Relationship Mgr"
+    },
+    {
+      "id": "aml",
+      "name": "AML Engine"
+    },
+    {
+      "id": "mlro",
+      "name": "Compliance Officer"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s_kyc",
+      "kind": "start",
+      "label": "Start",
+      "lane": "rm",
+      "step_ref": null
+    },
+    {
+      "id": "cap_ubo",
+      "kind": "task",
+      "label": "Capture beneficial ownership structure and certified registry extracts",
+      "lane": "rm",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "scr_watch",
+      "kind": "task",
+      "label": "Screen corporate directors against consolidated sanctions and PEP lists",
+      "lane": "aml",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "hit_xor",
+      "kind": "xor",
+      "label": "Watchlist match?",
+      "lane": "aml",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "edd_rev",
+      "kind": "task",
+      "label": "Execute enhanced due diligence verification on flagged name matches",
+      "lane": "mlro",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "sar_xor",
+      "kind": "xor",
+      "label": "True sanctions hit?",
+      "lane": "mlro",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "file_sar",
+      "kind": "task",
+      "label": "Escalate suspicious activity filing and freeze account onboarding",
+      "lane": "mlro",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "open_acct",
+      "kind": "task",
+      "label": "Authorize corporate banking onboarding and record compliance clearance",
+      "lane": "mlro",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "e_kyc_ok",
+      "kind": "end",
+      "label": "Cleared",
+      "lane": "mlro",
+      "step_ref": null
+    },
+    {
+      "id": "e_kyc_no",
+      "kind": "end",
+      "label": "Frozen",
+      "lane": "mlro",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s_kyc",
+      "dst": "cap_ubo",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "cap_ubo",
+      "dst": "scr_watch",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "scr_watch",
+      "dst": "hit_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "hit_xor",
+      "dst": "open_acct",
+      "label": "no match",
+      "conditional": true
+    },
+    {
+      "src": "hit_xor",
+      "dst": "edd_rev",
+      "label": "potential match",
+      "conditional": true
+    },
+    {
+      "src": "edd_rev",
+      "dst": "sar_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "sar_xor",
+      "dst": "open_acct",
+      "label": "false positive",
+      "conditional": true
+    },
+    {
+      "src": "sar_xor",
+      "dst": "file_sar",
+      "label": "confirmed hit",
+      "conditional": true
+    },
+    {
+      "src": "open_acct",
+      "dst": "e_kyc_ok",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "file_sar",
+      "dst": "e_kyc_no",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

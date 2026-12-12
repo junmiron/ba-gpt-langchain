@@ -1,0 +1,10 @@
+{
+  "case_id": "clinical_consent_long_16",
+  "domain": "healthcare-trial",
+  "size_class": "typical",
+  "tags": [
+    "long_labels"
+  ],
+  "source": "synthetic",
+  "notes": "Clinical eConsent and IRB protocol version verification with near-80-char labels"
+}

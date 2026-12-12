@@ -1,0 +1,10 @@
+{
+  "case_id": "doc_review_loop_09",
+  "domain": "governance",
+  "size_class": "typical",
+  "tags": [
+    "loop"
+  ],
+  "source": "synthetic",
+  "notes": "Policy authoring with reviewer rework cycle"
+}

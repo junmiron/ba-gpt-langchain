@@ -1,0 +1,10 @@
+{
+  "case_id": "subscription_upgrade_07",
+  "domain": "billing",
+  "size_class": "small",
+  "tags": [
+    "clean"
+  ],
+  "source": "synthetic",
+  "notes": "SaaS tier upgrade and proration invoice"
+}

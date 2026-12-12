@@ -1,0 +1,26 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Order Service",
+    "kind": "FR",
+    "text": "Order Service accepts confirmed checkout order."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Payment Service",
+    "kind": "INT",
+    "text": "Payment Service captures funds in parallel."
+  },
+  {
+    "id": "INT-002",
+    "actor": "Warehouse",
+    "kind": "INT",
+    "text": "Warehouse reserves inventory units in parallel."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Warehouse",
+    "kind": "FR",
+    "text": "Once payment and inventory succeed, warehouse releases shipment."
+  }
+]

@@ -1,0 +1,10 @@
+{
+  "case_id": "loan_underwriting_loop_11",
+  "domain": "lending",
+  "size_class": "typical",
+  "tags": [
+    "loop"
+  ],
+  "source": "synthetic",
+  "notes": "Loan application with document rework loop and credit decision"
+}

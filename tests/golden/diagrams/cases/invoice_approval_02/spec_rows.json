@@ -1,0 +1,32 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Vendor",
+    "kind": "FR",
+    "text": "Vendor uploads PDF invoice with PO reference."
+  },
+  {
+    "id": "INT-001",
+    "actor": "AP System",
+    "kind": "INT",
+    "text": "AP System validates PO match against ERP."
+  },
+  {
+    "id": "FR-002",
+    "actor": "AP System",
+    "kind": "FR",
+    "text": "AP System routes invoices above 5000 for manager approval."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Manager",
+    "kind": "FR",
+    "text": "Manager approves or rejects high-value invoice."
+  },
+  {
+    "id": "FR-004",
+    "actor": "AP System",
+    "kind": "FR",
+    "text": "Approved invoices queue for payout; rejected invoices notify vendor."
+  }
+]

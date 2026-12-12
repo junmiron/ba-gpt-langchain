@@ -1,0 +1,26 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Author",
+    "kind": "FR",
+    "text": "Author drafts policy document and submits for review."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Reviewer",
+    "kind": "FR",
+    "text": "Reviewer evaluates policy completeness and clarity."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Author",
+    "kind": "FR",
+    "text": "If changes are requested, author revises and resubmits."
+  },
+  {
+    "id": "FR-004",
+    "actor": "Publisher",
+    "kind": "FR",
+    "text": "Publisher releases approved policy to intranet."
+  }
+]

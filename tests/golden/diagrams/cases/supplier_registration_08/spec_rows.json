@@ -1,0 +1,26 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Supplier",
+    "kind": "FR",
+    "text": "Supplier completes company profile and bank details."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Compliance",
+    "kind": "INT",
+    "text": "Compliance verifies Tax-ID via government registry API."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Compliance",
+    "kind": "FR",
+    "text": "Compliance rejects invalid Tax-ID submissions."
+  },
+  {
+    "id": "INT-002",
+    "actor": "ERP",
+    "kind": "INT",
+    "text": "ERP activates verified vendor master record."
+  }
+]

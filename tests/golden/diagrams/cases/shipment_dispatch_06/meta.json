@@ -1,0 +1,10 @@
+{
+  "case_id": "shipment_dispatch_06",
+  "domain": "logistics",
+  "size_class": "typical",
+  "tags": [
+    "clean"
+  ],
+  "source": "synthetic",
+  "notes": "Warehouse pack and carrier manifest dispatch"
+}

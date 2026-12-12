@@ -1,0 +1,24 @@
+flowchart TD
+    subgraph lane_sre["On-Call"]
+        s_inc(["Start"])
+        declare["Declare Sev-1 and open bridge"]
+        split_inc{"Run fix and comms"}
+        apply_fix["Apply service mitigation fix"]
+        join_inc{"Sync mitigation"}
+        verify_xor{"Metrics healthy?"}
+        close_inc["Resolve incident and schedule PIR"]
+        e_inc(["Resolved"])
+    end
+    subgraph lane_bot["Comms Bot"]
+        post_stat["Update public status page"]
+    end
+    s_inc --> declare
+    declare --> split_inc
+    split_inc --> apply_fix
+    split_inc --> post_stat
+    apply_fix --> join_inc
+    post_stat --> join_inc
+    join_inc --> verify_xor
+    verify_xor -.->|degraded| split_inc
+    verify_xor -.->|healthy| close_inc
+    close_inc --> e_inc

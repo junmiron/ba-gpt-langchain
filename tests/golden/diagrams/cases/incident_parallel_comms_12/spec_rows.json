@@ -1,0 +1,26 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "On-Call",
+    "kind": "FR",
+    "text": "On-Call declares Sev-1 incident and starts bridge."
+  },
+  {
+    "id": "FR-002",
+    "actor": "On-Call",
+    "kind": "FR",
+    "text": "On-Call deploys mitigation fix in parallel with comms."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Comms Bot",
+    "kind": "INT",
+    "text": "Comms Bot posts status page update in parallel."
+  },
+  {
+    "id": "FR-003",
+    "actor": "On-Call",
+    "kind": "FR",
+    "text": "If health checks still fail, mitigation loop continues; else close incident."
+  }
+]

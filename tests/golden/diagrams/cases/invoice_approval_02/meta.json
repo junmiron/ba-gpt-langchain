@@ -1,0 +1,10 @@
+{
+  "case_id": "invoice_approval_02",
+  "domain": "finance",
+  "size_class": "typical",
+  "tags": [
+    "clean"
+  ],
+  "source": "synthetic",
+  "notes": "AP invoice routing with amount threshold and rejection"
+}

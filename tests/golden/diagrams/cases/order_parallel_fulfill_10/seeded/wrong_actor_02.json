@@ -1,0 +1,137 @@
+{
+  "case_id": "order_parallel_fulfill_10",
+  "mutation": "swap_lane",
+  "diagram_ir": {
+    "kind": "process",
+    "title": "Parallel Payment and Fulfillment",
+    "lanes": [
+      {
+        "id": "ord",
+        "name": "Order Service"
+      },
+      {
+        "id": "pay",
+        "name": "Payment Service"
+      },
+      {
+        "id": "wh",
+        "name": "Warehouse"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "s_par",
+        "kind": "start",
+        "label": "Start",
+        "lane": "ord",
+        "step_ref": null
+      },
+      {
+        "id": "accept_ord",
+        "kind": "task",
+        "label": "Accept checkout order",
+        "lane": "ord",
+        "step_ref": "FR-001"
+      },
+      {
+        "id": "fork_ful",
+        "kind": "and",
+        "label": "Split work",
+        "lane": "ord",
+        "step_ref": null
+      },
+      {
+        "id": "capture_pay",
+        "kind": "task",
+        "label": "Capture order payment",
+        "lane": "pay",
+        "step_ref": "INT-001"
+      },
+      {
+        "id": "reserve_inv",
+        "kind": "task",
+        "label": "Reserve inventory units",
+        "lane": "pay",
+        "step_ref": "INT-002"
+      },
+      {
+        "id": "join_ful",
+        "kind": "and",
+        "label": "Join work",
+        "lane": "wh",
+        "step_ref": null
+      },
+      {
+        "id": "release_shp",
+        "kind": "task",
+        "label": "Release warehouse shipment",
+        "lane": "wh",
+        "step_ref": "FR-002"
+      },
+      {
+        "id": "e_par",
+        "kind": "end",
+        "label": "Shipped",
+        "lane": "wh",
+        "step_ref": null
+      }
+    ],
+    "edges": [
+      {
+        "src": "s_par",
+        "dst": "accept_ord",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "accept_ord",
+        "dst": "fork_ful",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "fork_ful",
+        "dst": "capture_pay",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "fork_ful",
+        "dst": "reserve_inv",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "capture_pay",
+        "dst": "join_ful",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "reserve_inv",
+        "dst": "join_ful",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "join_ful",
+        "dst": "release_shp",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "release_shp",
+        "dst": "e_par",
+        "label": "",
+        "conditional": false
+      }
+    ]
+  },
+  "expected": [
+    {
+      "type": "wrong_actor",
+      "spec_ref": "INT-002",
+      "description": "Inventory reservation placed in Payment Service lane instead of Warehouse."
+    }
+  ]
+}

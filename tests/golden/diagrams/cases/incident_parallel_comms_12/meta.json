@@ -1,0 +1,11 @@
+{
+  "case_id": "incident_parallel_comms_12",
+  "domain": "sre-ops",
+  "size_class": "typical",
+  "tags": [
+    "parallel",
+    "loop"
+  ],
+  "source": "synthetic",
+  "notes": "Major incident mitigation and status updates running in parallel with verification loop (warnings: ['unbalanced parallel gateways: 1 and-split(s) vs 2 and-join(s)'])"
+}

@@ -1,0 +1,10 @@
+{
+  "case_id": "ticket_triage_05",
+  "domain": "support",
+  "size_class": "small",
+  "tags": [
+    "clean"
+  ],
+  "source": "synthetic",
+  "notes": "Support intake with P1/P2 vs P3 triage"
+}

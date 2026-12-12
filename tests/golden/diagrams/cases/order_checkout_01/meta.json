@@ -1,0 +1,10 @@
+{
+  "case_id": "order_checkout_01",
+  "domain": "e-commerce",
+  "size_class": "small",
+  "tags": [
+    "clean"
+  ],
+  "source": "synthetic",
+  "notes": "Simple 2-lane checkout flow"
+}

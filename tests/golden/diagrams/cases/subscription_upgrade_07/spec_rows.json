@@ -1,0 +1,20 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Subscriber",
+    "kind": "FR",
+    "text": "Subscriber selects higher plan tier in billing portal."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Billing Engine",
+    "kind": "INT",
+    "text": "Billing Engine calculates proration and charges card."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Billing Engine",
+    "kind": "FR",
+    "text": "Billing Engine unlocks tier features immediately on payment."
+  }
+]

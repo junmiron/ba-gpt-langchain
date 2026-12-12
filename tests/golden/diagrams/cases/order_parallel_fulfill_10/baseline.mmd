@@ -1,0 +1,23 @@
+flowchart TD
+    subgraph lane_ord["Order Service"]
+        s_par(["Start"])
+        accept_ord["Accept checkout order"]
+        fork_ful{"Split work"}
+    end
+    subgraph lane_pay["Payment Service"]
+        capture_pay["Capture order payment"]
+    end
+    subgraph lane_wh["Warehouse"]
+        reserve_inv["Reserve inventory units"]
+        join_ful{"Join work"}
+        release_shp["Release warehouse shipment"]
+        e_par(["Shipped"])
+    end
+    s_par --> accept_ord
+    accept_ord --> fork_ful
+    fork_ful --> capture_pay
+    fork_ful --> reserve_inv
+    capture_pay --> join_ful
+    reserve_inv --> join_ful
+    join_ful --> release_shp
+    release_shp --> e_par

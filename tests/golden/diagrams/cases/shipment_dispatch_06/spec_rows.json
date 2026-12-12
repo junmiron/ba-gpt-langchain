@@ -1,0 +1,26 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Warehouse",
+    "kind": "FR",
+    "text": "Warehouse picks and packs items into parcel."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Carrier API",
+    "kind": "INT",
+    "text": "Carrier API issues shipping label and tracking code."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Warehouse",
+    "kind": "FR",
+    "text": "Warehouse dispatches parcel or flags oversized freight."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Customer",
+    "kind": "FR",
+    "text": "Customer receives tracking link notification."
+  }
+]

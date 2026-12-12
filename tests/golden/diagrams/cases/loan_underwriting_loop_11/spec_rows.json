@@ -1,0 +1,26 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Applicant",
+    "kind": "FR",
+    "text": "Applicant submits loan application and income proof."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Underwriter",
+    "kind": "INT",
+    "text": "Underwriter pulls credit bureau score."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Underwriter",
+    "kind": "FR",
+    "text": "If docs are incomplete, underwriter requests extra documents from applicant."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Underwriter",
+    "kind": "FR",
+    "text": "Underwriter approves loan offer or sends decline decision."
+  }
+]

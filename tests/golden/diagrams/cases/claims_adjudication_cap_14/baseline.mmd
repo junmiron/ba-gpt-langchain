@@ -1,0 +1,60 @@
+flowchart TD
+    subgraph lane_ph["Policyholder"]
+        s_clm(["Start"])
+        file_fnol["File FNOL report with photos"]
+        req_docs["Provide repair shop invoice"]
+        ph_xor{"Offer accepted?"}
+        e_clm_no(["Denied"])
+    end
+    subgraph lane_intk["Intake"]
+        ack_fnol["Assign claim reference id"]
+        chk_pol["Verify active policy in ledger"]
+        cov_xor{"Policy covered?"}
+        deny_cov["Issue coverage denial letter"]
+        triage_clm["Estimate initial claim reserve"]
+        fast_xor{"Under 1500?"}
+    end
+    subgraph lane_adj["Adjuster"]
+        run_fraud["Run automated fraud scoring"]
+        frd_xor{"Score above threshold?"}
+        siu_hold["Perform SIU manual audit"]
+        siu_xor{"Fraud confirmed?"}
+        deny_frd["Reject claim for fraud"]
+        assess_dmg["Inspect repair estimate"]
+        calc_net["Compute payout less deductible"]
+        prop_settle["Send settlement breakdown"]
+        reopen_rev["Log appeal adjustment note"]
+    end
+    subgraph lane_pay["Payouts"]
+        disburse["Initiate settlement ACH"]
+        notify_rem["Emit remittance advice"]
+        close_clm["Close claim and update ledger"]
+        e_clm_ok(["Settled"])
+    end
+    s_clm --> file_fnol
+    file_fnol --> ack_fnol
+    ack_fnol --> chk_pol
+    chk_pol --> cov_xor
+    cov_xor -.->|lapsed| deny_cov
+    deny_cov --> e_clm_no
+    cov_xor -.->|active| triage_clm
+    triage_clm --> fast_xor
+    fast_xor -.->|fast-track| calc_net
+    fast_xor -.->|standard| run_fraud
+    run_fraud --> frd_xor
+    frd_xor -.->|flagged| siu_hold
+    frd_xor -.->|clear| assess_dmg
+    siu_hold --> siu_xor
+    siu_xor -.->|confirmed| deny_frd
+    deny_frd --> e_clm_no
+    siu_xor -.->|cleared| assess_dmg
+    assess_dmg --> req_docs
+    req_docs --> calc_net
+    calc_net --> prop_settle
+    prop_settle --> ph_xor
+    ph_xor -.->|accepted| disburse
+    ph_xor -.->|appealed| reopen_rev
+    reopen_rev -->|revised| calc_net
+    disburse --> notify_rem
+    notify_rem --> close_clm
+    close_clm --> e_clm_ok

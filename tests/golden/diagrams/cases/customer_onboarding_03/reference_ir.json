@@ -1,0 +1,120 @@
+{
+  "kind": "process",
+  "title": "Customer Account Onboarding",
+  "lanes": [
+    {
+      "id": "cust",
+      "name": "Customer"
+    },
+    {
+      "id": "comp",
+      "name": "Compliance"
+    },
+    {
+      "id": "plat",
+      "name": "Platform"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s0",
+      "kind": "start",
+      "label": "Start",
+      "lane": "cust",
+      "step_ref": null
+    },
+    {
+      "id": "signup",
+      "kind": "task",
+      "label": "Submit sign-up and verify email",
+      "lane": "cust",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "kyc_api",
+      "kind": "task",
+      "label": "Run identity check via KYC API",
+      "lane": "comp",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "risk_xor",
+      "kind": "xor",
+      "label": "Clearance passed?",
+      "lane": "comp",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "provision",
+      "kind": "task",
+      "label": "Provision tenant workspace",
+      "lane": "plat",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "decline_kyc",
+      "kind": "task",
+      "label": "Issue compliance decline notice",
+      "lane": "comp",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "done_ok",
+      "kind": "end",
+      "label": "Active",
+      "lane": "plat",
+      "step_ref": null
+    },
+    {
+      "id": "done_no",
+      "kind": "end",
+      "label": "Declined",
+      "lane": "cust",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s0",
+      "dst": "signup",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "signup",
+      "dst": "kyc_api",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "kyc_api",
+      "dst": "risk_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "risk_xor",
+      "dst": "provision",
+      "label": "cleared",
+      "conditional": true
+    },
+    {
+      "src": "risk_xor",
+      "dst": "decline_kyc",
+      "label": "high risk",
+      "conditional": true
+    },
+    {
+      "src": "provision",
+      "dst": "done_ok",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "decline_kyc",
+      "dst": "done_no",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

@@ -1,0 +1,141 @@
+{
+  "kind": "process",
+  "title": "Sev-1 Incident Mitigation and Comms",
+  "lanes": [
+    {
+      "id": "sre",
+      "name": "On-Call"
+    },
+    {
+      "id": "bot",
+      "name": "Comms Bot"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s_inc",
+      "kind": "start",
+      "label": "Start",
+      "lane": "sre",
+      "step_ref": null
+    },
+    {
+      "id": "declare",
+      "kind": "task",
+      "label": "Declare Sev-1 and open bridge",
+      "lane": "sre",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "split_inc",
+      "kind": "and",
+      "label": "Run fix and comms",
+      "lane": "sre",
+      "step_ref": null
+    },
+    {
+      "id": "apply_fix",
+      "kind": "task",
+      "label": "Apply service mitigation fix",
+      "lane": "sre",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "post_stat",
+      "kind": "task",
+      "label": "Update public status page",
+      "lane": "bot",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "join_inc",
+      "kind": "and",
+      "label": "Sync mitigation",
+      "lane": "sre",
+      "step_ref": null
+    },
+    {
+      "id": "verify_xor",
+      "kind": "xor",
+      "label": "Metrics healthy?",
+      "lane": "sre",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "close_inc",
+      "kind": "task",
+      "label": "Resolve incident and schedule PIR",
+      "lane": "sre",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "e_inc",
+      "kind": "end",
+      "label": "Resolved",
+      "lane": "sre",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s_inc",
+      "dst": "declare",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "declare",
+      "dst": "split_inc",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "split_inc",
+      "dst": "apply_fix",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "split_inc",
+      "dst": "post_stat",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "apply_fix",
+      "dst": "join_inc",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "post_stat",
+      "dst": "join_inc",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "join_inc",
+      "dst": "verify_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "verify_xor",
+      "dst": "split_inc",
+      "label": "degraded",
+      "conditional": true
+    },
+    {
+      "src": "verify_xor",
+      "dst": "close_inc",
+      "label": "healthy",
+      "conditional": true
+    },
+    {
+      "src": "close_inc",
+      "dst": "e_inc",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

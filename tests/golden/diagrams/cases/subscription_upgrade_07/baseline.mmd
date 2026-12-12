@@ -1,0 +1,20 @@
+flowchart TD
+    subgraph lane_sub["Subscriber"]
+        s_sub(["Start"])
+        pick_tier["Select target subscription tier"]
+        keep_old["Retain existing tier notice"]
+        e_sub_no(["Unchanged"])
+    end
+    subgraph lane_bill["Billing Engine"]
+        calc_prorate["Calculate proration and charge"]
+        paid_xor{"Charge succeeded?"}
+        unlock_feat["Enable new plan entitlements"]
+        e_sub_ok(["Upgraded"])
+    end
+    s_sub --> pick_tier
+    pick_tier --> calc_prorate
+    calc_prorate --> paid_xor
+    paid_xor -.->|paid| unlock_feat
+    paid_xor -.->|failed| keep_old
+    unlock_feat --> e_sub_ok
+    keep_old --> e_sub_no

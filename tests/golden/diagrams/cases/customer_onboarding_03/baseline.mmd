@@ -1,0 +1,22 @@
+flowchart TD
+    subgraph lane_cust["Customer"]
+        s0(["Start"])
+        signup["Submit sign-up and verify email"]
+        done_no(["Declined"])
+    end
+    subgraph lane_comp["Compliance"]
+        kyc_api["Run identity check via KYC API"]
+        risk_xor{"Clearance passed?"}
+        decline_kyc["Issue compliance decline notice"]
+    end
+    subgraph lane_plat["Platform"]
+        provision["Provision tenant workspace"]
+        done_ok(["Active"])
+    end
+    s0 --> signup
+    signup --> kyc_api
+    kyc_api --> risk_xor
+    risk_xor -.->|cleared| provision
+    risk_xor -.->|high risk| decline_kyc
+    provision --> done_ok
+    decline_kyc --> done_no

@@ -1,0 +1,44 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Policyholder",
+    "kind": "FR",
+    "text": "Policyholder submits FNOL claim report and photos."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Intake",
+    "kind": "INT",
+    "text": "Intake validates active policy coverage via core ledger."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Intake",
+    "kind": "FR",
+    "text": "Intake assigns low-value fast-track or adjuster investigation."
+  },
+  {
+    "id": "INT-002",
+    "actor": "Adjuster",
+    "kind": "INT",
+    "text": "Adjuster runs fraud scoring API and reviews damage."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Adjuster",
+    "kind": "FR",
+    "text": "SIU escalates high fraud scores before payout."
+  },
+  {
+    "id": "FR-004",
+    "actor": "Adjuster",
+    "kind": "FR",
+    "text": "Adjuster calculates settlement minus deductible."
+  },
+  {
+    "id": "INT-003",
+    "actor": "Payouts",
+    "kind": "INT",
+    "text": "Payouts disburses settlement ACH and closes claim."
+  }
+]

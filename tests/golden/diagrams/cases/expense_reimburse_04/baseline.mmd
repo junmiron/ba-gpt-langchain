@@ -1,0 +1,24 @@
+flowchart TD
+    subgraph lane_emp["Employee"]
+        s_exp(["Start"])
+        submit_claim["Submit claim with receipt"]
+        send_conf["Send payout confirmation"]
+        send_decl["Review decline notice"]
+        end_ok(["Reimbursed"])
+        end_no(["Closed"])
+    end
+    subgraph lane_mgr["Manager"]
+        mgr_check["Review expense claim"]
+        mgr_dec{"Claim approved?"}
+    end
+    subgraph lane_pay["Payroll"]
+        ach_pay["Execute ACH reimbursement"]
+    end
+    s_exp --> submit_claim
+    submit_claim --> mgr_check
+    mgr_check --> mgr_dec
+    mgr_dec -.->|approved| ach_pay
+    mgr_dec -.->|declined| send_decl
+    ach_pay --> send_conf
+    send_conf --> end_ok
+    send_decl --> end_no

@@ -1,0 +1,27 @@
+flowchart TD
+    subgraph lane_rm["Relationship Mgr"]
+        s_kyc(["Start"])
+        cap_ubo["Capture beneficial ownership structure and certified registry extracts"]
+    end
+    subgraph lane_aml["AML Engine"]
+        scr_watch["Screen corporate directors against consolidated sanctions and PEP lists"]
+        hit_xor{"Watchlist match?"}
+    end
+    subgraph lane_mlro["Compliance Officer"]
+        edd_rev["Execute enhanced due diligence verification on flagged name matches"]
+        sar_xor{"True sanctions hit?"}
+        file_sar["Escalate suspicious activity filing and freeze account onboarding"]
+        open_acct["Authorize corporate banking onboarding and record compliance clearance"]
+        e_kyc_ok(["Cleared"])
+        e_kyc_no(["Frozen"])
+    end
+    s_kyc --> cap_ubo
+    cap_ubo --> scr_watch
+    scr_watch --> hit_xor
+    hit_xor -.->|no match| open_acct
+    hit_xor -.->|potential match| edd_rev
+    edd_rev --> sar_xor
+    sar_xor -.->|false positive| open_acct
+    sar_xor -.->|confirmed hit| file_sar
+    open_acct --> e_kyc_ok
+    file_sar --> e_kyc_no

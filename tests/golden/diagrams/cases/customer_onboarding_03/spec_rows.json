@@ -1,0 +1,26 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Customer",
+    "kind": "FR",
+    "text": "Customer fills sign-up form and verifies email."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Compliance",
+    "kind": "INT",
+    "text": "Compliance checks identity record via verification API."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Compliance",
+    "kind": "FR",
+    "text": "Compliance rejects high-risk applications."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Platform",
+    "kind": "FR",
+    "text": "Platform provisions tenant workspace upon clearance."
+  }
+]

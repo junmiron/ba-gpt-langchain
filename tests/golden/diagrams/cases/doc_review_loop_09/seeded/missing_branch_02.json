@@ -1,0 +1,124 @@
+{
+  "case_id": "doc_review_loop_09",
+  "mutation": "remove_loop",
+  "diagram_ir": {
+    "kind": "process",
+    "title": "Policy Document Review Loop",
+    "lanes": [
+      {
+        "id": "auth",
+        "name": "Author"
+      },
+      {
+        "id": "rev",
+        "name": "Reviewer"
+      },
+      {
+        "id": "pub",
+        "name": "Publisher"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "s_doc",
+        "kind": "start",
+        "label": "Start",
+        "lane": "auth",
+        "step_ref": null
+      },
+      {
+        "id": "draft_doc",
+        "kind": "task",
+        "label": "Draft and submit policy",
+        "lane": "auth",
+        "step_ref": "FR-001"
+      },
+      {
+        "id": "eval_doc",
+        "kind": "task",
+        "label": "Review policy completeness",
+        "lane": "rev",
+        "step_ref": "FR-002"
+      },
+      {
+        "id": "doc_xor",
+        "kind": "xor",
+        "label": "Outcome?",
+        "lane": "rev",
+        "step_ref": "FR-002"
+      },
+      {
+        "id": "revise_doc",
+        "kind": "task",
+        "label": "Apply requested revisions",
+        "lane": "auth",
+        "step_ref": "FR-003"
+      },
+      {
+        "id": "pub_doc",
+        "kind": "task",
+        "label": "Publish approved policy",
+        "lane": "pub",
+        "step_ref": "FR-004"
+      },
+      {
+        "id": "e_doc",
+        "kind": "end",
+        "label": "Published",
+        "lane": "pub",
+        "step_ref": null
+      }
+    ],
+    "edges": [
+      {
+        "src": "s_doc",
+        "dst": "draft_doc",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "draft_doc",
+        "dst": "eval_doc",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "eval_doc",
+        "dst": "doc_xor",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "doc_xor",
+        "dst": "pub_doc",
+        "label": "approved",
+        "conditional": true
+      },
+      {
+        "src": "doc_xor",
+        "dst": "e_doc",
+        "label": "changes requested",
+        "conditional": true
+      },
+      {
+        "src": "revise_doc",
+        "dst": "e_doc",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "pub_doc",
+        "dst": "e_doc",
+        "label": "",
+        "conditional": false
+      }
+    ]
+  },
+  "expected": [
+    {
+      "type": "missing_branch",
+      "spec_ref": "FR-003",
+      "description": "Revision loop edge back to eval_doc removed."
+    }
+  ]
+}

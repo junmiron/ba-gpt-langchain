@@ -1,0 +1,10 @@
+{
+  "case_id": "order_parallel_fulfill_10",
+  "domain": "fulfillment",
+  "size_class": "typical",
+  "tags": [
+    "parallel"
+  ],
+  "source": "synthetic",
+  "notes": "Balanced AND split/join for payment capture and warehouse stock allocation"
+}

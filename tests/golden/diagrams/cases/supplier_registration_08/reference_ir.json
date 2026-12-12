@@ -1,0 +1,120 @@
+{
+  "kind": "process",
+  "title": "Supplier Vendor Registration",
+  "lanes": [
+    {
+      "id": "sup",
+      "name": "Supplier"
+    },
+    {
+      "id": "comp",
+      "name": "Compliance"
+    },
+    {
+      "id": "erp",
+      "name": "ERP"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s_sup",
+      "kind": "start",
+      "label": "Start",
+      "lane": "sup",
+      "step_ref": null
+    },
+    {
+      "id": "fill_prof",
+      "kind": "task",
+      "label": "Submit profile and bank details",
+      "lane": "sup",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "check_tax",
+      "kind": "task",
+      "label": "Verify Tax-ID via registry API",
+      "lane": "comp",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "tax_xor",
+      "kind": "xor",
+      "label": "Tax-ID valid?",
+      "lane": "comp",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "activate_erp",
+      "kind": "task",
+      "label": "Create active vendor in ERP",
+      "lane": "erp",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "rej_sup",
+      "kind": "task",
+      "label": "Notify invalid Tax-ID rejection",
+      "lane": "comp",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "e_sup_ok",
+      "kind": "end",
+      "label": "Vendor Active",
+      "lane": "erp",
+      "step_ref": null
+    },
+    {
+      "id": "e_sup_no",
+      "kind": "end",
+      "label": "Rejected",
+      "lane": "sup",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s_sup",
+      "dst": "fill_prof",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "fill_prof",
+      "dst": "check_tax",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "check_tax",
+      "dst": "tax_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "tax_xor",
+      "dst": "activate_erp",
+      "label": "valid",
+      "conditional": true
+    },
+    {
+      "src": "tax_xor",
+      "dst": "rej_sup",
+      "label": "invalid",
+      "conditional": true
+    },
+    {
+      "src": "activate_erp",
+      "dst": "e_sup_ok",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "rej_sup",
+      "dst": "e_sup_no",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+flowchart TD
+    subgraph lane_sup["Supplier"]
+        s_sup(["Start"])
+        fill_prof["Submit profile and bank details"]
+        e_sup_no(["Rejected"])
+    end
+    subgraph lane_comp["Compliance"]
+        check_tax["Verify Tax-ID via registry API"]
+        tax_xor{"Tax-ID valid?"}
+        rej_sup["Notify invalid Tax-ID rejection"]
+    end
+    subgraph lane_erp["ERP"]
+        activate_erp["Create active vendor in ERP"]
+        e_sup_ok(["Vendor Active"])
+    end
+    s_sup --> fill_prof
+    fill_prof --> check_tax
+    check_tax --> tax_xor
+    tax_xor -.->|valid| activate_erp
+    tax_xor -.->|invalid| rej_sup
+    activate_erp --> e_sup_ok
+    rej_sup --> e_sup_no

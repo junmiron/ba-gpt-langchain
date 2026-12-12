@@ -1,0 +1,356 @@
+{
+  "kind": "process",
+  "title": "Motor Claim Adjudication",
+  "lanes": [
+    {
+      "id": "ph",
+      "name": "Policyholder"
+    },
+    {
+      "id": "intk",
+      "name": "Intake"
+    },
+    {
+      "id": "adj",
+      "name": "Adjuster"
+    },
+    {
+      "id": "pay",
+      "name": "Payouts"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s_clm",
+      "kind": "start",
+      "label": "Start",
+      "lane": "ph",
+      "step_ref": null
+    },
+    {
+      "id": "file_fnol",
+      "kind": "task",
+      "label": "File FNOL report with photos",
+      "lane": "ph",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "ack_fnol",
+      "kind": "task",
+      "label": "Assign claim reference id",
+      "lane": "intk",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "chk_pol",
+      "kind": "task",
+      "label": "Verify active policy in ledger",
+      "lane": "intk",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "cov_xor",
+      "kind": "xor",
+      "label": "Policy covered?",
+      "lane": "intk",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "deny_cov",
+      "kind": "task",
+      "label": "Issue coverage denial letter",
+      "lane": "intk",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "triage_clm",
+      "kind": "task",
+      "label": "Estimate initial claim reserve",
+      "lane": "intk",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "fast_xor",
+      "kind": "xor",
+      "label": "Under 1500?",
+      "lane": "intk",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "run_fraud",
+      "kind": "task",
+      "label": "Run automated fraud scoring",
+      "lane": "adj",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "frd_xor",
+      "kind": "xor",
+      "label": "Score above threshold?",
+      "lane": "adj",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "siu_hold",
+      "kind": "task",
+      "label": "Perform SIU manual audit",
+      "lane": "adj",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "siu_xor",
+      "kind": "xor",
+      "label": "Fraud confirmed?",
+      "lane": "adj",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "deny_frd",
+      "kind": "task",
+      "label": "Reject claim for fraud",
+      "lane": "adj",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "assess_dmg",
+      "kind": "task",
+      "label": "Inspect repair estimate",
+      "lane": "adj",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "req_docs",
+      "kind": "task",
+      "label": "Provide repair shop invoice",
+      "lane": "ph",
+      "step_ref": "INT-002"
+    },
+    {
+      "id": "calc_net",
+      "kind": "task",
+      "label": "Compute payout less deductible",
+      "lane": "adj",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "prop_settle",
+      "kind": "task",
+      "label": "Send settlement breakdown",
+      "lane": "adj",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "ph_xor",
+      "kind": "xor",
+      "label": "Offer accepted?",
+      "lane": "ph",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "reopen_rev",
+      "kind": "task",
+      "label": "Log appeal adjustment note",
+      "lane": "adj",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "disburse",
+      "kind": "task",
+      "label": "Initiate settlement ACH",
+      "lane": "pay",
+      "step_ref": "INT-003"
+    },
+    {
+      "id": "notify_rem",
+      "kind": "task",
+      "label": "Emit remittance advice",
+      "lane": "pay",
+      "step_ref": "INT-003"
+    },
+    {
+      "id": "close_clm",
+      "kind": "task",
+      "label": "Close claim and update ledger",
+      "lane": "pay",
+      "step_ref": "INT-003"
+    },
+    {
+      "id": "e_clm_ok",
+      "kind": "end",
+      "label": "Settled",
+      "lane": "pay",
+      "step_ref": null
+    },
+    {
+      "id": "e_clm_no",
+      "kind": "end",
+      "label": "Denied",
+      "lane": "ph",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s_clm",
+      "dst": "file_fnol",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "file_fnol",
+      "dst": "ack_fnol",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "ack_fnol",
+      "dst": "chk_pol",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "chk_pol",
+      "dst": "cov_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "cov_xor",
+      "dst": "deny_cov",
+      "label": "lapsed",
+      "conditional": true
+    },
+    {
+      "src": "deny_cov",
+      "dst": "e_clm_no",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "cov_xor",
+      "dst": "triage_clm",
+      "label": "active",
+      "conditional": true
+    },
+    {
+      "src": "triage_clm",
+      "dst": "fast_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "fast_xor",
+      "dst": "calc_net",
+      "label": "fast-track",
+      "conditional": true
+    },
+    {
+      "src": "fast_xor",
+      "dst": "run_fraud",
+      "label": "standard",
+      "conditional": true
+    },
+    {
+      "src": "run_fraud",
+      "dst": "frd_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "frd_xor",
+      "dst": "siu_hold",
+      "label": "flagged",
+      "conditional": true
+    },
+    {
+      "src": "frd_xor",
+      "dst": "assess_dmg",
+      "label": "clear",
+      "conditional": true
+    },
+    {
+      "src": "siu_hold",
+      "dst": "siu_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "siu_xor",
+      "dst": "deny_frd",
+      "label": "confirmed",
+      "conditional": true
+    },
+    {
+      "src": "deny_frd",
+      "dst": "e_clm_no",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "siu_xor",
+      "dst": "assess_dmg",
+      "label": "cleared",
+      "conditional": true
+    },
+    {
+      "src": "assess_dmg",
+      "dst": "req_docs",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "req_docs",
+      "dst": "calc_net",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "calc_net",
+      "dst": "prop_settle",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "prop_settle",
+      "dst": "ph_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "ph_xor",
+      "dst": "disburse",
+      "label": "accepted",
+      "conditional": true
+    },
+    {
+      "src": "ph_xor",
+      "dst": "reopen_rev",
+      "label": "appealed",
+      "conditional": true
+    },
+    {
+      "src": "reopen_rev",
+      "dst": "calc_net",
+      "label": "revised",
+      "conditional": false
+    },
+    {
+      "src": "disburse",
+      "dst": "notify_rem",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "notify_rem",
+      "dst": "close_clm",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "close_clm",
+      "dst": "e_clm_ok",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

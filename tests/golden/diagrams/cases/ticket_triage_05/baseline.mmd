@@ -1,0 +1,19 @@
+flowchart TD
+    subgraph lane_req["Requester"]
+        s_tkt(["Start"])
+        log_tkt["Log ticket with impact level"]
+    end
+    subgraph lane_desk["Service Desk"]
+        sev_xor{"Critical incident?"}
+        l2_handle["Escalate and fix at L2"]
+        l1_handle["Handle routine queue at L1"]
+        close_tkt["Record resolution and close"]
+        e_tkt(["Closed"])
+    end
+    s_tkt --> log_tkt
+    log_tkt --> sev_xor
+    sev_xor -.->|P1/P2 critical| l2_handle
+    sev_xor -.->|P3 routine| l1_handle
+    l2_handle --> close_tkt
+    l1_handle --> close_tkt
+    close_tkt --> e_tkt

@@ -1,0 +1,116 @@
+{
+  "kind": "process",
+  "title": "Subscription Plan Upgrade",
+  "lanes": [
+    {
+      "id": "sub",
+      "name": "Subscriber"
+    },
+    {
+      "id": "bill",
+      "name": "Billing Engine"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s_sub",
+      "kind": "start",
+      "label": "Start",
+      "lane": "sub",
+      "step_ref": null
+    },
+    {
+      "id": "pick_tier",
+      "kind": "task",
+      "label": "Select target subscription tier",
+      "lane": "sub",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "calc_prorate",
+      "kind": "task",
+      "label": "Calculate proration and charge",
+      "lane": "bill",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "paid_xor",
+      "kind": "xor",
+      "label": "Charge succeeded?",
+      "lane": "bill",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "unlock_feat",
+      "kind": "task",
+      "label": "Enable new plan entitlements",
+      "lane": "bill",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "keep_old",
+      "kind": "task",
+      "label": "Retain existing tier notice",
+      "lane": "sub",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "e_sub_ok",
+      "kind": "end",
+      "label": "Upgraded",
+      "lane": "bill",
+      "step_ref": null
+    },
+    {
+      "id": "e_sub_no",
+      "kind": "end",
+      "label": "Unchanged",
+      "lane": "sub",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s_sub",
+      "dst": "pick_tier",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "pick_tier",
+      "dst": "calc_prorate",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "calc_prorate",
+      "dst": "paid_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "paid_xor",
+      "dst": "unlock_feat",
+      "label": "paid",
+      "conditional": true
+    },
+    {
+      "src": "paid_xor",
+      "dst": "keep_old",
+      "label": "failed",
+      "conditional": true
+    },
+    {
+      "src": "unlock_feat",
+      "dst": "e_sub_ok",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "keep_old",
+      "dst": "e_sub_no",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

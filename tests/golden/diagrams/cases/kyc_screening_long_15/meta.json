@@ -1,0 +1,10 @@
+{
+  "case_id": "kyc_screening_long_15",
+  "domain": "banking-aml",
+  "size_class": "typical",
+  "tags": [
+    "long_labels"
+  ],
+  "source": "synthetic",
+  "notes": "Task labels at 65-79 characters near the 80-char cap"
+}

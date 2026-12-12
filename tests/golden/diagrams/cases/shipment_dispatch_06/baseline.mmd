@@ -1,0 +1,23 @@
+flowchart TD
+    subgraph lane_wh["Warehouse"]
+        s_shp(["Start"])
+        pick_pack["Pick and pack parcel"]
+        size_xor{"Standard parcel?"}
+        book_freight["Schedule oversized freight"]
+        dispatch["Hand off parcel to driver"]
+    end
+    subgraph lane_car["Carrier API"]
+        gen_label["Request label and tracking id"]
+    end
+    subgraph lane_cust["Customer"]
+        notify_track["Send tracking link email"]
+        e_shp(["Dispatched"])
+    end
+    s_shp --> pick_pack
+    pick_pack --> size_xor
+    size_xor -.->|standard| gen_label
+    size_xor -.->|oversized| book_freight
+    book_freight --> gen_label
+    gen_label --> dispatch
+    dispatch --> notify_track
+    notify_track --> e_shp

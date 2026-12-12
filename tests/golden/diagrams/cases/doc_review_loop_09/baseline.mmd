@@ -1,0 +1,21 @@
+flowchart TD
+    subgraph lane_auth["Author"]
+        s_doc(["Start"])
+        draft_doc["Draft and submit policy"]
+        revise_doc["Apply requested revisions"]
+    end
+    subgraph lane_rev["Reviewer"]
+        eval_doc["Review policy completeness"]
+        doc_xor{"Outcome?"}
+    end
+    subgraph lane_pub["Publisher"]
+        pub_doc["Publish approved policy"]
+        e_doc(["Published"])
+    end
+    s_doc --> draft_doc
+    draft_doc --> eval_doc
+    eval_doc --> doc_xor
+    doc_xor -.->|approved| pub_doc
+    doc_xor -.->|changes requested| revise_doc
+    revise_doc -->|resubmit| eval_doc
+    pub_doc --> e_doc

@@ -1,0 +1,10 @@
+{
+  "case_id": "claims_adjudication_cap_14",
+  "domain": "insurance",
+  "size_class": "large",
+  "tags": [
+    "node_cap"
+  ],
+  "source": "synthetic",
+  "notes": "24-node 4-lane insurance claim adjudication at the 24-node budget cap"
+}

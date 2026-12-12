@@ -1,0 +1,10 @@
+{
+  "case_id": "procure_to_pay_cap_13",
+  "domain": "enterprise-erp",
+  "size_class": "large",
+  "tags": [
+    "node_cap"
+  ],
+  "source": "synthetic",
+  "notes": "22-node 4-lane procure-to-pay end-to-end process near node cap"
+}

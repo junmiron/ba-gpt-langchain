@@ -1,0 +1,152 @@
+{
+  "kind": "process",
+  "title": "Supplier Invoice Approval",
+  "lanes": [
+    {
+      "id": "vendor",
+      "name": "Vendor"
+    },
+    {
+      "id": "ap",
+      "name": "AP System"
+    },
+    {
+      "id": "mgr",
+      "name": "Manager"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "start_inv",
+      "kind": "start",
+      "label": "Start",
+      "lane": "vendor",
+      "step_ref": null
+    },
+    {
+      "id": "upload_inv",
+      "kind": "task",
+      "label": "Upload invoice and PO ref",
+      "lane": "vendor",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "match_po",
+      "kind": "task",
+      "label": "Validate PO match in ERP",
+      "lane": "ap",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "amt_xor",
+      "kind": "xor",
+      "label": "Amount over 5000?",
+      "lane": "ap",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "mgr_review",
+      "kind": "task",
+      "label": "Review high-value invoice",
+      "lane": "mgr",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "mgr_xor",
+      "kind": "xor",
+      "label": "Approved?",
+      "lane": "mgr",
+      "step_ref": "FR-003"
+    },
+    {
+      "id": "queue_pay",
+      "kind": "task",
+      "label": "Queue invoice for payout",
+      "lane": "ap",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "notify_rej",
+      "kind": "task",
+      "label": "Notify vendor of rejection",
+      "lane": "ap",
+      "step_ref": "FR-004"
+    },
+    {
+      "id": "end_paid",
+      "kind": "end",
+      "label": "Queued",
+      "lane": "ap",
+      "step_ref": null
+    },
+    {
+      "id": "end_rej",
+      "kind": "end",
+      "label": "Rejected",
+      "lane": "vendor",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "start_inv",
+      "dst": "upload_inv",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "upload_inv",
+      "dst": "match_po",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "match_po",
+      "dst": "amt_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "amt_xor",
+      "dst": "mgr_review",
+      "label": "over 5000",
+      "conditional": true
+    },
+    {
+      "src": "amt_xor",
+      "dst": "queue_pay",
+      "label": "up to 5000",
+      "conditional": true
+    },
+    {
+      "src": "mgr_review",
+      "dst": "mgr_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "mgr_xor",
+      "dst": "queue_pay",
+      "label": "approved",
+      "conditional": true
+    },
+    {
+      "src": "mgr_xor",
+      "dst": "notify_rej",
+      "label": "rejected",
+      "conditional": true
+    },
+    {
+      "src": "queue_pay",
+      "dst": "end_paid",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "notify_rej",
+      "dst": "end_rej",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

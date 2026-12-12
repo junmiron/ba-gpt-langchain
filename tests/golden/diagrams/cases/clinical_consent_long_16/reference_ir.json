@@ -1,0 +1,126 @@
+{
+  "kind": "process",
+  "title": "Clinical Trial Electronic Informed Consent",
+  "lanes": [
+    {
+      "id": "coord",
+      "name": "Coordinator"
+    },
+    {
+      "id": "part",
+      "name": "Participant"
+    },
+    {
+      "id": "edc",
+      "name": "EDC System"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "s_con",
+      "kind": "start",
+      "label": "Start",
+      "lane": "coord",
+      "step_ref": null
+    },
+    {
+      "id": "chk_irb",
+      "kind": "task",
+      "label": "Confirm active IRB protocol version and share study disclosure packet",
+      "lane": "coord",
+      "step_ref": "FR-001"
+    },
+    {
+      "id": "take_quiz",
+      "kind": "task",
+      "label": "Review study risks and complete participant comprehension assessment",
+      "lane": "part",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "quiz_xor",
+      "kind": "xor",
+      "label": "Comprehension passed?",
+      "lane": "coord",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "reexplain",
+      "kind": "task",
+      "label": "Conduct coordinator counseling session for missed consent sections",
+      "lane": "coord",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "sign_doc",
+      "kind": "task",
+      "label": "Record Part-11 compliant electronic consent signature with timestamp",
+      "lane": "part",
+      "step_ref": "FR-002"
+    },
+    {
+      "id": "enroll_edc",
+      "kind": "task",
+      "label": "Archive signed consent artifact and assign randomized trial cohort",
+      "lane": "edc",
+      "step_ref": "INT-001"
+    },
+    {
+      "id": "e_con",
+      "kind": "end",
+      "label": "Enrolled",
+      "lane": "edc",
+      "step_ref": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "s_con",
+      "dst": "chk_irb",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "chk_irb",
+      "dst": "take_quiz",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "take_quiz",
+      "dst": "quiz_xor",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "quiz_xor",
+      "dst": "reexplain",
+      "label": "needs review",
+      "conditional": true
+    },
+    {
+      "src": "reexplain",
+      "dst": "take_quiz",
+      "label": "retake",
+      "conditional": false
+    },
+    {
+      "src": "quiz_xor",
+      "dst": "sign_doc",
+      "label": "passed",
+      "conditional": true
+    },
+    {
+      "src": "sign_doc",
+      "dst": "enroll_edc",
+      "label": "",
+      "conditional": false
+    },
+    {
+      "src": "enroll_edc",
+      "dst": "e_con",
+      "label": "",
+      "conditional": false
+    }
+  ]
+}

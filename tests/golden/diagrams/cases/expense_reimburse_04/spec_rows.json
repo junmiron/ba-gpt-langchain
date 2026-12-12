@@ -1,0 +1,26 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Employee",
+    "kind": "FR",
+    "text": "Employee submits expense claim with receipt attachment."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Manager",
+    "kind": "FR",
+    "text": "Manager approves or declines the expense claim."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Payroll",
+    "kind": "INT",
+    "text": "Payroll executes ACH reimbursement transfer after approval."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Employee",
+    "kind": "FR",
+    "text": "Employee receives payout confirmation or decline reason."
+  }
+]

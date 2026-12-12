@@ -1,0 +1,50 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Requester",
+    "kind": "FR",
+    "text": "Requester creates purchase requisition with cost centre."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Procurement",
+    "kind": "FR",
+    "text": "Procurement checks preferred catalog availability."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Procurement",
+    "kind": "FR",
+    "text": "Non-catalog requests go through supplier RFQ quote collection."
+  },
+  {
+    "id": "FR-004",
+    "actor": "Finance",
+    "kind": "FR",
+    "text": "Finance validates budget and approves PO spend."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Procurement",
+    "kind": "INT",
+    "text": "Procurement transmits purchase order via EDI to supplier."
+  },
+  {
+    "id": "FR-005",
+    "actor": "Supplier",
+    "kind": "FR",
+    "text": "Supplier confirms schedule and ships goods."
+  },
+  {
+    "id": "FR-006",
+    "actor": "Requester",
+    "kind": "FR",
+    "text": "Requester records goods receipt note upon delivery."
+  },
+  {
+    "id": "INT-002",
+    "actor": "Finance",
+    "kind": "INT",
+    "text": "Finance runs 3-way match in ERP and releases payment."
+  }
+]

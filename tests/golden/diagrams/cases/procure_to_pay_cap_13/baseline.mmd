@@ -1,0 +1,54 @@
+flowchart TD
+    subgraph lane_req["Requester"]
+        s_p2p(["Start"])
+        create_pr["Create purchase requisition"]
+        log_grn["Record goods receipt note"]
+        e_p2p_no(["Budget Declined"])
+    end
+    subgraph lane_proc["Procurement"]
+        chk_cat["Check catalog item availability"]
+        cat_xor{"In catalog?"}
+        send_rfq["Issue RFQ to candidate vendors"]
+        select_q["Select winning vendor quote"]
+        emit_po["Send PO via supplier EDI"]
+        hold_inv["Resolve quantity variance"]
+    end
+    subgraph lane_fin["Finance"]
+        chk_bud["Validate department budget"]
+        bud_xor{"Budget available?"}
+        rej_pr["Return insufficient budget notice"]
+        match_3w["Run ERP 3-way match"]
+        m3w_xor{"Match clean?"}
+        pay_sup["Execute vendor wire payout"]
+        close_po["Archive closed PO record"]
+        e_p2p_ok(["Paid & Closed"])
+    end
+    subgraph lane_sup["Supplier"]
+        sup_quote["Return commercial RFQ quote"]
+        ack_po["Confirm PO delivery schedule"]
+        ship_gds["Deliver goods to receiving dock"]
+        send_inv["Submit supplier invoice"]
+    end
+    s_p2p --> create_pr
+    create_pr --> chk_cat
+    chk_cat --> cat_xor
+    cat_xor -.->|catalog match| chk_bud
+    cat_xor -.->|custom item| send_rfq
+    send_rfq --> sup_quote
+    sup_quote --> select_q
+    select_q --> chk_bud
+    chk_bud --> bud_xor
+    bud_xor -.->|approved| emit_po
+    bud_xor -.->|over budget| rej_pr
+    rej_pr --> e_p2p_no
+    emit_po --> ack_po
+    ack_po --> ship_gds
+    ship_gds --> log_grn
+    log_grn --> send_inv
+    send_inv --> match_3w
+    match_3w --> m3w_xor
+    m3w_xor -.->|matched| pay_sup
+    m3w_xor -.->|variance| hold_inv
+    hold_inv -->|adjusted| match_3w
+    pay_sup --> close_po
+    close_po --> e_p2p_ok

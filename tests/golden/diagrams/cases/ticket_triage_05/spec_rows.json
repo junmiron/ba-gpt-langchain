@@ -1,0 +1,20 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Requester",
+    "kind": "FR",
+    "text": "Requester logs support incident with impact severity."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Service Desk",
+    "kind": "FR",
+    "text": "Service Desk routes critical issues to L2 and routine issues to L1."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Service Desk",
+    "kind": "FR",
+    "text": "Assigned engineer resolves ticket and closes incident."
+  }
+]

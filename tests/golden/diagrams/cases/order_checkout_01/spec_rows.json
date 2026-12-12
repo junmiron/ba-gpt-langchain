@@ -1,0 +1,20 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Shopper",
+    "kind": "FR",
+    "text": "Shopper submits cart and shipping address for checkout."
+  },
+  {
+    "id": "INT-001",
+    "actor": "Payment Gateway",
+    "kind": "INT",
+    "text": "Payment Gateway authorises card charge synchronously."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Payment Gateway",
+    "kind": "FR",
+    "text": "Confirmed order sends receipt; declined payment notifies shopper."
+  }
+]

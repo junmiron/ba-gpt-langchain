@@ -1,0 +1,25 @@
+flowchart TD
+    subgraph lane_app["Applicant"]
+        s_ln(["Start"])
+        submit_ln["Submit application and proof"]
+        upload_extra["Upload requested documents"]
+    end
+    subgraph lane_uw["Underwriter"]
+        pull_score["Pull credit bureau score"]
+        docs_xor{"Docs complete?"}
+        credit_xor{"Risk acceptable?"}
+        issue_offer["Issue approved loan offer"]
+        issue_decl["Send decline explanation"]
+        e_ln_ok(["Funded"])
+        e_ln_no(["Declined"])
+    end
+    s_ln --> submit_ln
+    submit_ln --> pull_score
+    pull_score --> docs_xor
+    docs_xor -.->|missing docs| upload_extra
+    upload_extra -->|resubmitted| pull_score
+    docs_xor -.->|complete| credit_xor
+    credit_xor -.->|acceptable| issue_offer
+    credit_xor -.->|high risk| issue_decl
+    issue_offer --> e_ln_ok
+    issue_decl --> e_ln_no

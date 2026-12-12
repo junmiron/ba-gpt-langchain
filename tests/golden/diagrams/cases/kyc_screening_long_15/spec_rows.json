@@ -1,0 +1,26 @@
+[
+  {
+    "id": "FR-001",
+    "actor": "Relationship Mgr",
+    "kind": "FR",
+    "text": "Capture beneficial owner declarations and certified corporate registry extracts."
+  },
+  {
+    "id": "INT-001",
+    "actor": "AML Engine",
+    "kind": "INT",
+    "text": "Screen all directors against consolidated sanctions and PEP watchlists."
+  },
+  {
+    "id": "FR-002",
+    "actor": "Compliance Officer",
+    "kind": "FR",
+    "text": "Adjudicate potential name collisions and record enhanced due diligence."
+  },
+  {
+    "id": "FR-003",
+    "actor": "Compliance Officer",
+    "kind": "FR",
+    "text": "Approve corporate account opening or escalate SAR filing on true hit."
+  }
+]

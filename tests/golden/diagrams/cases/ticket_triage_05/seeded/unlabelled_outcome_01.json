@@ -1,0 +1,120 @@
+{
+  "case_id": "ticket_triage_05",
+  "mutation": "obscure_xor_labels",
+  "diagram_ir": {
+    "kind": "process",
+    "title": "Support Ticket Triage",
+    "lanes": [
+      {
+        "id": "req",
+        "name": "Requester"
+      },
+      {
+        "id": "desk",
+        "name": "Service Desk"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "s_tkt",
+        "kind": "start",
+        "label": "Start",
+        "lane": "req",
+        "step_ref": null
+      },
+      {
+        "id": "log_tkt",
+        "kind": "task",
+        "label": "Log ticket with impact level",
+        "lane": "req",
+        "step_ref": "FR-001"
+      },
+      {
+        "id": "sev_xor",
+        "kind": "xor",
+        "label": "Critical incident?",
+        "lane": "desk",
+        "step_ref": "FR-002"
+      },
+      {
+        "id": "l2_handle",
+        "kind": "task",
+        "label": "Escalate and fix at L2",
+        "lane": "desk",
+        "step_ref": "FR-002"
+      },
+      {
+        "id": "l1_handle",
+        "kind": "task",
+        "label": "Handle routine queue at L1",
+        "lane": "desk",
+        "step_ref": "FR-002"
+      },
+      {
+        "id": "close_tkt",
+        "kind": "task",
+        "label": "Record resolution and close",
+        "lane": "desk",
+        "step_ref": "FR-003"
+      },
+      {
+        "id": "e_tkt",
+        "kind": "end",
+        "label": "Closed",
+        "lane": "desk",
+        "step_ref": null
+      }
+    ],
+    "edges": [
+      {
+        "src": "s_tkt",
+        "dst": "log_tkt",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "log_tkt",
+        "dst": "sev_xor",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "sev_xor",
+        "dst": "l2_handle",
+        "label": "option",
+        "conditional": true
+      },
+      {
+        "src": "sev_xor",
+        "dst": "l1_handle",
+        "label": "option",
+        "conditional": true
+      },
+      {
+        "src": "l2_handle",
+        "dst": "close_tkt",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "l1_handle",
+        "dst": "close_tkt",
+        "label": "",
+        "conditional": false
+      },
+      {
+        "src": "close_tkt",
+        "dst": "e_tkt",
+        "label": "",
+        "conditional": false
+      }
+    ]
+  },
+  "expected": [
+    {
+      "type": "unlabelled_outcome",
+      "spec_ref": "FR-002",
+      "description": "XOR severity branches carry uninformative 'option' labels."
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "case_id": "customer_onboarding_03",
+  "domain": "saas-identity",
+  "size_class": "typical",
+  "tags": [
+    "clean"
+  ],
+  "source": "synthetic",
+  "notes": "Account registration and compliance KYC gate"
+}
