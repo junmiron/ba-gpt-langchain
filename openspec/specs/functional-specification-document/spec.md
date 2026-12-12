@@ -371,3 +371,56 @@ visible.
 - **WHEN** a cell belongs to a grid/summary shape whose geometry needs bounds — permission-matrix
   headers, swimlane stage cells, persona previews
 - **THEN** its length limit stays, and the `_cell` docstring names that population
+
+### Requirement: Authoring mode configuration selects process IR or Mermaid
+The system SHALL expose `diagram.authoring` (`mermaid` or `ir`) defaulting to `mermaid`, keeping Mermaid output unchanged by default while enabling `ProcessDiagram` IR authoring when set to `ir`.
+
+#### Scenario: Default mermaid authoring preserves legacy path
+- **WHEN** `diagram.authoring` is `mermaid` (default)
+- **THEN** the diagram generator authors raw Mermaid via `prompts/diagram.md.j2` and emits no `process_diagram.json`
+
+#### Scenario: IR authoring emits canonical JSON and derived Mermaid
+- **WHEN** `diagram.authoring` is `ir`
+- **THEN** the author produces a validated `ProcessDiagram` JSON payload with plain-text labels
+- **AND** the pipeline derives Mermaid compatibility source deterministically via `to_mermaid` and writes `process_diagram.json` beside `process_diagram.mmd`
+
+### Requirement: Deterministic IR node budget and fidelity ledger
+When an IR diagram exceeds the node budget cap (`24`), the system SHALL deterministically collapse excess tail tasks instead of silently dropping detail and SHALL record a structured fidelity ledger entry naming the collapsed ids and reason.
+
+#### Scenario: Over-budget IR collapsed with ledger entry
+- **WHEN** a `ProcessDiagram` contains more than `24` nodes
+- **THEN** `enforce_node_budget` reduces the graph to at most `24` lint-clean nodes
+- **AND** a `collapse` entry naming every collapsed node id is appended to `fidelity_ledger` and exported in `metadata.json`
+
+### Requirement: Opt-in bounded semantic review with grounded patches
+When `diagram.authoring` is `ir` and `diagram.semantic_review` is `true`, the system SHALL run `process_review` for up to bounded rounds, drop findings lacking resolvable spec citations via `grounded()`, and apply typed patches atomically.
+
+#### Scenario: Ungrounded findings dropped and lint-breaking patches rejected
+- **WHEN** a reviewer emits a finding with no valid spec id citation, or a patch batch whose result fails `lint_process_diagram`
+- **THEN** ungrounded findings are dropped before patching
+- **AND** an invalid patch batch is rejected atomically, leaving the prior valid IR intact
+
+#### Scenario: Unresolved findings ship after bounded rounds
+- **WHEN** review rounds reach the configured cap without approval
+- **THEN** the diagram ships with `review_status` set to `unresolved` and open findings recorded in metadata
+
+### Requirement: Process diagram uses BPMN-style subset without conformance claim
+When `diagram.authoring` is `"ir"`, process diagrams SHALL render using the BPMN-style symbol subset (`start` thin circle, `end` thick circle, `task` rounded box, `xor` diamond `X`, `and` diamond `+`, dashed conditional edges) labelled `"process flow (BPMN-style)"` with no BPMN 2.0 conformance claim and without bundling `bpmn-js`.
+
+#### Scenario: Process figure disclosure labels BPMN-style subset only
+- **WHEN** an IR-authored `process` diagram is rendered to HTML
+- **THEN** its figure caption or metadata carries `"process flow (BPMN-style)"` and makes no conformance claim
+
+### Requirement: Calibrated process natural-width budget and ledger collapse
+A `ProcessDiagram` whose Graphviz own-grid natural width exceeds `737.0 pt` (below `7.0 pt` effective node font at `469 pt` content width) or whose node count exceeds `24` SHALL collapse detail deterministically and record each omitted step in a `FidelityLedgerEntry` rather than silently shrinking typography or using landscape pages.
+
+#### Scenario: Over-wide swimlane collapses with fidelity ledger entry
+- **WHEN** a `ProcessDiagram` measures wider than `737.0 pt`
+- **THEN** `enforce_process_width_budget` reduces the graph until `natural_w <= 737.0 pt` (when structurally possible) and emits a non-empty `FidelityLedgerEntry` list
+
+### Requirement: C4 architecture diagrams authored as JSON IR
+When `diagram.authoring` is `"ir"` and the specification brief warrants system or container context, diagram planning SHALL support including a C4 diagram (`c4_context`, `c4_container`, or `c4_component`) selected from the closed kind set within `max_diagrams`, authored strictly as `C4Diagram` JSON IR with a `9`-element budget and deterministic `to_mermaid_c4()` emission.
+
+#### Scenario: C4 over-budget collapses via ledger
+- **WHEN** a `C4Diagram` contains more than `9` elements
+- **THEN** `enforce_c4_element_budget` retains at most `9` elements and records omitted elements in `FidelityLedgerEntry` rows

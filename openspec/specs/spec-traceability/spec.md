@@ -149,3 +149,28 @@ audited from the persisted record without re-running the leg.
 - **WHEN** a reviewer asks how a session's claim rows came to carry the origins they do
 - **THEN** the events for that session carry the assigned origin for the rows written from answers
 - **AND** no model call is needed to answer the question
+
+### Requirement: IR traceability verifies step links by set membership
+For diagrams carrying `ProcessDiagram` IR, step-link verification SHALL check each node's `step_ref` directly against the ledger row id set, counting missing `step_ref` values as `unlinked` and unknown `step_ref` values as `dangling` without fabricating links.
+
+#### Scenario: Verified, unlinked, and dangling IR links counted
+- **WHEN** an IR diagram has nodes with a known `step_ref`, `null` `step_ref`, and an unknown `step_ref`
+- **THEN** known links are reported as `verified`, `null` nodes remain `unlinked`, and unknown refs are dropped and counted as unverifiable
+
+### Requirement: Derived process steps come from deterministic IR walk
+For IR-authored diagrams, derived process-step rows and lane actors SHALL be produced by a deterministic walk from `start` nodes over edges rather than parsing Mermaid syntax.
+
+#### Scenario: XOR branches and loops rendered deterministically
+- **WHEN** an IR diagram includes an `xor` branch and a cycle back to an earlier node
+- **THEN** `derived_process_steps` emits branch rows with edge condition labels, terminates loops via a visited set with a `returns to` row, and reads lane actors directly from `Lane.name`
+
+#### Scenario: Mermaid-authored diagrams retain existing traceability path
+- **WHEN** a diagram carries no IR payload
+- **THEN** `_swimlane_derivation` executes the existing Mermaid graph parser and link-verification path unchanged
+
+### Requirement: C4 traceability verifies element_ref by set membership
+For any diagram carrying a `C4Diagram` IR, `element_ref` links on `C4Element` entries SHALL be verified deterministically against the requirement ledger by exact set membership, counting verified links, unverified/dropped links, and unlinked elements without prose-matching guesswork.
+
+#### Scenario: Valid and dangling C4 element_ref links scored deterministically
+- **WHEN** a `C4Diagram` contains one element with `element_ref` in the ledger and one with an unknown `element_ref`
+- **THEN** traceability counts `verified=1`, `unverified=1`, and records the unknown reference in `dropped`

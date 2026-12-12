@@ -498,3 +498,76 @@ fallback could not draw leaves its named note in the text, and the audit SHALL w
 - **WHEN** svglib draws a figure inline and the pages hold zero image and zero form XObjects
 - **THEN** no "embeds no image or vector object" warning is emitted, and the verdict rests on the
   real checks
+
+### Requirement: Acceptance checks on every renderer output
+
+The system SHALL apply acceptance checks to the SVG returned by each renderer before that SVG can be selected. The checks
+SHALL include: the SVG is well-formed XML; its root geometry is resolvable and non-degenerate; it contains no
+`<foreignObject>`; its text labels are present as native `<text>` elements; and it contains no external references or
+scripts. The acceptance checks SHALL use the same predicate implementations as final-deliverable QA.
+
+#### Scenario: SVG with foreignObject labels
+
+- **WHEN** a renderer returns an SVG whose labels are inside `<foreignObject>`
+- **THEN** the SVG fails acceptance
+- **AND** the failure reason names the violated check
+
+#### Scenario: SVG with external reference
+
+- **WHEN** a renderer returns an SVG containing a script or a non-fragment external reference
+- **THEN** the SVG fails acceptance
+
+#### Scenario: Shared predicates
+
+- **WHEN** a predicate is changed for final-deliverable QA
+- **THEN** the same change applies to renderer acceptance without a separate edit
+
+### Requirement: Renderer provenance reporting
+
+The system SHALL record, for each rendered figure, the name and version of the renderer that produced the selected SVG and
+every attempt that was rejected or produced no result, with the reason. This record SHALL appear in the QA report and in the
+bundle manifest. A renderer version that cannot be determined SHALL be reported as `unknown`.
+
+#### Scenario: Selected renderer recorded
+
+- **WHEN** a figure is rendered by `mmdc`
+- **THEN** the QA report and manifest name `mmdc` and its version for that figure
+
+#### Scenario: Rejected attempts recorded
+
+- **WHEN** a remote renderer's SVG is rejected and `mmdc` produces the selected SVG
+- **THEN** the record lists the remote attempt as rejected with its reason, and `mmdc` as the selected renderer
+
+#### Scenario: Older bundles without provenance
+
+- **WHEN** a consumer reads a manifest that has no renderer provenance
+- **THEN** the manifest is still accepted as valid
+
+### Requirement: Canonical IR hash checked by deliverable QA
+For IR-authored diagrams, `render_diagram` SHALL stamp `code_sha256` over canonical IR JSON, and `audit_pdf` SHALL verify `code_sha256` against canonical IR JSON when `ir` is present and against Mermaid source otherwise.
+
+#### Scenario: Matching and stale canonical IR hashes
+- **WHEN** a diagram carries `ir` and `code_sha256`
+- **THEN** `audit_pdf` passes when `code_sha256` matches `ir_sha256(ir)` and flags `stale_svgs` when the IR was mutated after rendering
+
+### Requirement: Leak audit recognizes IR JSON and DOT source disclosure
+Deliverable HTML MAY disclose IR JSON and DOT source inside dedicated `<details class="diagram-src ...">` blocks alongside `<details class="mermaid-src">`, and leak scanning SHALL exempt those disclosure blocks while flagging raw IR JSON or DOT leaked into prose.
+
+#### Scenario: Disclosed IR JSON passes while leaked IR JSON fails
+- **WHEN** canonical `ProcessDiagram` JSON appears only inside `<details class="diagram-src ir-src">`
+- **THEN** `audit_html` passes with zero leaks
+- **AND** raw `ProcessDiagram` JSON or DOT graph definitions appearing in document prose fail leak detection
+
+### Requirement: Swimlane geometry sanity gate with adversarial partner
+The QA suite SHALL include `verify_svg_geometry(svg, ir, slug=...)` checking that every node sits inside its declared lane band, no two node bounding boxes overlap, and no edge path crosses an unrelated node interior, accompanied by adversarial tests proving each violation fails.
+
+#### Scenario: Adversarial node-outside-lane or edge-crossing fails geometry check
+- **WHEN** a node bounding box is shifted outside its lane or an edge segment passes through a non-endpoint node box
+- **THEN** `verify_svg_geometry` returns `ok=False` naming the violating node or edge
+
+### Requirement: Per-kind banding fixtures and C4 leak detection
+Deliverable QA SHALL recognize canonical `C4Diagram` JSON (`c4_context`, `c4_container`, `c4_component`) both for canonical `c4_sha256` hash verification and for prose leak rejection outside `<details class="diagram-src ir-src">`, and the test suite SHALL include reviewed `cuts.json` banding fixtures for both `process` and `c4_container` SVGs.
+
+#### Scenario: Unenclosed C4 JSON in prose fails leak check
+- **WHEN** canonical `C4Diagram` JSON appears in deliverable text outside `.diagram-src`
+- **THEN** `_text_leaks` reports a source leak
