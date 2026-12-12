@@ -27,7 +27,12 @@ from typing import Any, Literal
 
 import yaml
 
-from .consistency import build_post_edit_report, collect_edited_rows, next_version_seq, select_baseline_row
+from .consistency import (
+    build_consistency_report,
+    collect_edited_rows,
+    next_version_seq,
+    select_baseline_row,
+)
 from .context import answered_pairs, known_facts_lines, render_summary_markdown
 from .events import Emitter, EventType, now_iso, null_emitter
 from .export import write_deliverables
@@ -2239,12 +2244,12 @@ class WorkflowEngine:
             base_row = store.get_version(state.session_id, int(baseline["seq"]))
             base_markdown = base_row["markdown"] if base_row is not None else None
         seal = store.current_seal(state.session_id)
-        report = build_post_edit_report(
+        report = build_consistency_report(
             session_id=state.session_id,
             state=state,
             baseline=baseline,
             base_markdown=base_markdown,
-            shipped_markdown=shipped_markdown,
+            target_markdown=shipped_markdown,
             target_sha256=target_sha256,
             target_seq=next_version_seq(store, state.session_id),
             seal_ref={"seq": seal["seq"], "sha256": seal["sha256"]} if seal is not None else None,

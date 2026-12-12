@@ -14,7 +14,7 @@ import pytest
 
 from ba_agent.consistency import (
     REPORT_SCHEMA_VERSION,
-    build_post_edit_report,
+    build_consistency_report,
     collect_edited_rows,
     diff_section_bodies,
     make_finding_id,
@@ -189,12 +189,12 @@ def test_report_excludes_cover_page_only_sections_from_the_headline_count():
     state = SessionState(session_id="cover", brief="x")
     state.dirty_sections = []
     next_day = DOC.replace("2026-12-11", "2026-12-12")
-    report = build_post_edit_report(
+    report = build_consistency_report(
         session_id="cover",
         state=state,
         baseline={"seq": 1, "sha256": _sha(DOC), "boundary": "post_edit", "kind": "rebuilt", "version_label": "1.0"},
         base_markdown=DOC,
-        shipped_markdown=next_day,
+        target_markdown=next_day,
         target_sha256=_sha(next_day),
         target_seq=2,
     )
@@ -214,12 +214,12 @@ def test_degraded_report_without_a_baseline_uses_dirty_sections():
     """No baseline row -> degraded, reason no_baseline, dirty ids as unknown changes (rule 3)."""
     state = SessionState(session_id="degraded", brief="x")
     state.dirty_sections = ["introduction", "scope", "introduction"]  # deduped, order preserved
-    report = build_post_edit_report(
+    report = build_consistency_report(
         session_id="degraded",
         state=state,
         baseline=None,
         base_markdown=None,
-        shipped_markdown=DOC,
+        target_markdown=DOC,
         target_sha256=_sha(DOC),
         target_seq=1,
     )
@@ -277,12 +277,12 @@ def test_edit_payload_produces_a_ledger_field_conflict_and_no_other_kinds():
     detector — each producer emits only its own kind.
     """
     state = _state_with_ledger()
-    report = build_post_edit_report(
+    report = build_consistency_report(
         session_id="detectors",
         state=state,
         baseline={"seq": 1, "sha256": _sha(DOC), "boundary": "post_edit", "kind": "rebuilt", "version_label": "1.0"},
         base_markdown=DOC,
-        shipped_markdown=DOC,  # identical bytes -> no section changes
+        target_markdown=DOC,  # identical bytes -> no section changes
         target_sha256=_sha(DOC),
         target_seq=2,
         edit_rows=EDIT_PAYLOAD,
@@ -302,12 +302,12 @@ def test_section_changed_findings_track_the_headline_sections():
     """One section_changed finding per headline changed section; cover-only churn emits none."""
     state = _state_with_ledger()
     edited = DOC.replace("Hello world, this is the introduction.", "Hello world, revised.")
-    report = build_post_edit_report(
+    report = build_consistency_report(
         session_id="detectors",
         state=state,
         baseline={"seq": 1, "sha256": _sha(DOC), "boundary": "post_edit", "kind": "rebuilt", "version_label": "1.0"},
         base_markdown=DOC,
-        shipped_markdown=edited,
+        target_markdown=edited,
         target_sha256=_sha(edited),
         target_seq=2,
     )
@@ -317,12 +317,12 @@ def test_section_changed_findings_track_the_headline_sections():
     assert report.changed_count == 1
 
     # cover-only churn: listed but no findings at all
-    cover_report = build_post_edit_report(
+    cover_report = build_consistency_report(
         session_id="detectors",
         state=state,
         baseline={"seq": 1, "sha256": _sha(DOC), "boundary": "post_edit", "kind": "rebuilt", "version_label": "1.0"},
         base_markdown=DOC,
-        shipped_markdown=DOC.replace("2026-12-11", "2026-12-12"),
+        target_markdown=DOC.replace("2026-12-11", "2026-12-12"),
         target_sha256=_sha(DOC.replace("2026-12-11", "2026-12-12")),
         target_seq=2,
     )
@@ -351,12 +351,12 @@ def test_duplicate_agreement_is_an_overlap_signal_never_a_contradiction():
             priority="must",
         )
     )
-    report = build_post_edit_report(
+    report = build_consistency_report(
         session_id="detectors",
         state=state,
         baseline={"seq": 1, "sha256": _sha(DOC), "boundary": "post_edit", "kind": "rebuilt", "version_label": "1.0"},
         base_markdown=DOC,
-        shipped_markdown=DOC,
+        target_markdown=DOC,
         target_sha256=_sha(DOC),
         target_seq=2,
     )

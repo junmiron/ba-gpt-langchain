@@ -5,8 +5,9 @@ functions only — no model calls, no ``SessionState`` writes, no engine-state s
 hook in :meth:`ba_agent.workflow.WorkflowEngine._step_deliver` uses this module to turn a
 post-sign-off rebuild into a persisted ``ChangedSectionsReport``:
 
-- **One byte lineage (D2).** The diff compares shipped-vs-shipped bytes for Mode 3 (assembled
-  bytes belong to Mode 2's later change). Export transforms re-mint register ids (measured
+- **One byte lineage (D2).** The diff compares shipped-vs-shipped bytes for Mode 3; Mode 2's
+  final-gate advisory (OpenSpec change ``add-mode2-final-gate-advisory``) is assembled-vs-
+  assembled, baselining stored rows only. Export transforms re-mint register ids (measured
   290,863 B assembled vs 272,218 B shipped for the same content), so a cross-lineage diff would
   report spurious whole-document changes — :func:`diff_section_bodies` refuses mixed lineages.
 - **Same-kind baseline (D3).** :func:`select_baseline_row` returns exactly the row
@@ -55,8 +56,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only, keeps the import graph acyc
 #: tolerant) and a recomputation under new logic gets a new ``report_id`` (design D6).
 REPORT_SCHEMA_VERSION = 1
 
-#: The byte lineages a report may compare within. Mode 3 is shipped-vs-shipped; the assembled
-#: lineage belongs to Mode 2's later change. Mixed lineages are refused, never diffed (D2).
+#: The byte lineages a report may compare within. Mode 3 is shipped-vs-shipped; Mode 2's
+#: final-gate advisory (OpenSpec change ``add-mode2-final-gate-advisory``) is assembled-vs-
+#: assembled. Mixed lineages are refused, never diffed (D2).
 LINEAGES: tuple[str, ...] = ("assembled", "shipped")
 
 #: The slice-1 producer kinds (D10). Reserved kinds (``numeric_conflict``, ``date_conflict``,
@@ -241,6 +243,23 @@ def select_baseline_row(
             return row
     for row in reversed(rows):
         if row["boundary"] in ("deliver", "post_edit") and row["kind"] in ("shipped", "rebuilt"):
+            return row
+    return None
+
+
+def select_stored_baseline_row(store: Store, session_id: str) -> dict[str, Any] | None:
+    """The Mode 2 baseline: the latest prior ``stored`` row — with NO shipped-family fallback.
+
+    ``select_baseline_row``'s fallback returns deliver/post_edit rows when no ``stored`` row
+    exists — cross-lineage, and the lineage rule refuses it (design D2 of OpenSpec change
+    ``add-mode2-final-gate-advisory``): diffing shipped bytes against assembled bytes is the
+    spurious whole-document change. Mode 2 compares assembled-vs-assembled, so the baseline is
+    exactly the row the recorder dedupes the gate against (stored-vs-stored); when none exists —
+    the first gate round — the caller signals no-baseline instead of diffing.
+    """
+    rows = store.list_versions(session_id)
+    for row in reversed(rows):
+        if row["kind"] == "stored":
             return row
     return None
 
@@ -523,24 +542,28 @@ def collect_edited_rows(store: Store, session_id: str, *, since: str | None = No
 # --------------------------------------------------------------------------- the report
 
 
-def build_post_edit_report(
+def build_consistency_report(
     *,
     session_id: str,
     state: SessionState,
+    mode: str = "post_edit",
     baseline: dict[str, Any] | None,
     base_markdown: str | None,
-    shipped_markdown: str,
+    target_markdown: str,
     target_sha256: str,
     target_seq: int,
     seal_ref: dict[str, Any] | None = None,
     edit_rows: Sequence[dict[str, Any]] | None = None,
 ) -> ChangedSectionsReport:
-    """Assemble the Mode 3 report for one rebuilt deliver pass (tasks 2.1-2.4, 3.x).
+    """Assemble the change-impact report for one recorded pass (Mode 3 post-edit rebuild, Mode 2
+    final-gate advisory; tasks 2.1-2.4, 3.x and add-mode2-final-gate-advisory 2.2).
 
-    Both sides are shipped bytes of one lineage (D2): the baseline row's stored markdown and
-    the bytes just written. With no baseline the report degrades (rule 3): ``degraded``,
-    ``status="degraded"``, ``incomplete_reason="no_baseline"``, and the known dirty sections
-    stand in as ``unknown`` changes — the cover-date exclusion never applies to them.
+    Both sides are one byte lineage (D2): Mode 3 compares shipped bytes, Mode 2 assembled bytes —
+    the baseline row's stored markdown against the bytes just recorded. With no baseline the
+    report degrades (rule 3, Mode 3): ``degraded``, ``status="degraded"``,
+    ``incomplete_reason="no_baseline"``, and the known dirty sections stand in as ``unknown``
+    changes — the cover-date exclusion never applies to them. Mode 2 never degrades: its hook
+    signals no-baseline instead of calling here (D2 — a first assembly has nothing to advise).
     """
     base_dict: dict[str, Any] | None = None
     base_seq: int | None = None
@@ -563,14 +586,14 @@ def build_post_edit_report(
         "version_label": document_version(state),
     }
     report_id = make_report_id(
-        mode="post_edit", base_seq=base_seq, base_sha256=base_sha, target_seq=target_seq, target_sha256=target_sha256
+        mode=mode, base_seq=base_seq, base_sha256=base_sha, target_seq=target_seq, target_sha256=target_sha256
     )
     if base_markdown is None:
         dirty = list(dict.fromkeys(state.dirty_sections))  # deduped, order preserved (rule 3)
         return ChangedSectionsReport(
             report_schema_version=REPORT_SCHEMA_VERSION,
             report_id=report_id,
-            mode="post_edit",
+            mode=mode,
             base=None,
             target=target_dict,
             seal_ref=seal_ref,
@@ -587,8 +610,8 @@ def build_post_edit_report(
             created_at=utcnow(),
         )
     before_sections = _sections_by_id(base_markdown)
-    after_sections = _sections_by_id(shipped_markdown)
-    diffs = diff_section_bodies(base_markdown, shipped_markdown)
+    after_sections = _sections_by_id(target_markdown)
+    diffs = diff_section_bodies(base_markdown, target_markdown)
     headline = [
         diff for diff in diffs if diff.change_kind in ("added", "removed", "modified") and not diff.cover_date_only
     ]
@@ -616,7 +639,7 @@ def build_post_edit_report(
     return ChangedSectionsReport(
         report_schema_version=REPORT_SCHEMA_VERSION,
         report_id=report_id,
-        mode="post_edit",
+        mode=mode,
         base=base_dict,
         target=target_dict,
         seal_ref=seal_ref,
