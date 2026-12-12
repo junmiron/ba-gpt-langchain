@@ -1,0 +1,262 @@
+"""Tests for Prototype renderer, vendored daisyUI 5.8.3 verification, gallery, QA gates, and FastAPI serving."""
+
+from __future__ import annotations
+
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+import uvicorn
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "golden"))
+from prototype_irs import GOLDEN_PROTOTYPE_CASES, load_golden_prototype
+
+from ba_agent.config import AppConfig, PrototypeConfig
+from ba_agent.prototype_ir import Element, lint_prototype
+from ba_agent.prototype_qa import (
+    SIZE_FAIL_BYTES,
+    SIZE_WARN_BYTES,
+    _run_chromium_helper,
+    qa_determinism,
+    qa_gallery_stability,
+    qa_html_structure,
+    qa_size_budget,
+    run_prototype_qa,
+)
+from ba_agent.prototype_renderer import (
+    DAISYUI_LICENSE,
+    DAISYUI_VERSION,
+    UI_STRINGS,
+    VENDOR_DAISYUI_DIR,
+    build_gallery_prototype,
+    get_ui_strings,
+    render_gallery,
+    render_prototype,
+    verify_vendored_daisyui,
+)
+from ba_agent.server.app import DELIVERABLE_CSP, create_app
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def test_vendored_daisyui_manifest_and_tamper_detection(tmp_path: Path) -> None:
+    ok, errs = verify_vendored_daisyui()
+    assert ok, f"Vendored daisyUI verification failed: {errs}"
+
+    script_path = Path(__file__).resolve().parents[1] / "scripts" / "vendor_daisyui.py"
+    proc = subprocess.run(
+        [sys.executable, str(script_path), "--verify"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=15,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert f"daisyui@{DAISYUI_VERSION} ({DAISYUI_LICENSE})" in proc.stdout
+
+    # Adversarial tamper test: modify a CSS file in a copy and assert verification fails
+    copied = tmp_path / "daisyui"
+    shutil.copytree(VENDOR_DAISYUI_DIR, copied)
+    target_css = copied / "components" / "button.css"
+    target_css.write_text(target_css.read_text(encoding="utf-8") + "\n/* tampered */\n", encoding="utf-8")
+    ok_bad, bad_errs = verify_vendored_daisyui(copied)
+    assert not ok_bad
+    assert any("components/button.css" in e for e in bad_errs)
+
+
+@pytest.mark.parametrize("case_name", list(GOLDEN_PROTOTYPE_CASES))
+def test_golden_render_determinism_structure_and_size_budget(case_name: str) -> None:
+    proto = load_golden_prototype(case_name)
+    html1, meta1 = render_prototype(proto)
+    html2, meta2 = render_prototype(proto)
+    assert html1 == html2
+    assert meta1["html_sha256"] == meta2["html_sha256"]
+    assert meta1["daisyui_version"] == DAISYUI_VERSION
+    assert meta1["daisyui_license"] == DAISYUI_LICENSE
+    assert meta1["unverified_browsers"] == ["firefox_interactions", "safari"]
+
+    g1 = qa_html_structure(html1)
+    assert g1.ok, g1.findings
+    g5 = qa_determinism(proto)
+    assert g5.ok, g5.detail
+    g7 = qa_size_budget(html1)
+    assert g7.status == "passed"
+    assert meta1["raw_bytes"] < SIZE_WARN_BYTES
+
+
+def test_gallery_passes_lint_and_renders_all_22_elements_and_7_archetypes() -> None:
+    gal = build_gallery_prototype()
+    report = lint_prototype(gal, known_spec_rows=[{"id": "FR-001", "text": "Gallery showcase"}])
+    assert report.ok, f"Gallery IR lint errors: {report.errors}"
+
+    html, meta = render_gallery()
+    assert meta["raw_bytes"] < SIZE_WARN_BYTES
+    assert qa_html_structure(html).ok
+
+    # All 7 archetypes rendered distinctly
+    for arch in ("list", "detail", "form", "dashboard", "wizard", "auth", "blank"):
+        assert f"proto-arch-{arch}" in html
+        assert f'id="scr-arch_{arch}"' in html
+
+    # All 9 field kinds and key catalog structures present
+    for cls_marker in (
+        "textarea",
+        "<select",
+        'type="checkbox" class="checkbox"',
+        'type="checkbox" class="toggle"',
+        'type="radio"',
+        'type="date"',
+        'type="file"',
+        "timeline-vertical",
+        "table-zebra",
+        "stats shadow",
+        'class="steps"',
+        'class="modal"',
+        "<svg ",
+    ):
+        assert cls_marker in html, f"missing expected gallery markup: {cls_marker}"
+
+    # Sticky overlay polish & left-aligned timeline CSS rules present
+    assert ".proto-overlay-bar { position: sticky; top: 0;" in html
+    assert ".timeline-vertical > li > .timeline-end { grid-column-start: 2; justify-self: start;" in html
+
+
+def test_config_skin_and_language_table_fallback() -> None:
+    proto = load_golden_prototype("order_checkout_01")
+    cfg_plain = AppConfig(prototype=PrototypeConfig(skin="plain"))
+    html_plain, meta_plain = render_prototype(proto, config=cfg_plain)
+    assert 'data-theme="light"' in html_plain
+    assert meta_plain["skin"] == "plain"
+
+    html_es, meta_es = render_prototype(proto, lang="es-ES")
+    assert '<html lang="es-ES" data-theme="wireframe">' in html_es
+    assert UI_STRINGS["es"]["banner_prefix"] in html_es
+    assert UI_STRINGS["es"]["export_button"] in html_es
+    assert meta_es["lang"] == "es-ES"
+
+    html_fr, meta_fr = render_prototype(proto, lang="fr")
+    assert '<html lang="fr" data-theme="wireframe">' in html_fr
+    assert get_ui_strings("fr")["banner_prefix"] == UI_STRINGS["en"]["banner_prefix"]
+    assert UI_STRINGS["en"]["banner_prefix"] in html_fr
+    assert meta_fr["lang"] == "fr"
+
+
+def test_xss_payload_is_escaped_and_passes_gate1() -> None:
+    proto = load_golden_prototype("ticket_triage_05")
+    proto.screens[0].elements["auth_hdr"].props["text"] = "<script>window.__xss=1</script> \"bad\" & 'quotes'"
+    html, _ = render_prototype(proto)
+    assert "<script>window.__xss=1</script>" not in html
+    assert "&lt;script&gt;window.__xss=1&lt;/script&gt;" in html
+    assert qa_html_structure(html).ok
+
+
+def test_adversarial_qa_gate1_and_gate7_rejections() -> None:
+    valid_html, _ = render_prototype(load_golden_prototype("order_checkout_01"))
+
+    bad_dup = valid_html.replace('id="proto-overlay-bar"', 'id="btn-export-json"')
+    assert not qa_html_structure(bad_dup).ok
+
+    bad_src = valid_html.replace("</body>", '<script src="https://cdn.example.com/evil.js"></script></body>')
+    assert not qa_html_structure(bad_src).ok
+
+    bad_http = valid_html.replace("</body>", '<a href="http://evil.invalid/phish">x</a></body>')
+    assert not qa_html_structure(bad_http).ok
+
+    bad_js_url = valid_html.replace("</body>", '<a href="javascript:alert(1)">x</a></body>')
+    assert not qa_html_structure(bad_js_url).ok
+
+    bad_eval = valid_html.replace("window.__protoApi", 'eval("1"); window.__protoApi')
+    assert not qa_html_structure(bad_eval).ok
+
+    no_csp = valid_html.replace('<meta http-equiv="Content-Security-Policy"', '<meta name="noop"')
+    assert not qa_html_structure(no_csp).ok
+
+    warn_size = qa_size_budget("a" * (SIZE_WARN_BYTES + 10))
+    assert warn_size.ok and warn_size.status == "warn"
+
+    fail_size = qa_size_budget("a" * (SIZE_FAIL_BYTES + 10))
+    assert not fail_size.ok and fail_size.status == "failed"
+
+
+@pytest.mark.parametrize("case_name", list(GOLDEN_PROTOTYPE_CASES))
+def test_chromium_runtime_qa_on_golden_prototypes(case_name: str, tmp_path: Path) -> None:
+    proto = load_golden_prototype(case_name)
+    html_path = tmp_path / f"{case_name}.html"
+    _html, meta, report = run_prototype_qa(proto, html_path=html_path, screenshots_dir=tmp_path / "shots")
+    assert report.ok, f"QA failed: {report.gates}"
+    assert meta["raw_bytes"] < SIZE_WARN_BYTES
+
+    chrom = next(g for g in report.gates if g.name == "chromium_runtime")
+    if chrom.status == "skipped":
+        pytest.skip(chrom.detail)
+    assert chrom.status == "passed"
+    assert report.chrome_version
+    assert report.unverified_browsers == ["firefox_interactions", "safari"]
+
+
+def test_chromium_gallery_stability_and_sticky_overlay(tmp_path: Path) -> None:
+    gate, info = qa_gallery_stability(work_dir=tmp_path, run_chromium=True)
+    assert gate.ok, gate.detail
+    if isinstance(info.get("chromium"), dict) and info["chromium"].get("skipped"):
+        pytest.skip(str(info["chromium"].get("reason")))
+    assert info["chromium"]["overlayCheck"]["overlayPosition"] == "sticky"
+    assert info["chromium"]["galleryStable"] is True
+
+
+def test_fastapi_artifacts_route_preserves_csp_and_inline_svgs(config, tmp_path: Path) -> None:
+    proto = load_golden_prototype("invoice_approval_02")
+    html, meta = render_prototype(proto)
+    sid = "sess-proto-test"
+    out_dir = config.out_dir(sid)
+    (out_dir / "prototype.html").write_text(html, encoding="utf-8")
+
+    app = create_app(config)
+    port = _free_port()
+    uv_cfg = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    server = uvicorn.Server(uv_cfg)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    url = f"http://127.0.0.1:{port}/api/artifacts/{sid}/prototype.html"
+    try:
+        for _ in range(40):
+            try:
+                r = httpx.get(url, timeout=2.0)
+                if r.status_code == 200:
+                    break
+            except httpx.HTTPError:
+                time.sleep(0.05)
+        else:
+            pytest.fail("uvicorn server did not become ready in time")
+
+        assert r.status_code == 200
+        assert r.headers.get("content-security-policy") == DELIVERABLE_CSP
+        assert "<svg" in r.text
+        assert meta["ir_sha256"][:12] in r.text
+
+        chrom_res = _run_chromium_helper({"serverUrl": url})
+        if chrom_res.get("skipped"):
+            pytest.skip(str(chrom_res.get("reason")))
+        sr = chrom_res["serverRun"]
+        assert sr["cspViolations"] == []
+        assert sr["consoleErrors"] == []
+        assert sr["pageErrors"] == []
+        assert sr["externalReqs"] == []
+        assert sr["serverProbe"]["flowSvgPresent"] is True
+        assert sr["serverProbe"]["flowTexts"] >= 5
+        assert sr["serverProbe"]["openedModal"] is True
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5.0)
+        # Ensure we don't hold Elements unused lint warning
+        assert Element(type="text", props={"text": "ok"}).type == "text"

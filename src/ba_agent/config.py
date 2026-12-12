@@ -315,6 +315,12 @@ class DiagramConfig(BaseModel):
     semantic_review: bool = False
 
 
+class PrototypeConfig(BaseModel):
+    """Interactive prototype rendering configuration (fields added only as consumed)."""
+
+    skin: Literal["wireframe", "plain"] = "wireframe"
+
+
 class KnowledgeConfig(BaseModel):
     docs_dir: str = "data"
     #: A chunk_size of 0 (or a negative one) makes the packer append empty blocks forever, so the bounds
@@ -397,6 +403,7 @@ class AppConfig(BaseModel):
     consistency_check: ConsistencyCheckConfig = Field(default_factory=ConsistencyCheckConfig)
     coverage: CoverageConfig = Field(default_factory=CoverageConfig)
     diagram: DiagramConfig = Field(default_factory=DiagramConfig)
+    prototype: PrototypeConfig = Field(default_factory=PrototypeConfig)
     knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)
     root: Path = PROJECT_ROOT

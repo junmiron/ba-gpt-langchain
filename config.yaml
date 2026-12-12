@@ -143,6 +143,9 @@ diagram:
   # would send your specification to a third party. The browser renders diagrams locally regardless.
   validator_url: null
 
+prototype:
+  skin: wireframe                # wireframe | plain (daisyUI 5.8.3 theme)
+
 knowledge:
   docs_dir: data                 # drop PDFs / DOCX / MD / TXT here, then "Index data/" in the UI
   chunk_size: 900

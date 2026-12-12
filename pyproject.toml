@@ -50,7 +50,15 @@ ba-agent = "ba_agent.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-ba_agent = ["web/*.html", "web/*.css", "web/*.js", "web/vendor/*"]
+ba_agent = [
+    "web/*.html",
+    "web/*.css",
+    "web/*.js",
+    "web/vendor/*",
+    "prototype_vendor/daisyui/*",
+    "prototype_vendor/daisyui/*/*",
+    "prototype_qa_chromium.mjs",
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
