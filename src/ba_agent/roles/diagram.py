@@ -6,13 +6,12 @@ import hashlib
 import re
 
 from ..context import requirements_rendered, spec_excerpt
+from ..diagram_renderers import build_renderer_chain, render_with_chain
 from ..events import Emitter, EventType, null_emitter
 from ..mermaid_utils import (
     clean_mermaid,
     close_open_blocks,
     quote_risky_labels,
-    render_svg,
-    render_svg_local,
     validate_mermaid,
 )
 from ..prompts import render
@@ -48,32 +47,18 @@ async def render_diagram(
     cfg = services.config.diagram
     code = clean_mermaid(item.get("code") or "")
     item["code"] = code
-    svg, render_error = await render_svg(code, cfg.validator_url)
+    chain = build_renderer_chain(cfg, working_dir=services.config.out_dir(state.session_id) / "_render")
+    outcome = await render_with_chain("mermaid", code, diagram_id=f"ba-diagram-{position}", chain=chain)
     png_path = ""
-    if not svg and cfg.local_renderer:
-        # Render into a scratch folder, not the deliverable directory: mmdc leaves `diagram.mmd`,
-        # `diagram.svg` and `diagram.png` behind, and those are intermediates, not deliverables.
-        svg, png, local_error = render_svg_local(
-            code,
-            services.config.out_dir(state.session_id) / "_render",
-            timeout=cfg.render_timeout_seconds,
-            want_png=cfg.emit_png,
-            # One root id per diagram: Mermaid keys its `<style>` block on it, so two diagrams in one HTML
-            # page overrode each other's colours and markers (CR-04).
-            svg_id=f"ba-diagram-{position}",
-        )
-        if svg:
-            render_error = None
-        elif local_error:
-            render_error = local_error
-        if png:
-            # A PNG is a deliverable, so it goes straight into the output folder and only its path is kept in
-            # the session state: raw image bytes in `state_json` are not JSON-serialisable and would break every
-            # later save.
-            png_path = _save_png(services, state, position, png)
-    item["svg"] = svg or ""
+    if outcome.result and outcome.result.png:
+        # A PNG is a deliverable, so it goes straight into the output folder and only its path is kept in
+        # the session state: raw image bytes in `state_json` are not JSON-serialisable and would break every
+        # later save.
+        png_path = _save_png(services, state, position, outcome.result.png)
+    item["svg"] = outcome.result.svg if outcome.result else ""
     item["png_path"] = png_path
-    item["render_error"] = render_error or ""
+    item["render_error"] = outcome.error or ""
+    item["provenance"] = outcome.provenance()
     item["code_sha256"] = hashlib.sha256(code.encode("utf-8")).hexdigest()
     return item
 

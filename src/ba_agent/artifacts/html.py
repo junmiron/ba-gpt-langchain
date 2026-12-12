@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 from html import escape
 
+from ..svg_checks import EXECUTABLE_SVG_RE as _EXECUTABLE_SVG_RE
+
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
 _SEP_ROW_RE = re.compile(r"^\s*\|[\s:|-]*-[\s:|-]*\|\s*$")
@@ -183,10 +185,6 @@ svg {{ display:block }}
   fit();
 }})();
 </script></body></html>"""
-
-#: Model-authored Mermaid can smuggle script into a label. The iframe is sandboxed with an opaque origin either
-#: way, and an `<img>` of the same file executes nothing at all, so a hit downgrades instead of unblocking.
-_EXECUTABLE_SVG_RE = re.compile(r"<\s*script|on[a-z]+\s*=|javascript\s*:", re.I)
 
 
 def _slug(text: str, used: set[str]) -> str:

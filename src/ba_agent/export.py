@@ -130,6 +130,7 @@ def write_deliverables(services: Services, state: SessionState) -> list[WrittenA
         "warnings": qa_report.get("warnings", []),
         "checks": qa_report.get("checks", {}),
     }
+    metadata["diagram_provenance"] = list(qa_report.get("checks", {}).get("diagram_provenance") or [])
     #: `state.lint_report` was written by the review loop, against the document as it stood before the
     #: register-id repair above - and that repair changes exactly the rows two of the loop's blockers
     #: count. Measured on the delivered Phase-4 legs: leg D's manifest carries `qa.ok: true` next to a

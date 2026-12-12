@@ -27,9 +27,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..mermaid_utils import normalize_svg_root
 from ..sanitize import ensure_table_separators, strip_title_block
 from ..spec import is_swimlane_disclosure_row
+from ..svg_checks import normalize_svg_root
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 

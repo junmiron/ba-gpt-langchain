@@ -14,6 +14,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .svg_checks import (
+    LABELLED_MERMAID_RE as _LABELLED_NODE_RE,
+)
+from .svg_checks import (
+    _svg_viewbox_root as _svg_viewbox_root,
+)
+from .svg_checks import (
+    normalize_svg_root as normalize_svg_root,
+)
+
 DIAGRAM_KEYWORDS = (
     "flowchart",
     "graph",
@@ -357,52 +367,6 @@ def mermaid_cli() -> str | None:
         if c and os.path.isfile(c):
             return c
     return None
-
-
-def normalize_svg_root(svg_text: str, *, svg_id: str | None = None) -> str:
-    """Give an mmdc SVG an explicit `width`/`height` and drop its `max-width` style.
-
-    mmdc writes the root as `width=\"100%\"` with `style=\"max-width: 168px\"` and *no* `height`. Typst and the
-    HTML frame both need a real intrinsic size to scale a diagram proportionally: a percentage width plus a
-    stale `max-width` is what let a 648 x 2583 flowchart collapse to ~175 px in the HTML deliverable, and
-    band crops inherit the mess (CR-02).
-    """
-    if "<svg" not in svg_text:
-        return svg_text
-    box = _svg_viewbox_root(svg_text)
-    if not box:
-        return svg_text
-    _origin_x, _origin_y, width, height = box
-    start, end = svg_text.find("<svg"), svg_text.find(">", svg_text.find("<svg"))
-    if end < 0 or end < start:
-        return svg_text
-    root = svg_text[start:end]
-    root = re.sub(r'\s+style="[^"]*max-width[^"]*"', "", root)
-    root = re.sub(r'\bwidth="[^"]*"', f'width="{width}"', root)
-    root = re.sub(r'\bheight="[^"]*"', f'height="{height}"', root)
-    if 'width="' not in root:
-        root = root.replace("<svg", f'<svg width="{width}" height="{height}"', 1)
-    if svg_id:
-        root = re.sub(r'\bid="[^"]*"', f'id="{svg_id}"', root, count=1)
-    return svg_text[:start] + root + svg_text[end:]
-
-
-def _svg_viewbox_root(svg_text: str) -> tuple[float, float, float, float] | None:
-    """The root `<svg>`'s viewBox as (origin_x, origin_y, width, height), negative origins allowed."""
-    start = svg_text.find("<svg")
-    end = svg_text.find(">", start)
-    if start < 0 or end < 0:
-        return None
-    match = re.search(r'viewBox="([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+)"', svg_text[start:end])
-    if not match:
-        return None
-    origin_x, origin_y, width, height = (float(value) for value in match.groups())
-    return (origin_x, origin_y, width, height) if width > 0 and height > 0 else None
-
-
-#: A source node that carries a label (``A[text]``, ``A{decision?}``, ``A("actor")``). Only its presence
-#: matters: it says the rendered SVG owes the reader some words.
-_LABELLED_NODE_RE = re.compile(r"""[A-Za-z_][\w-]*\s*[\[{(]""")
 
 
 def render_svg_local(

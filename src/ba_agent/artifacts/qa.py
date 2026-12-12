@@ -39,6 +39,11 @@ from pathlib import Path
 from typing import Any, cast
 
 from ..sanitize import strip_title_block
+from ..svg_checks import (
+    check_native_text_labels,
+    check_no_external_refs,
+    check_no_foreign_object,
+)
 from .typst import (
     BUNDLED_FONT_FAMILIES,
     CONTENT_WIDTH_PT,
@@ -1045,6 +1050,8 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         "foreign_object_svgs": [],
         "stale_svgs": [],
         "label_free_svgs": [],
+        "external_ref_svgs": [],
+        "diagram_provenance": [],
         "fonts": [],
         "form_objects": 0,
         "images": 0,
@@ -1165,6 +1172,22 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         title = diagram.get("title") or "untitled diagram"
         if not code:
             continue
+        raw_prov = diagram.get("provenance")
+        if isinstance(raw_prov, dict):
+            prov_entry = {
+                "figure": title,
+                "renderer": raw_prov.get("renderer"),
+                "renderer_version": raw_prov.get("renderer_version") or "unknown",
+                "attempts": list(raw_prov.get("attempts") or []),
+            }
+        else:
+            prov_entry = {
+                "figure": title,
+                "renderer": diagram.get("renderer"),
+                "renderer_version": diagram.get("renderer_version") or "unknown",
+                "attempts": list(diagram.get("render_attempts") or []),
+            }
+        checks["diagram_provenance"].append(prov_entry)
         if not svg:
             reason = (diagram.get("render_error") or "").strip()
             checks["diagram_render_failures"].append(
@@ -1178,10 +1201,10 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
             actual = hashlib.sha256(code.encode("utf-8")).hexdigest()
             if actual != recorded:
                 checks["stale_svgs"].append(f"{title}: SVG rendered from a different Mermaid source")
-        if "<foreignobject" in svg.lower():
+        if check_no_foreign_object(svg):
             # `htmlLabels: false` is what makes labels selectable PDF text; Typst drops foreignObject labels.
             checks["foreign_object_svgs"].append(title)
-        elif "<text" not in svg and re.search(r"\b(graph|flowchart)\b", code):
+        elif check_native_text_labels(svg, expect_labels=bool(re.search(r"\b(graph|flowchart)\b", code))):
             # The shape of what arrived is what makes this diagnosable: a 30 KB SVG with `<tspan>`s is a
             # different defect from a 200-byte stub, and one with no boxes at all is not the same failure
             # as boxes drawn and words dropped (the blank-page PDF class this gate exists for).
@@ -1189,6 +1212,9 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
                 f"{title} (svg {len(svg)} bytes, <tspan>={svg.count('<tspan')}, "
                 f"<rect>={svg.count('<rect')}, viewBox={'viewBox' in svg})"
             )
+        ext_reason = check_no_external_refs(svg)
+        if ext_reason:
+            checks["external_ref_svgs"].append(f"{title}: {ext_reason}")
 
     warnings: list[str] = []
     # The two silent adjudicators come first: a verdict they decide must never show only unrelated
@@ -1221,6 +1247,11 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         warnings.append(
             f"{len(checks['label_free_svgs'])} diagram(s) have no <text> labels at all: "
             + "; ".join(checks["label_free_svgs"])
+        )
+    if checks["external_ref_svgs"]:
+        warnings.append(
+            f"{len(checks['external_ref_svgs'])} diagram(s) contain external references or scripts: "
+            + "; ".join(checks["external_ref_svgs"])
         )
     if outline and checks["contents_links"] < len(outline):
         warnings.append(
@@ -1283,6 +1314,7 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         or checks["foreign_object_svgs"]
         or checks["stale_svgs"]
         or checks["label_free_svgs"]
+        or checks["external_ref_svgs"]
     )
     ok = checks["pages"] > 0 and not hard_failures
     return {"ok": ok, "engine_pdf": str(pdf_path), "checks": checks, "warnings": warnings}
