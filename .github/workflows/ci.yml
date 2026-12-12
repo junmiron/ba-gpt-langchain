@@ -34,8 +34,9 @@ jobs:
       # model, no LM Studio, no external URLs are contacted by the test suite. `pyproject.toml`
       # carries `addopts = "-m 'not live'"`, so the live provider smoke tests are deselected here.
       # Typst and mermaid-cli are absent in CI: the PDF tests exercise the ReportLab fallback, and
-      # the tests that need a diagram renderer stub the `mermaid_cli` availability seam or skip on
-      # their own guard.
+      # the tests that need mmdc stub the `mermaid_cli` availability seam or skip on their own guard.
+      # Graphviz is installed via apt so Check 8 geometry tests execute on Linux; Windows-16.1.0
+      # byte-hash goldens skip cleanly off-platform.
       #
       # setup-uv publishes no floating `v10` tag (run 48365217730: job setup died with "unable to
       # resolve action `astral-sh/setup-uv@v10`") — pin the v10.4.2 commit SHA, the action's own
@@ -47,6 +48,12 @@ jobs:
 
       - name: Install (from uv.lock)
         run: uv sync --frozen --extra dev --python ${{ matrix.python-version }}
+
+      - name: Install Graphviz (apt)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends graphviz
+          neato -V
 
       - name: Lint
         run: |
