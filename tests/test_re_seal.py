@@ -1,9 +1,10 @@
 """The explicit re-seal primitive: row-only append, precondition matrix, act-record.
 
 Store-level coverage of the re-seal design's test plan (``.scratch/changes/re-seal``):
-items (a)-(c), (e)-(g) store-level portions, (i), (k) + the no-laundering PLUS scenario.
-The runtime-method and CLI-verb portions of (g), (j) and the Mode 3 auto-follow of (d)
-land with their entry-point units.
+items (a)-(c), (e)-(g) store-level portions, (i), (k) + the no-laundering PLUS scenario,
+plus the runtime-method portion of (g) (the CLI-verb portions of (g)/(j) live in
+tests/test_cli_commands.py; the Mode 3 auto-follow of (d) in
+tests/test_consistency_mode3_engine.py, which owns the hook acceptance surface).
 
 Environment discipline: ``unset BA_CONFIG && unset PYTHONPATH`` before the run; never two
 pytest suites concurrently.
@@ -11,6 +12,7 @@ pytest suites concurrently.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import sqlite3
 import threading
@@ -21,6 +23,7 @@ from typing import cast
 import pytest
 
 from ba_agent.events import EventType
+from ba_agent.runtime import SessionManager
 from ba_agent.schemas import Phase, SessionState
 from ba_agent.store import (
     RE_SEAL_BUSY_TIMEOUT_MS,
@@ -647,3 +650,106 @@ def test_seal_act_type_reads_tolerantly():
     assert seal_act_type('{"seal_act": 42}') == "(unknown)"  # wrong value type
     assert seal_act_type('{"seal_act": ""}') == "(unknown)"  # empty value
     assert seal_act_type('{"other": 1}') == "(unknown)"  # missing key
+
+
+# -- runtime entry (design (g), runtime portion) ----------------------------------
+
+
+def _deliverable(services, session_id: str) -> Path:
+    """The deliverable path the runtime entry hands the primitive: ``session_dir/<sid>/...``.
+
+    ``out_dir`` creates the directory; ``session_dir`` does not (config.py:430-437).
+    """
+    return services.config.out_dir(session_id) / "functional_specification.md"
+
+
+async def _runtime_env(services):
+    """A SessionManager over the house ``services`` fixture with one re-sealable session.
+
+    Mirrors the store fixtures above through the manager: a DONE session, a gate seal, and a
+    rebuild whose bytes are on disk at the path the runtime entry resolves.
+    """
+    manager = SessionManager(services)
+    await manager.create_session("Claims Portal", start=False)
+    session_id = manager.list_sessions()[0]["id"]
+    state = manager.get_state(session_id)
+    assert state is not None
+    state.phase = Phase.DONE
+    services.store.save_state(state)
+    recorder = VersionRecorder(services.store)
+    gate = _seal(services.store, recorder, state, "# spec\n")
+    rebuilt = _rebuild(services.store, recorder, state, "# spec v2\n", _deliverable(services, session_id))
+    return manager, session_id, state, gate, rebuilt
+
+
+@pytest.mark.asyncio
+async def test_runtime_re_seal_returns_the_primitive_confirmation(services):
+    manager, session_id, state, gate, rebuilt = await _runtime_env(services)
+    seq, sha256, act_id = await manager.re_seal(session_id)
+    assert sha256 == rebuilt["sha256"]  # the re-seal sealed exactly the reviewed bytes
+    assert act_id > 0
+    seal = services.store.current_seal(session_id)
+    assert seal is not None
+    assert int(seal["seq"]) == seq and seal_act_type(seal["notes"]) == "re-seal"
+    assert services.store.document_is_current(session_id) is True
+    # no phase transition and no state write: the act is row-only, through the runtime entry too
+    assert state.phase is Phase.DONE
+    acts = _re_seal_acts(services.store, session_id)
+    assert len(acts) == 1
+    assert acts[0]["payload"]["actor"] == "owner"
+    assert int(gate["seq"]) < seq  # the gate seal stays historically true
+
+
+@pytest.mark.asyncio
+async def test_runtime_re_seal_refuses_an_unknown_session_before_the_lock(services):
+    """The pre-lock existence check (design :268): lock acquisition itself would raise KeyError
+    for a session the runtime never registered — the refusal must name the code, not the KeyError."""
+    manager = SessionManager(services)
+    with pytest.raises(ReSealRefused) as exc:
+        await manager.re_seal("does-not-exist")
+    assert exc.value.code is ReSealCode.NO_SUCH_SESSION
+
+
+@pytest.mark.asyncio
+async def test_runtime_re_seal_refuses_a_busy_session_and_succeeds_once_it_settles(services):
+    """Matrix row 7 at the runtime entry: the in-process ``runtime.busy`` check, the ``_exclusive``
+    shape. The refusal stamps nothing (test (i) holds through the entry), and the same act lands
+    once the in-flight task settles."""
+    manager, session_id, _state, gate, rebuilt = await _runtime_env(services)
+    runtime = manager._runtime(session_id)
+    release = asyncio.Event()
+
+    async def holder():
+        await release.wait()
+
+    runtime.task = asyncio.create_task(holder())
+    try:
+        assert runtime.busy
+        with pytest.raises(ReSealRefused) as exc:
+            await manager.re_seal(session_id)
+        assert exc.value.code is ReSealCode.BUSY
+        assert _re_seal_acts(services.store, session_id) == []
+        assert int(services.store.current_seal(session_id)["seq"]) == int(gate["seq"])
+    finally:
+        release.set()
+        await runtime.task
+    _seq, sha256, _act = await manager.re_seal(session_id)
+    assert sha256 == rebuilt["sha256"]
+
+
+@pytest.mark.asyncio
+async def test_runtime_re_seal_propagates_a_store_refusal_with_its_code(services):
+    """The runtime entry adds no refusals of its own beyond rows 1 and 7: a store-level refusal
+    (here row 4 — a current document with nothing to re-seal) propagates with its code intact."""
+    manager = SessionManager(services)
+    await manager.create_session("Claims Portal", start=False)
+    session_id = manager.list_sessions()[0]["id"]
+    state = manager.get_state(session_id)
+    assert state is not None
+    state.phase = Phase.DONE
+    services.store.save_state(state)
+    recorder = VersionRecorder(services.store)
+    _seal(services.store, recorder, state, "# spec\n")
+    with pytest.raises(ReSealRefused) as exc:
+        await manager.re_seal(session_id)
+    assert exc.value.code is ReSealCode.NO_DRIFT

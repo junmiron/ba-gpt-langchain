@@ -27,6 +27,7 @@ from .models import ModelGateway
 from .prompts import render as render_prompt
 from .schemas import AwaitKind, LedgerItem, Phase, RunStatus, SessionState
 from .services import Services, session_model
+from .store import ReSealCode, ReSealRefused
 from .tools.chat_tools import ChatContext, build_chat_tools
 from .workflow import WorkflowEngine
 
@@ -306,6 +307,32 @@ class SessionManager:
             },
         )
         return updated.model_dump(), was_finished
+
+    async def re_seal(self, session_id: str) -> tuple[int, str, int]:
+        """Seal the latest rebuild of a finished session — an owner act, not an engine step.
+
+        The runtime entry point to the ONE re-seal store primitive (design Decision 10): a
+        pre-lock existence check (``get_state`` registers any loadable session, and lock
+        acquisition itself would raise ``KeyError`` for a session the runtime never registered),
+        the session's runtime lock, matrix row 7 — session-not-busy via ``runtime.busy``, the
+        ``_exclusive`` check shape, enforceable in-process here — then the single primitive call.
+        Every other matrix read happens inside the primitive's appending transaction.
+
+        Returns immediate confirmation — the sealed row's ``(seq, sha256, act_record_id)`` — once
+        the act has landed (wait-for-seal, not schedule-and-return like :meth:`approve`), and
+        propagates :class:`~ba_agent.store.ReSealRefused` with its closed code. No phase
+        transition, no ``_step_deliver`` re-entry, no ``SealIntent`` use. The interface is
+        provisional until its consumers (the REST endpoint, Model B) exist.
+        """
+        state = self.get_state(session_id)
+        if state is None:
+            raise ReSealRefused(ReSealCode.NO_SUCH_SESSION, "no such session")
+        runtime = self.runtimes[session_id]
+        async with runtime.lock:
+            if runtime.busy:
+                raise ReSealRefused(ReSealCode.BUSY, "session is busy; retry after the in-flight run settles")
+            deliverable = self.services.config.session_dir(session_id) / "functional_specification.md"
+            return self.services.store.re_seal(state, deliverable)
 
     async def rename_session(self, session_id: str, title: str) -> bool:
         """Rename a session, serialised on its lock (CR-38): the engine's next `save_state` carries
