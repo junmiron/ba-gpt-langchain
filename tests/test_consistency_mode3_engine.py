@@ -525,3 +525,61 @@ def test_a_post_delivery_edit_without_the_race_schedules_the_rebuild(config, mon
         assert after is not None and after.phase is Phase.DELIVER  # reopened by the edit
     finally:
         client.__exit__(None, None, None)
+
+
+# --------------------------------------------------------------------------- (d) the seal auto-follow
+
+
+@pytest.mark.asyncio
+async def test_the_next_post_edit_report_follows_the_seal_to_the_re_seal_row(services, pinned_date):
+    """Design verification (d): the Mode 3 seal reference auto-follows. The report reads the
+    standing seal at build time (workflow.py:2241), so after an explicit re-seal the next
+    post-edit report points at the re-seal row — there is no auto-follow code to break; this
+    pins that the read-at-build IS the follow. (The design's allow-list named this file's
+    sibling ``test_consistency_mode3.py``; (d) is a hook-surface assertion and lives here,
+    with the drive machinery — this file's docstring claims ownership of the hook acceptance
+    surface.)"""
+    state = await _run_to_done(services)
+    _enable(services)
+    assert state.ledger, "a scripted run always lands ledger items"
+
+    # edit + rebuild once: the first post-edit report follows the GATE seal.
+    item = next(i for i in state.ledger if i.kind == "requirement")
+    _edit_ledger(state, item, title=item.title + " (corrected)", body=item.body + " Corrected wording.")
+    services.store.save_state(state)
+    time.sleep(0.01)
+    _reopen_marker(services, state)
+    await _rebuild(services, state)
+    # the direct-drive helper stops where the runner's save would resume: _step_deliver persists
+    # mid-pass (phase still DELIVER) and sets DONE in memory only, so persist the finished state
+    # before the re-seal — its row-2 read is the DB's, by design.
+    services.store.save_state(state)
+
+    reports = services.store.list_consistency_reports(state.session_id)
+    assert len(reports) == 1
+    gate_seal = services.store.current_seal(state.session_id)
+    assert gate_seal is not None, "the scripted run's FINAL gate must have sealed"
+    assert reports[0]["report"]["seal_ref"] == {"seq": gate_seal["seq"], "sha256": gate_seal["sha256"]}
+
+    # the owner re-seals the rebuild they just reviewed — the primitive. The deliver pass wrote
+    # the on-disk file (write_deliverables), so row 8's provenance check passes on the engine path.
+    rebuilt = _rows(services, state, boundary="post_edit")[-1]
+    deliverable = services.config.out_dir(state.session_id) / "functional_specification.md"
+    seq, sha256, _act = services.store.re_seal(state, deliverable)
+    assert sha256 == rebuilt["sha256"]  # the re-seal sealed exactly the reviewed bytes
+    assert int(services.store.current_seal(state.session_id)["seq"]) == seq
+
+    # edit + rebuild again: the new report's seal_ref follows the seal to the re-seal row.
+    _edit_ledger(state, item, title=item.title + " (again)", body=item.body + " More wording.")
+    services.store.save_state(state)
+    time.sleep(0.01)
+    _reopen_marker(services, state)
+    await _rebuild(services, state)
+
+    # the list surface is newest-first (store.py:1211): reports[0] is the new report — its
+    # seal_ref follows the seal to the re-seal row, and the earlier report still cites the gate
+    # seal it was built against. History stays true; only the standing reference moves.
+    reports = services.store.list_consistency_reports(state.session_id)
+    assert len(reports) == 2
+    assert reports[0]["report"]["seal_ref"] == {"seq": seq, "sha256": sha256}
+    assert reports[1]["report"]["seal_ref"] == {"seq": gate_seal["seq"], "sha256": gate_seal["sha256"]}
