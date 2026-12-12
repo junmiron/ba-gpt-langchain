@@ -12,9 +12,9 @@ committed before this rule stay as written.
 
 ## Pending
 
-(none pending — all 20 entries cleared by leg ba-20261212-013656-894c11, 2026-12-12 PASS, launched tree 2f02570; see the Verified table.)
+- 2026-12-12 | `324e29e..ec2a8de` | Per-kind diagram renderer chain, shared SVG acceptance predicates, producer-independent normalisation, and QA/manifest provenance (`fix-remote-diagram-renderer-lane`) | LOW | Full offline suite 1142 passed (incl. 37 in `test_diagram_renderer_chain.py` + byte-identical `mmdc` golden fixtures), ruff/mypy/config_audit/workspace/openspec strict clean.
 
-**Unverified HIGH entries: 0. Pending entries: 0.** The fix-ci-portability batch
+**Unverified HIGH entries: 0. Pending entries: 1.** The fix-ci-portability batch
 (2026-12-09: 7 batch rows + the uv-pin fix row + the canonical-hash fix row + the
 e2e-script drift row) + the Node-20 bump row + the README refresh row + the SHA-pin
 correction row + the design-v5 row + the LangGraph-lift row + the document-versioning
