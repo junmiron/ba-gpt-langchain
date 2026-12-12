@@ -23,12 +23,13 @@ Recorded after clearing **PR1–PR5** (`diagram.authoring` default stays `mermai
 
 ## 3. CI Binary Coverage (Graphviz, Typst, `mmdc`) & Check 11 Linux Data Point
 
-- **Current state in `.github/workflows/ci.yml`**:
-  - The required `test` job runs on `ubuntu-latest` (Python `3.11`/`3.13`) without installing Graphviz, Typst, or `mermaid-cli` (`mmdc`). As a result, CI exercises the ReportLab PDF fallback in `scripts/e2e_offline.py` and skips the Typst binary tests (11–12 tests depending on PR) and the 3 `_has_neato()`-gated Graphviz tests in `tests/test_bpmn_c4_kinds.py`.
-- **Check 11 Linux vs Windows data point (`spike-ci-linux-graphviz` `7fad842`)**:
-  - Verified locally in `ubuntu:24.04` via Docker with `apt-get install -y graphviz` (`graphviz 2.42.2-9ubuntu0.1`, `neato - graphviz version 2.43.0 (0)`) and locked `uv 0.13.7 --frozen`:
+- **Current state in `.github/workflows/ci.yml` (as of PR4 `e89a38f`)**:
+  - PR4 (`add-bpmn-c4-diagram-kinds` `e89a38f`) adds `apt-get install -y --no-install-recommends graphviz` as a normal step inside the required `test` job on `ubuntu-latest` (Python `3.11`/`3.13`), while keeping the byte-hash golden skipped off `Windows` + Graphviz `16.1.0`.
+  - Typst and `mermaid-cli` (`mmdc`) remain absent in CI, so CI still exercises the ReportLab PDF fallback in `scripts/e2e_offline.py` and skips the 11 Typst binary tests and live `mmdc` render checks.
+- **Check 11 Linux vs Windows data point**:
+  - Verified locally in `ubuntu:24.04` via Docker (not yet executed on GitHub Actions) with `apt` `graphviz 2.42.2-9ubuntu0.1` (`neato - graphviz version 2.43.0 (0)`) and locked `uv 0.13.7 --frozen`:
     - **`uv run pytest tests/test_bpmn_c4_kinds.py -v` → `9 passed, 1 skipped in 9.13s`** (exit `0`).
     - Geometry, normalisation, determinism, Check 8 adversarial lane/overlap/edge-crossing, width-budget, C4, and skip-guard tests all **`PASSED`** (`9/9`).
     - `test_graphviz_process_byte_hash_golden_matches_on_pinned_platform` cleanly **`SKIPPED`** (byte-hash golden is pinned to `Windows` + Graphviz `16.1.0`).
 - **Follow-up**:
-  1. Add a non-required (or nightly/containerized) CI job installing `apt` Graphviz (and optionally Typst + pinned `mmdc 12.2.0`) so geometry checks and Typst PDF gates execute continuously in CI without coupling byte-hash goldens to Ubuntu's packaged Graphviz `2.43.0`.
+  1. Add a CI step/job (or container image) providing Typst and pinned `mmdc 12.2.0` (and confirm the new PR4 `apt` Graphviz step on a real GitHub Actions run) so Typst PDF and `mmdc` gates also run in CI.

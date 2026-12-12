@@ -12,10 +12,9 @@ committed before this rule stay as written.
 
 ## Pending
 
-- 2026-12-12 | `00dc9e2` | Escape nested/unbalanced Mermaid delimiters in `process_ir._escape_mermaid_label` + quote paren-bearing edge labels in `to_mermaid` + add standalone regression tests for `hard_21`/`hard_22` labels, `normalise_c4_boundaries`, 6 hard cases, and platform/version-gated Graphviz byte-hash golden (`p7-verify-and-docs`) | LOW | Offline targeted `25 passed` twice (`test_process_diagram_ir`, `test_bpmn_c4_kinds`, `test_s2_spike`) + 6/6 `B_ir` hard_21/hard_22 retest `acceptance_ok`, ruff/mypy clean.
-- 2026-12-12 | `54ee131` | Add `docs/diagram_ir_followups.md` recording budget disclosure, C4 unlinked traceability, and CI binary/Check 11 Linux data point (`p7-verify-and-docs`) | LOW | Doc-link check `1 passed`, `check_workspace.py` `0` errors/warnings, `openspec validate --all --strict` `13/13`.
+- 2026-12-12 | `8894a73` | Escape nested/unbalanced Mermaid delimiters in `process_ir._escape_mermaid_label` + quote paren-bearing edge labels in `to_mermaid` + add standalone regression tests for `hard_21`/`hard_22` labels, `normalise_c4_boundaries`, 6 hard cases, and platform/version-gated Graphviz byte-hash golden (`p7-verify-and-docs`) | LOW | Offline targeted `25 passed` twice (`test_process_diagram_ir`, `test_bpmn_c4_kinds`, `test_s2_spike`) + 6/6 `B_ir` hard_21/hard_22 retest `acceptance_ok`, ruff/mypy clean.
 
-**Unverified HIGH entries: 0. Pending entries: 2.** Prior diagram-IR stack entries
+**Unverified HIGH entries: 0. Pending entries: 1.** Prior diagram-IR stack entries
 (`324e29e..ec2a8de` LOW, `a634500..539c0e9` HIGH, `320ce76..6c5b6a9` HIGH,
 `82034f5..5ba1c9e` MEDIUM, plus `574473e..e091d53` LOW) was cleared on
 2026-12-12 by two pinned-worktree legs at `e091d53` (`Qwen4-35B-A3B` on
