@@ -1205,10 +1205,15 @@ class Store:
         return _consistency_row_to_dict(row) if row else None
 
     def list_consistency_reports(self, session_id: str) -> list[dict[str, Any]]:
-        """Every report of a session, newest first — the CLI list surface. Read-only."""
+        """Every report of a session, newest first — the CLI list surface. Read-only.
+
+        ``created_at`` carries millisecond resolution, so two reports built in the same millisecond
+        tie on it; ``rowid DESC`` (insertion order) is the honest "newest" tiebreak. ``report_id``
+        is a content hash (design D6), not a time order, so it must not decide recency.
+        """
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM consistency_reports WHERE session_id=? ORDER BY created_at DESC, report_id",
+                "SELECT * FROM consistency_reports WHERE session_id=? ORDER BY created_at DESC, rowid DESC",
                 (session_id,),
             ).fetchall()
         return [_consistency_row_to_dict(row) for row in rows]

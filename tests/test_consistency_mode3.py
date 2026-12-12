@@ -259,3 +259,56 @@ def test_a_corrupt_report_json_degrades_to_an_empty_report_but_the_row_reads(tmp
         assert got["report_id"] == "rep-bad"
     finally:
         store.close()
+
+
+def test_two_reports_tied_on_created_at_come_back_newest_first(tmp_path):
+    """A same-millisecond ``created_at`` tie must break by insertion order, never by ``report_id``.
+
+    Regression for the re-seal auto-follow flake (``test_consistency_mode3_engine.py``'s
+    seal-follow test): two post-edit reports built in the same millisecond tie on ``created_at``
+    (millisecond resolution), and the older report's ``report_id`` -- a content hash, design D6 --
+    happened to sort lexicographically first, so the "newest first" list surfaced the stale
+    gate-seal report at ``reports[0]`` instead of the re-seal one. ~50% of CI runs hit it (the
+    hash order is a coin flip); the list contract is newest-first by insertion order (``rowid
+    DESC``), which is what this pins. The older report is inserted FIRST (lower rowid) and its
+    ``report_id`` sorts first, so the old ``report_id`` tiebreak would return it first.
+    """
+    store = Store(tmp_path / "t.sqlite")
+    try:
+        state = store.create_session(brief="tie")
+        tied = "2026-12-12T11:00:00.000+00:00"
+        # two version rows (seq 1 older, seq 2 newer) so each report's target_seq is a real row
+        for seq, markdown in ((1, "# older\n"), (2, "# newer\n")):
+            store._conn.execute(
+                "INSERT INTO document_versions"
+                " (session_id,seq,boundary,kind,version_label,sha256,bytes,markdown,sealed,created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (state.session_id, seq, "post_edit", "rebuilt", "1.0", f"sha{seq}", 8, markdown, 0, tied),
+            )
+        # both reports share ONE created_at; report_ids chosen so the OLDER one sorts first
+        for report_id, target_seq in (("rep-aaa-older", 1), ("rep-zzz-newer", 2)):
+            store._conn.execute(
+                "INSERT INTO consistency_reports"
+                " (session_id,report_id,mode,target_seq,target_sha256,base_seq,base_sha256,"
+                "report_json,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    state.session_id,
+                    report_id,
+                    "post_edit",
+                    target_seq,
+                    f"sha{target_seq}",
+                    None,
+                    None,
+                    json.dumps({"status": "complete"}),
+                    tied,
+                ),
+            )
+        store._conn.commit()
+
+        listed = store.list_consistency_reports(state.session_id)
+        assert [r["report_id"] for r in listed] == ["rep-zzz-newer", "rep-aaa-older"], (
+            "a created_at tie must break by insertion order (rowid DESC), newest first -- "
+            "never by the content-hash report_id"
+        )
+    finally:
+        store.close()
