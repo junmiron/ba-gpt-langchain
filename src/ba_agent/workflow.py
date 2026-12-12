@@ -40,6 +40,7 @@ from .events import Emitter, EventType, now_iso, null_emitter
 from .export import write_deliverables
 from .mermaid_utils import clean_mermaid, validate_mermaid
 from .models import no_model_message
+from .process_ir import ProcessDiagram, canonical_json, coverage_errors, ir_sha256, lint_process_diagram
 from .prompts import render
 from .roles import analysis, interview, writing
 from .roles import diagram as diagram_roles
@@ -1646,6 +1647,40 @@ class WorkflowEngine:
             return
 
         for item in diagrams:
+            if isinstance(item.get("ir"), dict):
+                if not cfg.semantic_review:
+                    continue
+                for _round in range(cfg.max_revision_rounds + 1):
+                    verdict = await diagram_roles.review_process_ir(self.services, state, item, emit=emit)
+                    item["open_findings"] = verdict.get("findings") or []
+                    if verdict.get("revised_ir"):
+                        ir_obj = ProcessDiagram.model_validate(verdict["revised_ir"])
+                        lint_errs, lint_warns = lint_process_diagram(ir_obj)
+                        item["ir"] = verdict["revised_ir"]
+                        item["ir_json"] = canonical_json(ir_obj)
+                        item["code"] = verdict.get("revised_code") or item["code"]
+                        item["links"] = [{"step_ref": n.id, "row_id": n.step_ref} for n in ir_obj.nodes if n.step_ref]
+                        item["valid"] = not lint_errs
+                        item["errors"] = lint_errs + coverage_errors(ir_obj, diagram_roles._ledger_spec_rows(state))
+                        item["warnings"] = lint_warns
+                        await emit(
+                            EventType.DIAGRAM,
+                            {
+                                "step": "diagram:revise",
+                                "title": item["title"],
+                                "valid": item["valid"],
+                                "code": item["code"],
+                            },
+                        )
+                    if verdict.get("approved"):
+                        item["review_status"] = "approved"
+                        item["open_findings"] = []
+                        break
+                    item["review_status"] = "unresolved"
+                    if not verdict.get("revised_ir"):
+                        break
+                continue
+
             # A diagram the validator already accepts needs no model round: the reviewer's only job there is
             # syntax, which the deterministic repair in generate_diagrams already handled. Measured on the live
             # run, the two `review_diagram` calls cost 2 of 98 model calls and the diagrams still shipped
@@ -1672,9 +1707,11 @@ class WorkflowEngine:
         # stored in `item["svg"]`, so leaving it at its pre-revision bytes shipped a picture of a diagram the
         # reviewer had already corrected (CR-03).
         for position, item in enumerate(diagrams, start=1):
-            if (item.get("code_sha256") or "") != hashlib.sha256(
-                clean_mermaid(item["code"]).encode("utf-8")
-            ).hexdigest():
+            if isinstance(item.get("ir"), dict):
+                current_hash = ir_sha256(ProcessDiagram.model_validate(item["ir"]))
+            else:
+                current_hash = hashlib.sha256(clean_mermaid(item["code"]).encode("utf-8")).hexdigest()
+            if (item.get("code_sha256") or "") != current_hash:
                 await diagram_roles.render_diagram(self.services, state, item, position=position)
                 await emit(
                     EventType.DIAGRAM,
@@ -1698,6 +1735,21 @@ class WorkflowEngine:
                         "name": artifact.name,
                         "bytes": artifact.bytes,
                         "url": f"/api/artifacts/{state.session_id}/{artifact.name}",
+                    },
+                )
+        if primary and isinstance(primary.get("ir"), dict):
+            ir_artifact = self._write_text_artifact(
+                state,
+                "process_diagram.json",
+                json.dumps(primary["ir"], ensure_ascii=False, indent=2) + "\n",
+            )
+            if ir_artifact:
+                await emit(
+                    EventType.ARTIFACT,
+                    {
+                        "name": ir_artifact.name,
+                        "bytes": ir_artifact.bytes,
+                        "url": f"/api/artifacts/{state.session_id}/{ir_artifact.name}",
                     },
                 )
 

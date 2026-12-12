@@ -22,6 +22,13 @@ from typing import Any, Literal, Protocol, TypedDict
 import yaml
 
 from .mermaid_utils import unwrap_label
+from .process_ir import (
+    ProcessDiagram,
+    derived_process_steps,
+)
+from .process_ir import (
+    step_link_verdicts as ir_step_link_verdicts,
+)
 from .sanitize import (
     ensure_table_separators,
     register_id_header_rows,
@@ -1233,7 +1240,37 @@ def _swimlane_derivation(state: SessionState) -> dict[str, Any]:
     node_row: dict[str, LedgerItem] = {}
     seen: set[tuple[str, str]] = set()
     for diagram in state.diagrams or []:
-        if not isinstance(diagram, dict) or not (diagram.get("code") or "").strip():
+        if not isinstance(diagram, dict):
+            continue
+        if isinstance(diagram.get("ir"), dict):
+            try:
+                ir = ProcessDiagram.model_validate(diagram["ir"])
+            except Exception:  # noqa: BLE001 - fall back cleanly if stored IR dict is malformed
+                ir = None
+            if ir is not None:
+                for step in derived_process_steps(ir):
+                    key = (step["stage"], step["action"])
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    entries.append({**step, "ir_actor": step.get("actor")})
+                for lv in ir_step_link_verdicts(ir, set(ledger_by_id)):
+                    nid = lv["node_id"]
+                    rid = lv["step_ref"]
+                    if lv["verdict"] == "verified":
+                        verdicts.append({"step_ref": nid, "row_id": rid, "verdict": "verified", "reason": ""})
+                        node_row.setdefault(nid, ledger_by_id[rid])
+                    elif lv["verdict"] == "dangling":
+                        verdicts.append(
+                            {
+                                "step_ref": nid,
+                                "row_id": rid,
+                                "verdict": "unverified",
+                                "reason": "row id not in the ledger",
+                            }
+                        )
+                continue
+        if not (diagram.get("code") or "").strip():
             continue
         code = diagram.get("code") or ""
         is_state = "stateDiagram" in code
@@ -1301,12 +1338,16 @@ def _swimlane_derivation(state: SessionState) -> dict[str, Any]:
     unattributed = 0
     sources = {"label": 0, "linked_row": 0, "linked_row_target": 0, "lane_word": 0, "unnamed": 0}
     for entry in entries:
-        actor, origin = _lane_actor_source(
-            entry["node_label"],
-            roles,
-            systems,
-            [node_row.get(entry["source"]), node_row.get(entry["target"])],
-        )
+        if "ir_actor" in entry:
+            ir_actor = entry["ir_actor"]
+            actor, origin = (str(ir_actor), "label") if ir_actor else (_UNATTRIBUTED_LANE, "unnamed")
+        else:
+            actor, origin = _lane_actor_source(
+                entry["node_label"],
+                roles,
+                systems,
+                [node_row.get(entry["source"]), node_row.get(entry["target"])],
+            )
         entry["actor"] = actor
         sources[origin] += 1
         if actor == _UNATTRIBUTED_LANE:

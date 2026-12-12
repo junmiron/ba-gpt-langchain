@@ -295,6 +295,7 @@ class CoverageConfig(BaseModel):
 
 
 class DiagramConfig(BaseModel):
+    authoring: Literal["mermaid", "ir"] = "mermaid"
     max_revision_rounds: int = 1
     max_diagrams: int = 3
     # Optional external renderer/parser (e.g. https://kroki.io) used as an extra syntax check and to

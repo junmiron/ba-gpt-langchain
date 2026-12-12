@@ -190,6 +190,24 @@ class MermaidReviewContext(_Contract):
     spec_excerpt: str = ""
 
 
+class ProcessAuthorContext(_Contract):
+    project_name: str
+    spec_excerpt: str = ""
+    spec_rows_json: str
+
+
+class ProcessFixContext(_Contract):
+    spec_rows_json: str
+    current_ir_json: str
+    errors: list[str] = Field(default_factory=list)
+
+
+class ProcessReviewContext(_Contract):
+    spec_rows_json: str
+    narration: str
+    current_ir_json: str
+
+
 class ChatAgentContext(_Contract):
     project_name: str
     phase: str
@@ -229,6 +247,9 @@ PROMPT_CONTRACTS: dict[str, type[BaseModel]] = {
     "critic": CriticContext,
     "diagram": DiagramContext,
     "mermaid_review": MermaidReviewContext,
+    "process_author": ProcessAuthorContext,
+    "process_fix": ProcessFixContext,
+    "process_review": ProcessReviewContext,
     "chat_agent": ChatAgentContext,
     "final_pass": FinalPassContext,
 }

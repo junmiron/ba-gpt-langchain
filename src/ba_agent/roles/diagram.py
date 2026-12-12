@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 
 from ..context import requirements_rendered, spec_excerpt
@@ -15,6 +16,18 @@ from ..mermaid_utils import (
     quote_risky_labels,
     validate_mermaid,
 )
+from ..process_ir import (
+    FidelityLedgerEntry,
+    ProcessDiagram,
+    canonical_json,
+    coverage_errors,
+    enforce_node_budget,
+    ir_sha256,
+    lint_process_diagram,
+    narration,
+    to_mermaid,
+)
+from ..process_review import Review, apply_patches, grounded
 from ..prompts import render, template_identity
 from ..schemas import DiagramSet, MermaidReviewResult, SessionState
 from ..services import Services, session_model
@@ -66,7 +79,14 @@ async def render_diagram(
         item["png_path"] = png_path
         item["render_error"] = outcome.error or ""
         item["provenance"] = outcome.provenance()
-        item["code_sha256"] = hashlib.sha256(code.encode("utf-8")).hexdigest()
+        if isinstance(item.get("ir"), dict):
+            try:
+                ir_obj = ProcessDiagram.model_validate(item["ir"])
+                item["code_sha256"] = ir_sha256(ir_obj)
+            except Exception:  # noqa: BLE001 - fall back to derived code hash if IR dict malformed
+                item["code_sha256"] = hashlib.sha256(code.encode("utf-8")).hexdigest()
+        else:
+            item["code_sha256"] = hashlib.sha256(code.encode("utf-8")).hexdigest()
         render_ok = outcome.result is not None
         obs.update(
             renderer=outcome.result.renderer if outcome.result else "",
@@ -90,6 +110,8 @@ async def _generate_diagrams_run(
     services: Services, state: SessionState, *, emit: Emitter = null_emitter
 ) -> list[dict]:
     cfg = services.config.diagram
+    if cfg.authoring == "ir":
+        return await _generate_process_ir_diagrams(services, state, emit=emit)
     system, user = render(
         "diagram",
         project_name=(state.plan.project_name if state.plan else state.title),
@@ -180,6 +202,216 @@ async def _generate_diagrams_run(
             },
         )
     return [d for d in diagrams if d["code"]]
+
+
+def _ledger_spec_rows(state: SessionState) -> list[dict[str, str]]:
+    """In-scope FR-/INT- ledger rows shaped for IR authoring and coverage checking."""
+    rows: list[dict[str, str]] = []
+    for item in state.ledger:
+        if not item.id or not item.id.startswith(("FR-", "INT-")):
+            continue
+        text = f"{item.title} — {item.body}".strip(" —") if item.title else item.body
+        rows.append({"id": item.id, "actor": item.owner or "", "kind": item.kind, "text": text})
+    return rows
+
+
+async def _generate_process_ir_diagrams(
+    services: Services, state: SessionState, *, emit: Emitter = null_emitter
+) -> list[dict]:
+    """Author a ProcessDiagram IR JSON, enforce budget + lint + coverage, and emit compatibility Mermaid."""
+    spec_rows = _ledger_spec_rows(state)
+    spec_rows_json = json.dumps(spec_rows, ensure_ascii=False, indent=2)
+    project_name = state.plan.project_name if state.plan else state.title
+    system, user = render(
+        "process_author",
+        project_name=project_name,
+        spec_excerpt=spec_excerpt(state, max_chars=5200),
+        spec_rows_json=spec_rows_json,
+    )
+    result = await services.gateway.structured(
+        ProcessDiagram,
+        system_prompt=system,
+        user_prompt=user,
+        role="diagrammer",
+        emit=emit,
+        step="diagram:generate",
+        model_override=session_model(state, "diagrammer"),
+    )
+    ir = result.parsed if isinstance(result.parsed, ProcessDiagram) else None
+    if ir is None:
+        await emit(
+            EventType.WARNING,
+            {
+                "step": "diagram:generate",
+                "role": "diagrammer",
+                "message": "no process IR produced",
+                "detail": (result.error or "")[:300],
+            },
+        )
+        return []
+
+    ledger: list[FidelityLedgerEntry] = []
+    ir, budget_entries = enforce_node_budget(ir, max_nodes=24)
+    ledger.extend(budget_entries)
+    lint_errs, lint_warns = lint_process_diagram(ir)
+    cov_errs = coverage_errors(ir, spec_rows)
+    first_ok = not lint_errs
+    fix_rounds = 0
+
+    while (lint_errs or cov_errs) and fix_rounds < 2:
+        fix_rounds += 1
+        fix_sys, fix_user = render(
+            "process_fix",
+            spec_rows_json=spec_rows_json,
+            current_ir_json=ir.model_dump_json(indent=2),
+            errors=lint_errs + cov_errs,
+        )
+        fix_res = await services.gateway.structured(
+            ProcessDiagram,
+            system_prompt=fix_sys,
+            user_prompt=fix_user,
+            role="diagrammer",
+            emit=emit,
+            step=f"diagram:fix:{fix_rounds}",
+            model_override=session_model(state, "diagrammer"),
+        )
+        cand = fix_res.parsed if isinstance(fix_res.parsed, ProcessDiagram) else None
+        if cand is None:
+            break
+        ir, more_entries = enforce_node_budget(cand, max_nodes=24)
+        ledger.extend(more_entries)
+        lint_errs, lint_warns = lint_process_diagram(ir)
+        cov_errs = coverage_errors(ir, spec_rows)
+
+    get_eval().score("lint_ok_first_try", first_ok, scope="stage")
+    get_eval().score("fix_rounds", fix_rounds, scope="stage")
+    get_eval().score("coverage_gaps", len(cov_errs), scope="stage")
+
+    code = to_mermaid(ir)
+    item = {
+        "title": (ir.title or "Process diagram").strip(),
+        "diagram_type": "process",
+        "authoring": "ir",
+        "ir": ir.model_dump(mode="json"),
+        "ir_json": canonical_json(ir),
+        "code": code,
+        "notes": "",
+        "links": [{"step_ref": n.id, "row_id": n.step_ref} for n in ir.nodes if n.step_ref],
+        "fidelity_ledger": [entry.model_dump(mode="json") for entry in ledger],
+        "valid": not lint_errs,
+        "errors": lint_errs + cov_errs,
+        "warnings": lint_warns,
+        "review_status": "pending" if services.config.diagram.semantic_review else "skipped",
+        "open_findings": [],
+    }
+    rendered = await render_diagram(services, state, item, position=1)
+    await emit(
+        EventType.DIAGRAM,
+        {
+            "step": "diagram:generate",
+            "role": "diagrammer",
+            "title": rendered["title"],
+            "valid": rendered["valid"],
+            "errors": rendered["errors"][:6],
+            "code": rendered["code"],
+        },
+    )
+    return [rendered]
+
+
+async def review_process_ir(
+    services: Services,
+    state: SessionState,
+    diagram: dict,
+    *,
+    emit: Emitter = null_emitter,
+    step: str = "diagram:review",
+) -> dict:
+    """Opt-in semantic review on a ``ProcessDiagram`` IR with grounded() + atomic apply_patches()."""
+    with get_eval().stage(
+        "diagram.review",
+        session_id=state.session_id,
+        step=step,
+        prompt_version=template_identity("process_review")["sha256"],
+    ):
+        ir = ProcessDiagram.model_validate(diagram["ir"])
+        spec_rows = _ledger_spec_rows(state)
+        known_ids = {item.id for item in state.ledger if item.id}
+        system, user = render(
+            "process_review",
+            spec_rows_json=json.dumps(spec_rows, ensure_ascii=False, indent=2),
+            narration=narration(ir),
+            current_ir_json=ir.model_dump_json(indent=2),
+        )
+        result = await services.gateway.structured(
+            Review,
+            system_prompt=system,
+            user_prompt=user,
+            role="mermaid_reviewer",
+            emit=emit,
+            step=step,
+            model_override=session_model(state, "mermaid_reviewer"),
+        )
+        parsed = result.parsed if isinstance(result.parsed, Review) else None
+        if parsed is None:
+            await emit(
+                EventType.WARNING,
+                {
+                    "step": step,
+                    "role": "mermaid_reviewer",
+                    "message": "process IR reviewer unavailable — keeping prior diagram",
+                    "detail": (result.error or "")[:300],
+                },
+            )
+            return {
+                "approved": False,
+                "status": "unresolved",
+                "findings": list(diagram.get("open_findings") or []),
+                "revised_ir": None,
+                "revised_code": None,
+                "patches_applied": 0,
+                "patches_rejected": 0,
+            }
+
+        kept = [f for f in parsed.findings if grounded(f, known_ids)]
+        get_eval().score("findings_total", len(parsed.findings), scope="stage")
+        get_eval().score("findings_grounded", len(kept), scope="stage")
+        get_eval().score("findings_dropped", len(parsed.findings) - len(kept), scope="stage")
+
+        if parsed.verdict == "approve" or not kept:
+            return {
+                "approved": True,
+                "status": "approved",
+                "findings": [],
+                "revised_ir": None,
+                "revised_code": None,
+                "patches_applied": 0,
+                "patches_rejected": 0,
+            }
+
+        patched_ir, applied_cnt, rejected_cnt = apply_patches(ir, kept)
+        get_eval().score("patches_applied", applied_cnt, scope="stage")
+        get_eval().score("patches_rejected", rejected_cnt, scope="stage")
+        if rejected_cnt:
+            await emit(
+                EventType.WARNING,
+                {
+                    "step": step,
+                    "role": "mermaid_reviewer",
+                    "message": "process reviewer patch batch failed lint — keeping previous IR",
+                },
+            )
+        revised_ir = patched_ir.model_dump(mode="json") if applied_cnt else None
+        revised_code = to_mermaid(patched_ir) if applied_cnt else None
+        return {
+            "approved": False,
+            "status": "unresolved",
+            "findings": [f.model_dump(mode="json") for f in kept],
+            "revised_ir": revised_ir,
+            "revised_code": revised_code,
+            "patches_applied": applied_cnt,
+            "patches_rejected": rejected_cnt,
+        }
 
 
 async def _repair(

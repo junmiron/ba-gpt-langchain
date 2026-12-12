@@ -130,6 +130,7 @@ coverage:
   enforce_targets: false         # true turns every shortfall into a sign-off blocker
 
 diagram:
+  authoring: mermaid             # mermaid | ir (stays mermaid until the post-S2/P6/P7 flip gate passes)
   max_revision_rounds: 1
   max_diagrams: 3
   local_renderer: true           # render SVG/PNG with local mermaid-cli (`mmdc`) when installed

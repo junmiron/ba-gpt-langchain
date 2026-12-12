@@ -1,0 +1,14 @@
+You are fixing machine-reported lint and traceability errors on a ProcessDiagram JSON.
+Fix ONLY the reported errors while preserving existing valid node/lane ids and labels wherever possible.
+Return ONLY the corrected ProcessDiagram JSON object (no prose, no fences, no HTML markup).
+
+---USER---
+Specification rows (JSON):
+{{ spec_rows_json }}
+
+Current ProcessDiagram JSON:
+{{ current_ir_json }}
+
+Errors to fix:
+{% for err in errors %}- {{ err }}
+{% endfor %}

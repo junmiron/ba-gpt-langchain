@@ -38,6 +38,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, cast
 
+from ..process_ir import ProcessDiagram, ir_sha256
 from ..sanitize import strip_title_block
 from ..svg_checks import (
     check_native_text_labels,
@@ -93,19 +94,22 @@ LINE_BREAK_LEAK_RE = re.compile(r"<br\s*/?\s*>", re.I)
 #: its own source listing. The Typst/PDF lane needs no carve-out — fenced Mermaid is dropped from the body
 #: before it renders (tests/test_artifact_rendering.py).
 SHOWN_SOURCE_RE = re.compile(
-    r'<details[^>]*class="[^"]*mermaid-src[^"]*".*?</details>|<pre\b.*?</pre>|<code\b.*?</code>',
+    r'<details[^>]*class="[^"]*(?:mermaid-src|diagram-src|ir-src|dot-src)[^"]*".*?</details>'
+    r"|<pre\b.*?</pre>|<code\b.*?</code>",
     re.I | re.S,
 )
 
 #: Emphasis markers that reached the reader. Bounded by word boundaries so `snake_case` and `FR_001` — one
 #: underscore each — do not read as a leak, while `_TBD: needs sponsor input_` does (CR-06).
 _UNRENDERED_EMPHASIS_RE = re.compile(r"(?<!\w)_[^_\n]{2,80}_(?![\w_])")
-#: Typst or Mermaid source printed verbatim instead of being typeset or rendered (CR-07, CR-14 evidence).
+#: Typst, Mermaid, DOT, or ProcessDiagram IR source printed verbatim instead of rendered.
 _SOURCE_LEAK_RES = (
     re.compile(r"(?<![.\w])raw\("),
     re.compile(r"(?<![.\w])link\("),
     re.compile(r"^\s*(?:graph|flowchart)\s+(TD|TB|BT|LR|RL)\b", re.M),
     re.compile(r"^\s*(sequenceDiagram|stateDiagram(?:-v\d)?|classDiagram|erDiagram|gantt)\b", re.M),
+    re.compile(r'^\s*(?:strict\s+)?(?:di)?graph\s+(?:[A-Za-z_]\w*|"[^"]+")?\s*\{', re.M),
+    re.compile(r'"kind"\s*:\s*"process"(?=[,\s\}])[\s\S]*?"(?:nodes|edges|lanes)"\s*:'),
 )
 
 
@@ -1198,9 +1202,17 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         # after the SVG was written looks correct on the page and is the wrong picture.
         recorded = (diagram.get("code_sha256") or "").strip()
         if recorded:
-            actual = hashlib.sha256(code.encode("utf-8")).hexdigest()
-            if actual != recorded:
-                checks["stale_svgs"].append(f"{title}: SVG rendered from a different Mermaid source")
+            if isinstance(diagram.get("ir"), dict):
+                try:
+                    actual = ir_sha256(ProcessDiagram.model_validate(diagram["ir"]))
+                except Exception:  # noqa: BLE001 - malformed IR must be flagged as hash mismatch
+                    actual = ""
+                if actual != recorded:
+                    checks["stale_svgs"].append(f"{title}: SVG rendered from a different ProcessDiagram IR")
+            else:
+                actual = hashlib.sha256(code.encode("utf-8")).hexdigest()
+                if actual != recorded:
+                    checks["stale_svgs"].append(f"{title}: SVG rendered from a different Mermaid source")
         if check_no_foreign_object(svg):
             # `htmlLabels: false` is what makes labels selectable PDF text; Typst drops foreignObject labels.
             checks["foreign_object_svgs"].append(title)

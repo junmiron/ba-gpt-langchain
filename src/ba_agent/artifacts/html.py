@@ -12,6 +12,7 @@ the page, which is the same file the PDF and the deliverable folder use.
 
 from __future__ import annotations
 
+import json
 import re
 from html import escape
 
@@ -371,8 +372,8 @@ def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str
 _FIGURE_HEADING_RE = re.compile(r"process diagram", re.I)
 
 
-def _diagram_figure(position: int, title: str, svg: str, code: str) -> str:
-    """One diagram: its own sandboxed viewport, its caption, and its Mermaid source folded underneath."""
+def _diagram_figure(position: int, title: str, svg: str, code: str, *, ir_json: str = "", dot: str = "") -> str:
+    """One diagram: its own sandboxed viewport, its caption, and disclosed source folded underneath."""
     safe_title = escape(title)
     if _EXECUTABLE_SVG_RE.search(svg):
         return (
@@ -382,6 +383,19 @@ def _diagram_figure(position: int, title: str, svg: str, code: str) -> str:
             "</figure>"
         )
     inner = _DIAGRAM_DOC.format(title=safe_title, svg=svg)
+    disclosures = (
+        f'<details class="mermaid-src"><summary>Diagram source (Mermaid)</summary><pre>{escape(code)}</pre></details>'
+    )
+    if ir_json:
+        disclosures += (
+            f'<details class="diagram-src ir-src"><summary>Diagram source (IR JSON)</summary>'
+            f"<pre>{escape(ir_json)}</pre></details>"
+        )
+    if dot:
+        disclosures += (
+            f'<details class="diagram-src dot-src"><summary>Diagram source (DOT)</summary>'
+            f"<pre>{escape(dot)}</pre></details>"
+        )
     return (
         f'<figure class="diagram" id="diagram-{position}">'
         f'<div class="diagram-frame">'
@@ -389,8 +403,7 @@ def _diagram_figure(position: int, title: str, svg: str, code: str) -> str:
         f"</div>"
         f'<img class="diagram-print" src="process_diagram_{position}.svg" alt="{safe_title}">'
         f"<figcaption>{safe_title} — fitted to the frame; drag to pan, +/− to zoom</figcaption>"
-        f'<details class="mermaid-src"><summary>Diagram source (Mermaid)</summary>'
-        f"<pre>{escape(code)}</pre></details>"
+        f"{disclosures}"
         "</figure>"
     )
 
@@ -491,7 +504,12 @@ def build_html(
         if not svg:
             continue
         title = (diagram.get("title") or f"Process diagram {position}").strip()
-        figures.append(_diagram_figure(position, title, str(svg), str(diagram.get("code") or "")))
+        ir_payload = diagram.get("ir")
+        ir_json = json.dumps(ir_payload, indent=2, ensure_ascii=False) if isinstance(ir_payload, dict) else ""
+        dot_src = str(diagram.get("dot") or "")
+        figures.append(
+            _diagram_figure(position, title, str(svg), str(diagram.get("code") or ""), ir_json=ir_json, dot=dot_src)
+        )
     body_html = _place_figures(markdown_to_html(body_markdown, headings), chr(10).join(figures), headings)
 
     return (
