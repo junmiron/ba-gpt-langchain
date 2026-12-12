@@ -21,5 +21,5 @@
 
 ## 4. Strict-Mode Probe, Verification & Ledger
 - [x] 4.1 Probe real Stage-1 (`ScreenPlanWire`) and Stage-2 (`Stage2ScreenOutput`) schemas with `strict: true` against `http://127.0.0.1:8080/v1` (`Qwen4-35B-A3B`) — 3/3 HTTP 200 and Pydantic `model_validate_json` passed (`stage1`: 3.60s, 1435 reasoning / 615 output tokens; `stage2_checkout_form`: 4.88s, 2173 reasoning / 1191 output tokens; `stage2_invoice_queue`: 3.24s, 1513 reasoning / 1016 output tokens).
-- [ ] 4.2 Run Tier 2 verification in isolated worktree (`ruff check`, `ruff format --check`, `mypy src`, `config_audit.py`, `check_workspace.py`, `openspec validate --all --strict`, full offline `pytest -q`).
-- [ ] 4.3 Empty `.scratch/tmp/`, record `LOW` entry in `docs/e2e_pending.md`.
+- [x] 4.2 Run Tier 2 verification in isolated worktree (`ruff check`, `ruff format --check`, `mypy src` 51 files, `config_audit.py` 81 fields/0 dead/0 drift, `check_workspace.py`, `openspec validate --all --strict` 11/11 -> all exit 0; full offline `pytest -q` -> `1198 passed, 1 skipped [AutoGen sibling dir absent beside worktree], 1 deselected`, exit 0).
+- [x] 4.3 Empty `.scratch/tmp/`, record `LOW` entry in `docs/e2e_pending.md`.
