@@ -25,15 +25,16 @@ contract; the human-maintained `README.md` beside it is left untouched.
   - Module constants: `WEB_DIR` (the SPA served from `ba_agent/web`), `REPLAY_PAGE_SIZE`
     (1000 events per keyset page), `MAX_UPLOAD_BYTES` (25 MiB), `MAX_UPLOAD_FILES` (20),
     `DELIVERABLE_CSP`.
-  - HTTP route surface, all declared inside `create_app` (`app.py:227-668`):
+  - HTTP route surface, all declared inside `create_app` (`app.py:228-681`):
     - `GET /api/health`; `GET|POST /api/models`; `GET|PATCH /api/settings`,
       `POST /api/settings/reset`; `GET /api/lessons`.
     - sessions: `GET|POST /api/sessions`, `GET|PATCH|DELETE /api/sessions/{id}`.
     - session actions: `POST .../{id}/answer`, `.../approve`, `.../resume`, `.../cancel`,
       `.../chat`.
     - progress: `GET .../{id}/events`, `GET .../{id}/stream` (SSE).
-    - versions: `GET .../{id}/versions` (metadata-first timeline, seal and staleness),
-      `GET .../{id}/versions/{seq}` (the full row with markdown).
+    - versions: `GET .../{id}/versions` (metadata-first timeline, seal and staleness; each sealed
+      row's `seal_act` read through the tolerant `seal_act_type` discriminator — an additive key,
+      `None` on unsealed rows), `GET .../{id}/versions/{seq}` (the full row with markdown).
     - consistency: `GET .../{id}/consistency/reports/{report_id}` (the full stored report and
       findings, read-only; 404 on an unknown session or report id).
     - knowledge: `GET .../knowledge/status`, `POST .../knowledge/index`, `.../corpus`,
@@ -51,14 +52,14 @@ External imports: `fastapi` (plus its middleware / responses / staticfiles), `py
 - Auth is opt-in and rejects weak tokens: `server.auth_token` / `BA_AGENT_TOKEN` must be at
   least 16 characters or empty (empty disables auth), enforced by a `ServerConfig` field
   validator (`config.py:95-100`); the request check compares in constant time
-  (`secrets.compare_digest`, `app.py:189`) so a guess against a local port cannot become a
-  length oracle, and returns 401 on a missing or invalid bearer (`app.py:194-203`).
-- State-changing routes enforce a same-origin CSRF check (`app.py:169`, `207-219`); CORS is
-  limited to the configured origins with credentials enabled (`app.py:172-173`).
+  (`secrets.compare_digest`, `app.py:190`) so a guess against a local port cannot become a
+  length oracle, and returns 401 on a missing or invalid bearer (`app.py:194-205`).
+- State-changing routes enforce a same-origin CSRF check (`app.py:170`, `208-219`); CORS is
+  limited to the configured origins with credentials enabled (`app.py:171-174`).
 - Uploads are capped: 25 MiB per request body and per file, at most 20 files per request
   (`MAX_UPLOAD_BYTES`, `MAX_UPLOAD_FILES`).
 - Handlers never block on the model: a command is queued through `SessionManager.schedule`
-  (`app.py:610`) and progress is read back over SSE, replayed from the SQLite backlog in
+  (`app.py:623`) and progress is read back over SSE, replayed from the SQLite backlog in
   keyset pages of `REPLAY_PAGE_SIZE` ordered by `Last-Event-ID`.
 - A served deliverable carries `DELIVERABLE_CSP`: same-origin resources only, no framing, no
   form posts, no plugins.
