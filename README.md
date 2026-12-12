@@ -56,7 +56,8 @@ Everything lands in `outputs/<session-id>/`:
 | `functional_specification.md` | The FSD: 10 sections, assembled deterministically from the ledger |
 | `functional_specification.pdf` | Typeset PDF — Typst if a `typst` binary is found, otherwise ReportLab |
 | `functional_specification.typ` | The Typst source the PDF was built from (only when Typst is available) |
-| `process_diagram_1.mmd` / `.svg` | Mermaid process flow(s), syntax-validated; SVG rendered by local `mmdc` if installed |
+| `process_diagram_1.mmd` / `.svg` | Mermaid or Graphviz BPMN-style process flow(s) and C4 architecture diagrams; SVGs rendered by local `neato`/`mmdc` if installed |
+| `process_diagram.json` / `c4_diagram.json` | Canonical IR JSON for process / C4 diagrams when `diagram.authoring: ir` is enabled |
 | `interview.jsonl` | Every question/answer pair — the audit trail |
 | `requirements_summary.md` | The approved requirements summary |
 | `deliverable.html` | Self-contained, styled, printable bundle with a linked Contents block |
@@ -138,6 +139,8 @@ it. Model choice can also be changed at runtime in the UI and is persisted.
 | `interview.max_summary_rejections` | `2` | "Request changes" at the approval gate, then notes go to drafting |
 | `interview.max_total_questions` | `40` | Absolute ceiling so a run cannot stall |
 | `review.min_functional_requirements` | `5` | Linter gate; below it the agent asks for more capabilities |
+| `diagram.authoring` | `mermaid` | `mermaid` (default) or `ir` (JSON `ProcessDiagram` / `C4Diagram` with Graphviz `16.1.0` + `mmdc`) |
+| `diagram.semantic_review` | `false` | Opt-in semantic reviewer loop (runs grounded IR patch review in `ir` mode) |
 | `diagram.validator_url` | `null` | Optional kroki renderer. **Off by default** — it would send your spec to a third party |
 
 Prompts are plain Jinja2 files in [`prompts/`](prompts) (`system` and `user` halves separated by a literal
@@ -231,9 +234,9 @@ exhaust the role's `max_output_tokens` budget. The gateway retries once without 
 but expect ~5 min per section. For faster runs, assign a non-thinking model to the writer/use_cases roles via ⋯ →
 per-role overrides.
 
-**Diagrams don't render as SVG files** — server-side SVG needs `mermaid-cli` (`npm i -g mermaid-cli`) or a
-`diagram.validator_url`. Without either, the `.mmd` source still ships in the bundle and the browser renders it
-locally from the vendored JS; the PDF simply omits that figure and the QA report says so.
+**Diagrams don't render as SVG files** — server-side SVG needs `mermaid-cli` (`npm i -g mermaid-cli`) for Mermaid/C4, or local Graphviz (`neato` `16.1.0`) when `diagram.authoring: ir` is enabled (falling back to `mmdc` if `neato` is missing), or a `diagram.validator_url`. Without a renderer, the `.mmd` source still ships in the bundle and the browser renders it locally from the vendored JS; the PDF simply omits that figure and the QA report says so.
+
+**Evaluation logging (dev/test-only)** — set `BA_EVAL_ENABLED=1` to write per-run JSONL telemetry under `.scratch/eval/` (or `BA_EVAL_DIR`). Optional localhost Langfuse forwarding via `scripts/eval/docker-compose.yml` requires the `[eval]` extra (`uv sync --extra dev --extra eval`) and stays completely off unless configured.
 
 ---
 
