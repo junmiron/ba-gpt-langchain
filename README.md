@@ -140,7 +140,7 @@ it. Model choice can also be changed at runtime in the UI and is persisted.
 | `interview.max_total_questions` | `40` | Absolute ceiling so a run cannot stall |
 | `review.min_functional_requirements` | `5` | Linter gate; below it the agent asks for more capabilities |
 | `diagram.authoring` | `mermaid` | `mermaid` (default) or `ir` (JSON `ProcessDiagram` / `C4Diagram` with Graphviz `16.1.0` + `mmdc`) |
-| `diagram.semantic_review` | `false` | Opt-in semantic reviewer loop (runs grounded IR patch review in `ir` mode) |
+| `diagram.semantic_review` | `false` | Opt-in semantic reviewer loop (known limitation: shares author model `Qwen4-35B-A3B`) |
 | `diagram.validator_url` | `null` | Optional kroki renderer. **Off by default** — it would send your spec to a third party |
 
 Prompts are plain Jinja2 files in [`prompts/`](prompts) (`system` and `user` halves separated by a literal
