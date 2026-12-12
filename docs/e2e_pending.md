@@ -14,8 +14,9 @@ committed before this rule stay as written.
 
 - 2026-12-12 | `324e29e..ec2a8de` | Per-kind diagram renderer chain, shared SVG acceptance predicates, producer-independent normalisation, and QA/manifest provenance (`fix-remote-diagram-renderer-lane`) | LOW | Full offline suite 1142 passed (incl. 37 in `test_diagram_renderer_chain.py` + byte-identical `mmdc` golden fixtures), ruff/mypy/config_audit/workspace/openspec strict clean.
 - 2026-12-12 | `a634500..539c0e9` | ProcessDiagram IR authoring (`diagram.authoring: ir`, default `mermaid`), opt-in `process_review` (`semantic_review`), traceability walk, and IR/DOT QA checks (`add-process-diagram-ir`) | HIGH | Offline 1164 passed (1 live deselected), smoke S2 12/12 (`0` FP, `2/2` seeded), ruff/mypy/config_audit/workspace/openspec strict clean.
+- 2026-12-12 | `320ce76..6c5b6a9` | Graphviz `16.1.0` `neato -n` BPMN-style process lane, C4 IR/calibrated `mmdc` lane, `737 pt` width & `9`-elem budgets, Check 8 geometry gate, and per-kind `cuts.json` fixtures (`add-bpmn-c4-diagram-kinds`) | HIGH | Offline 1172 passed (1 live deselected), cuts/determinism verified, ruff/mypy/config_audit/workspace/openspec strict clean.
 
-**Unverified HIGH entries: 1. Pending entries: 2.** The fix-ci-portability batch
+**Unverified HIGH entries: 2. Pending entries: 3.** The fix-ci-portability batch
 (2026-12-09: 7 batch rows + the uv-pin fix row + the canonical-hash fix row + the
 e2e-script drift row) + the Node-20 bump row + the README refresh row + the SHA-pin
 correction row + the design-v5 row + the LangGraph-lift row + the document-versioning
