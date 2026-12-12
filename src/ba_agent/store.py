@@ -19,14 +19,13 @@ import uuid
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from .events import EventType, now_iso
-from .schemas import ArtifactRef, LedgerItem, QAPair, SessionState
-
-if TYPE_CHECKING:
-    from .versioning import VersionRow
+from .schemas import ArtifactRef, LedgerItem, Phase, QAPair, SessionState
+from .versioning import VersionRecorder, VersionRow
 
 log = logging.getLogger(__name__)
 
@@ -347,6 +346,115 @@ class StoreClosedError(RuntimeError):
     """
 
 
+class ReSealCode(StrEnum):
+    """The closed set of explicit re-seal refusal codes — one code per distinguishable refusal.
+
+    The values are the pinned contract strings (re-seal design Decision 12): the CLI prints them
+    in its stable stderr token and a future REST endpoint maps them to HTTP status/body. The enum
+    is closed and compared against :data:`RE_SEAL_PRECONDITION_CODES` by the enum-honesty test
+    (design test (k)), so the matrix cannot gain or lose a row without the enum following.
+    """
+
+    NO_SUCH_SESSION = "no_such_session"
+    NOT_DONE = "not_done"
+    NEVER_SEALED = "never_sealed"
+    NO_DRIFT = "no_drift"
+    NOT_REBUILT = "not_rebuilt"
+    REOPEN_PENDING = "reopen_pending"
+    BUSY = "busy"
+    BYTE_MISMATCH = "byte_mismatch"
+
+
+class ReSealRefused(ValueError):
+    """A re-seal precondition refused the act (re-seal design Decision 12).
+
+    ``code`` is the closed matrix-row enum; ``detail`` is human-readable and free — callers and
+    tests branch on ``code``, never on ``detail``. A ``ValueError`` subclass, so every existing
+    ``except ValueError`` caller keeps catching re-seal refusals (the ``edit_ledger`` precedent
+    is extended, not broken).
+    """
+
+    def __init__(self, code: ReSealCode, detail: str) -> None:
+        self.code = code
+        self.detail = detail
+        super().__init__(f"re-seal refused [{code.value}]: {detail}")
+
+
+#: The re-seal transaction's busy timeout in milliseconds (re-seal design Decisions 1/9): a 10x
+#: shortening of the sqlite3 driver's 5-second default — store transactions are milliseconds-scale,
+#: so 500 ms covers a colliding writer with wide margin while keeping the CLI's retryable wait
+#: under half a second. Set for the transaction's duration and restored after (the connection is
+#: shared with the engine's saves; the store RLock serializes the set/restore in-process).
+RE_SEAL_BUSY_TIMEOUT_MS = 500
+
+#: The re-seal precondition matrix pinned in code (design :132-145): ``(matrix row, refusal
+#: code)`` in evaluation order. Row 7 (session-not-busy) is entry-level asymmetry with no store
+#: read, listed so the enum-honesty test sees all eight rows. The primitive's checks raise the
+#: codes in this order; the test compares :class:`ReSealCode` against this table, so a matrix row
+#: added or dropped without the enum following fails the suite.
+RE_SEAL_PRECONDITION_CODES: tuple[tuple[int, ReSealCode], ...] = (
+    (1, ReSealCode.NO_SUCH_SESSION),
+    (2, ReSealCode.NOT_DONE),
+    (3, ReSealCode.NEVER_SEALED),
+    (4, ReSealCode.NO_DRIFT),
+    (5, ReSealCode.NOT_REBUILT),
+    (6, ReSealCode.REOPEN_PENDING),
+    (7, ReSealCode.BUSY),
+    (8, ReSealCode.BYTE_MISMATCH),
+)
+
+
+def _insert_event(
+    conn: sqlite3.Connection,
+    session_id: str,
+    event_type: str,
+    payload: dict[str, Any] | None,
+    *,
+    role: str = "",
+    step: str = "",
+    ts: str | None = None,
+) -> int:
+    """Insert one event row WITHOUT committing — the caller owns the transaction.
+
+    The no-commit half of :meth:`Store.log_event` (re-seal design Decision 3): the re-seal append
+    inserts its act-record inside an open ``BEGIN IMMEDIATE`` transaction, where a connection-wide
+    commit would land the outer transaction early and silently break atomicity. Mirrors
+    ``log_event``'s insert + ``lastrowid`` return exactly.
+    """
+    cur = conn.execute(
+        "INSERT INTO events (session_id,ts,type,role,step,payload) VALUES (?,?,?,?,?,?)",
+        (
+            session_id,
+            ts if ts is not None else now_iso(),
+            event_type,
+            role,
+            step,
+            json.dumps(payload or {}, ensure_ascii=False, default=str),
+        ),
+    )
+    return int(cur.lastrowid or 0)
+
+
+def seal_act_type(notes: str | None) -> str:
+    """The seal act type encoded in a sealed row's structured ``notes`` payload.
+
+    The pinned encoding is a JSON object ``{"seal_act": "<value>"}`` (values ``gate`` /
+    ``re-seal``, room reserved for Model B; re-seal design Decision 6 — the spec delta carries the
+    extension rule). Tolerant read: a missing, malformed, or free-text notes payload (rows sealed
+    before the convention existed) reads as ``"(unknown)"`` — never a guess, never an error.
+    """
+    if not notes:
+        return "(unknown)"
+    try:
+        payload = json.loads(notes)
+    except (ValueError, TypeError):
+        return "(unknown)"
+    if not isinstance(payload, dict):
+        return "(unknown)"
+    act = payload.get("seal_act")
+    return act if isinstance(act, str) and act else "(unknown)"
+
+
 class Store:
     def __init__(self, db_path: Path | str, event_retention: int = DEFAULT_EVENT_RETENTION) -> None:
         self.db_path = Path(db_path)
@@ -625,14 +733,10 @@ class Store:
     def log_event(
         self, session_id: str, event_type: str, payload: dict[str, Any] | None = None, *, role: str = "", step: str = ""
     ) -> int:
-        ts = datetime.now(UTC).isoformat(timespec="milliseconds")
         with self._lock:
-            cur = self._conn.execute(
-                "INSERT INTO events (session_id,ts,type,role,step,payload) VALUES (?,?,?,?,?,?)",
-                (session_id, ts, event_type, role, step, json.dumps(payload or {}, ensure_ascii=False, default=str)),
-            )
+            event_id = _insert_event(self._conn, session_id, event_type, payload, role=role, step=step)
             self._conn.commit()
-        return int(cur.lastrowid or 0)
+        return event_id
 
     def get_events(self, session_id: str, after_id: int = 0, limit: int = 2000) -> list[dict[str, Any]]:
         with self._lock:
@@ -890,6 +994,198 @@ class Store:
             if payload.get("reopen_deliverables") is True:
                 return True
         return False
+
+    # -- explicit re-seal ------------------------------------------------------
+
+    def re_seal(self, state: SessionState, deliverable_path: Path) -> tuple[int, str, int]:
+        """Append one owner-sealed ``deliver``/``shipped`` row over the latest ``rebuilt`` row.
+
+        The explicit re-seal primitive (re-seal design Decision 1) — the ONE shared store method
+        both entry points call: a ROW-ONLY append in a single ``BEGIN IMMEDIATE`` transaction
+        (new load-bearing machinery — the write lock at transaction start closes the check-then-act
+        window for the CLI's cross-process path) that reads every precondition (matrix rows 1-6,
+        8) inside the transaction, builds the row through :meth:`VersionRecorder.record` so every
+        seal guard runs, and inserts the sealed row plus its act-record atomically. Returns
+        ``(seq, sha256, act_record_id)`` — the confirmation contract the runtime and CLI print.
+
+        No state write, no ``state.touch()``: the ``sessions`` row is untouched. A refused
+        precondition raises :class:`ReSealRefused` AFTER the transaction opened — rolled back,
+        nothing stamped, nothing half-recorded (test (i)'s invariant). A concurrent writer that
+        outlasts :data:`RE_SEAL_BUSY_TIMEOUT_MS` refuses ``busy`` retryably (CUJ 3). The
+        post-commit ``version`` event is best-effort notification (Decision 11): its failure is
+        caught and warned, never fatal — the ``sealed=1`` row is the durable record and the event
+        payload is reconstructable from it, so a missed event loses nothing.
+        """
+        session_id = state.session_id
+        with self._lock:
+            previous_timeout = int(self._conn.execute("PRAGMA busy_timeout").fetchone()[0])
+            self._conn.execute(f"PRAGMA busy_timeout={RE_SEAL_BUSY_TIMEOUT_MS}")
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                try:
+                    # Row 1 — the session exists. The primitive re-reads inside the transaction:
+                    # that is the CLI path's enforcement (the runtime entry adds its own pre-lock check).
+                    if self._conn.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone() is None:
+                        raise ReSealRefused(ReSealCode.NO_SUCH_SESSION, "no such session")
+                    # Row 2 — phase is DONE (the matrix's under-transaction store read).
+                    phase = str(
+                        self._conn.execute("SELECT phase FROM sessions WHERE id=?", (session_id,)).fetchone()[0]
+                    )
+                    if phase != Phase.DONE.value:
+                        raise ReSealRefused(
+                            ReSealCode.NOT_DONE, "session is not finished; re-seal applies to a DONE session"
+                        )
+                    # Row 3 — a current seal exists; first-time sealing belongs to the FINAL gate.
+                    seal = self.current_seal(session_id)
+                    if seal is None:
+                        raise ReSealRefused(
+                            ReSealCode.NEVER_SEALED,
+                            "session was never sealed; first-time sealing belongs to the FINAL gate",
+                        )
+                    # Row 4 — drift exists (``document_is_current() is False``). The gate doubles as
+                    # the idempotency/retry guard: a second re-seal with no intervening rebuild
+                    # refuses HERE — row 4 fires before row 5 could matter (design :145).
+                    if self.document_is_current(session_id) is not False:
+                        raise ReSealRefused(ReSealCode.NO_DRIFT, "document is current; nothing to re-seal")
+                    # Row 5 — the max-seq row is a ``rebuilt`` row: re-seal applies over a rebuild.
+                    latest = self.list_versions(session_id)[-1]  # oldest-first; row 3 guarantees a row
+                    if str(latest["kind"]) != "rebuilt":
+                        raise ReSealRefused(
+                            ReSealCode.NOT_REBUILT,
+                            "latest version row is not a rebuild; re-seal applies over a rebuilt row",
+                        )
+                    # Row 6 — no reopen marker pending beyond the latest rebuilt row (defensive;
+                    # fail-closed). The cutoff mirrors deliver_boundary's durable-marker scan.
+                    if self.reopen_deliverables_since(session_id, str(latest["created_at"])):
+                        raise ReSealRefused(
+                            ReSealCode.REOPEN_PENDING, "a reopen is pending; complete the rebuild first"
+                        )
+                    # Row 8 — byte provenance: the on-disk deliverable sha equals the rebuilt row's.
+                    # Fail-closed: an unreadable file proves nothing either. The check protects the
+                    # post-sign-off audit promise (``ba export`` can rewrite the bundle unrecorded).
+                    rebuilt = self._conn.execute(
+                        "SELECT seq, sha256, markdown FROM document_versions WHERE session_id=? AND seq=?",
+                        (session_id, int(latest["seq"])),
+                    ).fetchone()
+                    if rebuilt is None:  # pragma: no cover — the row was listed inside this transaction
+                        raise RuntimeError("the rebuilt row listed above vanished inside its own transaction")
+                    try:
+                        disk_sha = hashlib.sha256(deliverable_path.read_bytes()).hexdigest()
+                    except OSError:
+                        disk_sha = None
+                    if disk_sha != str(rebuilt["sha256"]):
+                        raise ReSealRefused(
+                            ReSealCode.BYTE_MISMATCH,
+                            "on-disk deliverable sha does not match the rebuilt row; "
+                            "refusing to seal unverifiable bytes",
+                        )
+                    # Build through the recorder so every seal guard runs (boundary/kind 1:1, sealed
+                    # requires source+approved_at, version_label). The sealed insert is never deduped:
+                    # the append is gated by drift, not sha equality (Decision 8) — a revert to the
+                    # sealed sha is still a legitimate re-seal.
+                    row = VersionRecorder(self).record(
+                        state,
+                        "deliver",
+                        "shipped",
+                        str(rebuilt["markdown"]),
+                        sha256=str(rebuilt["sha256"]),
+                        sealed=True,
+                        source="human",  # the owner act honestly reads as human (Decision 7)
+                        approved_at=now_iso(),
+                        notes=json.dumps({"seal_act": "re-seal"}, ensure_ascii=False),
+                    )
+                    if row is None:  # pragma: no cover — a sealed insert is never deduped (Decision 8)
+                        raise RuntimeError("a sealed re-seal row was deduped — unreachable by construction")
+                    # The sealed row: ``seq = max(seq)+1`` allocated inside the transaction, insert
+                    # shape per ``save_state_and_version`` (Decision 1 reuses the pattern, not the
+                    # transaction shape).
+                    seq = int(
+                        self._conn.execute(
+                            "SELECT COALESCE(MAX(seq), 0) + 1 FROM document_versions WHERE session_id=?",
+                            (session_id,),
+                        ).fetchone()[0]
+                    )
+                    self._conn.execute(
+                        "INSERT INTO document_versions"
+                        " (session_id,seq,boundary,kind,version_label,sha256,bytes,markdown,"
+                        " sealed,source,approved_at,notes,created_at)"
+                        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (
+                            session_id,
+                            seq,
+                            row.boundary,
+                            row.kind,
+                            row.version_label,
+                            row.sha256,
+                            row.bytes,
+                            row.markdown,
+                            int(row.sealed),
+                            row.source,
+                            row.approved_at,
+                            row.notes,
+                            row.created_at,
+                        ),
+                    )
+                    # The act-record (Decision 3): EventType.LOG + payload discriminator — the repo's
+                    # established signal pattern; the sealed row stays the never-trimmed durable
+                    # record. Seven pinned fields, inserted in-transaction (no-commit helper) so a
+                    # committed seal is never without its notification.
+                    act_record_id = _insert_event(
+                        self._conn,
+                        session_id,
+                        EventType.LOG,
+                        {
+                            "event": "re-seal",
+                            "message": f"re-sealed v{int(seal['seq'])} → v{seq}",
+                            "actor": "owner",
+                            "pre_seq": int(seal["seq"]),
+                            "pre_sha256": str(seal["sha256"]),
+                            "post_seq": seq,
+                            "post_sha256": row.sha256,
+                        },
+                    )
+                    self._conn.commit()
+                except BaseException:
+                    # A refusal or a mid-transaction failure rolls the whole act back: an
+                    # unrolled-back refusal would leave an open write transaction holding the
+                    # cross-process write lock. Nothing stamped, nothing half-recorded.
+                    self._conn.rollback()
+                    raise
+            except sqlite3.OperationalError as exc:
+                # Row 7 (session-not-busy) is the entry-level asymmetry: the database signal IS
+                # cross-process — a concurrent writer's SQLITE_BUSY. Expiry refuses retryably.
+                if "locked" in str(exc).lower():
+                    raise ReSealRefused(
+                        ReSealCode.BUSY,
+                        f"session is busy; retry after the in-flight run settles (waited {RE_SEAL_BUSY_TIMEOUT_MS} ms)",
+                    ) from exc
+                raise
+            finally:
+                # The timeout was set for the transaction's duration only: the connection is shared
+                # with the engine's saves, and a connection-wide change would alter the engine's
+                # write-wait beyond this act (the store RLock serializes the set/restore).
+                self._conn.execute(f"PRAGMA busy_timeout={previous_timeout}")
+        # Post-commit version event (Decision 11): the payload shape is identical to the automatic
+        # event (save_state_and_version's tail), so the event is reconstructable from the row and a
+        # missed event loses nothing. Caught and warned, never fatal — a propagated telemetry
+        # failure would report a landed act as failed (the CLI catches only ReSealRefused).
+        try:
+            self.log_event(
+                session_id,
+                EventType.VERSION,
+                {
+                    "seq": seq,
+                    "boundary": row.boundary,
+                    "kind": row.kind,
+                    "sha256": row.sha256,
+                    "bytes": row.bytes,
+                    "sealed": bool(row.sealed),
+                    "source": row.source,
+                },
+            )
+        except Exception:  # noqa: BLE001 — telemetry only; the sealed row already committed
+            log.warning("re-seal v%d committed for session %s, but its version event failed to log", seq, session_id)
+        return seq, row.sha256, act_record_id
 
     # -- consistency reports --------------------------------------------------
 
