@@ -1,0 +1,63 @@
+# prototype-ir Specification
+
+## ADDED Requirements
+
+### Requirement: Typed Prototype IR and strict list-with-id wire schema
+The system SHALL define validated Pydantic v2 Prototype IR models with a closed set of archetypes, named slots, element types, per-type props models, and a closed 7-action vocabulary, alongside list-with-id wire schemas exportable as strict JSON Schemas without dynamic dictionary keys.
+
+#### Scenario: Wire schema converts to internal map representation cleanly
+- **WHEN** a valid `PrototypeWire` or `Stage2ScreenOutput` list-with-id payload is converted via `wire_to_prototype` or `wire_to_screen`
+- **THEN** the converter returns internal `Prototype` or `Screen` models keyed by validated `id` strings and rejects duplicate IDs
+
+#### Scenario: Strict JSON Schema export satisfies OpenAI strict mode rules
+- **WHEN** `strict_json_schema` exports `ScreenPlanWire` or `Stage2ScreenOutput`
+- **THEN** every object node declares `additionalProperties: false` and lists all object properties as `required`, and the local server accepts it with `strict: true`
+
+#### Scenario: Per-type props models reject mismatched element properties
+- **WHEN** an element carries unknown keys or wrong field types for its `type`
+- **THEN** schema validation or deterministic lint rejects the element with a typed error naming the element id and property path
+
+### Requirement: Deterministic lint enforces structure, safety, navigation, and budgets
+The system SHALL deterministically lint both `ScreenPlan` and `Prototype` IRs for unique IDs, valid archetype slots, DAG nesting depth, action targets, screen reachability, return paths, empty/error state coverage, forbidden HTML/JS/URL strings, synthetic-data hygiene, and screen/element/byte/flow-width budgets.
+
+#### Scenario: Active content and external URL strings are rejected in lint
+- **WHEN** any title, element prop, dataset cell, note, or waiver contains HTML tags, `javascript:`, `http://`, `https://`, or inline `on*=` attributes
+- **THEN** `lint_prototype` returns a blocking error naming the offending field
+
+#### Scenario: Unreachable screens and dead-end screens without return paths fail lint
+- **WHEN** a screen cannot be reached from `start_screen` or a non-start screen has no outgoing `goto` action
+- **THEN** `lint_prototype` reports a navigation error
+
+#### Scenario: Table or form screens require empty or error state unless waived
+- **WHEN** a screen contains a `table` or `form` element without `"empty"` or `"error"` in `states` and without `state_waiver`
+- **THEN** `lint_prototype` reports a blocking error, whereas supplying a non-empty `state_waiver` clears that error
+
+#### Scenario: Width, node, element, row, column, and screen budgets are enforced in lint
+- **WHEN** a prototype exceeds `max_screens` (12), 40 elements per screen, depth 4, 8 table columns, 10 dataset rows, byte caps, or 24-node / 737 pt screen-flow width
+- **THEN** `lint_prototype` reports explicit budget errors before rendering
+
+#### Scenario: Non-synthetic data patterns trigger warnings
+- **WHEN** a mock dataset or prop includes an email outside `example.*` or a digit run of 9 or more digits or sensitive tokens
+- **THEN** `lint_prototype` emits a privacy warning without mutating the IR
+
+### Requirement: Requirement coverage audits FR, US, and KPI rows over set membership
+The system SHALL compute deterministic requirement coverage across `FR-`, `US-`, and `KPI-` rows as `shown`, `noted`, `non-ui`, or `gap`, validate `INT-`, `NFR-`, and `DAT-` references, treat `UC-` rows as non-coverage planner context, and flag dangling `req_refs`.
+
+#### Scenario: Coverage distinguishes shown, noted, non-ui, and gap rows
+- **WHEN** `compute_prototype_coverage` evaluates spec rows against a `Prototype`
+- **THEN** rows referenced by non-note elements count as `shown`, rows referenced only by `note` elements count as `noted`, rows classified `non-ui` carry their reason in `non_ui_audit`, and uncovered rows count as `gap`
+
+#### Scenario: Dangling references and UC context rows are handled accurately
+- **WHEN** an element references an unknown id `FR-999` while `UC-001` exists only as planner context
+- **THEN** `FR-999` is reported in `dangling_refs` and `UC-001` is not counted as an uncovered gap
+
+### Requirement: Screen flow converts deterministically to ProcessDiagram and hashes canonically
+The system SHALL convert a `ScreenPlan` or `Prototype` into a valid `ProcessDiagram` via `plan_to_flow_ir` with synthetic start and terminal end nodes obeying the 24-node and 737 pt width budgets, and SHALL hash prototypes deterministically using canonical JSON.
+
+#### Scenario: plan_to_flow_ir yields a lint-clean ProcessDiagram under width budget
+- **WHEN** `plan_to_flow_ir` converts a `Prototype` or `ScreenPlan`
+- **THEN** the emitted `ProcessDiagram` uses regex-valid `flow_start`/`flow_end` IDs, passes `lint_process_diagram`, and enforces the 24-node and 737 pt budgets with ledger entries when collapsed
+
+#### Scenario: Canonical JSON and SHA-256 hash remain identical across equivalent wire orderings
+- **WHEN** two equivalent `Prototype` instances have canonical JSON computed via `canonical_prototype_json`
+- **THEN** `prototype_ir_sha256` produces identical digests across repeated runs
