@@ -1,0 +1,140 @@
+<svg id="fixture-proc-swimlane" width="507.0" height="925.0"
+ viewBox="0.00 0.00 507.00 925.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="fixture-proc-swimlane-graph" class="graph" transform="scale(1 1) rotate(0) translate(4 920.72)">
+<g id="fixture-proc-swimlane-l-vendor"><rect x="0.0" y="-916.0" width="169.8" height="30.0" fill="#eef2f6" stroke="#888888"/><line x1="0.0" y1="-886.0" x2="0.0" y2="0.0" stroke="#cbd5e1"/><line x1="169.8" y1="-886.0" x2="169.8" y2="0.0" stroke="#cbd5e1"/><text text-anchor="middle" x="84.9" y="-896.0" font-family="Inter" font-size="14.00">Vendor</text></g>
+<g id="fixture-proc-swimlane-l-ap"><rect x="169.8" y="-916.0" width="165.1" height="30.0" fill="#eef2f6" stroke="#888888"/><line x1="169.8" y1="-886.0" x2="169.8" y2="0.0" stroke="#cbd5e1"/><line x1="334.8" y1="-886.0" x2="334.8" y2="0.0" stroke="#cbd5e1"/><text text-anchor="middle" x="252.3" y="-896.0" font-family="Inter" font-size="14.00">AP Clerk</text></g>
+<g id="fixture-proc-swimlane-l-mgr"><rect x="334.8" y="-916.0" width="163.7" height="30.0" fill="#eef2f6" stroke="#888888"/><line x1="334.8" y1="-886.0" x2="334.8" y2="0.0" stroke="#cbd5e1"/><line x1="498.5" y1="-886.0" x2="498.5" y2="0.0" stroke="#cbd5e1"/><text text-anchor="middle" x="416.7" y="-896.0" font-family="Inter" font-size="14.00">Finance Manager</text></g>
+
+<g id="fixture-proc-swimlane-e-0" class="edge">
+<path fill="none" stroke="black" d="M85.26,-840.24C85.26,-840.24 85.26,-812.87 85.26,-812.87"/>
+<polygon fill="black" stroke="black" points="87.71,-812.87 85.26,-805.87 82.81,-812.87 87.71,-812.87"/>
+</g>
+<g id="fixture-proc-swimlane-e-1" class="edge">
+<path fill="none" stroke="black" d="M144.01,-769.36C144.01,-769.36 144.01,-716 144.01,-716 144.01,-716 244.15,-716 244.15,-716"/>
+<polygon fill="black" stroke="black" points="244.15,-718.45 251.15,-716 244.15,-713.55 244.15,-718.45"/>
+</g>
+<g id="fixture-proc-swimlane-e-2" class="edge">
+<path fill="none" stroke="black" d="M252.66,-698.36C252.66,-698.36 252.66,-671.53 252.66,-671.53"/>
+<polygon fill="black" stroke="black" points="255.11,-671.53 252.66,-664.53 250.21,-671.53 255.11,-671.53"/>
+</g>
+<g id="fixture-proc-swimlane-e-3" class="edge">
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M230,-640C230,-640 102.8,-640 102.8,-640 102.8,-640 102.8,-590.87 102.8,-590.87"/>
+<polygon fill="black" stroke="black" points="105.25,-590.87 102.8,-583.87 100.35,-590.87 105.25,-590.87"/>
+<text xml:space="preserve" text-anchor="middle" x="121.21" y="-643.25" font-family="Inter" font-size="10.00">mismatch</text>
+</g>
+<g id="fixture-proc-swimlane-e-5" class="edge">
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M252.66,-640.36C252.66,-640.36 252.66,-573.37 252.66,-573.37"/>
+<polygon fill="black" stroke="black" points="255.11,-573.37 252.66,-566.37 250.21,-573.37 255.11,-573.37"/>
+<text xml:space="preserve" text-anchor="middle" x="234.28" y="-597.37" font-family="Inter" font-size="10.00">matched</text>
+</g>
+<g id="fixture-proc-swimlane-e-4" class="edge">
+<path fill="none" stroke="black" d="M67.72,-564.86C67.72,-564.86 67.72,-778.35 67.72,-778.35"/>
+<polygon fill="black" stroke="black" points="65.27,-778.35 67.72,-785.35 70.17,-778.35 65.27,-778.35"/>
+<text xml:space="preserve" text-anchor="middle" x="48.97" y="-674.85" font-family="Inter" font-size="10.00">resubmit</text>
+</g>
+<g id="fixture-proc-swimlane-e-6" class="edge">
+<path fill="none" stroke="black" d="M252.66,-547.36C252.66,-547.36 252.66,-520.53 252.66,-520.53"/>
+<polygon fill="black" stroke="black" points="255.11,-520.53 252.66,-513.53 250.21,-520.53 255.11,-520.53"/>
+</g>
+<g id="fixture-proc-swimlane-e-7" class="edge">
+<path fill="none" stroke="black" d="M275.32,-489C275.32,-489 417.06,-489 417.06,-489 417.06,-489 417.06,-439.87 417.06,-439.87"/>
+<polygon fill="black" stroke="black" points="419.51,-439.87 417.06,-432.87 414.61,-439.87 419.51,-439.87"/>
+</g>
+<g id="fixture-proc-swimlane-e-8" class="edge">
+<path fill="none" stroke="black" d="M252.66,-489.36C252.66,-489.36 252.66,-422.37 252.66,-422.37"/>
+<polygon fill="black" stroke="black" points="255.11,-422.37 252.66,-415.37 250.21,-422.37 255.11,-422.37"/>
+</g>
+<g id="fixture-proc-swimlane-e-9" class="edge">
+<path fill="none" stroke="black" d="M417.06,-396.36C417.06,-396.36 417.06,-369.53 417.06,-369.53"/>
+<polygon fill="black" stroke="black" points="419.51,-369.53 417.06,-362.53 414.61,-369.53 419.51,-369.53"/>
+</g>
+<g id="fixture-proc-swimlane-e-10" class="edge">
+<path fill="none" stroke="black" d="M270.85,-396.36C270.85,-396.36 270.85,-338 270.85,-338 270.85,-338 408.55,-338 408.55,-338"/>
+<polygon fill="black" stroke="black" points="408.55,-340.45 415.55,-338 408.55,-335.55 408.55,-340.45"/>
+</g>
+<g id="fixture-proc-swimlane-e-11" class="edge">
+<path fill="none" stroke="black" d="M417.06,-315.7C417.06,-315.7 417.06,-289.53 417.06,-289.53"/>
+<polygon fill="black" stroke="black" points="419.51,-289.53 417.06,-282.53 414.61,-289.53 419.51,-289.53"/>
+</g>
+<g id="fixture-proc-swimlane-e-12" class="edge">
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M394.4,-258C394.4,-258 234.47,-258 234.47,-258 234.47,-258 234.47,-208.87 234.47,-208.87"/>
+<polygon fill="black" stroke="black" points="236.92,-208.87 234.47,-201.87 232.02,-208.87 236.92,-208.87"/>
+<text xml:space="preserve" text-anchor="middle" x="269.62" y="-261.25" font-family="Inter" font-size="10.00">approved</text>
+</g>
+<g id="fixture-proc-swimlane-e-13" class="edge">
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M417.06,-258.36C417.06,-258.36 417.06,-191.37 417.06,-191.37"/>
+<polygon fill="black" stroke="black" points="419.51,-191.37 417.06,-184.37 414.61,-191.37 419.51,-191.37"/>
+<text xml:space="preserve" text-anchor="middle" x="399.43" y="-215.37" font-family="Inter" font-size="10.00">declined</text>
+</g>
+<g id="fixture-proc-swimlane-e-14" class="edge">
+<path fill="none" stroke="black" d="M252.66,-183C252.66,-183 85.26,-183 85.26,-183 85.26,-183 85.26,-137.87 85.26,-137.87"/>
+<polygon fill="black" stroke="black" points="87.71,-137.87 85.26,-130.87 82.81,-137.87 87.71,-137.87"/>
+</g>
+<g id="fixture-proc-swimlane-e-15" class="edge">
+<path fill="none" stroke="black" d="M85.26,-94.36C85.26,-94.36 85.26,-68.38 85.26,-68.38"/>
+<polygon fill="black" stroke="black" points="87.71,-68.38 85.26,-61.38 82.81,-68.38 87.71,-68.38"/>
+</g>
+<g id="fixture-proc-swimlane-e-16" class="edge">
+<path fill="none" stroke="black" d="M417.06,-165.36C417.06,-165.36 417.06,-47 417.06,-47 417.06,-47 93.77,-47 93.77,-47"/>
+<polygon fill="black" stroke="black" points="93.77,-44.55 86.77,-47 93.77,-49.45 93.77,-44.55"/>
+</g>
+<g id="fixture-proc-swimlane-n-s0" class="node">
+<ellipse fill="none" stroke="black" cx="85.26" cy="-851.36" rx="11.02" ry="11.02"/>
+</g>
+<g id="fixture-proc-swimlane-n-t1" class="node">
+<path fill="none" stroke="black" d="M138.47,-804.36C138.47,-804.36 32.05,-804.36 32.05,-804.36 26.22,-804.36 20.39,-798.52 20.39,-792.69 20.39,-792.69 20.39,-781.03 20.39,-781.03 20.39,-775.2 26.22,-769.36 32.05,-769.36 32.05,-769.36 138.47,-769.36 138.47,-769.36 144.3,-769.36 150.13,-775.2 150.13,-781.03 150.13,-781.03 150.13,-792.69 150.13,-792.69 150.13,-798.52 144.3,-804.36 138.47,-804.36"/>
+<text xml:space="preserve" text-anchor="middle" x="85.26" y="-783.53" font-family="Inter" font-size="11.00">Submit PDF invoice</text>
+</g>
+<g id="fixture-proc-swimlane-n-t2" class="node">
+<path fill="none" stroke="black" d="M299.42,-733.36C299.42,-733.36 205.9,-733.36 205.9,-733.36 200.06,-733.36 194.23,-727.52 194.23,-721.69 194.23,-721.69 194.23,-710.03 194.23,-710.03 194.23,-704.2 200.06,-698.36 205.9,-698.36 205.9,-698.36 299.42,-698.36 299.42,-698.36 305.26,-698.36 311.09,-704.2 311.09,-710.03 311.09,-710.03 311.09,-721.69 311.09,-721.69 311.09,-727.52 305.26,-733.36 299.42,-733.36"/>
+<text xml:space="preserve" text-anchor="middle" x="252.66" y="-712.53" font-family="Inter" font-size="11.00">Extract line items</text>
+</g>
+<g id="fixture-proc-swimlane-n-x1" class="node">
+<polygon fill="none" stroke="black" points="252.66,-662.36 230.66,-640.36 252.66,-618.36 274.66,-640.36 252.66,-662.36"/>
+<text xml:space="preserve" text-anchor="middle" x="252.66" y="-637.04" font-family="Inter" font-size="11.00">X</text>
+</g>
+<g id="fixture-proc-swimlane-n-t3" class="node">
+<path fill="none" stroke="black" d="M126.23,-582.36C126.23,-582.36 44.29,-582.36 44.29,-582.36 38.46,-582.36 32.63,-576.52 32.63,-570.69 32.63,-570.69 32.63,-559.03 32.63,-559.03 32.63,-553.2 38.46,-547.36 44.29,-547.36 44.29,-547.36 126.23,-547.36 126.23,-547.36 132.06,-547.36 137.89,-553.2 137.89,-559.03 137.89,-559.03 137.89,-570.69 137.89,-570.69 137.89,-576.52 132.06,-582.36 126.23,-582.36"/>
+<text xml:space="preserve" text-anchor="middle" x="85.26" y="-561.53" font-family="Inter" font-size="11.00">Request PO fix</text>
+</g>
+<g id="fixture-proc-swimlane-n-t4" class="node">
+<path fill="none" stroke="black" d="M297.34,-582.36C297.34,-582.36 207.98,-582.36 207.98,-582.36 202.15,-582.36 196.32,-576.52 196.32,-570.69 196.32,-570.69 196.32,-559.03 196.32,-559.03 196.32,-553.2 202.15,-547.36 207.98,-547.36 207.98,-547.36 297.34,-547.36 297.34,-547.36 303.17,-547.36 309,-553.2 309,-559.03 309,-559.03 309,-570.69 309,-570.69 309,-576.52 303.17,-582.36 297.34,-582.36"/>
+<text xml:space="preserve" text-anchor="middle" x="252.66" y="-561.53" font-family="Inter" font-size="11.00">Verify tax codes</text>
+</g>
+<g id="fixture-proc-swimlane-n-a1" class="node">
+<polygon fill="none" stroke="black" points="252.66,-511.36 230.66,-489.36 252.66,-467.36 274.66,-489.36 252.66,-511.36"/>
+<text xml:space="preserve" text-anchor="middle" x="252.66" y="-486.04" font-family="Inter" font-size="11.00">+</text>
+</g>
+<g id="fixture-proc-swimlane-n-t5" class="node">
+<path fill="none" stroke="black" d="M467.24,-431.36C467.24,-431.36 366.88,-431.36 366.88,-431.36 361.04,-431.36 355.21,-425.52 355.21,-419.69 355.21,-419.69 355.21,-408.03 355.21,-408.03 355.21,-402.2 361.04,-396.36 366.88,-396.36 366.88,-396.36 467.24,-396.36 467.24,-396.36 473.08,-396.36 478.91,-402.2 478.91,-408.03 478.91,-408.03 478.91,-419.69 478.91,-419.69 478.91,-425.52 473.08,-431.36 467.24,-431.36"/>
+<text xml:space="preserve" text-anchor="middle" x="417.06" y="-410.53" font-family="Inter" font-size="11.00">Check budget cap</text>
+</g>
+<g id="fixture-proc-swimlane-n-t6" class="node">
+<path fill="none" stroke="black" d="M295.57,-431.36C295.57,-431.36 209.75,-431.36 209.75,-431.36 203.92,-431.36 198.08,-425.52 198.08,-419.69 198.08,-419.69 198.08,-408.03 198.08,-408.03 198.08,-402.2 203.92,-396.36 209.75,-396.36 209.75,-396.36 295.57,-396.36 295.57,-396.36 301.4,-396.36 307.24,-402.2 307.24,-408.03 307.24,-408.03 307.24,-419.69 307.24,-419.69 307.24,-425.52 301.4,-431.36 295.57,-431.36"/>
+<text xml:space="preserve" text-anchor="middle" x="252.66" y="-410.53" font-family="Inter" font-size="11.00">Confirm receipt</text>
+</g>
+<g id="fixture-proc-swimlane-n-a2" class="node">
+<polygon fill="none" stroke="black" points="417.06,-360.36 395.06,-338.36 417.06,-316.36 439.06,-338.36 417.06,-360.36"/>
+<text xml:space="preserve" text-anchor="middle" x="417.06" y="-335.04" font-family="Inter" font-size="11.00">+</text>
+</g>
+<g id="fixture-proc-swimlane-n-x2" class="node">
+<polygon fill="none" stroke="black" points="417.06,-280.36 395.06,-258.36 417.06,-236.36 439.06,-258.36 417.06,-280.36"/>
+<text xml:space="preserve" text-anchor="middle" x="417.06" y="-255.04" font-family="Inter" font-size="11.00">X</text>
+</g>
+<g id="fixture-proc-swimlane-n-t7" class="node">
+<path fill="none" stroke="black" d="M303.53,-200.36C303.53,-200.36 201.79,-200.36 201.79,-200.36 195.96,-200.36 190.13,-194.52 190.13,-188.69 190.13,-188.69 190.13,-177.03 190.13,-177.03 190.13,-171.2 195.96,-165.36 201.79,-165.36 201.79,-165.36 303.53,-165.36 303.53,-165.36 309.36,-165.36 315.19,-171.2 315.19,-177.03 315.19,-177.03 315.19,-188.69 315.19,-188.69 315.19,-194.52 309.36,-200.36 303.53,-200.36"/>
+<text xml:space="preserve" text-anchor="middle" x="252.66" y="-179.54" font-family="Inter" font-size="11.00">Schedule payment</text>
+</g>
+<g id="fixture-proc-swimlane-n-t8" class="node">
+<path fill="none" stroke="black" d="M123.06,-129.36C123.06,-129.36 47.46,-129.36 47.46,-129.36 41.63,-129.36 35.8,-123.52 35.8,-117.69 35.8,-117.69 35.8,-106.03 35.8,-106.03 35.8,-100.2 41.63,-94.36 47.46,-94.36 47.46,-94.36 123.06,-94.36 123.06,-94.36 128.89,-94.36 134.72,-100.2 134.72,-106.03 134.72,-106.03 134.72,-117.69 134.72,-117.69 134.72,-123.52 128.89,-129.36 123.06,-129.36"/>
+<text xml:space="preserve" text-anchor="middle" x="85.26" y="-108.53" font-family="Inter" font-size="11.00">Notify vendor</text>
+</g>
+<g id="fixture-proc-swimlane-n-t9" class="node">
+<path fill="none" stroke="black" d="M461.2,-200.36C461.2,-200.36 372.92,-200.36 372.92,-200.36 367.09,-200.36 361.26,-194.52 361.26,-188.69 361.26,-188.69 361.26,-177.03 361.26,-177.03 361.26,-171.2 367.09,-165.36 372.92,-165.36 372.92,-165.36 461.2,-165.36 461.2,-165.36 467.03,-165.36 472.86,-171.2 472.86,-177.03 472.86,-177.03 472.86,-188.69 472.86,-188.69 472.86,-194.52 467.03,-200.36 461.2,-200.36"/>
+<text xml:space="preserve" text-anchor="middle" x="417.06" y="-179.54" font-family="Inter" font-size="11.00">Reject with note</text>
+</g>
+<g id="fixture-proc-swimlane-n-e0" class="node">
+<ellipse fill="none" stroke="black" stroke-width="3" cx="85.26" cy="-47.36" rx="11.02" ry="11.02"/>
+</g>
+</g>
+</svg>
