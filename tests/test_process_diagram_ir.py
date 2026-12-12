@@ -15,7 +15,7 @@ from ba_agent.artifacts.qa import _text_leaks, audit_html, audit_pdf
 from ba_agent.config import AppConfig
 from ba_agent.diagram_renderers import Outcome, RenderResult
 from ba_agent.export import write_deliverables
-from ba_agent.mermaid_utils import validate_mermaid
+from ba_agent.mermaid_utils import mermaid_cli, render_svg_local, validate_mermaid
 from ba_agent.models import StructuredResult
 from ba_agent.process_ir import (
     Edge,
@@ -399,3 +399,80 @@ def test_no_src_module_imports_scripts() -> None:
                     assert not alias.name.startswith("scripts"), py_file
             elif isinstance(node, ast.ImportFrom) and node.module:
                 assert not node.module.startswith("scripts"), py_file
+
+
+def test_to_mermaid_escapes_brackets_braces_and_nested_delimiters_from_hard_labels(tmp_path: Path) -> None:
+    """Regression: inner `[...]`/`{...}`/`(...)` from spec_rows (hard_21/hard_22) must never fail validate_mermaid."""
+    ir = ProcessDiagram(
+        title="Filing & Clinical Labels [Hard]",
+        lanes=[
+            Lane(id="fin", name="Compliance (SEC [10-K])"),
+            Lane(id="clin", name="Clinical {Safety [SAE]}"),
+        ],
+        nodes=[
+            Node(id="s0", kind="start", label="Start", lane="fin"),
+            Node(
+                id="t_10k",
+                kind="task",
+                label="Assemble SEC Form 10-K/8-K packet [XBRL v2.4 | GAAP Taxonomy (2026)]",
+                lane="fin",
+                step_ref="FR-001",
+            ),
+            Node(
+                id="t_sox",
+                kind="task",
+                label="Verify SOX-404 controls (precision >= 99.5% & zero unmapped accounts [A/B])",
+                lane="fin",
+                step_ref="FR-002",
+            ),
+            Node(
+                id="t_cert",
+                kind="task",
+                label="Sign officer certification (Rule 13a-14(a): CEO/CFO attestation [USD/EUR])",
+                lane="fin",
+                step_ref="FR-003",
+            ),
+            Node(
+                id="t_sae",
+                kind="task",
+                label="Log SAE report within 24h [Protocol v4.2 (Dose >= 50mg/mL)] and lock eCRF",
+                lane="clin",
+                step_ref="FR-001",
+            ),
+            Node(
+                id="t_ind",
+                kind="task",
+                label="Submit 7-day IND safety report (Form 3500A [XML E2B(R3)]) to regulator",
+                lane="clin",
+                step_ref="INT-002",
+            ),
+            Node(
+                id="t_unbal",
+                kind="task",
+                label='Unbalanced [bracket and {brace and "quote" and | pipe; tail',
+                lane="clin",
+            ),
+            Node(id="e0", kind="end", label="Filed", lane="clin"),
+        ],
+        edges=[
+            Edge(src="s0", dst="t_10k"),
+            Edge(src="t_10k", dst="t_sox", label="Form [10-K | XBRL]; ready"),
+            Edge(src="t_sox", dst="t_cert"),
+            Edge(src="t_cert", dst="t_sae"),
+            Edge(src="t_sae", dst="t_ind"),
+            Edge(src="t_ind", dst="t_unbal"),
+            Edge(src="t_unbal", dst="e0"),
+        ],
+    )
+    errs, _ = lint_process_diagram(ir)
+    assert errs == []
+
+    mmd = to_mermaid(ir)
+    rep = validate_mermaid(mmd)
+    assert rep.ok, f"validate_mermaid errors on to_mermaid(ir): {rep.errors}"
+    assert rep.errors == []
+
+    if mermaid_cli() is not None:
+        svg, _png, err = render_svg_local(rep.code, tmp_path)
+        assert svg is not None and not err
+        assert "&#91;" not in svg and "&amp;#91;" not in svg

@@ -69,8 +69,36 @@ def _coerce_known_ids(known_or_rows: Iterable[str] | Sequence[dict[str, Any]]) -
 
 
 def _escape_mermaid_label(text: str) -> str:
-    cleaned = " ".join((text or "").split())
-    return cleaned.replace('"', "'").replace("|", "/")
+    cleaned = " ".join((text or "").split()).replace('"', "'").replace("|", "/").replace(";", ",")
+    # Map brackets/braces to parentheses and flatten nested or unbalanced delimiters so
+    # Mermaid parsers and validate_mermaid() never misread inner groups as nested nodes.
+    out: list[str] = []
+    open_positions: list[int] = []
+    depth = 0
+    for ch in cleaned:
+        if ch in "([{":
+            if depth == 0:
+                open_positions.append(len(out))
+                out.append("(")
+            elif out and out[-1] not in " (,/:-":
+                out.append(" ")
+            depth += 1
+        elif ch in ")]}":
+            if depth > 1:
+                depth -= 1
+            elif depth == 1:
+                depth = 0
+                open_positions.pop()
+                out.append(")")
+        else:
+            out.append(ch)
+    for pos in open_positions:
+        out[pos] = ""
+    collapsed = re.sub(r"\s+", " ", "".join(out))
+    collapsed = re.sub(r"\(\s+", "(", collapsed)
+    collapsed = re.sub(r"\s+\)", ")", collapsed)
+    collapsed = re.sub(r"\(\s*\)", "", collapsed)
+    return re.sub(r"\s+", " ", collapsed).strip()
 
 
 def _mmd_node_id(node_id: str) -> str:
@@ -297,7 +325,8 @@ def to_mermaid(ir: ProcessDiagram) -> str:
         arrow = "-.->" if edge.conditional else "-->"
         lbl = _escape_mermaid_label(edge.label)
         if lbl:
-            lines.append(f"    {src} {arrow}|{lbl}| {dst}")
+            edge_text = f'"{lbl}"' if any(c in "()" for c in lbl) else lbl
+            lines.append(f"    {src} {arrow}|{edge_text}| {dst}")
         else:
             lines.append(f"    {src} {arrow} {dst}")
 

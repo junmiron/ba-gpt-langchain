@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import platform
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
@@ -34,6 +36,7 @@ from ba_agent.graphviz_swimlane import (
     build_dot,
     enforce_process_width_budget,
     find_neato,
+    graphviz_semver,
     measure_process_width,
     render_process_svg,
     verify_svg_geometry,
@@ -53,6 +56,19 @@ def _has_neato() -> bool:
         return True
     except FileNotFoundError:
         return False
+
+
+PINNED_GOLDEN_PLATFORM = "Windows"
+PINNED_PROCESS_SVG_SHA256 = "6b621b5d7a4238322ec2301cf5387b4abf6c3ac6cf5919340778e1a100c38afa"
+
+
+def _graphviz_byte_golden_skip_reason(system_name: str, semver: str) -> str | None:
+    """Return skip reason when platform/Graphviz differs from the pinned byte-hash golden environment."""
+    if system_name != PINNED_GOLDEN_PLATFORM:
+        return f"byte-hash golden pinned to {PINNED_GOLDEN_PLATFORM}, running on {system_name}"
+    if semver != PINNED_GRAPHVIZ_VERSION:
+        return f"byte-hash golden pinned to Graphviz {PINNED_GRAPHVIZ_VERSION}, found {semver}"
+    return None
 
 
 def _sample_process_ir(*, wide_parallel: bool = False) -> ProcessDiagram:
@@ -501,3 +517,50 @@ def test_closed_set_kind_selection_generates_process_and_c4_within_max_diagrams(
     assert diagrams[0]["provenance"]["renderer"] == "graphviz"
     assert diagrams[1]["provenance"]["renderer"] == "mmdc"
     assert len(diagrams) <= cfg.diagram.max_diagrams
+
+
+def test_normalise_c4_boundaries_clears_placeholder_and_undeclared_preserving_declared() -> None:
+    """Regression: external/placeholder/undeclared C4 boundaries normalise cleanly without dropping declared ones."""
+    c4 = _sample_c4()
+    dirty = c4.model_copy(
+        update={
+            "elements": [
+                c4.elements[0].model_copy(update={"boundary": "external"}),
+                c4.elements[1].model_copy(update={"boundary": "b_core"}),
+                c4.elements[2].model_copy(update={"boundary": "undeclared_zone"}),
+                c4.elements[3].model_copy(update={"boundary": "None"}),
+                C4Element(id="ops", kind="person", name="Ops", description="Monitor", boundary="null"),
+                C4Element(id="aud", kind="person", name="Auditor", description="Audit", boundary="   "),
+                C4Element(id="ext_mix", kind="external_system", name="IdP", description="SSO", boundary="External"),
+            ],
+            "relationships": [],
+        }
+    )
+    norm = normalise_c4_boundaries(dirty)
+    by_id = {e.id: e.boundary for e in norm.elements}
+    assert by_id["web"] == "b_core"
+    for eid in ("cust", "api", "erp", "ops", "aud", "ext_mix"):
+        assert by_id[eid] is None, f"expected {eid} boundary cleared, got {by_id[eid]}"
+    errs, _ = lint_c4_diagram(norm)
+    assert errs == []
+    # Idempotent and preserves identity when already clean
+    assert normalise_c4_boundaries(norm) is norm
+
+
+def test_graphviz_byte_golden_skip_guard_adversarial() -> None:
+    """Skip guard enforces exact platform + Graphviz version match and rejects any drift."""
+    assert _graphviz_byte_golden_skip_reason("Windows", PINNED_GRAPHVIZ_VERSION) is None
+    assert _graphviz_byte_golden_skip_reason("Linux", PINNED_GRAPHVIZ_VERSION) is not None
+    assert _graphviz_byte_golden_skip_reason("Windows", "2.43.0") is not None
+
+
+def test_graphviz_process_byte_hash_golden_matches_on_pinned_platform() -> None:
+    """Byte-hash golden matches on Windows + Graphviz 16.1.0 and skips cleanly elsewhere."""
+    if not _has_neato():
+        pytest.skip("Graphviz neato binary not available")
+    reason = _graphviz_byte_golden_skip_reason(platform.system(), graphviz_semver())
+    if reason:
+        pytest.skip(reason)
+    svg = render_process_svg(_sample_process_ir(), slug="ba-diagram-1")
+    digest = hashlib.sha256(svg.encode("utf-8")).hexdigest()
+    assert digest == PINNED_PROCESS_SVG_SHA256

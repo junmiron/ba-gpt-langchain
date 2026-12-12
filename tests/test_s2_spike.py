@@ -395,3 +395,29 @@ def test_variant_runners_and_gate_g3_guard(monkeypatch: pytest.MonkeyPatch, tmp_
         text=True,
     )
     assert proc.returncode == 2
+
+
+def test_hard_golden_cases_cover_all_stress_dimensions_and_emit_valid_mermaid() -> None:
+    """Explicit regression gate covering the 6 flip-gate (b) hard golden cases."""
+    hard_ids = {
+        "erp_multi_entity_close_hard_17",
+        "contract_redline_loops_hard_18",
+        "incident_parallel_dr_hard_19",
+        "legacy_migration_ambiguous_hard_20",
+        "regulatory_filing_labels_hard_21",
+        "clinical_trial_complex_hard_22",
+    }
+    cases = {c.case_id: c for c in load_golden_cases(GOLDEN_CASES_DIR) if c.case_id in hard_ids}
+    assert set(cases) == hard_ids
+
+    tags_seen: set[str] = set()
+    for cid, case in cases.items():
+        tags_seen.update(case.meta.get("tags", []))
+        if case.meta.get("size_class") == "large":
+            tags_seen.add("large")
+        assert lint_process_diagram(case.reference_ir)[0] == [], cid
+        assert coverage_errors(case.reference_ir, case.spec_rows) == [], cid
+        assert validate_mermaid(case.baseline_mmd).ok, cid
+        assert validate_mermaid(to_mermaid(case.reference_ir)).ok, cid
+
+    assert {"large", "loop", "parallel", "ambiguous", "long_labels"} <= tags_seen
