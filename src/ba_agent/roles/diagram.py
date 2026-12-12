@@ -6,10 +6,19 @@ import hashlib
 import json
 import re
 
+from ..c4_ir import (
+    C4Diagram,
+    c4_sha256,
+    canonical_c4_json,
+    enforce_c4_element_budget,
+    lint_c4_diagram,
+    to_mermaid_c4,
+)
 from ..context import requirements_rendered, spec_excerpt
-from ..diagram_renderers import build_renderer_chain, render_with_chain
+from ..diagram_renderers import Attempt, Outcome, build_renderer_chain, render_with_chain
 from ..eval_harness import get_eval
 from ..events import Emitter, EventType, null_emitter
+from ..graphviz_swimlane import build_dot, enforce_process_width_budget
 from ..mermaid_utils import (
     clean_mermaid,
     close_open_blocks,
@@ -21,7 +30,6 @@ from ..process_ir import (
     ProcessDiagram,
     canonical_json,
     coverage_errors,
-    enforce_node_budget,
     ir_sha256,
     lint_process_diagram,
     narration,
@@ -68,7 +76,29 @@ async def render_diagram(
         code = clean_mermaid(item.get("code") or "")
         item["code"] = code
         chain = build_renderer_chain(cfg, working_dir=services.config.out_dir(state.session_id) / "_render")
-        outcome = await render_with_chain("mermaid", code, diagram_id=f"ba-diagram-{position}", chain=chain)
+        diagram_id = f"ba-diagram-{position}"
+        diagram_type = str(item.get("diagram_type") or "mermaid")
+        ir_payload = item.get("ir") if isinstance(item.get("ir"), dict) else None
+        is_c4_ir = isinstance(ir_payload, dict) and str(ir_payload.get("kind") or "").startswith("c4_")
+
+        if diagram_type == "process" and ir_payload is not None and not is_c4_ir:
+            try:
+                proc_ir = ProcessDiagram.model_validate(ir_payload)
+                proc_json = canonical_json(proc_ir)
+                item["dot"] = build_dot(proc_ir, slug=diagram_id)[0]
+                outcome = await render_with_chain("process", proc_json, diagram_id=diagram_id, chain=chain)
+                if outcome.result is None and code:
+                    fallback = await render_with_chain("mermaid", code, diagram_id=diagram_id, chain=chain)
+                    combined_attempts: tuple[Attempt, ...] = tuple(outcome.attempts) + tuple(fallback.attempts)
+                    outcome = Outcome(
+                        result=fallback.result,
+                        attempts=combined_attempts,
+                        error=fallback.error if fallback.result is None else None,
+                    )
+            except Exception:  # noqa: BLE001 - fall back to Mermaid chain if IR payload cannot validate
+                outcome = await render_with_chain("mermaid", code, diagram_id=diagram_id, chain=chain)
+        else:
+            outcome = await render_with_chain("mermaid", code, diagram_id=diagram_id, chain=chain)
         png_path = ""
         if outcome.result and outcome.result.png:
             # A PNG is a deliverable, so it goes straight into the output folder and only its path is kept in
@@ -79,10 +109,12 @@ async def render_diagram(
         item["png_path"] = png_path
         item["render_error"] = outcome.error or ""
         item["provenance"] = outcome.provenance()
-        if isinstance(item.get("ir"), dict):
+        if ir_payload is not None:
             try:
-                ir_obj = ProcessDiagram.model_validate(item["ir"])
-                item["code_sha256"] = ir_sha256(ir_obj)
+                if is_c4_ir:
+                    item["code_sha256"] = c4_sha256(C4Diagram.model_validate(ir_payload))
+                else:
+                    item["code_sha256"] = ir_sha256(ProcessDiagram.model_validate(ir_payload))
             except Exception:  # noqa: BLE001 - fall back to derived code hash if IR dict malformed
                 item["code_sha256"] = hashlib.sha256(code.encode("utf-8")).hexdigest()
         else:
@@ -251,7 +283,7 @@ async def _generate_process_ir_diagrams(
         return []
 
     ledger: list[FidelityLedgerEntry] = []
-    ir, budget_entries = enforce_node_budget(ir, max_nodes=24)
+    ir, budget_entries = enforce_process_width_budget(ir, max_nodes=24)
     ledger.extend(budget_entries)
     lint_errs, lint_warns = lint_process_diagram(ir)
     cov_errs = coverage_errors(ir, spec_rows)
@@ -278,7 +310,7 @@ async def _generate_process_ir_diagrams(
         cand = fix_res.parsed if isinstance(fix_res.parsed, ProcessDiagram) else None
         if cand is None:
             break
-        ir, more_entries = enforce_node_budget(cand, max_nodes=24)
+        ir, more_entries = enforce_process_width_budget(cand, max_nodes=24)
         ledger.extend(more_entries)
         lint_errs, lint_warns = lint_process_diagram(ir)
         cov_errs = coverage_errors(ir, spec_rows)
@@ -289,8 +321,9 @@ async def _generate_process_ir_diagrams(
 
     code = to_mermaid(ir)
     item = {
-        "title": (ir.title or "Process diagram").strip(),
+        "title": (ir.title or "Process diagram (BPMN-style)").strip(),
         "diagram_type": "process",
+        "kind_label": "process flow (BPMN-style)",
         "authoring": "ir",
         "ir": ir.model_dump(mode="json"),
         "ir_json": canonical_json(ir),
@@ -304,19 +337,96 @@ async def _generate_process_ir_diagrams(
         "review_status": "pending" if services.config.diagram.semantic_review else "skipped",
         "open_findings": [],
     }
-    rendered = await render_diagram(services, state, item, position=1)
-    await emit(
-        EventType.DIAGRAM,
-        {
-            "step": "diagram:generate",
-            "role": "diagrammer",
-            "title": rendered["title"],
-            "valid": rendered["valid"],
-            "errors": rendered["errors"][:6],
-            "code": rendered["code"],
-        },
+    diagrams: list[dict] = [await render_diagram(services, state, item, position=1)]
+
+    if _should_author_c4(services, state, spec_rows):
+        c4_item = await _author_c4_diagram(
+            services,
+            state,
+            spec_rows_json=spec_rows_json,
+            position=len(diagrams) + 1,
+            emit=emit,
+        )
+        if c4_item is not None:
+            diagrams.append(c4_item)
+
+    for rendered in diagrams:
+        await emit(
+            EventType.DIAGRAM,
+            {
+                "step": "diagram:generate",
+                "role": "diagrammer",
+                "title": rendered["title"],
+                "valid": rendered["valid"],
+                "errors": rendered["errors"][:6],
+                "code": rendered["code"],
+            },
+        )
+    return diagrams
+
+
+def _should_author_c4(services: Services, state: SessionState, spec_rows: list[dict]) -> bool:
+    """Whether the brief/ledger warrants an additional C4 context/container diagram within max_diagrams."""
+    if services.config.diagram.max_diagrams < 2:
+        return False
+    has_integration = any(
+        str(r.get("kind") or "") == "integration" or str(r.get("id") or "").startswith("INT-") for r in spec_rows
     )
-    return [rendered]
+    related = state.plan.related_area if state.plan else ""
+    multi_system = bool(related and ("," in related or "/" in related))
+    return has_integration or multi_system
+
+
+async def _author_c4_diagram(
+    services: Services,
+    state: SessionState,
+    *,
+    spec_rows_json: str,
+    position: int,
+    emit: Emitter,
+) -> dict | None:
+    """Author an optional C4Diagram IR within element budget and render via mmdc."""
+    project_name = state.plan.project_name if state.plan else state.title
+    target_kind = "c4_container" if (state.plan and state.plan.related_area) else "c4_context"
+    sys_p, user_p = render(
+        "c4_author",
+        project_name=project_name,
+        target_kind=target_kind,
+        spec_excerpt=spec_excerpt(state, max_chars=5200),
+        spec_rows_json=spec_rows_json,
+    )
+    res = await services.gateway.structured(
+        C4Diagram,
+        system_prompt=sys_p,
+        user_prompt=user_p,
+        role="diagrammer",
+        emit=emit,
+        step="diagram:c4:generate",
+        model_override=session_model(state, "diagrammer"),
+    )
+    c4_ir = res.parsed if isinstance(res.parsed, C4Diagram) else None
+    if c4_ir is None:
+        return None
+    c4_ir, c4_ledger = enforce_c4_element_budget(c4_ir)
+    lint_errs, lint_warns = lint_c4_diagram(c4_ir)
+    item = {
+        "title": (c4_ir.title or f"{project_name} Architecture").strip(),
+        "diagram_type": c4_ir.kind,
+        "kind_label": c4_ir.kind.replace("_", " "),
+        "authoring": "ir",
+        "ir": c4_ir.model_dump(mode="json"),
+        "ir_json": canonical_c4_json(c4_ir),
+        "code": to_mermaid_c4(c4_ir),
+        "notes": "",
+        "links": [{"step_ref": el.id, "row_id": el.element_ref} for el in c4_ir.elements if el.element_ref],
+        "fidelity_ledger": [entry.model_dump(mode="json") for entry in c4_ledger],
+        "valid": not lint_errs,
+        "errors": lint_errs,
+        "warnings": lint_warns,
+        "review_status": "skipped",
+        "open_findings": [],
+    }
+    return await render_diagram(services, state, item, position=position)
 
 
 async def review_process_ir(

@@ -161,7 +161,36 @@ def expects_text_labels(kind: str, source: str) -> bool:
     """Whether *source* of *kind* is expected to render visible ``<text>`` labels."""
     if kind == "mermaid":
         return bool(LABELLED_MERMAID_RE.search(source or ""))
+    if kind == "process":
+        return '"label"' in (source or "") or '"name"' in (source or "")
     return bool((source or "").strip())
+
+
+def effective_min_font_pt(
+    svg_text: str,
+    *,
+    content_width_pt: float = 469.0,
+    default_font_pt: float = 11.0,
+) -> float | None:
+    """Estimate the smallest rendered label font size in pt when *svg_text* scales to *content_width_pt*."""
+    geom = svg_root_geometry(svg_text)
+    if geom is None or geom[2] <= 0:
+        return None
+    raw_fonts: list[float] = []
+    for raw_val, unit in re.findall(r'font-size\s*[:=]\s*["\']?([\d.]+)\s*(px|pt|em)?', svg_text or "", re.I):
+        val = float(raw_val)
+        if (unit or "").lower() == "em":
+            val *= 16.0
+        if val > 0:
+            raw_fonts.append(val)
+    min_raw = min(raw_fonts) if raw_fonts else default_font_pt
+    scale = min(1.0, content_width_pt / geom[2])
+    return round(min_raw * scale, 2)
+
+
+def use_blind_spot_expected(kind: str) -> bool:
+    """Whether ``<use>`` icon symbols (opaque to ``element_boxes``) may appear for *kind*."""
+    return kind in {"flowchart", "sequenceDiagram", "stateDiagram", "classDiagram", "mermaid"}
 
 
 def accept_svg(

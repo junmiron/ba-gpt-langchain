@@ -38,6 +38,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, cast
 
+from ..c4_ir import C4Diagram, c4_sha256
 from ..process_ir import ProcessDiagram, ir_sha256
 from ..sanitize import strip_title_block
 from ..svg_checks import (
@@ -110,6 +111,7 @@ _SOURCE_LEAK_RES = (
     re.compile(r"^\s*(sequenceDiagram|stateDiagram(?:-v\d)?|classDiagram|erDiagram|gantt)\b", re.M),
     re.compile(r'^\s*(?:strict\s+)?(?:di)?graph\s+(?:[A-Za-z_]\w*|"[^"]+")?\s*\{', re.M),
     re.compile(r'"kind"\s*:\s*"process"(?=[,\s\}])[\s\S]*?"(?:nodes|edges|lanes)"\s*:'),
+    re.compile(r'"kind"\s*:\s*"c4_(?:context|container|component)"(?=[,\s\}])[\s\S]*?"(?:elements|relationships)"\s*:'),
 )
 
 
@@ -1203,20 +1205,30 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         recorded = (diagram.get("code_sha256") or "").strip()
         if recorded:
             if isinstance(diagram.get("ir"), dict):
+                ir_kind = str(diagram["ir"].get("kind") or "")
                 try:
-                    actual = ir_sha256(ProcessDiagram.model_validate(diagram["ir"]))
+                    if ir_kind.startswith("c4_"):
+                        actual = c4_sha256(C4Diagram.model_validate(diagram["ir"]))
+                    else:
+                        actual = ir_sha256(ProcessDiagram.model_validate(diagram["ir"]))
                 except Exception:  # noqa: BLE001 - malformed IR must be flagged as hash mismatch
                     actual = ""
                 if actual != recorded:
-                    checks["stale_svgs"].append(f"{title}: SVG rendered from a different ProcessDiagram IR")
+                    label_kind = "C4Diagram" if ir_kind.startswith("c4_") else "ProcessDiagram"
+                    checks["stale_svgs"].append(f"{title}: SVG rendered from a different {label_kind} IR")
             else:
                 actual = hashlib.sha256(code.encode("utf-8")).hexdigest()
                 if actual != recorded:
                     checks["stale_svgs"].append(f"{title}: SVG rendered from a different Mermaid source")
+        expect_diagram_labels = bool(
+            re.search(r"\b(graph|flowchart|C4Context|C4Container|C4Component)\b", code)
+            or isinstance(diagram.get("ir"), dict)
+            or str(diagram.get("diagram_type") or "") in {"process", "c4_context", "c4_container", "c4_component"}
+        )
         if check_no_foreign_object(svg):
             # `htmlLabels: false` is what makes labels selectable PDF text; Typst drops foreignObject labels.
             checks["foreign_object_svgs"].append(title)
-        elif check_native_text_labels(svg, expect_labels=bool(re.search(r"\b(graph|flowchart)\b", code))):
+        elif check_native_text_labels(svg, expect_labels=expect_diagram_labels):
             # The shape of what arrived is what makes this diagnosable: a 30 KB SVG with `<tspan>`s is a
             # different defect from a 200-byte stub, and one with no boxes at all is not the same failure
             # as boxes drawn and words dropped (the blank-page PDF class this gate exists for).

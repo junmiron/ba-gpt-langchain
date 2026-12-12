@@ -21,6 +21,7 @@ from typing import Any, Literal, Protocol, TypedDict
 
 import yaml
 
+from .c4_ir import C4Diagram, element_link_verdicts
 from .mermaid_utils import unwrap_label
 from .process_ir import (
     ProcessDiagram,
@@ -1239,10 +1240,39 @@ def _swimlane_derivation(state: SessionState) -> dict[str, Any]:
     verdicts: list[dict[str, str]] = []
     node_row: dict[str, LedgerItem] = {}
     seen: set[tuple[str, str]] = set()
+    c4_unlinked = 0
     for diagram in state.diagrams or []:
         if not isinstance(diagram, dict):
             continue
         if isinstance(diagram.get("ir"), dict):
+            ir_kind = str(diagram["ir"].get("kind") or "")
+            if ir_kind.startswith("c4_"):
+                try:
+                    c4_ir = C4Diagram.model_validate(diagram["ir"])
+                except Exception:  # noqa: BLE001 - fall back cleanly if stored C4 IR dict is malformed
+                    c4_ir = None
+                if c4_ir is not None:
+                    c4_res = element_link_verdicts(c4_ir, set(ledger_by_id))
+                    c4_unlinked += int(c4_res["unlinked"])
+                    for item in c4_res["links"]:
+                        verdicts.append(
+                            {
+                                "step_ref": item["step"],
+                                "row_id": item["row_id"],
+                                "verdict": "verified",
+                                "reason": "",
+                            }
+                        )
+                    for item in c4_res["dropped"]:
+                        verdicts.append(
+                            {
+                                "step_ref": item["step"],
+                                "row_id": item["row_id"],
+                                "verdict": "unverified",
+                                "reason": "row id not in the ledger",
+                            }
+                        )
+                continue
             try:
                 ir = ProcessDiagram.model_validate(diagram["ir"])
             except Exception:  # noqa: BLE001 - fall back cleanly if stored IR dict is malformed
@@ -1358,6 +1388,7 @@ def _swimlane_derivation(state: SessionState) -> dict[str, Any]:
         "sources": sources,
         "verified": [v for v in verdicts if v["verdict"] == "verified"],
         "dropped": [v for v in verdicts if v["verdict"] == "unverified"],
+        "c4_unlinked": c4_unlinked,
     }
 
 
@@ -1386,7 +1417,7 @@ def _step_link_verdicts(state: SessionState) -> dict:
     # "falls back" count must mean "no verified link", never "no claim at all".
     unlinked = sum(
         1 for e in derived["entries"] if e["source"] not in verified_nodes and e["target"] not in verified_nodes
-    )
+    ) + int(derived.get("c4_unlinked") or 0)
     return {
         "verified": len(verified),
         "unlinked": unlinked,

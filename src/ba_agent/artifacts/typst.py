@@ -29,7 +29,7 @@ from typing import Any
 
 from ..sanitize import ensure_table_separators, strip_title_block
 from ..spec import is_swimlane_disclosure_row
-from ..svg_checks import normalize_svg_root
+from ..svg_checks import effective_min_font_pt, normalize_svg_root
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -1339,6 +1339,8 @@ class DiagramFigure:
     # The box each band was drawn from, in SVG user units (y0, y1, x0, x1). QA turns it into the box on the
     # page, which is the only way a reader can see how much of the column a band actually fills.
     band_boxes: list[tuple[float, float, float, float]] = field(default_factory=list)
+    #: Landscape figure page is allowed ONLY for wide C4 diagrams when portrait scales below 7 pt.
+    landscape: bool = False
 
 
 #: Half-width, in profile rows, of the slice QA inspects at a band cut. The picker optimises this same
@@ -1443,11 +1445,24 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
             )
             continue
         width, height = size
+        diagram_type = str(diagram.get("diagram_type") or "")
+        is_c4 = diagram_type.startswith("c4_") or (
+            isinstance(diagram.get("ir"), dict) and str(diagram["ir"].get("kind") or "").startswith("c4_")
+        )
         # Figures are laid out at full content width; a diagram taller than the page box gets banded so that
         # each band fits on one page, instead of being shrunk until its labels are unreadable.
         scale = CONTENT_WIDTH_PT / width
+        landscape = False
+        fitted_width_pct = 100.0
+        if is_c4 and width > 0 and height > 0:
+            eff_pt = effective_min_font_pt(svg, content_width_pt=CONTENT_WIDTH_PT, default_font_pt=12.0)
+            landscape_h_cap = CONTENT_WIDTH_PT - DIAGRAM_CAP_PT
+            landscape_scale = min(CONTENT_HEIGHT_PT / width, landscape_h_cap / height)
+            if (eff_pt is not None and eff_pt < 7.0) and landscape_scale > scale:
+                landscape = True
+                fitted_width_pct = min(100.0, (width * landscape_scale) / CONTENT_HEIGHT_PT * 100.0)
         declared = _root_viewbox(svg) or (0.0, 0.0, width, height)
-        if height * scale <= MAX_DIAGRAM_HEIGHT_PT:
+        if landscape or height * scale <= MAX_DIAGRAM_HEIGHT_PT:
             # A figure that fits the page box never enters the band path, so this is the only place its own
             # viewBox can be corrected when the drawing hangs outside it.
             path.write_text(_grow_to_drawn_extent(svg, element_boxes(svg)), encoding="utf-8")
@@ -1455,10 +1470,11 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
                 DiagramFigure(
                     title=title,
                     files=[path],
-                    widths=[100.0],
+                    widths=[fitted_width_pct],
                     captions=[_single_caption(position, title)],
                     source_svg=svg,
                     diagram_index=position,
+                    landscape=landscape,
                 )
             )
             continue
@@ -1535,7 +1551,11 @@ def figures_to_typst(figures: list[DiagramFigure], *, with_heading: bool = True)
             zip(figure.files, figure.captions, figure.widths, strict=True), start=1
         ):
             if figure.mode != "band":
-                blocks.append(f'#figure(image("{band_file.name}", width: {width:.1f}%), caption: [{_escape(caption)}])')
+                fig_block = f'#figure(image("{band_file.name}", width: {width:.1f}%), caption: [{_escape(caption)}])'
+                if figure.landscape:
+                    blocks.append(f"#page(flipped: true)[{fig_block}]")
+                else:
+                    blocks.append(fig_block)
                 continue
             # One block per figure page, and one figure page per sheet: the caption promises "page k of n",
             # and QA checks the cites against the sheet the page actually landed on, so two figure pages

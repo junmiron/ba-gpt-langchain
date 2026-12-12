@@ -10,6 +10,8 @@ from typing import Any, Literal, Protocol
 
 from . import mermaid_utils
 from .config import DiagramConfig
+from .graphviz_swimlane import find_neato, graphviz_semver, render_process_svg
+from .process_ir import ProcessDiagram
 from .svg_checks import AcceptanceVerdict, accept_svg, normalise_svg
 
 _MMDC_VERSION_CACHE: dict[str, str] = {}
@@ -189,6 +191,49 @@ class RemoteRenderer:
         return RenderResult(svg=svg, renderer=self.name, renderer_version=ver)
 
 
+class GraphvizRenderer:
+    """Local Graphviz ``neato -n`` swimlane renderer for ``process`` IR JSON payloads."""
+
+    name: str = "graphviz"
+    kinds: frozenset[str] = frozenset({"process"})
+
+    def __init__(self, *, timeout: float = 30.0, lane_mode: str = "bands_friendly") -> None:
+        self.timeout = timeout
+        self.lane_mode = lane_mode
+        self.last_error: str | None = None
+
+    def version(self) -> str:
+        try:
+            binary = find_neato()
+        except FileNotFoundError:
+            return "unknown"
+        return graphviz_semver(binary)
+
+    async def render(self, kind: str, source: str, *, diagram_id: str) -> RenderResult | None:
+        if kind not in self.kinds:
+            self.last_error = f"unsupported diagram kind: {kind}"
+            return None
+        try:
+            binary = find_neato()
+        except FileNotFoundError as exc:
+            self.last_error = str(exc)
+            return None
+        try:
+            ir = ProcessDiagram.model_validate_json(source)
+            svg = render_process_svg(
+                ir,
+                slug=diagram_id,
+                lane_mode=self.lane_mode,
+                neato_bin=binary,
+                timeout=self.timeout,
+            )
+        except Exception as exc:  # noqa: BLE001 - renderer failures fall through cleanly
+            self.last_error = f"{type(exc).__name__}: {exc}"
+            return None
+        self.last_error = None
+        return RenderResult(svg=svg, renderer=self.name, renderer_version=self.version())
+
+
 def build_renderer_chain(
     cfg: DiagramConfig,
     *,
@@ -198,6 +243,7 @@ def build_renderer_chain(
 
     Default for ``mermaid``: ``[mmdc]`` (when ``local_renderer`` is enabled).
     When ``validator_url`` (``BA_KROKI_URL``) is configured: ``[remote, mmdc]``.
+    ``process`` uses ``[graphviz]`` (``neato -n`` ``bands_friendly``).
     """
     mermaid_chain: list[DiagramRenderer] = []
     if cfg.validator_url:
@@ -210,7 +256,10 @@ def build_renderer_chain(
                 want_png=cfg.emit_png,
             )
         )
-    return {"mermaid": mermaid_chain}
+    process_chain: list[DiagramRenderer] = [
+        GraphvizRenderer(timeout=min(float(cfg.render_timeout_seconds), 60.0)),
+    ]
+    return {"mermaid": mermaid_chain, "process": process_chain}
 
 
 async def render_with_chain(

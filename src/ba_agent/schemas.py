@@ -1047,7 +1047,16 @@ class StepLink(_Strict):
 
 class DiagramDraft(_Strict):
     title: str = ""
-    diagram_type: Literal["flowchart", "sequenceDiagram", "stateDiagram", "classDiagram"] = "flowchart"
+    diagram_type: Literal[
+        "flowchart",
+        "sequenceDiagram",
+        "stateDiagram",
+        "classDiagram",
+        "process",
+        "c4_context",
+        "c4_container",
+        "c4_component",
+    ] = "flowchart"
     code: str = Field(description="Mermaid body only (no ``` fences), starting with the diagram keyword.")
     notes: str = ""
     links: list[StepLink] = Field(
@@ -1058,7 +1067,20 @@ class DiagramDraft(_Strict):
     @field_validator("diagram_type", mode="before")
     @classmethod
     def _lenient_diagram_type(cls, value: Any) -> str:
-        return match_canonical(value, ("flowchart", "sequenceDiagram", "stateDiagram", "classDiagram"), "flowchart")
+        return match_canonical(
+            value,
+            (
+                "flowchart",
+                "sequenceDiagram",
+                "stateDiagram",
+                "classDiagram",
+                "process",
+                "c4_context",
+                "c4_container",
+                "c4_component",
+            ),
+            "flowchart",
+        )
 
 
 class DiagramSet(_Strict):

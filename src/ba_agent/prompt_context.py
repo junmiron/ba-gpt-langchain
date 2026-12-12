@@ -208,6 +208,13 @@ class ProcessReviewContext(_Contract):
     current_ir_json: str
 
 
+class C4AuthorContext(_Contract):
+    project_name: str
+    target_kind: str = "c4_context"
+    spec_excerpt: str = ""
+    spec_rows_json: str
+
+
 class ChatAgentContext(_Contract):
     project_name: str
     phase: str
@@ -250,6 +257,7 @@ PROMPT_CONTRACTS: dict[str, type[BaseModel]] = {
     "process_author": ProcessAuthorContext,
     "process_fix": ProcessFixContext,
     "process_review": ProcessReviewContext,
+    "c4_author": C4AuthorContext,
     "chat_agent": ChatAgentContext,
     "final_pass": FinalPassContext,
 }

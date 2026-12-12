@@ -372,7 +372,16 @@ def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str
 _FIGURE_HEADING_RE = re.compile(r"process diagram", re.I)
 
 
-def _diagram_figure(position: int, title: str, svg: str, code: str, *, ir_json: str = "", dot: str = "") -> str:
+def _diagram_figure(
+    position: int,
+    title: str,
+    svg: str,
+    code: str,
+    *,
+    ir_json: str = "",
+    dot: str = "",
+    kind_label: str = "",
+) -> str:
     """One diagram: its own sandboxed viewport, its caption, and disclosed source folded underneath."""
     safe_title = escape(title)
     if _EXECUTABLE_SVG_RE.search(svg):
@@ -396,13 +405,14 @@ def _diagram_figure(position: int, title: str, svg: str, code: str, *, ir_json: 
             f'<details class="diagram-src dot-src"><summary>Diagram source (DOT)</summary>'
             f"<pre>{escape(dot)}</pre></details>"
         )
+    caption_kind = f"{escape(kind_label)} — " if kind_label else ""
     return (
         f'<figure class="diagram" id="diagram-{position}">'
         f'<div class="diagram-frame">'
         f'<iframe title="{safe_title}" sandbox="allow-scripts" srcdoc="{escape(inner, quote=True)}"></iframe>'
         f"</div>"
         f'<img class="diagram-print" src="process_diagram_{position}.svg" alt="{safe_title}">'
-        f"<figcaption>{safe_title} — fitted to the frame; drag to pan, +/− to zoom</figcaption>"
+        f"<figcaption>{safe_title} — {caption_kind}fitted to the frame; drag to pan, +/− to zoom</figcaption>"
         f"{disclosures}"
         "</figure>"
     )
@@ -507,8 +517,19 @@ def build_html(
         ir_payload = diagram.get("ir")
         ir_json = json.dumps(ir_payload, indent=2, ensure_ascii=False) if isinstance(ir_payload, dict) else ""
         dot_src = str(diagram.get("dot") or "")
+        kind_label = str(diagram.get("kind_label") or "")
+        if not kind_label and str(diagram.get("diagram_type") or "") == "process":
+            kind_label = "process flow (BPMN-style)"
         figures.append(
-            _diagram_figure(position, title, str(svg), str(diagram.get("code") or ""), ir_json=ir_json, dot=dot_src)
+            _diagram_figure(
+                position,
+                title,
+                str(svg),
+                str(diagram.get("code") or ""),
+                ir_json=ir_json,
+                dot=dot_src,
+                kind_label=kind_label,
+            )
         )
     body_html = _place_figures(markdown_to_html(body_markdown, headings), chr(10).join(figures), headings)
 

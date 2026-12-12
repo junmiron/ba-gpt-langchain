@@ -27,6 +27,7 @@ from typing import Any, Literal
 
 import yaml
 
+from .c4_ir import C4Diagram, c4_sha256
 from .consistency import (
     build_consistency_report,
     collect_edited_rows,
@@ -1648,6 +1649,8 @@ class WorkflowEngine:
 
         for item in diagrams:
             if isinstance(item.get("ir"), dict):
+                if str(item["ir"].get("kind") or "").startswith("c4_"):
+                    continue
                 if not cfg.semantic_review:
                     continue
                 for _round in range(cfg.max_revision_rounds + 1):
@@ -1708,7 +1711,10 @@ class WorkflowEngine:
         # reviewer had already corrected (CR-03).
         for position, item in enumerate(diagrams, start=1):
             if isinstance(item.get("ir"), dict):
-                current_hash = ir_sha256(ProcessDiagram.model_validate(item["ir"]))
+                if str(item["ir"].get("kind") or "").startswith("c4_"):
+                    current_hash = c4_sha256(C4Diagram.model_validate(item["ir"]))
+                else:
+                    current_hash = ir_sha256(ProcessDiagram.model_validate(item["ir"]))
             else:
                 current_hash = hashlib.sha256(clean_mermaid(item["code"]).encode("utf-8")).hexdigest()
             if (item.get("code_sha256") or "") != current_hash:
@@ -1752,6 +1758,17 @@ class WorkflowEngine:
                         "url": f"/api/artifacts/{state.session_id}/{ir_artifact.name}",
                     },
                 )
+        for position, item in enumerate(diagrams, start=1):
+            if item is primary or not isinstance(item.get("ir"), dict):
+                continue
+            extra_name = (
+                "c4_diagram.json" if str(item["ir"].get("kind") or "").startswith("c4_") else f"diagram_{position}.json"
+            )
+            self._write_text_artifact(
+                state,
+                extra_name,
+                json.dumps(item["ir"], ensure_ascii=False, indent=2) + "\n",
+            )
 
         # The document was assembled during the draft phase, when no diagram existed yet. Section 7 renders
         # from state.diagrams, so re-assemble now: otherwise the Markdown deliverable keeps saying no diagram
