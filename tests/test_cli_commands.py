@@ -7,6 +7,7 @@ unnoticed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from ba_agent.config import AppConfig
 from ba_agent.runtime import SessionManager
 from ba_agent.schemas import LedgerItem, Phase, RunStatus, SummaryDoc
 from ba_agent.services import Services
-from ba_agent.store import ConsistencyReportRow
+from ba_agent.store import ConsistencyReportRow, seal_act_type
 from ba_agent.versioning import VersionRecorder
 from conftest import FakeGateway
 
@@ -409,3 +410,94 @@ def test_index_ingests_a_directory_and_dedupes_on_rerun(cli_env, capsys):
     second = json.loads(capsys.readouterr().out)
     assert second["directory"]["indexed"] == 0
     assert second["directory"]["skipped"] == 1
+
+
+# --------------------------------------------------------------------------- re-seal
+
+
+def _seed_re_sealable(config: AppConfig) -> str:
+    """A DONE session with a gate seal, a rebuild whose bytes are on disk, and nothing else —
+    the exact precondition state the re-seal verb accepts."""
+    services = Services.create(config)
+    state = services.store.create_session(brief="Claims portal for brokers")
+    state.phase = Phase.DONE
+    state.status = RunStatus.DONE
+    services.store.save_state(state)
+    recorder = VersionRecorder(services.store)
+    seal = recorder.record(
+        state,
+        "deliver",
+        "shipped",
+        "# spec\n",
+        sealed=True,
+        source="human",
+        approved_at="2026-12-10T12:00:00.000+00:00",
+        notes="ship it",
+    )
+    assert seal is not None
+    services.store.save_state_and_version(state, seal)
+    rebuilt = recorder.record(state, "post_edit", "rebuilt", "# spec v2\n")
+    assert rebuilt is not None
+    services.store.save_state_and_version(state, rebuilt)
+    # bytes, never write_text: Windows CRLF translation would desync the file from the row-8 sha
+    (config.out_dir(state.session_id) / "functional_specification.md").write_bytes(b"# spec v2\n")
+    return state.session_id
+
+
+def test_re_seal_verb_seals_the_rebuild_and_prints_the_confirmation(cli_env, capsys):
+    session_id = _seed_re_sealable(cli_env)
+    assert main(["re-seal", session_id]) == 0
+    printed = capsys.readouterr().out
+    assert "re-sealed" in printed and "seq=" in printed and "act-record id=" in printed
+    assert "status: current" in printed  # the re-seal flipped the stale document current
+    services = Services.create(cli_env)
+    seal = services.store.current_seal(session_id)
+    assert seal is not None and seal_act_type(seal["notes"]) == "re-seal"
+    rows = services.store.list_versions(session_id)
+    assert rows[-1]["sha256"] == hashlib.sha256(b"# spec v2\n").hexdigest()
+
+
+def test_re_seal_verb_refusal_exits_3_with_the_code_token(cli_env, capsys):
+    """A current document (seal, no rebuild): the primitive refuses matrix row 4, the verb maps
+    the refusal to exit 3 with the stable stderr token — refusals stay distinct from usage errors."""
+    services = Services.create(cli_env)
+    state = services.store.create_session(brief="nothing to re-seal")
+    state.phase = Phase.DONE
+    services.store.save_state(state)
+    recorder = VersionRecorder(services.store)
+    seal = recorder.record(
+        state,
+        "deliver",
+        "shipped",
+        "# spec\n",
+        sealed=True,
+        source="human",
+        approved_at="2026-12-10T12:00:00.000+00:00",
+        notes="ship it",
+    )
+    assert seal is not None
+    services.store.save_state_and_version(state, seal)
+    assert main(["re-seal", state.session_id]) == 3
+    err = capsys.readouterr().err
+    assert err.startswith("re-seal refused (code=no_drift):")
+
+
+def test_re_seal_verb_unknown_session_exits_2(cli_env, capsys):
+    assert main(["re-seal", "does-not-exist"]) == 2
+    assert "unknown session" in capsys.readouterr().err
+
+
+def test_versions_shows_the_re_seal_row_and_the_act_discriminator(cli_env, capsys):
+    """Design (j): after a re-seal, `ba versions` shows the re-seal row, the new current seal,
+    and the act-type discriminator — the operator-facing surface of the notes payload."""
+    session_id = _seed_re_sealable(cli_env)
+    assert main(["re-seal", session_id]) == 0
+    capsys.readouterr()
+    assert main(["versions", session_id]) == 0
+    printed = capsys.readouterr().out
+    services = Services.create(cli_env)
+    seal = services.store.current_seal(session_id)
+    assert seal is not None and seal_act_type(seal["notes"]) == "re-seal"
+    assert f"seq={seal['seq']}" in printed  # the summary's subject IS the re-seal row
+    assert "act=re-seal" in printed  # the summary carries the discriminator
+    assert "status: current" in printed  # and the flipped staleness

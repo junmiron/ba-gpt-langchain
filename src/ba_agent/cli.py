@@ -1,4 +1,4 @@
-"""Command line interface: ``ba-agent serve | doctor | index | sessions | export | versions | consistency``."""
+"""Command line interface: ``ba-agent serve | doctor | index | sessions | export | versions | re-seal | consistency``."""
 
 from __future__ import annotations
 
@@ -74,6 +74,9 @@ def main(argv: list[str] | None = None) -> int:
     versions.add_argument("session_id")
     versions.add_argument("--seq", type=int, default=None, help="print the full markdown bytes of one version seq")
 
+    re_seal = sub.add_parser("re-seal", help="seal the latest rebuild of a finished session (owner act)")
+    re_seal.add_argument("session_id")
+
     consistency = sub.add_parser(
         "consistency", help="show a session's consistency reports (read-only)", parents=[common]
     )
@@ -140,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "versions":
         from .services import Services
+        from .store import seal_act_type
 
         services = Services.create(config)
         apply_saved_settings(services)
@@ -159,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"created_at: {version['created_at']}  sealed: {bool(version['sealed'])}")
             if version["sealed"]:
                 print(f"source: {version['source']}  approved_at: {version['approved_at']}")
+                print(f"seal_act: {seal_act_type(version['notes'])}")
                 print(f"notes:  {version['notes']}")
             print("-" * 72)
             print(version["markdown"])
@@ -167,21 +172,49 @@ def main(argv: list[str] | None = None) -> int:
         if not rows:
             print(f"no document versions recorded for {args.session_id}")
             return 0
-        print(f"{'seq':>4}  {'boundary':<12} {'kind':<11} {'bytes':>7}  sha256")
+        print(f"{'seq':>4}  {'boundary':<12} {'kind':<11} {'bytes':>7}  {'act':<10} sha256")
         for r in rows:
-            print(f"{r['seq']:>4}  {r['boundary']:<12} {r['kind']:<11} {r['bytes']:>7}  {r['sha256']}")
+            act = seal_act_type(r["notes"]) if int(r["sealed"]) else "-"
+            print(f"{r['seq']:>4}  {r['boundary']:<12} {r['kind']:<11} {r['bytes']:>7}  {act:<10} {r['sha256']}")
         seal = store.current_seal(args.session_id)
         if seal is None:
             print("\nseal:   (none — the session never sealed)")
         else:
             print(
                 f"\nseal:   seq={seal['seq']} {seal['boundary']}/{seal['kind']} "
-                f"source={seal['source']} approved_at={seal['approved_at']}"
+                f"source={seal['source']} approved_at={seal['approved_at']} act={seal_act_type(seal['notes'])}"
             )
             print(f"        shipped sha256={seal['sha256']}")
         current = store.document_is_current(args.session_id)
         staleness = "unsealed" if current is None else ("current" if current else "stale")
         print(f"status: {staleness}")
+        return 0
+
+    if args.command == "re-seal":
+        from .services import Services
+        from .store import ReSealRefused
+
+        services = Services.create(config)
+        apply_saved_settings(services)
+        store = services.store
+        state = store.load_state(args.session_id)
+        if state is None:
+            # The verb convention: an unknown session is a usage error (exit 2), versions shape.
+            print(f"unknown session {args.session_id}", file=sys.stderr)
+            return 2
+        deliverable = services.config.session_dir(args.session_id) / "functional_specification.md"
+        try:
+            seq, sha256, act_id = store.re_seal(state, deliverable)
+        except ReSealRefused as exc:
+            # The stable stderr token: ``code=<code>`` is machine-readable for scripting and for
+            # the future endpoint's status mapping. Exit 3 keeps refusals distinct from usage
+            # errors (the verb convention: unknown session exits 2), cli.py:147-149.
+            print(f"re-seal refused (code={exc.code.value}): {exc.detail}", file=sys.stderr)
+            return 3
+        print(f"re-sealed {args.session_id}: seq={seq} sha256={sha256}")
+        print(f"act-record id={act_id}")
+        current = store.document_is_current(args.session_id)
+        print(f"status: {'current' if current else 'stale'}")
         return 0
 
     if args.command == "consistency":
