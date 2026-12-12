@@ -26,6 +26,7 @@ from pydantic import BaseModel as _PBaseModel
 from pydantic import Field
 
 from .config import AppConfig, get_config
+from .eval_harness import current_prompt_version, get_eval
 from .events import Emitter, EventType, null_emitter
 from .jsonx import dumps, extract_json
 
@@ -481,6 +482,51 @@ class ModelGateway:
             await emit(EventType.WARNING, {"step": step, "role": role, "message": msg})
             return StructuredResult(parsed=None, raw_text="", method="no_model", attempts=0, degraded=True, error=msg)
 
+        tokens_in_before = int(self.usage.get("tokens_in", 0) or 0)
+        tokens_out_before = int(self.usage.get("tokens_out", 0) or 0)
+        with get_eval().llm_call(
+            step or role or "structured",
+            model_id,
+            current_prompt_version(),
+            role=role,
+            step=step,
+            schema=schema.__name__,
+        ) as obs:
+            res = await self._structured_run(
+                schema,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                role=role,
+                model_id=model_id,
+                temperature=temperature,
+                max_output_tokens=max_output_tokens,
+                emit=emit,
+                step=step,
+            )
+            obs.update(
+                method=res.method,
+                attempts=res.attempts,
+                latency_ms=res.latency_ms,
+                degraded=res.degraded,
+                error=res.error,
+                tokens_in=max(0, int(self.usage.get("tokens_in", 0) or 0) - tokens_in_before),
+                tokens_out=max(0, int(self.usage.get("tokens_out", 0) or 0) - tokens_out_before),
+            )
+            return res
+
+    async def _structured_run(
+        self,
+        schema: type[T],
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        role: str,
+        model_id: str,
+        temperature: float | None,
+        max_output_tokens: int | None,
+        emit: Emitter,
+        step: str,
+    ) -> StructuredResult:
         started = time.perf_counter()
         attempts = 0
         errors: list[str] = []
@@ -766,6 +812,47 @@ class ModelGateway:
             await emit(EventType.WARNING, {"step": step, "role": role, "message": msg})
             return TextResult(error=msg)
 
+        tokens_in_before = int(self.usage.get("tokens_in", 0) or 0)
+        tokens_out_before = int(self.usage.get("tokens_out", 0) or 0)
+        with get_eval().llm_call(
+            step or role or "stream_text",
+            model_id,
+            current_prompt_version(),
+            role=role,
+            step=step,
+        ) as obs:
+            res = await self._stream_text_run(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                role=role,
+                model_id=model_id,
+                temperature=temperature,
+                max_output_tokens=max_output_tokens,
+                emit=emit,
+                step=step,
+            )
+            obs.update(
+                latency_ms=res.latency_ms,
+                completion_chars=len(res.text),
+                reasoning_chars=len(res.reasoning),
+                error=res.error,
+                tokens_in=max(0, int(self.usage.get("tokens_in", 0) or 0) - tokens_in_before),
+                tokens_out=max(0, int(self.usage.get("tokens_out", 0) or 0) - tokens_out_before),
+            )
+            return res
+
+    async def _stream_text_run(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        role: str,
+        model_id: str,
+        temperature: float | None,
+        max_output_tokens: int | None,
+        emit: Emitter,
+        step: str,
+    ) -> TextResult:
         started = time.perf_counter()
         model_ms = 0
 

@@ -35,6 +35,7 @@ from .consistency import (
     select_stored_baseline_row,
 )
 from .context import answered_pairs, known_facts_lines, render_summary_markdown
+from .eval_harness import get_eval
 from .events import Emitter, EventType, now_iso, null_emitter
 from .export import write_deliverables
 from .mermaid_utils import clean_mermaid, validate_mermaid
@@ -262,6 +263,19 @@ class WorkflowEngine:
             await emit(EventType.ERROR, {"phase": state.phase.value, "message": message, "resumable": True})
             return state
 
+        with get_eval().run(
+            state.session_id,
+            {"phase_start": state.phase.value, "title": state.title},
+        ):
+            return await self._advance_steps(state, handlers, emit=emit)
+
+    async def _advance_steps(
+        self,
+        state: SessionState,
+        handlers: dict[Phase, StepHandler],
+        *,
+        emit: Emitter = null_emitter,
+    ) -> SessionState:
         for _ in range(self._step_budget(state)):
             if state.phase is Phase.DONE:
                 state.status = RunStatus.DONE
@@ -342,7 +356,8 @@ class WorkflowEngine:
             step_phase = state.phase.value
             await emit(EventType.STEP_START, {"phase": step_phase, "status": state.status.value})
             try:
-                await handler(state, emit)
+                with get_eval().stage(f"phase:{step_phase}", session_id=state.session_id):
+                    await handler(state, emit)
             except WorkflowHalt as halt:
                 state.error = str(halt)
                 state.status = RunStatus.ERROR

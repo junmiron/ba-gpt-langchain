@@ -7,6 +7,7 @@ import re
 
 from ..context import requirements_rendered, spec_excerpt
 from ..diagram_renderers import build_renderer_chain, render_with_chain
+from ..eval_harness import get_eval
 from ..events import Emitter, EventType, null_emitter
 from ..mermaid_utils import (
     clean_mermaid,
@@ -14,7 +15,7 @@ from ..mermaid_utils import (
     quote_risky_labels,
     validate_mermaid,
 )
-from ..prompts import render
+from ..prompts import render, template_identity
 from ..schemas import DiagramSet, MermaidReviewResult, SessionState
 from ..services import Services, session_model
 
@@ -45,25 +46,49 @@ async def render_diagram(
     the SVG on the page came from the code in the bundle instead of trusting the render order.
     """
     cfg = services.config.diagram
-    code = clean_mermaid(item.get("code") or "")
-    item["code"] = code
-    chain = build_renderer_chain(cfg, working_dir=services.config.out_dir(state.session_id) / "_render")
-    outcome = await render_with_chain("mermaid", code, diagram_id=f"ba-diagram-{position}", chain=chain)
-    png_path = ""
-    if outcome.result and outcome.result.png:
-        # A PNG is a deliverable, so it goes straight into the output folder and only its path is kept in
-        # the session state: raw image bytes in `state_json` are not JSON-serialisable and would break every
-        # later save.
-        png_path = _save_png(services, state, position, outcome.result.png)
-    item["svg"] = outcome.result.svg if outcome.result else ""
-    item["png_path"] = png_path
-    item["render_error"] = outcome.error or ""
-    item["provenance"] = outcome.provenance()
-    item["code_sha256"] = hashlib.sha256(code.encode("utf-8")).hexdigest()
-    return item
+    with get_eval().stage(
+        "diagram.render",
+        session_id=state.session_id,
+        position=position,
+        diagram_type=str(item.get("diagram_type") or "mermaid"),
+    ) as obs:
+        code = clean_mermaid(item.get("code") or "")
+        item["code"] = code
+        chain = build_renderer_chain(cfg, working_dir=services.config.out_dir(state.session_id) / "_render")
+        outcome = await render_with_chain("mermaid", code, diagram_id=f"ba-diagram-{position}", chain=chain)
+        png_path = ""
+        if outcome.result and outcome.result.png:
+            # A PNG is a deliverable, so it goes straight into the output folder and only its path is kept in
+            # the session state: raw image bytes in `state_json` are not JSON-serialisable and would break every
+            # later save.
+            png_path = _save_png(services, state, position, outcome.result.png)
+        item["svg"] = outcome.result.svg if outcome.result else ""
+        item["png_path"] = png_path
+        item["render_error"] = outcome.error or ""
+        item["provenance"] = outcome.provenance()
+        item["code_sha256"] = hashlib.sha256(code.encode("utf-8")).hexdigest()
+        render_ok = outcome.result is not None
+        obs.update(
+            renderer=outcome.result.renderer if outcome.result else "",
+            ok=render_ok,
+            error=outcome.error or None,
+        )
+        get_eval().score("acceptance_ok", render_ok, scope="stage")
+        return item
 
 
 async def generate_diagrams(services: Services, state: SessionState, *, emit: Emitter = null_emitter) -> list[dict]:
+    with get_eval().stage(
+        "diagram.author",
+        session_id=state.session_id,
+        prompt_version=template_identity("diagram")["sha256"],
+    ):
+        return await _generate_diagrams_run(services, state, emit=emit)
+
+
+async def _generate_diagrams_run(
+    services: Services, state: SessionState, *, emit: Emitter = null_emitter
+) -> list[dict]:
     cfg = services.config.diagram
     system, user = render(
         "diagram",
@@ -98,6 +123,8 @@ async def generate_diagrams(services: Services, state: SessionState, *, emit: Em
     for draft in parsed.diagrams[: cfg.max_diagrams]:
         code = clean_mermaid(draft.code)
         report = validate_mermaid(code)
+        lint_ok_first_try = report.ok
+        fix_rounds = 0
         if not report.ok:
             # Cheap deterministic repair first — most failures are unquoted labels or a dropped `end`.
             auto_fixed = close_open_blocks(quote_risky_labels(report.code))
@@ -116,12 +143,16 @@ async def generate_diagrams(services: Services, state: SessionState, *, emit: Em
                 # The model repairs the auto-fixed code, and the result is judged against that baseline. Comparing
                 # with the original draft rejected repairs that were already better than what the model received.
                 # When no repair wins, the auto-fixed code is kept — it is still better than the raw draft.
+                fix_rounds = 1
                 code, report = auto_fixed, retry
                 repaired = await _repair(services, state, auto_fixed, retry.errors, emit=emit)
                 if repaired:
                     candidate_report = validate_mermaid(repaired)
                     if candidate_report.ok or len(candidate_report.errors) < len(retry.errors):
                         code, report = candidate_report.code, candidate_report
+
+        get_eval().score("lint_ok_first_try", lint_ok_first_try, scope="stage")
+        get_eval().score("fix_rounds", fix_rounds, scope="stage")
 
         item = {
             "title": (draft.title or "Process diagram").strip(),
@@ -161,6 +192,24 @@ async def _repair(
 
 
 async def review_diagram(
+    services: Services,
+    state: SessionState,
+    diagram: dict,
+    validation_errors: list[str],
+    *,
+    emit: Emitter = null_emitter,
+    step: str = "diagram:review",
+) -> dict:
+    with get_eval().stage(
+        "diagram.review",
+        session_id=state.session_id,
+        step=step,
+        prompt_version=template_identity("mermaid_review")["sha256"],
+    ):
+        return await _review_diagram_run(services, state, diagram, validation_errors, emit=emit, step=step)
+
+
+async def _review_diagram_run(
     services: Services,
     state: SessionState,
     diagram: dict,
