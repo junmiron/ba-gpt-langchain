@@ -548,13 +548,16 @@ def test_r12_diagram_png_is_stored_as_a_path_not_as_bytes(services, config, monk
     state = SessionState(session_id="s-r12", brief="brief")
 
     def fake_local(code, working_dir, *, timeout=120.0, want_png=False, svg_id=None):
-        return '<svg xmlns="http://www.w3.org/2000/svg"></svg>', b"\x89PNG\r\n\x1a\n" + b"\x00" * 12, None
+        return (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40" width="120" height="40">'
+            '<text x="10" y="25">Claim</text></svg>',
+            b"\x89PNG\r\n\x1a\n" + b"\x00" * 12,
+            None,
+        )
 
-    # monkeypatch, not assignment: `diagram.render_svg_local` is a module attribute, so a bare assignment
-    # outlives this test and every later test that renders a diagram receives this 46-byte stub SVG. Measured
-    # cost: `test_session_parity` failed in-suite only, with the QA gate reporting a label-free diagram whose
-    # shape was `svg 46 bytes, <tspan>=0, <rect>=0` - a fixture leaking, not the renderer flaking.
-    monkeypatch.setattr(diagram, "render_svg_local", fake_local)
+    # monkeypatch, not assignment: `mermaid_utils.render_svg_local` is a module attribute, so a bare assignment
+    # outlives this test and every later test that renders a diagram receives this stub SVG.
+    monkeypatch.setattr("ba_agent.mermaid_utils.render_svg_local", fake_local)
     diagrams = asyncio.run(diagram.generate_diagrams(services, state))
 
     assert diagrams, "the diagram should render"
