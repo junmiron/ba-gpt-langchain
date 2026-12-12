@@ -27,7 +27,7 @@ from ..artifacts import pdf_engine
 from ..artifacts.typst import find_typst
 from ..config import AppConfig, configure_logging, get_config
 from ..runtime import SessionManager
-from ..schemas import Phase, Priority
+from ..schemas import Priority
 from ..services import Services
 from ..spec import spec_stats
 from ..tools.sandbox import SandboxError
@@ -597,18 +597,21 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         _require_same_origin(request)
         manager = mgr(request)
-        was_finished = (state := manager.get_state(session_id)) is not None and state.phase is Phase.DONE
         try:
-            updated = await manager.edit_ledger(session_id, item_id, payload.model_dump(exclude_unset=True))
+            result = await manager.edit_ledger(session_id, item_id, payload.model_dump(exclude_unset=True))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if updated is None:
+        if result is None:
             raise HTTPException(status_code=404, detail="ledger entry not found")
+        updated, reopened = result
         # A correction to a finished run reopens it at DELIVER; assembly is deterministic, so this costs
         # no model calls and the stakeholder gets regenerated deliverables rather than a stale bundle.
-        if was_finished:
+        # `reopened` is the under-lock phase decision made inside edit_ledger — the endpoint's old
+        # pre-lock read raced an in-flight pass completing to DONE (the session reopened without an
+        # advance scheduled and the return said no rebuild); that window is closed (the D12 fix).
+        if reopened:
             await manager.schedule(session_id, "advance")
-        return {"ok": True, "entry": updated, "deliverables_rebuilt": was_finished}
+        return {"ok": True, "entry": updated, "deliverables_rebuilt": reopened}
 
     @app.get("/api/sessions/{session_id}/export")
     async def export_bundle(request: Request, session_id: str) -> Response:

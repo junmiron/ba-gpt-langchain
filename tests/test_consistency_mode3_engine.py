@@ -346,8 +346,8 @@ async def test_a_no_effect_edit_produces_an_empty_report_then_the_signal(service
 
     # an edit that changes nothing: the same title re-applied
     time.sleep(0.01)
-    updated = await manager.edit_ledger(state.session_id, item_id, {"title": item.title})
-    assert updated is not None
+    result = await manager.edit_ledger(state.session_id, item_id, {"title": item.title})
+    assert result is not None  # the item exists; the edit applied
 
     # the edit's LEDGER event carries an empty fields diff — no fabricated conflict context
     ledger_events = [
@@ -369,8 +369,8 @@ async def test_a_no_effect_edit_produces_an_empty_report_then_the_signal(service
 
     # later rebuild: the edit again (the session is DONE once more), then the dedupe signal
     time.sleep(0.01)
-    updated = await manager.edit_ledger(state.session_id, item_id, {"title": item.title})
-    assert updated is not None
+    result = await manager.edit_ledger(state.session_id, item_id, {"title": item.title})
+    assert result is not None  # the item exists; the edit applied
     events, emit = _collector()
     await _rebuild(services, manager.get_state(state.session_id), emit=emit)
     log_events = [p for (t, p) in events if t == EventType.LOG]
@@ -446,13 +446,14 @@ def _seed_inflight_session(app, *, phase: Phase) -> tuple[str, str]:
     return state.session_id, "FR-001"
 
 
-def test_an_edit_landing_while_a_pass_completes_reopens_without_scheduling(config, monkeypatch):
-    """Task 5.3 (D12, pinned not fixed): ``app.py`` reads ``was_finished`` from the live state
-    BEFORE the lock (taken inside ``manager.edit_ledger``), while an in-flight ``_run`` holds the
-    lock across ``engine.advance()``. An edit landing while the pass completes to DONE therefore
-    reopens the session (the edit sees DONE under the lock) WITHOUT scheduling ``advance`` (the
-    endpoint's pre-lock read saw DELIVER). The test pins this current behaviour; the fix is a
-    separate change.
+def test_an_edit_landing_while_a_pass_completes_reopens_and_schedules(config, monkeypatch):
+    """Task 5.3's race, FIXED (the D12 follow-up change): ``app.py`` used to read ``was_finished``
+    from the live state BEFORE the lock (taken inside ``manager.edit_ledger``), while an in-flight
+    ``_run`` holds the lock across ``engine.advance()``. An edit landing while the pass completes
+    to DONE reopened the session (the edit saw DONE under the lock) WITHOUT scheduling ``advance``
+    and returned ``deliverables_rebuilt=False``. The fix: ``edit_ledger`` returns the under-lock
+    decision (``updated, reopened``) and the endpoint drives scheduling and the return from it —
+    the race window is closed.
     """
     app, client = _race_app(config, monkeypatch)
     try:
@@ -480,10 +481,10 @@ def test_an_edit_landing_while_a_pass_completes_reopens_without_scheduling(confi
         assert resp.status_code == 200, resp.text
         body = resp.json()
 
-        # the pre-lock read won: the endpoint did not know the session had finished…
-        assert body["deliverables_rebuilt"] is False
-        assert scheduled == []  # …so no advance was scheduled for the reopened session
-        # …yet the edit itself saw DONE under the lock and reopened (the durable marker says so)
+        # the under-lock decision won: the endpoint knew the session had finished…
+        assert body["deliverables_rebuilt"] is True
+        assert scheduled == [(session_id, "advance")]  # …so the reopened session is scheduled
+        # the edit itself saw DONE under the lock and reopened (the durable marker says so)
         ledger_events = [
             e
             for e in manager.services.store.get_events(session_id)
@@ -492,15 +493,15 @@ def test_an_edit_landing_while_a_pass_completes_reopens_without_scheduling(confi
         assert ledger_events[-1]["payload"]["reopen_deliverables"] is True
         after = manager.services.store.load_state(session_id)
         assert after is not None
-        assert after.phase is Phase.DELIVER  # reopened, awaiting a pass nobody scheduled
+        assert after.phase is Phase.DELIVER  # reopened, and the rebuild pass is scheduled
     finally:
         client.__exit__(None, None, None)
 
 
 def test_a_post_delivery_edit_without_the_race_schedules_the_rebuild(config, monkeypatch):
-    """The control direction of 5.3: with the session already DONE at read time (no interleaving),
-    ``was_finished`` is True and the endpoint schedules the rebuild — the race above is a window
-    in this contract, not a change to it.
+    """The control direction of 5.3: with the session already DONE at edit time (no interleaving),
+    the under-lock decision is True and the endpoint schedules the rebuild. Unchanged by the fix —
+    this direction always worked; the race above is now closed.
     """
     app, client = _race_app(config, monkeypatch)
     try:

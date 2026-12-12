@@ -238,7 +238,9 @@ class SessionManager:
     def session_count(self) -> int:
         return self.services.store.count_sessions()
 
-    async def edit_ledger(self, session_id: str, item_id: str, patch_data: dict[str, Any]) -> dict[str, Any] | None:
+    async def edit_ledger(
+        self, session_id: str, item_id: str, patch_data: dict[str, Any]
+    ) -> tuple[dict[str, Any], bool] | None:
         """Edit one ledger entry in place (title, body, category, priority, acceptance).
 
         CR-38: the edit is serialised on the session's lock. It used to read and write the state with no
@@ -254,6 +256,11 @@ class SessionManager:
         If the run is already finished, the session is reopened at DELIVER. Assembly is deterministic (the
         LLM-written sections are cached in `state.sections`), so a post-delivery correction costs no model
         calls and the deliverables are rewritten from the corrected ledger.
+
+        Returns ``(updated_entry, reopened)`` or ``None`` when the item does not exist — ``reopened``
+        is the under-lock phase decision that drove the reopen, so callers never re-derive it from an
+        unlocked pre-read (the endpoint's old pre-lock read raced an in-flight pass completing to DONE;
+        the D12 race class).
         """
         state = self.get_state(session_id)
         if state is None:
@@ -264,8 +271,9 @@ class SessionManager:
 
     def _apply_ledger_edit(
         self, session_id: str, state: SessionState, item_id: str, patch_data: dict[str, Any]
-    ) -> dict[str, Any] | None:
-        """The ledger edit itself, on the caller's already-held lock (see :meth:`edit_ledger`)."""
+    ) -> tuple[dict[str, Any], bool] | None:
+        """The ledger edit itself, on the caller's already-held lock (see :meth:`edit_ledger`);
+        returns ``(updated_entry, was_finished)``."""
         position = next((i for i, item in enumerate(state.ledger) if item.id == item_id), None)
         if position is None:
             return None
@@ -297,7 +305,7 @@ class SessionManager:
                 "fields": _ledger_field_diff(previous, updated, patch_data),
             },
         )
-        return updated.model_dump()
+        return updated.model_dump(), was_finished
 
     async def rename_session(self, session_id: str, title: str) -> bool:
         """Rename a session, serialised on its lock (CR-38): the engine's next `save_state` carries
