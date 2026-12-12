@@ -5,6 +5,7 @@ Rules (enforced deterministically by linter and traceability checker):
 - Element and boundary ids: lowercase snake_case matching `^[a-z][a-z0-9_]{0,39}$`.
 - Level (`kind`): choose `c4_context` or `c4_container` (or `c4_component` when modules inside one container are central).
 - Element kinds: `person`, `system`, `external_system`, `container`, `component`. Keep total elements `<= 9`.
+- Set `boundary` to `null` for external people or external systems outside declared `boundaries` (never use undeclared boundary ids such as `"external"`).
 - Every `container` or `component` must name its `technology` (e.g. `FastAPI`, `PostgreSQL`).
 - Every relationship must connect valid element ids with a concise plain-text action `label` (`<= 60` chars) and no self-loops.
 - Set `element_ref` to the matching `FR-###` or `INT-###` id from the specification rows when an element directly realizes one; never invent spec ids.

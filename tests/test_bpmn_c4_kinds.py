@@ -23,6 +23,7 @@ from ba_agent.c4_ir import (
     element_link_verdicts,
     enforce_c4_element_budget,
     lint_c4_diagram,
+    normalise_c4_boundaries,
     to_mermaid_c4,
 )
 from ba_agent.config import AppConfig
@@ -358,6 +359,14 @@ def test_c4_ir_lint_budget_emitter_traceability_and_leak_audit(tmp_path: Path) -
     assert "C4Container" in mmd
     assert "System_Boundary(b_core," in mmd
     assert "Submits 'urgent' claims" in mmd
+
+    # External placeholder boundary is normalised cleanly and never silently dropped by to_mermaid_c4
+    ext_c4 = c4.model_copy(deep=True)
+    ext_c4.elements[0].boundary = "external"
+    assert "Person(cust," in to_mermaid_c4(ext_c4)
+    norm_ext = normalise_c4_boundaries(ext_c4)
+    assert norm_ext.elements[0].boundary is None
+    assert not lint_c4_diagram(norm_ext)[0]
 
     # Budget collapse over MAX_C4_ELEMENTS = 9
     extra = [

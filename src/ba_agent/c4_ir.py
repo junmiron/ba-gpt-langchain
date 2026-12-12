@@ -64,6 +64,23 @@ class C4Diagram(_StrictIR):
     relationships: list[C4Relationship] = Field(default_factory=list)
 
 
+def normalise_c4_boundaries(ir: C4Diagram) -> C4Diagram:
+    """Clear placeholder or undeclared ``boundary`` values so external actors sit at top level."""
+    declared = {b.id for b in ir.boundaries}
+    changed = False
+    fixed_elements: list[C4Element] = []
+    for elem in ir.elements:
+        bnd = elem.boundary
+        if bnd is not None and (
+            not bnd.strip() or bnd.strip().lower() in {"external", "none", "null"} or bnd not in declared
+        ):
+            fixed_elements.append(elem.model_copy(update={"boundary": None}))
+            changed = True
+        else:
+            fixed_elements.append(elem)
+    return ir.model_copy(update={"elements": fixed_elements}) if changed else ir
+
+
 def _escape_plain(text: str) -> str:
     collapsed = re.sub(r"\s+", " ", (text or "").replace("\r", " ").replace("\n", " ")).strip()
     return collapsed.replace('"', "'").replace("`", "'")
@@ -276,6 +293,7 @@ def to_mermaid_c4(ir: C4Diagram) -> str:
         child_boundaries.setdefault(bnd.parent, []).append(bnd)
 
     rendered_boundaries: set[str] = set()
+    rendered_elements: set[str] = set()
 
     def emit_boundary(bnd: C4Boundary, depth: int = 1) -> None:
         if bnd.id in rendered_boundaries:
@@ -285,17 +303,23 @@ def to_mermaid_c4(ir: C4Diagram) -> str:
         lines.append(f'{pad}{boundary_macro}({bnd.id}, "{_escape_plain(bnd.name)}") {{')
         for elem in by_boundary.get(bnd.id, ()):
             lines.append(_render_element_line(elem, indent="    " * (depth + 1)))
+            rendered_elements.add(elem.id)
         for sub in child_boundaries.get(bnd.id, ()):
             emit_boundary(sub, depth + 1)
         lines.append(f"{pad}}}")
 
     for elem in by_boundary.get(None, ()):
         lines.append(_render_element_line(elem, indent="    "))
+        rendered_elements.add(elem.id)
     for bnd in child_boundaries.get(None, ()):
         emit_boundary(bnd, depth=1)
     for bnd in ir.boundaries:
         if bnd.id not in rendered_boundaries:
             emit_boundary(bnd, depth=1)
+    for elem in ir.elements:
+        if elem.id not in rendered_elements:
+            lines.append(_render_element_line(elem, indent="    "))
+            rendered_elements.add(elem.id)
 
     for rel in ir.relationships:
         label = _escape_plain(rel.label)

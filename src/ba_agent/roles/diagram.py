@@ -12,6 +12,7 @@ from ..c4_ir import (
     canonical_c4_json,
     enforce_c4_element_budget,
     lint_c4_diagram,
+    normalise_c4_boundaries,
     to_mermaid_c4,
 )
 from ..context import requirements_rendered, spec_excerpt
@@ -407,6 +408,7 @@ async def _author_c4_diagram(
     c4_ir = res.parsed if isinstance(res.parsed, C4Diagram) else None
     if c4_ir is None:
         return None
+    c4_ir = normalise_c4_boundaries(c4_ir)
     c4_ir, c4_ledger = enforce_c4_element_budget(c4_ir)
     lint_errs, lint_warns = lint_c4_diagram(c4_ir)
     item = {
