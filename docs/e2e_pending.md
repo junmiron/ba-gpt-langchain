@@ -15,14 +15,18 @@ committed before this rule stay as written.
 - 2026-12-12 | `8894a73` | Escape nested/unbalanced Mermaid delimiters in `process_ir._escape_mermaid_label` + quote paren-bearing edge labels in `to_mermaid` + add standalone regression tests for `hard_21`/`hard_22` labels, `normalise_c4_boundaries`, 6 hard cases, and platform/version-gated Graphviz byte-hash golden (`p7-verify-and-docs`) | LOW | Offline targeted `25 passed` twice (`test_process_diagram_ir`, `test_bpmn_c4_kinds`, `test_s2_spike`) + 6/6 `B_ir` hard_21/hard_22 retest `acceptance_ok`, ruff/mypy clean.
 
 **Unverified HIGH entries: 0. Pending entries: 1.** Prior diagram-IR stack entries
-(`324e29e..ec2a8de` LOW, `a634500..539c0e9` HIGH, `320ce76..6c5b6a9` HIGH,
-`82034f5..5ba1c9e` MEDIUM, plus `574473e..e091d53` LOW) was cleared on
-2026-12-12 by two pinned-worktree legs at `e091d53` (`Qwen4-35B-A3B` on
+(`fix-remote-diagram-renderer-lane`: `324e29e..ec2a8de` LOW; `add-process-diagram-ir`:
+`a634500..539c0e9` HIGH; `add-bpmn-c4-diagram-kinds`: `320ce76..6c5b6a9` HIGH; and
+`p7-verify-and-docs`: `c9ad6bb..27cc7ea` MEDIUM + `13fcfe8..a3b8a9c` LOW, rebased from
+pre-rebase `e091d53` with only `.github/workflows/ci.yml` added at `e89a38f`) were cleared
+on 2026-12-12 by two pinned-worktree legs at `e091d53` (`Qwen4-35B-A3B` on
 `http://127.0.0.1:8080/v1`, `oracle` persona, `--simulate-all`, `--brief-index 0`):
 Leg 1 (`ba-20261212-175148-0b853a`, default `mermaid` + localhost Kroki `0.25.0`,
-clearing `324e29e..ec2a8de`) and Leg 2 (`ba-20261212-181942-a570ce`,
+clearing `fix-remote-diagram-renderer-lane`) and Leg 2 (`ba-20261212-181942-a570ce`,
 `diagram.authoring: ir` + Graphviz `16.1.0` + `mmdc 12.2.0`, clearing
-`a634500..539c0e9`, `320ce76..6c5b6a9`, `82034f5..5ba1c9e`, and `574473e..e091d53`).
+`add-process-diagram-ir`, `add-bpmn-c4-diagram-kinds`, and `p7-verify-and-docs`
+`c9ad6bb..a3b8a9c`). Note: PR4 `e89a38f` (`.github/workflows/ci.yml` `apt` Graphviz) is a
+CI-only workflow commit; `8894a73` (`p7-verify-and-docs`) stays `LOW` pending above.
 Before that batch: 20 entries cleared by leg `ba-20261212-013656-894c11` (launched
 tree `2f02570`), and 31 entries cleared by leg `ba-20261209-121438-526c30` (launched
 tree `33c4082`). Any subsequent leg needs a fresh trigger.
@@ -34,8 +38,8 @@ tree `33c4082`). Any subsequent leg needs a fresh trigger.
 | 2026-12-04 22:09:25 → 00:02:23, 113 min (PASS) | ba-20261204-210952-2b9ac6 | 9827e84617811cba | not recorded | 77b3bfe (R1/R2), b100be5 (R6), 60ece46 (R3), 94c6372/9aa4d2c/… (instrument fixes) |
 | 2026-12-09 13:14:12 → 13:41:35 local, 27.4 min (PASS) | ba-20261209-121438-526c30 | c702f76c4f83608e | 33c4082d59b70280482d699549ce5c50e5b12278 | All 31 pending SHAs (fe5b385…4977d72 — the rows this commit removes; every one an ancestor of the launched tree), incl. HIGH bf55fde — named question held live: 0 'degraded' verdicts in log/DB |
 | 2026-12-12 02:36:31 → 03:03:38 local, 27.1 min (PASS) | ba-20261212-013656-894c11 | 2396a12808ffa171 | 2f0257009a461ce37dc61f02477d9150f7bba5ad | All 20 pending entries (d462faf…0cd9f78..47eadbd — the rows this commit removes; every one an ancestor of the launched tree), incl. the two owner-ordered confirmations: Mode 2 final-gate advisory live — exactly 1 final_gate-mode report (target_seq 9 == the gate row's seq, base_seq 8 = latest prior stored, status complete, changed_count 4 / findings_count 77, seal_ref null) + the additive consistency summary on the gate's version event (event id 387) and on no other; deliver seq 12 sealed=1 with no re-seal act; versions surface clean (re-seal non-regression) |
-| 2026-12-12 18:51:23 → 19:17:10 local, 25.8 min (PASS) | ba-20261212-175148-0b853a | e7e8ef447eac51c8 | e091d53cc284a914a0ce6e64fafba89dc0923fea | `324e29e..ec2a8de` (LOW, `fix-remote-diagram-renderer-lane`; ancestor of launched tree) — default `mermaid` + localhost Kroki `0.25.0` + real Typst: Kroki `foreignObject` rejected on 2/3 diagrams (`[remote: rejected, mmdc: accepted]`) and accepted on 1/3 (`[remote: accepted]`); `pdf_qa.json` ok=True (196 pages, 0 foreignObject, 0 stale SVGs) |
-| 2026-12-12 19:19:19 → 19:47:35 local, 28.3 min (PASS) | ba-20261212-181942-a570ce | 36cbb2eca3700b14 | e091d53cc284a914a0ce6e64fafba89dc0923fea | `a634500..539c0e9` (HIGH, `add-process-diagram-ir`), `320ce76..6c5b6a9` (HIGH, `add-bpmn-c4-diagram-kinds`), `82034f5..5ba1c9e` (MEDIUM, `p7-verify-and-docs`), and `574473e..e091d53` (LOW, docs/hard golden tests) — `diagram.authoring: ir`: ProcessDiagram (`1728.9 pt` -> width/node budgets collapsed to `720.1 pt`, `7.16 pt` font) rendered via Graphviz `16.1.0` `neato -n` + C4Diagram via `mmdc 12.2.0`; `process_diagram.json`/`c4_diagram.json` shipped; `pdf_qa.json` ok=True (234 pages, 547/547 reqs, 0 stale SVGs, 0 leaks, 9 label groups); `deliverable.html` ok=True (0 duplicate SVG ids) |
+| 2026-12-12 18:51:23 → 19:17:10 local, 25.8 min (PASS) | ba-20261212-175148-0b853a | e7e8ef447eac51c8 | e091d53cc284a914a0ce6e64fafba89dc0923fea (pre-rebase equivalent of `a3b8a9c`) | Change `fix-remote-diagram-renderer-lane` (`324e29e..ec2a8de`, LOW) — default `mermaid` + localhost Kroki `0.25.0` + real Typst: Kroki `foreignObject` rejected on 2/3 diagrams (`[remote: rejected, mmdc: accepted]`) and accepted on 1/3 (`[remote: accepted]`); `pdf_qa.json` ok=True (196 pages, 0 foreignObject, 0 stale SVGs) |
+| 2026-12-12 19:19:19 → 19:47:35 local, 28.3 min (PASS) | ba-20261212-181942-a570ce | 36cbb2eca3700b14 | e091d53cc284a914a0ce6e64fafba89dc0923fea (pre-rebase equivalent of `a3b8a9c`) | Changes `add-process-diagram-ir` (`a634500..539c0e9`, HIGH), `add-bpmn-c4-diagram-kinds` (`320ce76..6c5b6a9`, HIGH), and `p7-verify-and-docs` (`c9ad6bb..27cc7ea` MEDIUM, `13fcfe8..a3b8a9c` LOW; rebased from `e091d53` adding CI `e89a38f` only) — `diagram.authoring: ir`: ProcessDiagram (`1728.9 pt` -> width/node budgets collapsed to `720.1 pt`, `7.16 pt` font) rendered via Graphviz `16.1.0` `neato -n` + C4Diagram via `mmdc 12.2.0`; `process_diagram.json`/`c4_diagram.json` shipped; `pdf_qa.json` ok=True (234 pages, 547/547 reqs, 0 stale SVGs, 0 leaks, 9 label groups); `deliverable.html` ok=True (0 duplicate SVG ids) |
 
 Note: every covered commit predates the 22:09:25 launch (git: 94c6372 21:25,
 77b3bfe 21:28, b100be5 21:35, 60ece46 21:42), and the launched tree's git
