@@ -30,6 +30,7 @@ from ..runtime import SessionManager
 from ..schemas import Priority
 from ..services import Services
 from ..spec import spec_stats
+from ..store import seal_act_type
 from ..tools.sandbox import SandboxError
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -489,9 +490,18 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="unknown session")
         store = manager.services.store
         current = store.document_is_current(session_id)
+        versions = store.list_versions(session_id)
+        for row in versions:
+            # The seal act type discriminator (re-seal design Decision 6): the structured notes
+            # payload reads as gate / re-seal / "(unknown)"; unsealed rows carry None. Additive
+            # key — the metadata-first contract and every existing field are untouched.
+            row["seal_act"] = seal_act_type(row["notes"]) if int(row["sealed"]) else None
+        seal = store.current_seal(session_id)
+        if seal is not None:
+            seal["seal_act"] = seal_act_type(seal["notes"])
         return {
-            "versions": store.list_versions(session_id),
-            "seal": store.current_seal(session_id),
+            "versions": versions,
+            "seal": seal,
             "staleness": "unsealed" if current is None else ("current" if current else "stale"),
         }
 

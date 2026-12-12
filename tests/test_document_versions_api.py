@@ -13,6 +13,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from ba_agent.schemas import Phase
 from ba_agent.server.app import create_app
 from ba_agent.store import ConsistencyReportRow
 from ba_agent.versioning import VersionRecorder
@@ -185,3 +186,42 @@ def test_consistency_report_endpoint_404s_on_unknown_id(report_env):
     # a real report id under an unknown session
     unknown_session = client.get(f"/api/sessions/nope/consistency/reports/{report_id}")
     assert unknown_session.status_code == 404
+
+
+# -- the seal act type discriminator (re-seal design PLUS) -------------------------
+
+
+def test_versions_surfaces_the_seal_act_discriminator(version_env):
+    """PLUS (re-seal design verification): the endpoint carries the same discriminator payload as
+    the CLI — ``seal_act`` per row and on the standing seal — derived from the notes payload,
+    never a guess. Seeded through the real primitive, not a hand-written payload, so the
+    derivation is pinned end to end."""
+    client, session_id = version_env
+    manager = client.app.state.manager
+    store = manager.services.store
+    state = store.load_state(session_id)
+    assert state is not None
+    # drive the seeded session to the primitive's preconditions: DONE + a rebuild over the seal,
+    # with the deliverable on disk matching the rebuild row (the engine path's own invariant).
+    state.phase = Phase.DONE
+    store.save_state(state)
+    recorder = VersionRecorder(store)
+    rebuilt = recorder.record(state, "post_edit", "rebuilt", "# Spec final v2\n")
+    assert rebuilt is not None
+    store.save_state_and_version(state, rebuilt)
+    deliverable = manager.services.config.out_dir(session_id) / "functional_specification.md"
+    deliverable.write_bytes(b"# Spec final v2\n")
+    seq, sha256, _act = store.re_seal(state, deliverable)
+    assert sha256 == rebuilt.sha256  # record() returns the VersionRow, not a dict
+
+    body = client.get(f"/api/sessions/{session_id}/versions").json()
+    rows = body["versions"]
+    assert rows[-1]["seq"] == seq  # the re-seal row is the timeline's tail
+    assert rows[-1]["seal_act"] == "re-seal"
+    assert body["seal"]["seq"] == seq and body["seal"]["seal_act"] == "re-seal"
+    # unsealed rows carry None; the seeded gate seal's free-text notes read "(unknown)" — never a guess
+    assert rows[0]["seal_act"] is None and rows[1]["seal_act"] is None
+    gate_row = next(r for r in rows if int(r["sealed"]) and int(r["seq"]) != seq)
+    assert gate_row["seal_act"] == "(unknown)"
+    # the read stayed read-only: the discriminator is derived, the record untouched
+    assert body == client.get(f"/api/sessions/{session_id}/versions").json()
