@@ -18,7 +18,7 @@ from difflib import SequenceMatcher
 from enum import Enum, StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 
 def utcnow() -> str:
@@ -1514,6 +1514,101 @@ class QAPair(BaseModel):
 
     def to_jsonl(self) -> dict[str, Any]:
         return self.model_dump()
+
+
+# --------------------------------------------------------------------------- consistency review
+# Slice-1 shared contract (OpenSpec change ``add-consistency-check-review``, design D10). These
+# models are persisted inside ``consistency_reports.report_json`` and referenced by the additive
+# ``consistency`` block on the ``version`` event; they are NOT ``SessionState`` fields — the
+# capability adds zero state-machine surface (zero new fields, await kinds, event types).
+
+
+class ConsistencyStatement(BaseModel):
+    """One side of a finding: where the compared text lives, and what it says.
+
+    ``anchor`` is the most stable identifier available — a ledger item id, a register row key, or
+    a heading span; ``section_id`` is the template section the text sits in when known.
+    """
+
+    section_id: str = ""
+    anchor: str = ""
+    text: str = ""
+    version_sha256: str | None = None
+
+
+class ConsistencyFinding(BaseModel):
+    """One deterministic consistency signal carried by a report.
+
+    ``kind`` is a tolerant string, not an enum: slice-1 producers emit ``section_changed``,
+    ``ledger_field_conflict`` and ``duplicate_agreement`` only (design D10 — nine kinds with no
+    producers is speculative). The reserved values (``numeric_conflict``, ``date_conflict``,
+    ``enum_conflict``, ``owner_conflict``, ``baseline_conflict``, ``semantic_contradiction``,
+    ``missing_trace``) are emitted only when a producer lands, and unknown values load
+    unchanged so an old report stays readable after a kind is added. ``duplicate_agreement``
+    is an overlap signal and is never auto-promoted to a contradiction.
+    """
+
+    id: str
+    kind: str
+    severity: Literal["blocker", "warning", "info"] = "info"
+    audience: Literal["user", "internal"] = "user"
+    statement_a: ConsistencyStatement | None = None
+    statement_b: ConsistencyStatement | None = None
+    detector: str = ""
+    source_mode: Literal["interview", "final_gate", "post_edit", "deep_review"] = "post_edit"
+    status: Literal["open", "acknowledged", "resolved", "superseded"] = "open"
+    detected_at: str = Field(default_factory=utcnow)
+    resolved_at: str | None = None
+
+
+class ConsistencySectionDiff(BaseModel):
+    """One section's entry in a changed-sections report.
+
+    ``cover_date_only`` marks title-page volatility (the cover date and the status line, design
+    D9): such sections stay listed but are excluded from the headline ``changed_count`` — the
+    bytes honestly differ, the content does not.
+    """
+
+    section_id: str
+    title: str = ""
+    change_kind: Literal["added", "removed", "modified", "unchanged", "unknown"] = "unchanged"
+    before_sha256: str | None = None
+    after_sha256: str | None = None
+    cover_date_only: bool = False
+
+
+class ChangedSectionsReport(BaseModel):
+    """The change-impact report a post-update rebuild persists with its deliver row.
+
+    ``report_id`` is the canonical identity ``sha256(report_schema_version | mode | base_seq |
+    base_sha256 | target_seq | target_sha256)`` — recomputation for an unchanged triple is an
+    insert-or-ignore no-op (design D6); it stays ``None`` for a report whose target seq does not
+    exist yet — the Mode 2 final-gate advisory persists with a target seq (OpenSpec change
+    ``add-mode2-final-gate-advisory``, design D3). ``base`` is ``{row_seq, sha256, boundary, kind,
+    version_label}`` or ``None`` when degraded; ``target`` is ``{seq, sha256, source,
+    version_label}``. Findings persist inside ``report_json`` together with this model.
+    """
+
+    report_schema_version: int = 1
+    report_id: str | None = None
+    mode: str = "post_edit"
+    base: dict[str, Any] | None = None
+    target: dict[str, Any] | None = None
+    seal_ref: dict[str, Any] | None = None
+    degraded: bool = False
+    status: Literal["complete", "incomplete", "degraded"] = "complete"
+    incomplete_reason: str | None = None
+    sections: list[ConsistencySectionDiff] = Field(default_factory=list)
+    changed_section_ids: list[str] = Field(default_factory=list)
+    changed_count: int = 0
+    findings: list[ConsistencyFinding] = Field(default_factory=list)
+    created_at: str = Field(default_factory=utcnow)
+
+    @computed_field  # type: ignore[prop-decorator]  # pydantic's supported stacking; mypy's plugin is not enabled
+    @property
+    def complete(self) -> bool:
+        """Derived (design contract): true only when ``status == "complete"``."""
+        return self.status == "complete"
 
 
 # --------------------------------------------------------------------------- helpers

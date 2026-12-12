@@ -24,6 +24,7 @@ class EventType:
     REVIEW = "review"  # lint/critic verdicts
     TOOL_CALL = "tool_call"  # agent loop invoked a tool
     ARTIFACT = "artifact"  # file written and downloadable
+    VERSION = "version"  # a document version row was recorded (bytes, seal, staleness)
     APPROVAL = "approval"  # approval requested/granted
     WARNING = "warning"  # recoverable problem (schema repair, degraded mode)
     ERROR = "error"  # step/session failure

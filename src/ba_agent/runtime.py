@@ -27,6 +27,7 @@ from .models import ModelGateway
 from .prompts import render as render_prompt
 from .schemas import AwaitKind, LedgerItem, Phase, RunStatus, SessionState
 from .services import Services, session_model
+from .store import ReSealCode, ReSealRefused
 from .tools.chat_tools import ChatContext, build_chat_tools
 from .workflow import WorkflowEngine
 
@@ -34,6 +35,37 @@ log = logging.getLogger(__name__)
 
 #: Live-only events: streamed text would bloat the event table and is useless after the fact.
 TRANSIENT_EVENTS = {EventType.TOKEN, EventType.REASONING}
+
+
+def _ledger_field_diff(previous: LedgerItem, updated: LedgerItem, patch_data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The field-level change an edit applied, as ``{field, before, after}`` records.
+
+    Only keys the patch actually touched are compared, and a key whose value did not change
+    drops out (conservative: unknown/no-effect => no record). Values are rendered JSON-safe so
+    the LEDGER event payload round-trips through the store. This additive payload key is the
+    Mode 3 report's edit context (OpenSpec change ``add-consistency-check-review``, design M2) —
+    no new event type, no ``SessionState`` field.
+    """
+    before = previous.model_dump()
+    after = updated.model_dump()
+    diff: list[dict[str, Any]] = []
+    for key in patch_data:
+        if patch_data[key] is None:
+            continue
+        old, new = before.get(key), after.get(key)
+        if old == new:
+            continue
+        diff.append({"field": key, "before": _json_safe(old), "after": _json_safe(new)})
+    return diff
+
+
+def _json_safe(value: Any) -> Any:
+    """A JSON-serialisable rendering of a ledger field value (enums take their value)."""
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return str(value)
 
 
 def _model_choices(store) -> dict[str, dict[str, Any]]:
@@ -207,7 +239,9 @@ class SessionManager:
     def session_count(self) -> int:
         return self.services.store.count_sessions()
 
-    async def edit_ledger(self, session_id: str, item_id: str, patch_data: dict[str, Any]) -> dict[str, Any] | None:
+    async def edit_ledger(
+        self, session_id: str, item_id: str, patch_data: dict[str, Any]
+    ) -> tuple[dict[str, Any], bool] | None:
         """Edit one ledger entry in place (title, body, category, priority, acceptance).
 
         CR-38: the edit is serialised on the session's lock. It used to read and write the state with no
@@ -223,6 +257,11 @@ class SessionManager:
         If the run is already finished, the session is reopened at DELIVER. Assembly is deterministic (the
         LLM-written sections are cached in `state.sections`), so a post-delivery correction costs no model
         calls and the deliverables are rewritten from the corrected ledger.
+
+        Returns ``(updated_entry, reopened)`` or ``None`` when the item does not exist — ``reopened``
+        is the under-lock phase decision that drove the reopen, so callers never re-derive it from an
+        unlocked pre-read (the endpoint's old pre-lock read raced an in-flight pass completing to DONE;
+        the D12 race class).
         """
         state = self.get_state(session_id)
         if state is None:
@@ -233,12 +272,14 @@ class SessionManager:
 
     def _apply_ledger_edit(
         self, session_id: str, state: SessionState, item_id: str, patch_data: dict[str, Any]
-    ) -> dict[str, Any] | None:
-        """The ledger edit itself, on the caller's already-held lock (see :meth:`edit_ledger`)."""
+    ) -> tuple[dict[str, Any], bool] | None:
+        """The ledger edit itself, on the caller's already-held lock (see :meth:`edit_ledger`);
+        returns ``(updated_entry, was_finished)``."""
         position = next((i for i, item in enumerate(state.ledger) if item.id == item_id), None)
         if position is None:
             return None
-        merged = {**state.ledger[position].model_dump(), **{k: v for k, v in patch_data.items() if v is not None}}
+        previous = state.ledger[position]
+        merged = {**previous.model_dump(), **{k: v for k, v in patch_data.items() if v is not None}}
         try:
             updated = LedgerItem.model_validate(merged)
         except ValidationError as exc:
@@ -254,9 +295,44 @@ class SessionManager:
         self.log_event(
             session_id,
             EventType.LEDGER,
-            {"event": "edited", "id": updated.id, "title": updated.title, "reopen_deliverables": was_finished},
+            {
+                "event": "edited",
+                "id": updated.id,
+                "title": updated.title,
+                "reopen_deliverables": was_finished,
+                # The field-level change the edit applied (additive payload key — OpenSpec change
+                # add-consistency-check-review, design M2): the Mode 3 report's edit context for
+                # `ledger_field_conflict` findings. No new event type, no state field.
+                "fields": _ledger_field_diff(previous, updated, patch_data),
+            },
         )
-        return updated.model_dump()
+        return updated.model_dump(), was_finished
+
+    async def re_seal(self, session_id: str) -> tuple[int, str, int]:
+        """Seal the latest rebuild of a finished session — an owner act, not an engine step.
+
+        The runtime entry point to the ONE re-seal store primitive (design Decision 10): a
+        pre-lock existence check (``get_state`` registers any loadable session, and lock
+        acquisition itself would raise ``KeyError`` for a session the runtime never registered),
+        the session's runtime lock, matrix row 7 — session-not-busy via ``runtime.busy``, the
+        ``_exclusive`` check shape, enforceable in-process here — then the single primitive call.
+        Every other matrix read happens inside the primitive's appending transaction.
+
+        Returns immediate confirmation — the sealed row's ``(seq, sha256, act_record_id)`` — once
+        the act has landed (wait-for-seal, not schedule-and-return like :meth:`approve`), and
+        propagates :class:`~ba_agent.store.ReSealRefused` with its closed code. No phase
+        transition, no ``_step_deliver`` re-entry, no ``SealIntent`` use. The interface is
+        provisional until its consumers (the REST endpoint, Model B) exist.
+        """
+        state = self.get_state(session_id)
+        if state is None:
+            raise ReSealRefused(ReSealCode.NO_SUCH_SESSION, "no such session")
+        runtime = self.runtimes[session_id]
+        async with runtime.lock:
+            if runtime.busy:
+                raise ReSealRefused(ReSealCode.BUSY, "session is busy; retry after the in-flight run settles")
+            deliverable = self.services.config.session_dir(session_id) / "functional_specification.md"
+            return self.services.store.re_seal(state, deliverable)
 
     async def rename_session(self, session_id: str, title: str) -> bool:
         """Rename a session, serialised on its lock (CR-38): the engine's next `save_state` carries

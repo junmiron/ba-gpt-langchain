@@ -1,0 +1,1193 @@
+# Raw CLI output from the 2026-12-11 real-store smoke (see smoke-real-store-2026-12-11.md).
+# Command 1: .venv/Scripts/ba-agent.exe consistency show ba-20261209-121438-526c30
+
+report_id          mode       target   base changed findings  status     created_at
+a48deda0fa7038477b post_edit       2      1       2       49  complete   2026-12-11T12:02:29+00:00
+
+# Command 2: .venv/Scripts/ba-agent.exe consistency show ba-20261209-121438-526c30 a48deda0fa7038477beb9c4cecbf2f19f82aba2713dbc7b159df4076e8f32f16
+
+{
+  "session_id": "ba-20261209-121438-526c30",
+  "report_id": "a48deda0fa7038477beb9c4cecbf2f19f82aba2713dbc7b159df4076e8f32f16",
+  "mode": "post_edit",
+  "target_seq": 2,
+  "target_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437",
+  "base_seq": 1,
+  "base_sha256": "4845345482dbdc059e538c76c3f7869a319b29c2573ba0ac1a7505db14d75d6e",
+  "created_at": "2026-12-11T12:02:29+00:00",
+  "report": {
+    "report_schema_version": 1,
+    "report_id": "a48deda0fa7038477beb9c4cecbf2f19f82aba2713dbc7b159df4076e8f32f16",
+    "mode": "post_edit",
+    "base": {
+      "row_seq": 1,
+      "sha256": "4845345482dbdc059e538c76c3f7869a319b29c2573ba0ac1a7505db14d75d6e",
+      "boundary": "deliver",
+      "kind": "shipped",
+      "version_label": "1.3"
+    },
+    "target": {
+      "sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437",
+      "source": "version_row",
+      "version_label": "1.3"
+    },
+    "seal_ref": null,
+    "degraded": false,
+    "status": "complete",
+    "incomplete_reason": null,
+    "sections": [
+      {
+        "section_id": "functional_requirements",
+        "title": "3. Functional Requirements",
+        "change_kind": "modified",
+        "before_sha256": "569a38f29550b496fcc39798db4cf205f0bb223d2c9796a79c4ad1333bf7dec7",
+        "after_sha256": "9c74c9e1091aeb528a011602c059e09a9bc155672a22ea5f681237c77f37e62d",
+        "cover_date_only": false
+      },
+      {
+        "section_id": "kpis",
+        "title": "10. KPIs, Success Metrics, and Reporting Cadence",
+        "change_kind": "modified",
+        "before_sha256": "506f0e1f0212c376736393a04c59f5c6c107fd0d86533db02aa3cf9bb9263b63",
+        "after_sha256": "d612569e1bbfd62d3cdcc8ddd9330be2748cfac6a46bf142a4c2e9351d2bb5d8",
+        "cover_date_only": false
+      }
+    ],
+    "changed_section_ids": [
+      "functional_requirements",
+      "kpis"
+    ],
+    "changed_count": 2,
+    "findings": [
+      {
+        "id": "ff66199f409038eaaf3616f1f8e685e2fcda8b0737dbfd71737b8fce59ef8176",
+        "kind": "section_changed",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "functional_requirements",
+          "anchor": "functional_requirements",
+          "text": "3. Functional Requirements",
+          "version_sha256": "4845345482dbdc059e538c76c3f7869a319b29c2573ba0ac1a7505db14d75d6e"
+        },
+        "statement_b": {
+          "section_id": "functional_requirements",
+          "anchor": "functional_requirements",
+          "text": "3. Functional Requirements",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:section_diff",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "357565c018bd93ccba9ada9aa938f252ae8b3c377fdd9735257eeab8ea21a0fb",
+        "kind": "section_changed",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "kpis",
+          "anchor": "kpis",
+          "text": "10. KPIs, Success Metrics, and Reporting Cadence",
+          "version_sha256": "4845345482dbdc059e538c76c3f7869a319b29c2573ba0ac1a7505db14d75d6e"
+        },
+        "statement_b": {
+          "section_id": "kpis",
+          "anchor": "kpis",
+          "text": "10. KPIs, Success Metrics, and Reporting Cadence",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:section_diff",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "3316f5b75de4a079d936d97d4bb16dfd9fca4f83f3f5a2d328dc1c28fb77fd52",
+        "kind": "ledger_field_conflict",
+        "severity": "warning",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-001",
+          "text": "body: The system shall capture, at the point of submission, every field the claims desk needs to open a file without returning to the broker.",
+          "version_sha256": "4845345482dbdc059e538c76c3f7869a319b29c2573ba0ac1a7505db14d75d6e"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-001",
+          "text": "body: The system shall capture, at the point of submission, every field the claims desk needs to open a file without returning to the broker. Correction (owner, 2026-12-11): the clerk validates every submitted claim against the policy system within two business days, and the portal shows the validation state to the broker.",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:ledger_field_conflict",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "06a25e95d3ae1c62c67c716e6ec6ca88358c88b4c1c4a3277362fafdff238943",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "NFR-008",
+          "text": "Monthly availability of 99.5%",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "NFR-036",
+          "text": "Availability of 99.8% monthly during the peak window",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "8e53123f5bac09960479540be7c8c7f57d21fdf0704cab60438f37ee14910884",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-084",
+          "text": "Change request actioned within 3 working days",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-085",
+          "text": "Change request actioned within 2 working days during peak",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "ae092af6758f147050b093ebf56a7ce62a842ed3490620520ea220afcfdcc5f9",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "DAT-038",
+          "text": "Submission records and follow-up requests retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-044",
+          "text": "Migrated records retained 7 years from claim closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "cde2327b33588977aa71a110d6121b6d68c361927a5d913ce1ed250fa384ff51",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "NFR-034",
+          "text": "Recovery time objective of 4 hours during the peak window",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "NFR-035",
+          "text": "Recovery time objective of 8 hours outside the peak window",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "69449eb59fd732e23f078b5ea522fa7bc9722630de8623d788b3923cea4f0992",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "NFR-091",
+          "text": "Special category data encrypted at rest",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "NFR-092",
+          "text": "Special category data encrypted in transit over TLS 1.2+",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "9513547e8cec10e9185abb3112e372648f1ca40d9b52de8b4d8612ee0767e211",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-104",
+          "text": "Email nudge to the named claim contact on status change",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-129",
+          "text": "Email to the claim contact points to the claim record",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "a914f038d9d4304e750b7686cffffe2431a136ed2ffabc11143e970524b65328",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-145",
+          "text": "Assessor view exposes the internal-only fields withheld from brokers",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-154",
+          "text": "Broker view excludes reserving figures, internal notes, fraud flags and amendment routing",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "2942f64d903d79ac5cd727b03be4ddac9db7dc468b982f35ee014d723087fd8b",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "NFR-030",
+          "text": "Self-service edit audit entries retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "NFR-074",
+          "text": "Uploaded documents and audit entries retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "43c159c5ab7022b5845c69b04bd5fc55d714bee193313d8da26fa0bf7fb6b05e",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "DAT-018",
+          "text": "Monthly full backup retained 7 years from claim closure in archive",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "NFR-074",
+          "text": "Uploaded documents and audit entries retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "603e74b0b5dffafd60df73b09d194482dfb01152826da2695aa9328ff6106db1",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "KPI-049",
+          "text": "Claims arriving off-portal reported by reason",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "KPI-051",
+          "text": "Usability-driven off-portal submissions reported weekly",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "cc0d03438535391d11afd510f221b7a0ca66838ee52987906f2a60c21df3f592",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "KPI-003",
+          "text": "Cost per claim handled measure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "KPI-011",
+          "text": "Cost per claim measure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "959413ba5ec3c271e3d32cd562d7dfde4eaf02fef63593dec71b98eb9765f71a",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "DAT-003",
+          "text": "Retention of submission payload and policy response snapshot",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-010",
+          "text": "Claim record, policy snapshot and broker documents retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "5d47600e61716314a4a5db75fcad8a0f9455e3b3eb06274e448d9586a3a40877",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-016",
+          "text": "Coverage check required status on claim",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-074",
+          "text": "Policy number validated on format only, not status",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "cd0982ee63771dc3741738d9cf713f7765da97843855a4c0b8e0b382899574de",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "NFR-031",
+          "text": "Recovery point objective of 15 minutes for claim data",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "NFR-032",
+          "text": "Recovery point objective of 60 minutes for uploaded documents",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "f0eedd9b2c921791a50c668bb2baf6fddbc5edc13c481cd30c1265450bd2d39c",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-014",
+          "text": "Claim accepted when policy check returns lapsed or cancelled policy",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-074",
+          "text": "Policy number validated on format only, not status",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "f0d42a077c21cc00768270cc296391701deb50ed4969836d31588f8b5fbd0662",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-127",
+          "text": "Internal claim data withheld from the broker",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-154",
+          "text": "Broker view excludes reserving figures, internal notes, fraud flags and amendment routing",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "05dc0742efdcea4ba479ab0e721ed812f58d3be315fa962d4bb01064f37e1da3",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "DAT-041",
+          "text": "Outage-exception records retained 7 years from claim closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-044",
+          "text": "Migrated records retained 7 years from claim closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "3e229c0f42a4c676f10d47b04b11d0ec586d70d29e6663a89b187aaf37378389",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "DAT-041",
+          "text": "Outage-exception records retained 7 years from claim closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-046",
+          "text": "Exception queue entries, resolution notes and audit entries retained 7 years from claim closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "968348067bb43e82443ccaabf50dbe5bba0acf35a628694c9c6a22479575e769",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "DAT-044",
+          "text": "Migrated records retained 7 years from claim closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "NFR-083",
+          "text": "State history and audit entries retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "e2acd12731e01ed3642d482262129967ec073ee51c9ee112295dd9681d9e790a",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-111",
+          "text": "Migrated records read-only in the portal with amendments routed to the claims desk",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-119",
+          "text": "Amendments to migrated read-only records route to the claims desk",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "6c3fde1e29bced163948de1de670ace92070b6de4dbeabae533f5ba583ea3a22",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "DAT-037",
+          "text": "Migrated records excluded from the first-time-right denominator",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-040",
+          "text": "Migrated 'raised by email' records stay read-only",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "4ec764522b3bbfcc13ff4fef9743ba721ce1c62c92e94548afc58c3a8090837d",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "DAT-021",
+          "text": "Portal and fallback claims retained 7 years from closure, attached at closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "NFR-074",
+          "text": "Uploaded documents and audit entries retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "7c4373ecee568e79557c27cc36df9290847fc3072ad3aa529ed6a302bc027b6b",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "NFR-074",
+          "text": "Uploaded documents and audit entries retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-038",
+          "text": "Submission records and follow-up requests retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "3be6e1eb396551ec22550f2fb6c179491c5becbba6ba9210c9baeeca6aac3e60",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "NFR-074",
+          "text": "Uploaded documents and audit entries retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-044",
+          "text": "Migrated records retained 7 years from claim closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "dca68deeca6345188c2a6edd50ed3c2d8aaef5536caa46b4d6feeb236f78b9e0",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "NFR-030",
+          "text": "Self-service edit audit entries retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-018",
+          "text": "Monthly full backup retained 7 years from claim closure in archive",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "697b19043b2228c5b7785985be4ad1c1e8cad3b3046c070bfe98c066d7a74f8b",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "NFR-030",
+          "text": "Self-service edit audit entries retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-021",
+          "text": "Portal and fallback claims retained 7 years from closure, attached at closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "176e425913974be08b2ef8c5e1ff7f85cc61e36560b7d8d545cbcacedab106d2",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "DAT-003",
+          "text": "Retention of submission payload and policy response snapshot",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "NFR-030",
+          "text": "Self-service edit audit entries retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "0dae29a327cab97594a09959e238295c783b4b4e5bc798e0b25e39e75718377f",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "DAT-003",
+          "text": "Retention of submission payload and policy response snapshot",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-018",
+          "text": "Monthly full backup retained 7 years from claim closure in archive",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "d85651b1488841f5c05e293bce53db5c8b8830dc6d357df172be1663b0bba8e6",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "DAT-003",
+          "text": "Retention of submission payload and policy response snapshot",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-021",
+          "text": "Portal and fallback claims retained 7 years from closure, attached at closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "422af6bf46ec233ba7d48355d4834084e52e539b3ca991d20f926d0313b42ad4",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "INT-005",
+          "text": "Documents held in the portal only",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "INT-008",
+          "text": "Broker documents excluded from policy-system REST call",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "11daf75791b1fc99230fef91d1b871f168999993938de34f6822de6c68014f78",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "KPI-023",
+          "text": "Awaiting broker documents ageing and notification-failure count on the existing daily intake and queue report",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "KPI-052",
+          "text": "Peak submissions per working day reported weekly",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "c9dc3c8f54c85221e03d88be34307519ef9449760ac7455510a7580deed4416e",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "KPI-043",
+          "text": "Restore-test result reported monthly",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "KPI-044",
+          "text": "RPO achieved reported monthly",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "62722f25b932ac03e447bfbb75f3ad2d1ff808a535d482da3578e4512f1b2f84",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "KPI-043",
+          "text": "Restore-test result reported monthly",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "KPI-045",
+          "text": "Claims re-keyed from the fallback mailbox reported monthly",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "abbff81c5a275c893b5a12f45a77064628644b150d6f75c18a4be8bfefd7bf24",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "KPI-001",
+          "text": "First-time-right completeness measure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "KPI-031",
+          "text": "First response time measure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "047738faef13e2ce32a08e600a4b9c3bc41f82a6abd14f90b78d20f4bc7002b3",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "INT-003",
+          "text": "Policy data returned to screen and claim record",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-007",
+          "text": "Policy data written to claim record on lapsed or cancelled check",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "ca8a50c50cc6d7f38522084e1c86d0dfa6b7bf73c5886b023fd370cb2d1e5db3",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "KPI-031",
+          "text": "First response time measure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "KPI-036",
+          "text": "First response on re-keyed email claims held at no worse than 3 working days through changeover",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "e78f8e24d83e5065d2ca6893ddd0502db03a0c6c05028231ab8e27bef52b9dce",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-043",
+          "text": "Assigned stage shows handler name and target decision date",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-050",
+          "text": "Closed stage shows closure date",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "4e7fa9913a5a4fcb7b6b1b9b9c3264fc3d7bcfb99e3f3e6c29e6f5cc32af314e",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-048",
+          "text": "Under assessment stage shows status and last-updated date only",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-050",
+          "text": "Closed stage shows closure date",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "ee49ec5ad2cd50d8e3d5b2513aeeaf6ce510a442002683377dbfd01255056aa1",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-083",
+          "text": "Change request acknowledged within 1 working day",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-084",
+          "text": "Change request actioned within 3 working days",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "c030c148b6f2897c040aa9595cd3080a6bcc4d36f1ec3b6f320dcc4582b4b5ff",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-083",
+          "text": "Change request acknowledged within 1 working day",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-085",
+          "text": "Change request actioned within 2 working days during peak",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "8e42dee8eed97027fb8f66a45c9290f882ac5aaaaa94cb370df73c14fe1f1b76",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "KPI-051",
+          "text": "Usability-driven off-portal submissions reported weekly",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "KPI-053",
+          "text": "Submissions queued or rejected reported weekly",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "8406ffe64b5375e75975e847ba0950dc34a6dc48eeb9c82a5e07fc0a8e68de89",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "KPI-052",
+          "text": "Peak submissions per working day reported weekly",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "KPI-053",
+          "text": "Submissions queued or rejected reported weekly",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "d3d8d747ac9547b0f4358d18b6627fcaae34024481ee2680c508fd5106ccc13b",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "DAT-041",
+          "text": "Outage-exception records retained 7 years from claim closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "NFR-083",
+          "text": "State history and audit entries retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "1ddc8893fe8252972d5b6b5a2643e74a3613c14473e39a87d5a5b1a3850999c8",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "FR-124",
+          "text": "Seven canonical claim states",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "FR-125",
+          "text": "Claim states progress in a fixed order",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "48a916aa61b991e1eb7f42da51b4e0e999bb92c7d548167ae08254f64446e8bb",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "NFR-083",
+          "text": "State history and audit entries retained 7 years from closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-046",
+          "text": "Exception queue entries, resolution notes and audit entries retained 7 years from claim closure",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      },
+      {
+        "id": "687ee417a70205a446109e6a3d113aeb670d4f0172d31ed856a046119d5746b7",
+        "kind": "duplicate_agreement",
+        "severity": "info",
+        "audience": "user",
+        "statement_a": {
+          "section_id": "",
+          "anchor": "NFR-091",
+          "text": "Special category data encrypted at rest",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "statement_b": {
+          "section_id": "",
+          "anchor": "DAT-049",
+          "text": "Injury and health detail in loss descriptions handled as Article 9 data",
+          "version_sha256": "b5bf93d325ac9d384e741ec792c022350cd06f1ba7083e23206dbe5ec48ab437"
+        },
+        "detector": "deterministic:near_duplicate_rows",
+        "source_mode": "post_edit",
+        "status": "open",
+        "detected_at": "2026-12-11T12:02:29+00:00",
+        "resolved_at": null
+      }
+    ],
+    "created_at": "2026-12-11T12:02:29+00:00",
+    "complete": true
+  }
+}

@@ -22,12 +22,20 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
 from typing import Any, Literal
 
 import yaml
 
+from .consistency import (
+    build_consistency_report,
+    collect_edited_rows,
+    next_version_seq,
+    select_baseline_row,
+    select_stored_baseline_row,
+)
 from .context import answered_pairs, known_facts_lines, render_summary_markdown
-from .events import Emitter, EventType, null_emitter
+from .events import Emitter, EventType, now_iso, null_emitter
 from .export import write_deliverables
 from .mermaid_utils import clean_mermaid, validate_mermaid
 from .models import no_model_message
@@ -75,6 +83,8 @@ from .spec import (
     section_title,
     spec_stats,
 )
+from .store import ConsistencyReportRow
+from .versioning import SealIntent, VersionRecorder, VersionRow
 
 #: Floor on engine iterations inside one ``advance`` call. The real ceiling is derived from the
 #: configured budgets by :meth:`WorkflowEngine._step_budget` — a fixed number silently truncates a
@@ -181,6 +191,13 @@ class WorkflowEngine:
         self.config = services.config
         #: The generated category checklist, parsed on first use (see `_coverage_kwargs`).
         self._nfr_categories: list[str] | None = None
+        #: The document-version recorder — a passive observer; the store persists what it builds.
+        self._recorder = VersionRecorder(services.store)
+        #: FINAL-gate accepts waiting for their deliver pass, keyed by ``session_id`` (change task
+        #: 2.3). A per-session dict, never a bare attribute (one engine instance serves every
+        #: session) and never a ``SessionState`` field (a crashed run must lose the intent rather
+        #: than re-stamp a seal the gate never completed). Orphaned entries are in-memory only.
+        self._seal_intents: dict[str, SealIntent] = {}
 
     # ------------------------------------------------------------------ public API
 
@@ -1379,6 +1396,11 @@ class WorkflowEngine:
         # its own, so measuring that text would report a row the current ledger already places. Lint and critique
         # the document this ledger would produce — assembly is deterministic, no model call.
         assembled = assemble_spec(state)
+        # Recording boundary (change task 2.2): the bytes the critic is about to judge. The
+        # glossary-feeder assembly in _step_draft stays unpaired; lineage dedup keeps a repeated
+        # identical round quiet.
+        review_row = self._recorder.record(state, "review_round", "critic_seen", assembled)
+        self.services.store.save_state_and_version(state, review_row)
         findings: list[LintFinding] = lint_spec(
             state,
             min_functional_requirements=cfg.min_functional_requirements,
@@ -1895,6 +1917,23 @@ class WorkflowEngine:
 
         # Reassemble so the deliverable reflects the decisions; the fresh lint then decides what still holds.
         state.spec_markdown = assemble_spec(state)
+        # Recording boundary (change task 2.2): the document the gate reassembled from the
+        # sponsor's decisions. The reject path above returns before here, so a change request
+        # records nothing.
+        gate_row = self._recorder.record(state, "final_gate", "stored", state.spec_markdown)
+        # Mode 2 advisory (OpenSpec change add-mode2-final-gate-advisory, design D1): the
+        # assembled-vs-assembled report at the owner's approval moment, riding the gate row's
+        # save. The flag gate mirrors Mode 3's; the advisory never blocks — the hold check below
+        # is untouched, and a deduped or baseline-less gate signals instead of silence (D5).
+        report_row = None
+        if self._consistency_gate_enabled():
+            if gate_row is None:
+                await self._emit_gate_no_change_signal(state, emit)
+            else:
+                report_row = self._build_final_gate_report_row(state, gate_row)
+                if report_row is None:
+                    await self._emit_gate_no_baseline_signal(state, emit)
+        self.services.store.save_state_and_version(state, gate_row, report_row=report_row)
         self._refresh_gate_items(state)
         open_items = self._gate_open_items(state)
         if open_items:
@@ -1932,6 +1971,10 @@ class WorkflowEngine:
             },
         )
         await self._publish_spec(state, emit)
+        # The accept stashes its seal intent for this session's deliver pass (change task 2.3):
+        # the shipped row is sealed with this provenance. Set only on the accept-and-proceed
+        # path — a held gate returned above, and the reject path never reaches here.
+        self._seal_intents[state.session_id] = SealIntent(source=source, approved_at=now_iso(), notes=notes or "")
         self._goto(state, Phase.DELIVER)
 
     async def _list_loop_findings(self, state: SessionState, emit: Emitter) -> None:
@@ -2079,6 +2122,10 @@ class WorkflowEngine:
             "observations": list(dict.fromkeys(observations_seen)),
             "stop": stop,
         }
+        # Recording boundary (change task 2.2): the document the remediation loop settled on. A
+        # loop that changed nothing dedups against the gate's stored row (same lineage, same sha).
+        remediation_row = self._recorder.record(state, "remediation", "stored", state.spec_markdown)
+        self.services.store.save_state_and_version(state, remediation_row)
         if stop == "no_model_lane":
             # The remediation lane is an INSTRUMENT: when it dies, disclosure never depends on whether
             # something else happened to stay unresolved (goldfish #32 F32-4 - same class as the critic
@@ -2121,6 +2168,39 @@ class WorkflowEngine:
                 {"name": item.name, "bytes": item.bytes, "url": f"/api/artifacts/{state.session_id}/{item.name}"},
             )
 
+        # Recording boundary (change tasks 2.2/2.3/2.4): the shipped bytes. The kind comes from the
+        # durable reopen-marker scan, never an in-process flag; the seal intent (set when this
+        # session's FINAL gate accepted) rides on this row. The row carries the bytes actually
+        # written (post-transform) so its sha is WrittenArtifact.sha256 and it self-verifies.
+        intent = self._seal_intents.pop(state.session_id, None)
+        deliver_boundary, deliver_kind = self._recorder.deliver_boundary(state)
+        spec_artifact = next((item for item in written if item.name == "functional_specification.md"), None)
+        if spec_artifact is not None:
+            shipped_markdown = Path(spec_artifact.path).read_bytes().decode("utf-8")
+            deliver_row = self._recorder.record(
+                state,
+                deliver_boundary,
+                deliver_kind,
+                shipped_markdown,
+                sha256=spec_artifact.sha256,
+                sealed=intent is not None,
+                source=intent.source if intent is not None else None,
+                approved_at=intent.approved_at if intent is not None else None,
+                notes=intent.notes if intent is not None else None,
+            )
+            # Mode 3 (feature-flagged, additive — OpenSpec change add-consistency-check-review):
+            # the post-edit change-impact report. Only a post_edit/rebuilt pass reports (D11),
+            # and the flag gate keeps the flag-off path byte-identical to today. A new row
+            # carries its report in the SAME save transaction (D6); a deduped rebuild is never
+            # silent — it signals no-change or report-recorded on the registered log event (D8).
+            report_row = None
+            if deliver_row is None:
+                if self._consistency_report_enabled() and deliver_kind == "rebuilt":
+                    await self._emit_dedupe_signal(state, spec_artifact.sha256, emit)
+            elif self._consistency_report_enabled() and deliver_boundary == "post_edit":
+                report_row = self._build_consistency_report_row(state, shipped_markdown, spec_artifact.sha256)
+            self.services.store.save_state_and_version(state, deliver_row, report_row=report_row)
+
         lessons = self._record_lessons(state)
         state.artifacts = artifacts
         self._goto(state, Phase.DONE)
@@ -2148,6 +2228,178 @@ class WorkflowEngine:
                 "lessons_recorded": lessons,
             },
         )
+
+    # -- Mode 3 consistency report (feature-flagged, OpenSpec add-consistency-check-review) ----
+
+    def _consistency_report_enabled(self) -> bool:
+        """The Mode 3 gate: the master switch AND the post-edit mode flag must both be on.
+
+        Defaults are off, so a default config preserves the exact current reopen+rebuild path
+        (no report computed, no table write — design Migration Plan).
+        """
+        cfg = self.config.consistency_check
+        return bool(cfg.enabled and cfg.mode3_post_edit)
+
+    def _build_consistency_report_row(self, state: SessionState, shipped_markdown: str, target_sha256: str):
+        """The Mode 3 report row for a rebuilt deliver pass (change task 3.1, design D6).
+
+        Compares the shipped bytes just written against the baseline row's shipped bytes — the
+        same-kind baseline the recorder dedupes against (D2/D3), never assembled-vs-shipped.
+        ``target_seq`` is the seq the save is about to allocate (computed under this session's
+        lock, so no insert can land in between) and feeds the canonical report identity. The
+        edit context comes from the durable LEDGER log, scoped to edits logged after the
+        baseline row: earlier edits are already baked into the baseline's bytes.
+        """
+        store = self.services.store
+        baseline = select_baseline_row(store, state.session_id, kind="rebuilt")
+        base_markdown: str | None = None
+        if baseline is not None:
+            base_row = store.get_version(state.session_id, int(baseline["seq"]))
+            base_markdown = base_row["markdown"] if base_row is not None else None
+        seal = store.current_seal(state.session_id)
+        report = build_consistency_report(
+            session_id=state.session_id,
+            state=state,
+            baseline=baseline,
+            base_markdown=base_markdown,
+            target_markdown=shipped_markdown,
+            target_sha256=target_sha256,
+            target_seq=next_version_seq(store, state.session_id),
+            seal_ref={"seq": seal["seq"], "sha256": seal["sha256"]} if seal is not None else None,
+            edit_rows=collect_edited_rows(
+                store, state.session_id, since=str(baseline["created_at"]) if baseline is not None else None
+            ),
+        )
+        return ConsistencyReportRow(
+            report_id=report.report_id or "",
+            mode=report.mode,
+            target_sha256=target_sha256,
+            report_json=json.dumps(report.model_dump()),
+            base_seq=None if baseline is None else int(baseline["seq"]),
+            base_sha256=None if baseline is None else str(baseline["sha256"]),
+            created_at=report.created_at,
+        )
+
+    async def _emit_dedupe_signal(self, state: SessionState, target_sha256: str, emit: Emitter) -> None:
+        """The dedupe outcome of a byte-identical rebuild (change task 3.2, design D8).
+
+        ``record()`` returned ``None`` — the shipped bytes equal the latest same-kind row, so
+        no row exists to attach a report to. The hook disambiguates so a rebuild is never
+        silent: when a report already stands for the dedupe-target row (the crash window —
+        row + report committed, session not yet DONE) it emits ``consistency_report_recorded``
+        with that report's id; otherwise ``consistency_no_change``. Both ride the registered
+        ``log`` event name with a payload discriminator (D5 — no new EventType).
+        """
+        store = self.services.store
+        target_seq: int | None = None
+        for row in reversed(store.list_versions(state.session_id)):
+            if row["kind"] == "rebuilt":
+                target_seq = int(row["seq"])
+                break
+        baseline = select_baseline_row(store, state.session_id, kind="rebuilt") if target_seq is not None else None
+        payload: dict[str, Any] = {
+            "session_id": state.session_id,
+            "base_seq": None if baseline is None else int(baseline["seq"]),
+            "base_sha256": None if baseline is None else str(baseline["sha256"]),
+            "target_sha256": target_sha256,
+        }
+        existing = (
+            store.find_consistency_report_by_target(state.session_id, target_seq) if target_seq is not None else None
+        )
+        if existing is not None:
+            payload["event"] = "consistency_report_recorded"
+            payload["report_id"] = existing["report_id"]
+            payload["message"] = "report already recorded"
+        else:
+            payload["event"] = "consistency_no_change"
+            payload["message"] = (
+                f"rebuild identical to v{target_seq}"
+                if target_seq is not None
+                else "rebuild identical to the standing row"
+            )
+        await emit(EventType.LOG, payload)
+
+    # -- Mode 2 final-gate advisory (OpenSpec change add-mode2-final-gate-advisory) ----------
+
+    def _consistency_gate_enabled(self) -> bool:
+        """The Mode 2 gate: the master switch AND the final-gate flag (design D4).
+
+        Mirrors ``_consistency_report_enabled``: defaults are off, so a default config preserves
+        the exact current gate path — no advisory computed, no report stored.
+        """
+        cfg = self.config.consistency_check
+        return bool(cfg.enabled and cfg.mode2_final_gate)
+
+    def _build_final_gate_report_row(self, state: SessionState, gate_row: VersionRow) -> ConsistencyReportRow | None:
+        """The Mode 2 advisory row for the final gate (design D1/D2/D3/D6).
+
+        Assembled-vs-assembled: the gate's recorded bytes against the latest prior ``stored``
+        row — exactly the row the recorder dedupes the gate against — never the shipped family
+        (D2; ``select_stored_baseline_row`` carries no fallback). ``None`` when no baseline
+        exists: the hook signals no-baseline instead of storing a report (D2 — a first assembly
+        has nothing to advise). ``target_seq`` is the seq the save will allocate, computed under
+        the session lock (Mode 3's ``next_version_seq`` pattern).
+        """
+        store = self.services.store
+        baseline = select_stored_baseline_row(store, state.session_id)
+        if baseline is None:
+            return None
+        base_row = store.get_version(state.session_id, int(baseline["seq"]))
+        base_markdown: str | None = base_row["markdown"] if base_row is not None else None
+        report = build_consistency_report(
+            mode="final_gate",
+            session_id=state.session_id,
+            state=state,
+            baseline=baseline,
+            base_markdown=base_markdown,
+            target_markdown=gate_row.markdown,
+            target_sha256=gate_row.sha256,
+            target_seq=next_version_seq(store, state.session_id),
+            edit_rows=collect_edited_rows(store, state.session_id, since=str(baseline["created_at"])),
+        )
+        return ConsistencyReportRow(
+            report_id=report.report_id or "",
+            mode=report.mode,
+            target_sha256=gate_row.sha256,
+            report_json=json.dumps(report.model_dump()),
+            base_seq=int(baseline["seq"]),
+            base_sha256=str(baseline["sha256"]),
+            created_at=report.created_at,
+        )
+
+    async def _emit_gate_no_change_signal(self, state: SessionState, emit: Emitter) -> None:
+        """The dedupe outcome at the final gate (design D5, the slice-1 D8 pattern): the gate's
+        bytes are sha-identical to the latest ``stored`` row, so ``record()`` returned ``None``
+        and no row was written — the owner still gets a notice (never silence). The target sha
+        equals the baseline's: that is exactly why the recorder deduped.
+        """
+        baseline = select_stored_baseline_row(self.services.store, state.session_id)
+        payload: dict[str, Any] = {
+            "event": "consistency_gate_no_change",
+            "session_id": state.session_id,
+            "base_seq": None if baseline is None else int(baseline["seq"]),
+            "base_sha256": None if baseline is None else str(baseline["sha256"]),
+            "target_sha256": None if baseline is None else str(baseline["sha256"]),
+            "message": (
+                f"final gate identical to v{int(baseline['seq'])} — no change recorded"
+                if baseline is not None
+                else "final gate recorded no change"
+            ),
+        }
+        await emit(EventType.LOG, payload)
+
+    async def _emit_gate_no_baseline_signal(self, state: SessionState, emit: Emitter) -> None:
+        """The first-gate-round notice (design D5): the gate recorded, but no prior ``stored``
+        row exists to compare against — no report is stored (D2: a first assembly has nothing to
+        advise) and the owner still hears from the gate. Never silence.
+        """
+        payload: dict[str, Any] = {
+            "event": "consistency_gate_no_baseline",
+            "session_id": state.session_id,
+            "target_sha256": hashlib.sha256((state.spec_markdown or "").encode("utf-8")).hexdigest(),
+            "message": "first final-gate round — no prior assembled state to compare",
+        }
+        await emit(EventType.LOG, payload)
 
     def _record_lessons(self, state: SessionState) -> int:
         """Feed what this run learned back into the store, so the next interview plans around it (Phase 3).
@@ -2451,6 +2703,10 @@ class WorkflowEngine:
         phase produced after the draft phase assembled the document.
         """
         state.spec_markdown = assemble_spec(state)
+        # Recording boundary (change task 2.2): the raw assembled bytes at every publish. Identical
+        # publishes dedup against the newest stored row; a diagram landing in section 7 records.
+        publish_row = self._recorder.record(state, "publish", "stored", state.spec_markdown)
+        self.services.store.save_state_and_version(state, publish_row)
         await emit(EventType.SPEC, {"kind": "document", "markdown": state.spec_markdown, "stats": spec_stats(state)})
         artifact = self._write_text_artifact(state, "functional_specification.md", state.spec_markdown)
         if artifact:

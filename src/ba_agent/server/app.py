@@ -27,9 +27,10 @@ from ..artifacts import pdf_engine
 from ..artifacts.typst import find_typst
 from ..config import AppConfig, configure_logging, get_config
 from ..runtime import SessionManager
-from ..schemas import Phase, Priority
+from ..schemas import Priority
 from ..services import Services
 from ..spec import spec_stats
+from ..store import seal_act_type
 from ..tools.sandbox import SandboxError
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -474,6 +475,64 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
         )
 
+    # -- document versions ------------------------------------------------
+
+    @app.get("/api/sessions/{session_id}/versions")
+    async def list_document_versions(request: Request, session_id: str) -> dict[str, Any]:
+        """Metadata-first timeline (no ``markdown`` bytes) with the standing seal and staleness.
+
+        The metadata-first read contract (design fix F7): a long version timeline answers "what
+        happened" without shipping megabytes of markdown. Bytes are fetched per ``seq`` on the
+        endpoint below. Read-only — it never mutates the record.
+        """
+        manager = mgr(request)
+        if manager.get_state(session_id) is None:
+            raise HTTPException(status_code=404, detail="unknown session")
+        store = manager.services.store
+        current = store.document_is_current(session_id)
+        versions = store.list_versions(session_id)
+        for row in versions:
+            # The seal act type discriminator (re-seal design Decision 6): the structured notes
+            # payload reads as gate / re-seal / "(unknown)"; unsealed rows carry None. Additive
+            # key — the metadata-first contract and every existing field are untouched.
+            row["seal_act"] = seal_act_type(row["notes"]) if int(row["sealed"]) else None
+        seal = store.current_seal(session_id)
+        if seal is not None:
+            seal["seal_act"] = seal_act_type(seal["notes"])
+        return {
+            "versions": versions,
+            "seal": seal,
+            "staleness": "unsealed" if current is None else ("current" if current else "stale"),
+        }
+
+    @app.get("/api/sessions/{session_id}/versions/{seq}")
+    async def get_document_version(request: Request, session_id: str, seq: int) -> dict[str, Any]:
+        """The full row for one ``seq``, markdown bytes included. Read-only."""
+        manager = mgr(request)
+        if manager.get_state(session_id) is None:
+            raise HTTPException(status_code=404, detail="unknown session")
+        row = manager.services.store.get_version(session_id, seq)
+        if row is None:
+            raise HTTPException(status_code=404, detail="unknown version seq")
+        return row
+
+    # -- consistency reports (OpenSpec change add-consistency-check-review) ----
+
+    @app.get("/api/sessions/{session_id}/consistency/reports/{report_id}")
+    async def get_consistency_report(request: Request, session_id: str, report_id: str) -> dict[str, Any]:
+        """The full consistency report for one id — row metadata + the parsed report JSON
+        (findings included). Read-only (change task 4.2): it never mutates the report or the
+        version record. An unknown session or report id is a 404. The authoritative CLI read
+        is ``ba consistency show <session_id> [<report_id>]``.
+        """
+        manager = mgr(request)
+        if manager.get_state(session_id) is None:
+            raise HTTPException(status_code=404, detail="unknown session")
+        row = manager.services.store.get_consistency_report(session_id, report_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="unknown consistency report")
+        return row
+
     # -- knowledge ----------------------------------------------------------
 
     @app.get("/api/knowledge/status")
@@ -548,18 +607,21 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         _require_same_origin(request)
         manager = mgr(request)
-        was_finished = (state := manager.get_state(session_id)) is not None and state.phase is Phase.DONE
         try:
-            updated = await manager.edit_ledger(session_id, item_id, payload.model_dump(exclude_unset=True))
+            result = await manager.edit_ledger(session_id, item_id, payload.model_dump(exclude_unset=True))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if updated is None:
+        if result is None:
             raise HTTPException(status_code=404, detail="ledger entry not found")
+        updated, reopened = result
         # A correction to a finished run reopens it at DELIVER; assembly is deterministic, so this costs
         # no model calls and the stakeholder gets regenerated deliverables rather than a stale bundle.
-        if was_finished:
+        # `reopened` is the under-lock phase decision made inside edit_ledger — the endpoint's old
+        # pre-lock read raced an in-flight pass completing to DONE (the session reopened without an
+        # advance scheduled and the return said no rebuild); that window is closed (the D12 fix).
+        if reopened:
             await manager.schedule(session_id, "advance")
-        return {"ok": True, "entry": updated, "deliverables_rebuilt": was_finished}
+        return {"ok": True, "entry": updated, "deliverables_rebuilt": reopened}
 
     @app.get("/api/sessions/{session_id}/export")
     async def export_bundle(request: Request, session_id: str) -> Response:

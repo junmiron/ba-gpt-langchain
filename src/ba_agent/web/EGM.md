@@ -32,7 +32,9 @@ Client logic, grouped by responsibility:
 - **API and auth** — `api(path, options)`: the `fetch` wrapper (JSON body, bearer token,
   prompt-and-retry on `401`); `authToken()`; `TOKEN_KEY`.
 - **Streaming** — `connectStream(sessionId)`, `disconnectStream()`, `handleEvent(event)`;
-  `STREAM_EVENT_TYPES` is the SSE listener list.
+  `STREAM_EVENT_TYPES` is the SSE listener list. `handleEvent` renders `log` events carrying a
+  `message` as a muted engine line tagged with the payload `event` discriminator (the
+  consistency signal family rides `log`; message-less lines stay unrendered).
 - **Rendering** — `renderStepper`, `renderHeader`, `renderQuestionCard`, `renderApprovalCard`,
   `renderFinalGateCard`, `renderSpec`, `renderLedger`, `renderArtifacts`, `renderDiagrams`,
   `renderMetaFromStats`, `renderSettingsGrid`, `buildRoleGrid`; HTML sanitised through
@@ -78,5 +80,7 @@ contract; loaded by `index.html` before `app.js`.
   `tests/test_web_ui_contract.py` (UI behaviour asserted against `app.js` / `index.html` /
   `styles.css`), `tests/test_stream_event_types.py` (`STREAM_EVENT_TYPES` ↔ server
   `EventType` parity, and that `app.js` parses as valid JavaScript),
-  `tests/test_settings_ui_parity.py`, `tests/test_provider_switch.py`.
+  `tests/test_settings_ui_parity.py`, `tests/test_provider_switch.py` and
+  `tests/test_consistency_ui.py` (the `log`-event render: the message shows, a message-less
+  line stays silent, the message is escaped, `app.js` parses).
 - Full offline suite: `uv run pytest` (`pyproject.toml` `addopts` carries `-m 'not live'`).
