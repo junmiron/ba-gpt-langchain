@@ -1582,8 +1582,9 @@ class ChangedSectionsReport(BaseModel):
 
     ``report_id`` is the canonical identity ``sha256(report_schema_version | mode | base_seq |
     base_sha256 | target_seq | target_sha256)`` — recomputation for an unchanged triple is an
-    insert-or-ignore no-op (design D6); it stays ``None`` for unsaved evidence (Mode 2) and for
-    a report whose target seq does not exist yet. ``base`` is ``{row_seq, sha256, boundary, kind,
+    insert-or-ignore no-op (design D6); it stays ``None`` for a report whose target seq does not
+    exist yet — the Mode 2 final-gate advisory persists with a target seq (OpenSpec change
+    ``add-mode2-final-gate-advisory``, design D3). ``base`` is ``{row_seq, sha256, boundary, kind,
     version_label}`` or ``None`` when degraded; ``target`` is ``{seq, sha256, source,
     version_label}``. Findings persist inside ``report_json`` together with this model.
     """

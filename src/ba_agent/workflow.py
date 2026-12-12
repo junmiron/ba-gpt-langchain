@@ -32,6 +32,7 @@ from .consistency import (
     collect_edited_rows,
     next_version_seq,
     select_baseline_row,
+    select_stored_baseline_row,
 )
 from .context import answered_pairs, known_facts_lines, render_summary_markdown
 from .events import Emitter, EventType, now_iso, null_emitter
@@ -83,7 +84,7 @@ from .spec import (
     spec_stats,
 )
 from .store import ConsistencyReportRow
-from .versioning import SealIntent, VersionRecorder
+from .versioning import SealIntent, VersionRecorder, VersionRow
 
 #: Floor on engine iterations inside one ``advance`` call. The real ceiling is derived from the
 #: configured budgets by :meth:`WorkflowEngine._step_budget` — a fixed number silently truncates a
@@ -1920,7 +1921,19 @@ class WorkflowEngine:
         # sponsor's decisions. The reject path above returns before here, so a change request
         # records nothing.
         gate_row = self._recorder.record(state, "final_gate", "stored", state.spec_markdown)
-        self.services.store.save_state_and_version(state, gate_row)
+        # Mode 2 advisory (OpenSpec change add-mode2-final-gate-advisory, design D1): the
+        # assembled-vs-assembled report at the owner's approval moment, riding the gate row's
+        # save. The flag gate mirrors Mode 3's; the advisory never blocks — the hold check below
+        # is untouched, and a deduped or baseline-less gate signals instead of silence (D5).
+        report_row = None
+        if self._consistency_gate_enabled():
+            if gate_row is None:
+                await self._emit_gate_no_change_signal(state, emit)
+            else:
+                report_row = self._build_final_gate_report_row(state, gate_row)
+                if report_row is None:
+                    await self._emit_gate_no_baseline_signal(state, emit)
+        self.services.store.save_state_and_version(state, gate_row, report_row=report_row)
         self._refresh_gate_items(state)
         open_items = self._gate_open_items(state)
         if open_items:
@@ -2304,6 +2317,88 @@ class WorkflowEngine:
                 if target_seq is not None
                 else "rebuild identical to the standing row"
             )
+        await emit(EventType.LOG, payload)
+
+    # -- Mode 2 final-gate advisory (OpenSpec change add-mode2-final-gate-advisory) ----------
+
+    def _consistency_gate_enabled(self) -> bool:
+        """The Mode 2 gate: the master switch AND the final-gate flag (design D4).
+
+        Mirrors ``_consistency_report_enabled``: defaults are off, so a default config preserves
+        the exact current gate path — no advisory computed, no report stored.
+        """
+        cfg = self.config.consistency_check
+        return bool(cfg.enabled and cfg.mode2_final_gate)
+
+    def _build_final_gate_report_row(self, state: SessionState, gate_row: VersionRow) -> ConsistencyReportRow | None:
+        """The Mode 2 advisory row for the final gate (design D1/D2/D3/D6).
+
+        Assembled-vs-assembled: the gate's recorded bytes against the latest prior ``stored``
+        row — exactly the row the recorder dedupes the gate against — never the shipped family
+        (D2; ``select_stored_baseline_row`` carries no fallback). ``None`` when no baseline
+        exists: the hook signals no-baseline instead of storing a report (D2 — a first assembly
+        has nothing to advise). ``target_seq`` is the seq the save will allocate, computed under
+        the session lock (Mode 3's ``next_version_seq`` pattern).
+        """
+        store = self.services.store
+        baseline = select_stored_baseline_row(store, state.session_id)
+        if baseline is None:
+            return None
+        base_row = store.get_version(state.session_id, int(baseline["seq"]))
+        base_markdown: str | None = base_row["markdown"] if base_row is not None else None
+        report = build_consistency_report(
+            mode="final_gate",
+            session_id=state.session_id,
+            state=state,
+            baseline=baseline,
+            base_markdown=base_markdown,
+            target_markdown=gate_row.markdown,
+            target_sha256=gate_row.sha256,
+            target_seq=next_version_seq(store, state.session_id),
+            edit_rows=collect_edited_rows(store, state.session_id, since=str(baseline["created_at"])),
+        )
+        return ConsistencyReportRow(
+            report_id=report.report_id or "",
+            mode=report.mode,
+            target_sha256=gate_row.sha256,
+            report_json=json.dumps(report.model_dump()),
+            base_seq=int(baseline["seq"]),
+            base_sha256=str(baseline["sha256"]),
+            created_at=report.created_at,
+        )
+
+    async def _emit_gate_no_change_signal(self, state: SessionState, emit: Emitter) -> None:
+        """The dedupe outcome at the final gate (design D5, the slice-1 D8 pattern): the gate's
+        bytes are sha-identical to the latest ``stored`` row, so ``record()`` returned ``None``
+        and no row was written — the owner still gets a notice (never silence). The target sha
+        equals the baseline's: that is exactly why the recorder deduped.
+        """
+        baseline = select_stored_baseline_row(self.services.store, state.session_id)
+        payload: dict[str, Any] = {
+            "event": "consistency_gate_no_change",
+            "session_id": state.session_id,
+            "base_seq": None if baseline is None else int(baseline["seq"]),
+            "base_sha256": None if baseline is None else str(baseline["sha256"]),
+            "target_sha256": None if baseline is None else str(baseline["sha256"]),
+            "message": (
+                f"final gate identical to v{int(baseline['seq'])} — no change recorded"
+                if baseline is not None
+                else "final gate recorded no change"
+            ),
+        }
+        await emit(EventType.LOG, payload)
+
+    async def _emit_gate_no_baseline_signal(self, state: SessionState, emit: Emitter) -> None:
+        """The first-gate-round notice (design D5): the gate recorded, but no prior ``stored``
+        row exists to compare against — no report is stored (D2: a first assembly has nothing to
+        advise) and the owner still hears from the gate. Never silence.
+        """
+        payload: dict[str, Any] = {
+            "event": "consistency_gate_no_baseline",
+            "session_id": state.session_id,
+            "target_sha256": hashlib.sha256((state.spec_markdown or "").encode("utf-8")).hexdigest(),
+            "message": "first final-gate round — no prior assembled state to compare",
+        }
         await emit(EventType.LOG, payload)
 
     def _record_lessons(self, state: SessionState) -> int:

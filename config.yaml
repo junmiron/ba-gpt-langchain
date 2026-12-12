@@ -113,6 +113,7 @@ final_pass:
 consistency_check:
   enabled: false               # master switch; false preserves current behavior exactly
   mode3_post_edit: false       # Mode 3: post-edit rebuild report (shipped-vs-shipped, one byte lineage)
+  mode2_final_gate: false      # Mode 2: final-gate advisory (assembled-vs-assembled, stored-only baseline)
 
 coverage:
   # What a finished register should hold. Targets, not a hard floor: with enforce_targets false a
