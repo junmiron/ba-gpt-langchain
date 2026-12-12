@@ -87,7 +87,7 @@ acceptance now falls through to `mmdc` instead of winning and failing QA later.
 **Alternative rejected:** make `mmdc` primary and remote a validator. That is the "cross-validator" role the review argued
 against: `mmdc` already fails on bad syntax, and a different Mermaid version in the remote would raise false disagreements.
 
-### D3. Acceptance = the existing QA predicates, shared (`src/ba_agent/artifacts/svg_checks.py`)
+### D3. Acceptance = the existing QA predicates, shared (`src/ba_agent/svg_checks.py`)
 
 Acceptance runs, per producer SVG:
 1. Well-formed XML (`check_well_formed_xml`: bounded `ElementTree` check rejecting `<!ENTITY` declarations and verifying root `<svg>`).
@@ -137,7 +137,7 @@ config fields are added (keeping `config_audit.py` clean with 0 dead fields and 
 ## Migration Plan
 
 1. Capture golden SVGs on existing fixtures with default `mmdc` config.
-2. Add `artifacts/svg_checks.py` and wire `qa.py`, `html.py`, and `mermaid_utils.py` to it.
+2. Add `svg_checks.py` and wire `qa.py`, `html.py`, `typst.py`, and `mermaid_utils.py` to it.
 3. Add `diagram_renderers.py` (`DiagramRenderer`, `MmdcRenderer`, `RemoteRenderer`, `render_with_chain`).
 4. Update `roles/diagram.py:render_diagram` and `export.py:write_deliverables` for chain rendering and provenance.
 5. Verify golden byte-identity, chain tests, adversarial predicate tests, full pytest suite, lint/types, and `openspec validate --all --strict`.

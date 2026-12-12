@@ -12,7 +12,7 @@ Three citation corrections, applied inline below:
   wrong about that; the explore run caught it. The banding pipeline lives entirely in
   `src/ba_agent/artifacts/typst.py` — re-confirmed by `ls src/ba_agent/artifacts/`
   (`__init__.py`, `html.py`, `qa.py`, `reportlab_pdf.py`, `typst.py`, `README.md`).
-- `render_svg` is at `src/ba_agent/mermaid_utils.py:499` and the local path is gated by
+- `render_svg` is at `src/ba_agent/mermaid_utils.py:463` (previously line 499 before SVG checks moved to `src/ba_agent/svg_checks.py`) and the local path is gated by
   `if not svg and cfg.local_renderer:` in `src/ba_agent/roles/diagram.py` — both confirmed.
 - `diagram.validator_url` at `src/ba_agent/config.py:272` and the `BA_KROKI_URL` mapping at
   `src/ba_agent/config.py:448` — confirmed. `VECTOR_MERMAID_CONFIG` with `"htmlLabels": False` at
@@ -25,7 +25,7 @@ Three citation corrections, applied inline below:
 - `src/ba_agent/config.py:272` — `diagram.validator_url: str | None = None`, with the comment above it naming kroki
   explicitly and stating the privacy reason. `config.py:448` maps `BA_KROKI_URL` to it; `config.py:275`
   `local_renderer: True`, :276 timeout 120 s, :279 `emit_png: False`, :283 `semantic_review: False`.
-- `src/ba_agent/mermaid_utils.py:499-526` — `render_svg()` POSTs to `{endpoint}/mermaid/svg`, exactly the Kroki
+- `src/ba_agent/mermaid_utils.py:463-490` — `render_svg()` POSTs to `{endpoint}/mermaid/svg`, exactly the Kroki
   contract. `src/ba_agent/roles/diagram.py:51` calls it first; the local `mmdc` path only runs **if the remote
   produced nothing**. So setting `BA_KROKI_URL` today makes Kroki the *SVG producer*, not a cross-check.
 - **The flaw:** the remote path returns the body verbatim — it never runs the root-geometry normalisation

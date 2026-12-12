@@ -11,6 +11,7 @@ Business Analyst interview agent implemented with LangChain (no LangGraph): Lang
 - `config.py`: `configure_logging`, `_find_project_root`, `PROJECT_ROOT`, `load_dotenv`, `ServerConfig`, `LMStudioConfig`, `StrataConfig`, `RoleParams`, `InterviewConfig`, `ReviewConfig`, `DiagramConfig`, `KnowledgeConfig`, `PathsConfig`, `AppConfig`, `load_config`, `get_config`, `log`
 - `config_audit.py`: `config_sections`, `dead_config_fields`, `config_drift`, `report`, `main`
 - `context.py`: `coverage_table`, `requirements_rendered`, `facts_lines`, `risks_lines`, `assumptions_lines`, `open_questions_lines`, `known_facts_lines`, `ledger_digest`, `render_summary_markdown`, `transcript_lines`, `spec_excerpt`
+- `diagram_renderers.py`: `DiagramRenderer`, `RenderResult`, `Attempt`, `Outcome`, `MmdcRenderer`, `RemoteRenderer`, `build_renderer_chain`, `render_with_chain`
 - `events.py`: `EventType`, `NullEmitter`, `null_emitter`, `now_iso`, `DEFAULT_FANOUT_CAPACITY`, `EventFanout`, `Emitter`, `EventPayload`
 - `export.py`: `WrittenArtifact`, `write_deliverables`, `build_metadata`, `build_html`, `document_status` (re-exported from `spec.py`), `write_pdf`, `metrics_summary`
 - `jsonx.py`: `iter_top_level_blocks`, `_map_outside_strings`, `_outside_fix`, `_fix_common`, `_escape_inner_newlines`, `_single_to_double`, `extract_json`, `dumps`

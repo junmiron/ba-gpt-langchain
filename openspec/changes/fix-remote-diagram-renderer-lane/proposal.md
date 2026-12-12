@@ -25,7 +25,7 @@ This change fixes the lane without adopting Kroki and without adding any new dia
   remote path (`RemoteRenderer`) as its two implementations.
 - Select producers from an **ordered chain per kind**. Default for `mermaid` stays `[mmdc]`; the remote renderer stays
   opt-in (default off) and, when configured (`BA_KROKI_URL` / `diagram.validator_url`), is tried before `mmdc` as today.
-- Run **acceptance checks on every producer's SVG** (`src/ba_agent/artifacts/svg_checks.py:accept_svg`) before it can win
+- Run **acceptance checks on every producer's SVG** (`src/ba_agent/svg_checks.py:accept_svg`) before it can win
   (well-formed XML; usable geometry; no `<foreignObject>`; labels present as native `<text>` when expected; no external
   references or scripts). A rejected SVG is treated like "no result" and the next producer in the chain is tried.
 - Make **normalisation producer-independent** (`svg_checks.normalise_svg`): every accepted SVG passes through the same
@@ -34,7 +34,7 @@ This change fixes the lane without adopting Kroki and without adding any new dia
 - Record **renderer provenance** per figure in the QA report (`audit_pdf()["checks"]["diagram_provenance"]`) and bundle
   manifest (`metadata["diagram_provenance"]`): producer name and version, plus every rejected/empty/errored attempt with its
   reason.
-- Reuse the existing QA predicates for acceptance (`artifacts/svg_checks.py`, imported by `artifacts/qa.py`,
+- Reuse the existing QA predicates for acceptance (`svg_checks.py`, imported by `artifacts/qa.py`,
   `artifacts/html.py`, `mermaid_utils.py`, and `diagram_renderers.py`) instead of duplicating them.
 
 Not in scope: adopting Kroki by default, a Kroki "cross-validator" mode, the diagram IR, Graphviz or any new diagram kind.
@@ -44,7 +44,7 @@ Not in scope: adopting Kroki by default, a Kroki "cross-validator" mode, the dia
 - **Affected specs:** `deliverable-rendering` (renderer selection, fall-through, producer-independent normalisation),
   `deliverable-qa` (acceptance checks, provenance reporting). See `specs/` deltas in this change.
 - **Affected code:**
-  - `src/ba_agent/artifacts/svg_checks.py` (new: shared acceptance predicates and producer-independent `normalise_svg`)
+  - `src/ba_agent/svg_checks.py` (new: shared acceptance predicates and producer-independent `normalise_svg`)
   - `src/ba_agent/diagram_renderers.py` (new: `DiagramRenderer`, `MmdcRenderer`, `RemoteRenderer`, `render_with_chain`)
   - `src/ba_agent/mermaid_utils.py` (`VECTOR_MERMAID_CONFIG`, `render_svg`, `render_svg_local`, `normalize_svg_root`, `mermaid_cli`)
   - `src/ba_agent/roles/diagram.py` (`render_diagram` delegates to the chain and attaches `provenance`)
