@@ -1,4 +1,4 @@
-"""Command line interface: ``ba-agent serve | doctor | index | sessions | export | versions | re-seal | consistency``."""
+"""Command line interface: ``ba-agent serve | doctor | index | sessions | export | versions | re-seal | consistency | prototype``."""
 
 from __future__ import annotations
 
@@ -84,6 +84,17 @@ def main(argv: list[str] | None = None) -> int:
     cons_show = cons_sub.add_parser("show", help="list the session's reports, or print one by id")
     cons_show.add_argument("session_id")
     cons_show.add_argument("report_id", nargs="?", default=None, help="print the full report JSON for one report id")
+
+    proto = sub.add_parser("prototype", help="on-demand interactive prototype commands", parents=[common])
+    proto_sub = proto.add_subparsers(dest="prototype_command", required=True)
+    proto_gen = proto_sub.add_parser(
+        "generate", help="generate a self-contained HTML prototype from a persisted session", parents=[common]
+    )
+    proto_gen.add_argument("session_id")
+    proto_gen.add_argument("--skin", choices=["wireframe", "plain"], default=None)
+    proto_gen.add_argument("--lang", default=None, help="session/UI language code (default: from session state or en)")
+    proto_gen.add_argument("--review", action="store_true", help="run optional grounded self-review pass")
+    proto_gen.add_argument("--no-chromium", action="store_true", help="skip headless Chromium runtime QA")
 
     args = parser.parse_args(argv)
     config = get_config()
@@ -252,6 +263,39 @@ def main(argv: list[str] | None = None) -> int:
                 f"{payload.get('changed_count', '-')!s:>7} {len(payload.get('findings') or []):>8}  "
                 f"{payload.get('status', '-')!s:<10} {row['created_at']}"
             )
+        return 0
+
+    if args.command == "prototype" and args.prototype_command == "generate":
+        from .prototype_authoring import PrototypeAuthoringError, generate_prototype_for_session
+        from .services import Services
+
+        services = Services.create(config)
+        apply_saved_settings(services)
+        state = services.store.load_state(args.session_id)
+        if state is None:
+            print(f"unknown session {args.session_id}", file=sys.stderr)
+            return 2
+        try:
+            res = asyncio.run(
+                generate_prototype_for_session(
+                    services,
+                    state,
+                    skin=args.skin,
+                    language=args.lang,
+                    review=True if args.review else None,
+                    run_chromium=not args.no_chromium,
+                )
+            )
+        except PrototypeAuthoringError as exc:
+            print(f"prototype generation failed: {exc}", file=sys.stderr)
+            return 1
+        for proto_item in res.written:
+            print(f"{proto_item.bytes:>9} bytes  {proto_item.path}")
+        print(
+            f"coverage={res.coverage.ui_coverage_ratio:.2%} "
+            f"(shown={res.coverage.shown_count}, noted={res.coverage.noted_count}, gap={res.coverage.gap_count}) "
+            f"lint_ok={res.lint_report.ok} qa_ok={res.qa_report.ok}"
+        )
         return 0
 
     return 1

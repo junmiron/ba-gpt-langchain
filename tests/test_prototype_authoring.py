@@ -1,0 +1,492 @@
+"""Offline tests for on-demand prototype authoring, bounded fix loop, review grounding, CLI, and HTTP route."""
+
+from __future__ import annotations
+
+import copy
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "golden"))
+from prototype_irs import ORDER_CHECKOUT_WIRE
+
+from ba_agent import cli
+from ba_agent.config import AppConfig, PrototypeConfig
+from ba_agent.eval_harness import JsonlEval
+from ba_agent.prototype_authoring import (
+    PrototypeAuthoringError,
+    extract_prototype_spec_input,
+    generate_prototype_for_session,
+    resolve_session_language,
+)
+from ba_agent.prototype_ir import Prototype, prototype_ir_sha256
+from ba_agent.prototype_renderer import DAISYUI_LICENSE, DAISYUI_VERSION, RENDERER_VERSION
+from ba_agent.schemas import (
+    GeneratedStory,
+    LedgerItem,
+    Phase,
+    PlanResult,
+    RequirementCategory,
+    RunStatus,
+    SessionState,
+)
+from ba_agent.server.app import DELIVERABLE_CSP, create_app
+from ba_agent.services import Services
+
+
+def _build_finished_session(*, session_id: str = "sess-proto-auth-01", language: str | None = None) -> SessionState:
+    metrics: dict[str, Any] = {}
+    if language is not None:
+        metrics["language"] = language
+    state = SessionState(
+        session_id=session_id,
+        title="Order Checkout Portal" if language != "es" else "Portal de Pagos",
+        brief="B2C web checkout allowing shoppers to review cart items and inspect order receipts.",
+        phase=Phase.DONE,
+        status=RunStatus.DONE,
+        plan=PlanResult(
+            project_name="Order Checkout Portal" if language != "es" else "Portal de Pagos",
+            objective="Streamline web checkout and receipt lookup.",
+            sponsor="AcmeSyntheticSponsor",
+            summary="B2C checkout flow with cart review, payment form, and receipt history.",
+        ),
+        ledger=[
+            LedgerItem(
+                id="FR-001",
+                kind="requirement",
+                category=RequirementCategory.FUNCTIONAL,
+                title="Cart and Checkout",
+                body="Shoppers review cart items and submit shipping/payment checkout.",
+            ),
+            LedgerItem(
+                id="FR-002",
+                kind="requirement",
+                category=RequirementCategory.FUNCTIONAL,
+                title="Order Receipt",
+                body="Shoppers view order receipt and historical confirmed/declined orders.",
+            ),
+            LedgerItem(
+                id="INT-001",
+                kind="requirement",
+                category=RequirementCategory.INTEGRATION,
+                title="Payment Gateway",
+                body="Synchronous REST payment gateway authorisation.",
+            ),
+            LedgerItem(
+                id="KPI-001",
+                kind="requirement",
+                category=RequirementCategory.REPORTING,
+                title="Gateway Latency",
+                body="Checkout authorisation latency under 2 seconds.",
+            ),
+        ],
+        generated_stories=[
+            GeneratedStory(
+                id="US-001",
+                story="As a shopper, I review cart items and complete checkout.",
+                source_fr="FR-001",
+                role="shopper",
+            ),
+            GeneratedStory(
+                id="US-002",
+                story="As a payment gateway, I return sync authorisation tokens.",
+                source_fr="INT-001",
+                role="payment_gateway",
+            ),
+        ],
+        sections={
+            "use_cases": "## Use Cases\n- UC-001 Happy-path checkout flow (planner context only).\n",
+        },
+        spec_markdown="# Functional Specification\n\n## 1. Purpose\nOriginal shipped specification.\n",
+        metrics=metrics,
+    )
+    return state
+
+
+def _persist_session(services: Services, state: SessionState) -> SessionState:
+    created = services.store.create_session(brief=state.brief or state.title or "brief", title=state.title)
+    persisted = state.model_copy(update={"session_id": created.session_id})
+    services.store.save_state(persisted)
+    return persisted
+
+
+def _stage1_payload_from_wire(wire: dict[str, Any], *, include_us: bool = True) -> dict[str, Any]:
+    screens = [
+        {
+            "id": s["id"],
+            "title": s["title"],
+            "actor": s["actor"],
+            "archetype": s["archetype"],
+            "purpose": f"Support {s['title']}",
+            "req_refs": [*s["req_refs"], *(["US-001"] if include_us and s["id"] == "checkout_form" else [])],
+        }
+        for s in wire["screens"]
+    ]
+    rcs = list(wire["row_classifications"])
+    if include_us:
+        rcs.append({"req_id": "US-001", "disposition": "ui", "reason": "Covered on checkout screen"})
+        rcs.append({"req_id": "US-002", "disposition": "non-ui", "reason": "Backend gateway token response"})
+    return {
+        "title": wire["title"],
+        "actors": list(wire["actors"]),
+        "start_screen": wire["start_screen"],
+        "screens": screens,
+        "flows": list(wire["flows"]),
+        "row_classifications": rcs,
+    }
+
+
+def _stage2_payload_for_screen(wire: dict[str, Any], screen_id: str) -> dict[str, Any]:
+    scr = copy.deepcopy(next(s for s in wire["screens"] if s["id"] == screen_id))
+    datasets = [
+        ds for ds in wire["datasets"] if any(el.get("props", {}).get("dataset") == ds["id"] for el in scr["elements"])
+    ]
+    return {"screen": scr, "datasets": copy.deepcopy(datasets)}
+
+
+class _ScriptedStrictCaller:
+    """Deterministic fake StrictJsonCaller returning queued replies per call prefix or schema."""
+
+    def __init__(
+        self,
+        *,
+        stage1_replies: list[dict[str, Any]],
+        stage2_scripts: dict[str, list[dict[str, Any]]],
+        review_reply: dict[str, Any] | None = None,
+    ) -> None:
+        self.stage1_replies = list(stage1_replies)
+        self.stage2_scripts = {k: list(v) for k, v in stage2_scripts.items()}
+        self.review_reply = review_reply
+        self.recorded_calls: list[dict[str, Any]] = []
+
+    async def complete_json(
+        self,
+        *,
+        call_name: str,
+        schema_name: str,
+        schema: dict[str, Any],
+        system_prompt: str,
+        user_prompt: str,
+    ) -> tuple[str, str]:
+        self.recorded_calls.append(
+            {
+                "call_name": call_name,
+                "schema_name": schema_name,
+                "system_prompt": system_prompt,
+                "user_prompt": user_prompt,
+                "strict_keys": bool(schema),
+            }
+        )
+        if schema_name == "screen_plan":
+            payload = self.stage1_replies.pop(0)
+            return json.dumps(payload), "Qwen4-35B-A3B-Fake"
+        if schema_name == "stage2_screen":
+            for sid, queue in self.stage2_scripts.items():
+                if f"_{sid}_" in call_name and queue:
+                    payload = queue.pop(0) if len(queue) > 1 else queue[0]
+                    return json.dumps(payload), "Qwen4-35B-A3B-Fake"
+            raise AssertionError(f"unexpected stage2 call '{call_name}'")
+        if schema_name == "prototype_review":
+            assert self.review_reply is not None
+            return json.dumps(self.review_reply), "Qwen4-35B-A3B-Fake"
+        raise AssertionError(f"unknown schema '{schema_name}'")
+
+
+@pytest.mark.asyncio
+async def test_persisted_session_generates_four_flat_files_and_preserves_deliverables(config: AppConfig) -> None:
+    services = Services.create(config)
+    state = _persist_session(services, _build_finished_session())
+
+    out_dir = config.out_dir(state.session_id)
+    (out_dir / "functional_specification.md").write_text("# Untouched spec\n", encoding="utf-8")
+    (out_dir / "metadata.json").write_text('{"untouched": true}\n', encoding="utf-8")
+
+    wire = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+    caller = _ScriptedStrictCaller(
+        stage1_replies=[_stage1_payload_from_wire(wire)],
+        stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire, s["id"])] for s in wire["screens"]},
+    )
+
+    loaded = services.store.load_state(state.session_id)
+    assert loaded is not None
+    result = await generate_prototype_for_session(services, loaded, caller=caller, run_chromium=False)
+
+    assert [w.name for w in result.written] == [
+        "prototype.html",
+        "prototype_ir.json",
+        "prototype_coverage.json",
+        "prototype_metadata.json",
+    ]
+    assert result.lint_report.ok, result.lint_report.errors
+    assert result.qa_report.ok
+    assert result.metadata["model_id"] == "Qwen4-35B-A3B-Fake"
+    assert result.metadata["renderer_version"] == RENDERER_VERSION
+    assert result.metadata["daisyui_version"] == DAISYUI_VERSION
+    assert result.metadata["daisyui_license"] == DAISYUI_LICENSE
+    assert result.metadata["ir_sha256"] == prototype_ir_sha256(result.prototype)
+    assert result.metadata["flow_ledger"] == []
+    assert result.metadata["t4_rubric_status"] == "open"
+    assert result.metadata["review"]["executed"] is False
+    assert (out_dir / "functional_specification.md").read_text(encoding="utf-8") == "# Untouched spec\n"
+    assert (out_dir / "metadata.json").read_text(encoding="utf-8") == '{"untouched": true}\n'
+
+    loaded_ir = Prototype.model_validate_json((out_dir / "prototype_ir.json").read_text(encoding="utf-8"))
+    assert prototype_ir_sha256(loaded_ir) == result.metadata["ir_sha256"]
+
+
+@pytest.mark.asyncio
+async def test_fix_loop_recovers_empty_slots_dangling_long_text_and_script_without_truncation(
+    config: AppConfig,
+) -> None:
+    services = Services.create(config)
+    state = _build_finished_session()
+
+    wire = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+    broken_s2_r0 = _stage2_payload_for_screen(wire, "checkout_form")
+    broken_s2_r0["screen"]["slots"] = []  # triggers empty_screen_slots
+    broken_s2_r0["screen"]["elements"][0]["props"]["text"] = "Checkout 重试 " + ("A" * 130)  # script + text_too_long
+
+    broken_s2_r1 = _stage2_payload_for_screen(wire, "checkout_form")
+    for binding in broken_s2_r1["screen"]["slots"]:
+        if binding["slot"] == "actions":
+            binding["element_ids"].append("missing_ghost_btn")  # triggers dangling_slot_element
+
+    clean_s2_r2 = _stage2_payload_for_screen(wire, "checkout_form")
+
+    caller = _ScriptedStrictCaller(
+        stage1_replies=[_stage1_payload_from_wire(wire)],
+        stage2_scripts={
+            "checkout_form": [broken_s2_r0, broken_s2_r1, clean_s2_r2],
+            "order_receipt": [_stage2_payload_for_screen(wire, "order_receipt")],
+            "order_list": [_stage2_payload_for_screen(wire, "order_list")],
+        },
+    )
+
+    res = await generate_prototype_for_session(services, state, caller=caller, run_chromium=False)
+    assert res.lint_report.ok, res.lint_report.errors
+    assert res.metadata["stage2_fix_rounds"] == 2
+
+    fix_prompts = [c["user_prompt"] for c in caller.recorded_calls if "checkout_form_fix" in c["call_name"]]
+    assert len(fix_prompts) == 2
+    assert "empty_screen_slots" in fix_prompts[0]
+    assert "text_too_long" in fix_prompts[0]
+    assert "unexpected_script_character" in fix_prompts[0]
+    assert "A" * 130 in fix_prompts[0]  # full string kept without silent truncation
+    assert "dangling_slot_element" in fix_prompts[1]
+    assert "missing_ghost_btn" in fix_prompts[1]
+
+    # When max_fix_rounds=1 is exhausted without recovering, halt cleanly at round 1
+    cfg_cap1 = config.model_copy(deep=True)
+    cfg_cap1.prototype.max_fix_rounds = 1
+    svc_cap1 = Services.create(cfg_cap1)
+    exhausted_caller = _ScriptedStrictCaller(
+        stage1_replies=[_stage1_payload_from_wire(wire)],
+        stage2_scripts={
+            "checkout_form": [broken_s2_r0, broken_s2_r1],
+            "order_receipt": [_stage2_payload_for_screen(wire, "order_receipt")],
+            "order_list": [_stage2_payload_for_screen(wire, "order_list")],
+        },
+    )
+    res_fail = await generate_prototype_for_session(svc_cap1, state, caller=exhausted_caller, run_chromium=False)
+    assert not res_fail.lint_report.ok
+    assert res_fail.metadata["stage2_fix_rounds"] == 1
+    assert any(e["code"] == "dangling_slot_element" for e in res_fail.metadata["lint_errors"])
+
+
+@pytest.mark.asyncio
+async def test_session_language_spanish_propagates_to_prompts_lint_and_html(config: AppConfig) -> None:
+    services = Services.create(config)
+    state = _build_finished_session(session_id="sess-es-01", language="es")
+    assert resolve_session_language(state) == "es"
+    assert resolve_session_language(state, override="en-US") == "en-us"
+    # Explicit SessionState.language also resolves directly and overrides legacy metrics["language"]
+    explicit_es = SessionState(session_id="sess-es-field", language="es")
+    explicit_en = SessionState(session_id="sess-en-field", language="en", metrics={"language": "es"})
+    assert resolve_session_language(explicit_es) == "es"
+    assert resolve_session_language(explicit_en) == "en"
+
+    wire = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+    wire["title"] = "Portal de Pagos y Pedidos"
+    wire["screens"][0]["elements"][0]["props"]["text"] = "Solicitación de autorización — ¿continuar?"
+    caller = _ScriptedStrictCaller(
+        stage1_replies=[_stage1_payload_from_wire(wire)],
+        stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire, s["id"])] for s in wire["screens"]},
+    )
+
+    res = await generate_prototype_for_session(services, state, caller=caller, run_chromium=False)
+    html_text = (config.out_dir(state.session_id) / "prototype.html").read_text(encoding="utf-8")
+    assert res.language == "es"
+    assert '<html lang="es" data-theme="wireframe">' in html_text
+    assert "PROTOTIPO — NO ES DISEÑO FINAL" in html_text
+    assert all("Session language: es" in c["user_prompt"] for c in caller.recorded_calls)
+
+
+@pytest.mark.asyncio
+async def test_optional_review_filters_ungrounded_findings_and_documents_caveat(config: AppConfig) -> None:
+    cfg = config.model_copy(deep=True)
+    cfg.prototype = PrototypeConfig(review=True)
+    services = Services.create(cfg)
+    state = _build_finished_session()
+
+    wire = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+    caller = _ScriptedStrictCaller(
+        stage1_replies=[_stage1_payload_from_wire(wire)],
+        stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire, s["id"])] for s in wire["screens"]},
+        review_reply={
+            "verdict": "revise",
+            "findings": [
+                {
+                    "severity": "major",
+                    "screen_id": "checkout_form",
+                    "evidence": "Per FR-002 declined guidance should stand out",
+                    "problem": "Clarify retry label wording.",
+                },
+                {
+                    "severity": "minor",
+                    "screen_id": "checkout_form",
+                    "evidence": "General styling opinion citing FR-999 nonexistent row",
+                    "problem": "Ungrounded speculation.",
+                },
+            ],
+        },
+    )
+
+    res = await generate_prototype_for_session(services, state, caller=caller, run_chromium=False)
+    rev = res.metadata["review"]
+    assert rev["enabled"] is True
+    assert rev["executed"] is True
+    assert rev["dropped_ungrounded_count"] == 1
+    assert len(rev["open_findings"]) == 1
+    assert "FR-002" in rev["open_findings"][0]["evidence"]
+    assert "shares the author's local model" in rev["model_caveat"]
+
+
+def test_cli_prototype_generate_unknown_and_persisted_session(
+    config: AppConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    services = Services.create(config)
+    persisted = _persist_session(services, _build_finished_session())
+    sid = persisted.session_id
+
+    monkeypatch.setattr(cli, "get_config", lambda: config)
+    rc_missing = cli.main(["prototype", "generate", "does-not-exist", "--no-chromium"])
+    assert rc_missing == 2
+    assert "unknown session" in capsys.readouterr().err
+
+    wire = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+    fake_caller = _ScriptedStrictCaller(
+        stage1_replies=[_stage1_payload_from_wire(wire)],
+        stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire, s["id"])] for s in wire["screens"]},
+    )
+
+    from ba_agent import prototype_authoring
+
+    monkeypatch.setattr(
+        prototype_authoring,
+        "GatewayStrictJsonCaller",
+        lambda *_args, **_kwargs: fake_caller,
+    )
+    rc_ok = cli.main(["prototype", "generate", sid, "--skin", "plain", "--no-chromium"])
+    assert rc_ok == 0
+    out_dir = config.out_dir(sid)
+    assert (out_dir / "prototype.html").is_file()
+    assert (out_dir / "prototype_metadata.json").is_file()
+    assert 'data-theme="light"' in (out_dir / "prototype.html").read_text(encoding="utf-8")
+
+
+def test_fastapi_prototype_route_artifacts_csp_and_empty_session_409(
+    config: AppConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_app(config)
+    with TestClient(app) as client:
+        services: Services = app.state.services
+        good = _persist_session(services, _build_finished_session())
+        empty_created = services.store.create_session(brief="Empty", title="Empty")
+        empty = SessionState(
+            session_id=empty_created.session_id, title="Empty", phase=Phase.DONE, status=RunStatus.DONE
+        )
+        services.store.save_state(empty)
+
+        wire = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+        fake_caller = _ScriptedStrictCaller(
+            stage1_replies=[_stage1_payload_from_wire(wire)],
+            stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire, s["id"])] for s in wire["screens"]},
+        )
+        from ba_agent import prototype_authoring
+
+        monkeypatch.setattr(
+            prototype_authoring,
+            "GatewayStrictJsonCaller",
+            lambda *_args, **_kwargs: fake_caller,
+        )
+
+        resp_missing = client.post("/api/sessions/no-such-id/prototype", json={"run_chromium": False})
+        assert resp_missing.status_code == 404
+
+        resp_empty = client.post(f"/api/sessions/{empty.session_id}/prototype", json={"run_chromium": False})
+        assert resp_empty.status_code == 409
+
+        resp_ok = client.post(
+            f"/api/sessions/{good.session_id}/prototype",
+            json={"skin": "wireframe", "run_chromium": False},
+        )
+        assert resp_ok.status_code == 200
+        body = resp_ok.json()
+        assert body["ok"] is True
+        assert body["html_url"] == f"/api/artifacts/{good.session_id}/prototype.html"
+
+        art_resp = client.get(body["html_url"])
+        assert art_resp.status_code == 200
+        assert art_resp.headers.get("content-security-policy") == DELIVERABLE_CSP
+        assert "Order Checkout Portal" in art_resp.text
+
+
+@pytest.mark.asyncio
+async def test_eval_enabled_on_vs_off_writes_jsonl_and_byte_identical_html(
+    config: AppConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from ba_agent import eval_harness
+
+    services = Services.create(config)
+    state = _build_finished_session(session_id="sess-eval-parity")
+    wire = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+
+    monkeypatch.delenv("BA_EVAL_ENABLED", raising=False)
+    monkeypatch.setattr(
+        eval_harness, "_ACTIVE_EVAL", eval_harness.contextvars.ContextVar("test_eval_off", default=None)
+    )
+    caller_off = _ScriptedStrictCaller(
+        stage1_replies=[_stage1_payload_from_wire(wire)],
+        stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire, s["id"])] for s in wire["screens"]},
+    )
+    res_off = await generate_prototype_for_session(services, state, caller=caller_off, run_chromium=False)
+    html_off = (config.out_dir(state.session_id) / "prototype.html").read_text(encoding="utf-8")
+
+    jsonl_dir = tmp_path / "eval_runs"
+    monkeypatch.setenv("BA_EVAL_ENABLED", "1")
+    monkeypatch.setattr(
+        "ba_agent.prototype_authoring.get_eval",
+        lambda: JsonlEval(output_dir=jsonl_dir, forwarder=None),
+    )
+    caller_on = _ScriptedStrictCaller(
+        stage1_replies=[_stage1_payload_from_wire(wire)],
+        stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire, s["id"])] for s in wire["screens"]},
+    )
+    res_on = await generate_prototype_for_session(services, state, caller=caller_on, run_chromium=False)
+    html_on = (config.out_dir(state.session_id) / "prototype.html").read_text(encoding="utf-8")
+
+    assert html_off == html_on
+    assert res_off.metadata["html_sha256"] == res_on.metadata["html_sha256"]
+    run_jsonl = jsonl_dir / "prototype_sess-eval-parity" / "run.jsonl"
+    assert run_jsonl.is_file()
+    assert "lint_ok" in run_jsonl.read_text(encoding="utf-8")
+
+
+def test_empty_session_extraction_raises_authoring_error() -> None:
+    empty = SessionState(session_id="sess-no-rows", title="Empty", brief="Just prose.")
+    with pytest.raises(PrototypeAuthoringError, match="no FR-, US-, or KPI- rows"):
+        extract_prototype_spec_input(empty)

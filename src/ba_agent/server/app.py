@@ -14,7 +14,7 @@ import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,6 +27,7 @@ from ..artifacts import pdf_engine
 from ..artifacts.typst import find_typst
 from ..config import AppConfig, configure_logging, get_config
 from ..i18n import Language, parse_api_language
+from ..prototype_authoring import PrototypeAuthoringError, generate_prototype_for_session
 from ..runtime import SessionManager
 from ..schemas import Priority
 from ..services import Services
@@ -139,6 +140,15 @@ class SettingsRequest(BaseModel):
     review: dict[str, Any] | None = None
     diagram: dict[str, Any] | None = None
     knowledge: dict[str, Any] | None = None
+
+
+class PrototypeGenerateRequest(BaseModel):
+    """On-demand interactive prototype generation options."""
+
+    skin: Literal["wireframe", "plain"] | None = None
+    language: str | None = None
+    review: bool | None = None
+    run_chromium: bool = True
 
 
 # --------------------------------------------------------------------------- app factory
@@ -633,7 +643,45 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         # advance scheduled and the return said no rebuild); that window is closed (the D12 fix).
         if reopened:
             await manager.schedule(session_id, "advance")
-        return {"ok": True, "entry": updated, "deliverables_rebuilt": reopened}
+        return {
+            "ok": True,
+            "entry": updated,
+            "deliverables_rebuilt": reopened,
+        }
+
+    @app.post("/api/sessions/{session_id}/prototype")
+    async def generate_prototype(
+        request: Request,
+        session_id: str,
+        payload: PrototypeGenerateRequest = Body(default_factory=PrototypeGenerateRequest),
+    ) -> dict[str, Any]:
+        """Generate an interactive prototype bundle on demand from a persisted session."""
+        _require_same_origin(request)
+        manager = mgr(request)
+        state = manager.get_state(session_id)
+        if state is None:
+            raise HTTPException(status_code=404, detail="unknown session")
+        try:
+            res = await generate_prototype_for_session(
+                manager.services,
+                state,
+                skin=payload.skin,
+                language=payload.language,
+                review=payload.review,
+                run_chromium=payload.run_chromium,
+            )
+        except PrototypeAuthoringError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {
+            "ok": True,
+            "session_id": session_id,
+            "language": res.language,
+            "html_url": f"/api/artifacts/{session_id}/prototype.html",
+            "written": [w.model_dump() for w in res.written],
+            "lint_ok": res.lint_report.ok,
+            "qa_ok": res.qa_report.ok,
+            "metadata": res.metadata,
+        }
 
     @app.get("/api/sessions/{session_id}/export")
     async def export_bundle(request: Request, session_id: str) -> Response:

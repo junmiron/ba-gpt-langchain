@@ -1,0 +1,7 @@
+# Tasks: `add-prototype-authoring`
+
+- [x] **5.1 Config surface**: Extend `PrototypeConfig` (`skin`, `max_screens`, `max_fix_rounds`, `review`; no `enabled` flag) in `src/ba_agent/config.py` and mirror in `config.yaml`.
+- [x] **5.2 Authoring core (`src/ba_agent/prototype_authoring.py`)**: Implement `extract_prototype_spec_input`, `resolve_session_language`, strict-JSON-schema Stage 1/Stage 2 prompts & caller, bounded `<= 2`-round fix loop (no silent truncation), optional grounded review (`prototype.review`), `eval_harness` instrumentation, and `generate_prototype_for_session` writing flat `prototype_*` files + metadata.
+- [x] **5.3 On-demand CLI & HTTP**: Wire `ba-agent prototype generate <session_id>` in `src/ba_agent/cli.py` and `POST /api/sessions/{session_id}/prototype` in `src/ba_agent/server/app.py` without altering `Phase.DIAGRAM` or `write_deliverables`.
+- [x] **5.4 Offline tests**: Add comprehensive tests in `tests/test_prototype_authoring.py` covering persisted session extraction, fix-loop recovery (`empty_screen_slots`, `dangling_slot_element`, `text_too_long`, `unexpected_script_character`), session language propagation, optional reviewer grounding + shared-model caveat, CLI/FastAPI entrypoints, and `BA_EVAL_ENABLED` byte-identical parity.
+- [x] **5.5 Tier 2 verification**: Run `ruff check`, `ruff format --check`, `mypy src`, `config_audit.py`, `check_workspace.py`, `openspec validate --all --strict`, and full offline `pytest -rs -q`.

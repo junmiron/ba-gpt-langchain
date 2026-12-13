@@ -316,9 +316,12 @@ class DiagramConfig(BaseModel):
 
 
 class PrototypeConfig(BaseModel):
-    """Interactive prototype rendering configuration (fields added only as consumed)."""
+    """On-demand interactive prototype generation and rendering configuration (invocation is opt-in)."""
 
     skin: Literal["wireframe", "plain"] = "wireframe"
+    max_screens: int = Field(default=12, ge=1, le=20)
+    max_fix_rounds: int = Field(default=2, ge=0, le=2)
+    review: bool = False
 
 
 class KnowledgeConfig(BaseModel):
