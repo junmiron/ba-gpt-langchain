@@ -23,20 +23,25 @@ from .prototype_ir import (
     MAX_BODY_TEXT_LEN,
     MAX_EDGE_LABEL_LEN,
     MAX_LABEL_LEN,
+    SUPPORTING_REF_PREFIXES,
     VALID_REF_PREFIXES,
     Dataset,
     Prototype,
     PrototypeCoverageReport,
     PrototypeLintReport,
+    RowClassification,
+    RowClassificationBatchWire,
     Screen,
     ScreenPlan,
     ScreenPlanItem,
+    ScreenPlanOutlineWire,
     ScreenPlanWire,
     SkinName,
     Stage2ScreenOutput,
     canonical_prototype_json,
     compute_prototype_coverage,
     lint_prototype,
+    lint_row_classifications,
     lint_screen_plan,
     plan_to_flow_ir,
     prototype_ir_sha256,
@@ -53,6 +58,7 @@ logger = logging.getLogger(__name__)
 _SPEC_REF_RE = re.compile(r"\b(?:FR|US|INT|NFR|DAT|KPI)-\d+\b", re.I)
 _UC_LINE_RE = re.compile(r"\b(UC-\d+)\b")
 _NON_ID_CHARS_RE = re.compile(r"[^a-z0-9_]+")
+STAGE1_CLASSIFY_BATCH_SIZE = 60
 _PROTOTYPE_BUNDLE_FILES: tuple[str, ...] = (
     "prototype.html",
     "prototype_ir.json",
@@ -157,7 +163,7 @@ class GatewayStrictJsonCaller:
         profile = cfg.active_profile
         base_url = profile.base_url.rstrip("/")
         timeout = httpx.Timeout(profile.request_timeout_s, connect=profile.connect_timeout_s)
-        payload = {
+        payload: dict[str, Any] = {
             "model": model_id,
             "temperature": 0.2,
             "max_tokens": 16384,
@@ -172,26 +178,53 @@ class GatewayStrictJsonCaller:
         }
         headers = {"Authorization": f"Bearer {profile.api_key}"}
 
-        with get_eval().llm_call(call_name, model=model_id, prompt_version="prototype-v1") as handle:
+        async def _post_once(client: httpx.AsyncClient, body: dict[str, Any]) -> tuple[str, str, int, int, int, float]:
             started = time.perf_counter()
-            async with gateway._lane(model_id), httpx.AsyncClient(timeout=timeout) as client:
-                resp = await client.post(f"{base_url}/chat/completions", json=payload, headers=headers)
-            latency_s = round(time.perf_counter() - started, 3)
+            resp = await client.post(f"{base_url}/chat/completions", json=body, headers=headers)
+            elapsed = time.perf_counter() - started
             resp.raise_for_status()
             data = resp.json()
             usage = data.get("usage") or {}
             details = usage.get("completion_tokens_details") or {}
-            pt = int(usage.get("prompt_tokens") or 0)
-            ct = int(usage.get("completion_tokens") or 0)
-            rt = int(details.get("reasoning_tokens") or usage.get("reasoning_tokens") or 0)
+            pt_n = int(usage.get("prompt_tokens") or 0)
+            ct_n = int(usage.get("completion_tokens") or 0)
+            rt_n = int(details.get("reasoning_tokens") or usage.get("reasoning_tokens") or 0)
+            choice = (data.get("choices") or [{}])[0]
+            fin = str(choice.get("finish_reason") or "").strip().lower()
+            txt = (choice.get("message") or {}).get("content") or ""
+            return str(txt), fin, pt_n, ct_n, rt_n, elapsed
+
+        with get_eval().llm_call(call_name, model=model_id, prompt_version="prototype-v1") as handle:
+            retried_uncapped = False
+            async with gateway._lane(model_id), httpx.AsyncClient(timeout=timeout) as client:
+                content, finish_reason, pt, ct, rt, total_elapsed = await _post_once(client, payload)
+                if finish_reason == "length":
+                    retried_uncapped = True
+                    logger.warning(
+                        "prototype strict JSON call '%s' hit length limit on model '%s' "
+                        "(completion=%d, reasoning=%d); retrying once without max_tokens cap",
+                        call_name,
+                        model_id,
+                        ct,
+                        rt,
+                    )
+                    uncapped_payload = {k: v for k, v in payload.items() if k != "max_tokens"}
+                    content2, finish_reason2, pt2, ct2, rt2, elapsed2 = await _post_once(client, uncapped_payload)
+                    content = content2
+                    finish_reason = finish_reason2
+                    pt += pt2
+                    ct += ct2
+                    rt += rt2
+                    total_elapsed += elapsed2
             handle.update(
-                latency_s=latency_s,
+                latency_s=round(total_elapsed, 3),
                 prompt_tokens=pt,
                 completion_tokens=ct,
                 reasoning_tokens=rt,
                 output_tokens=max(0, ct - rt),
+                finish_reason=finish_reason or None,
+                retried_uncapped=retried_uncapped,
             )
-            content = (((data.get("choices") or [{}])[0]).get("message") or {}).get("content") or ""
         return str(content), model_id
 
 
@@ -361,6 +394,104 @@ def build_stage1_fix_prompt(spec_input: PrototypeSpecInput, prior_json: str, err
     )
 
 
+def build_stage1_classify_system_prompt() -> str:
+    return f"""You are classifying specification rows for a Prototype IR (`RowClassificationBatchWire`).
+Return strictly valid JSON containing `row_classifications`:
+1. Classify EVERY `FR-`, `US-`, and `KPI-` row ID supplied in this batch once. NEVER omit an ID and NEVER invent IDs.
+2. `disposition`: `"ui"` (interactive screen/widget), `"noted"` (visible disclosure/note on a screen), or `"non-ui"` (backend/batch/SLA/audit rule with no prototype screen surface).
+3. `reason`: concise 1-line rationale (`<= 160` chars, never exceeding `{MAX_BODY_TEXT_LEN}` chars), plain text only (no HTML/URLs).
+4. Session language rule: Write every `reason` strictly in the session language specified in the prompt; never mix characters from unrelated scripts."""
+
+
+def build_stage1_classify_user_prompt(
+    spec_input: PrototypeSpecInput,
+    batch_rows: list[dict[str, str]],
+    *,
+    batch_index: int,
+    total_batches: int,
+) -> str:
+    rows_text = "\n".join(f"- {r['id']} [{r['kind']}]: {r['text'][:320]}" for r in batch_rows)
+    return (
+        f"Prototype Title: {spec_input.title}\n"
+        f"Session language: {spec_input.language}\n"
+        f"Domain Summary: {spec_input.domain_summary}\n"
+        f"Classification Batch: {batch_index} of {total_batches} ({len(batch_rows)} rows)\n\n"
+        f"Rows to Classify:\n{rows_text}\n\n"
+        f"Return RowClassificationBatchWire JSON with exact coverage of these {len(batch_rows)} IDs "
+        f"in session language '{spec_input.language}'."
+    )
+
+
+def build_stage1_classify_fix_prompt(
+    spec_input: PrototypeSpecInput,
+    batch_rows: list[dict[str, str]],
+    *,
+    batch_index: int,
+    total_batches: int,
+    prior_json: str,
+    errors: list[str],
+) -> str:
+    err_text = "\n".join(f"- {e}" for e in errors)
+    return (
+        f"{build_stage1_classify_user_prompt(spec_input, batch_rows, batch_index=batch_index, total_batches=total_batches)}\n\n"
+        f"FIX REQUIRED — previous batch output had these exact errors:\n{err_text}\n\n"
+        f"Previous JSON:\n{prior_json[:12000]}\n\n"
+        f"Fix EVERY error above and return valid RowClassificationBatchWire JSON in '{spec_input.language}'."
+    )
+
+
+def build_stage1_outline_system_prompt(*, max_screens: int) -> str:
+    return f"""You are a UX information architect authoring Stage 1 (`ScreenPlanOutlineWire`) of a Prototype IR.
+All `FR-`/`US-`/`KPI-` rows have already been classified; assign every `"ui"` and `"noted"` row supplied below to cohesive screens.
+Return strictly valid JSON matching the schema. Obey these rules strictly:
+1. `actors`: use only declared actor IDs (`^[a-z][a-z0-9_]{{0,39}}$`).
+2. `screens`: design cohesive screens (between 2 and {max_screens} max; never exceed {max_screens}), each with lowercase snake_case `id`, concise `title` (`<= {MAX_LABEL_LEN}` chars), valid `actor`, one `archetype` (`list|detail|form|dashboard|wizard|auth|blank`), concise `purpose` (`<= {MAX_BODY_TEXT_LEN}` chars), and `req_refs`.
+3. `start_screen` must equal one screen's `id` in `screens`.
+4. `flows`: connect `start_screen` so EVERY screen is reachable cleanly. Keep each edge `label <= {MAX_EDGE_LABEL_LEN}` chars.
+5. Coverage: EVERY `FR-`/`US-`/`KPI-` ID listed under `UI/Noted Rows to Assign` MUST appear in at least one screen's `req_refs`. Supporting IDs (`INT-`/`NFR-`/`DAT-`) may also be referenced where relevant. NEVER invent IDs.
+6. Plain text ONLY (no HTML/URLs). Write ALL text strictly in the session language specified in the prompt."""
+
+
+def build_stage1_outline_user_prompt(
+    spec_input: PrototypeSpecInput,
+    ui_noted_rows: list[dict[str, str]],
+    supporting_ids: list[str],
+) -> str:
+    rows_text = "\n".join(f"- {r['id']} [{r['disposition']}]: {r['text'][:240]}" for r in ui_noted_rows)
+    uc_block = (
+        ("\nUse-Case Planner Context (do NOT cite UC- IDs as req_refs):\n" + "\n".join(spec_input.uc_context))
+        if spec_input.uc_context
+        else ""
+    )
+    support_block = (
+        f"\nSupporting IDs (optional req_refs, already verified): {supporting_ids}" if supporting_ids else ""
+    )
+    return (
+        f"Prototype Title: {spec_input.title}\n"
+        f"Session language: {spec_input.language}\n"
+        f"Domain Summary: {spec_input.domain_summary}\n"
+        f"Declared Actors (exact IDs): {spec_input.actors}\n\n"
+        f"UI/Noted Rows to Assign ({len(ui_noted_rows)} required IDs):\n{rows_text}{support_block}{uc_block}\n\n"
+        f"Author ScreenPlanOutlineWire JSON assigning every UI/Noted ID above in session language '{spec_input.language}'."
+    )
+
+
+def build_stage1_outline_fix_prompt(
+    spec_input: PrototypeSpecInput,
+    ui_noted_rows: list[dict[str, str]],
+    supporting_ids: list[str],
+    prior_json: str,
+    errors: list[str],
+) -> str:
+    err_text = "\n".join(f"- {e}" for e in errors)
+    return (
+        f"{build_stage1_outline_user_prompt(spec_input, ui_noted_rows, supporting_ids)}\n\n"
+        f"FIX REQUIRED — previous ScreenPlanOutlineWire had these exact lint/validation errors:\n{err_text}\n\n"
+        f"Previous ScreenPlanOutlineWire JSON:\n{prior_json[:24000]}\n\n"
+        f"Fix EVERY error above and return clean ScreenPlanOutlineWire JSON strictly in '{spec_input.language}'."
+    )
+
+
 def build_stage2_system_prompt() -> str:
     return f"""You are authoring Stage 2 (`Stage2ScreenOutput`) for ONE Prototype IR screen.
 Return strictly valid JSON matching the schema (`screen` + `datasets`). Follow every rule strictly:
@@ -394,7 +525,8 @@ def build_stage2_user_prompt(
     valid_screen_ids = [s.id for s in plan.screens]
     planned_out_flows = [f for f in plan.flows if f.src == item.id]
     relevant_rows = [r for r in spec_input.rows if r["id"] in set(item.req_refs)] or list(spec_input.rows)
-    rows_text = "\n".join(f"- {r['id']}: {r['text']}" for r in relevant_rows)
+    row_cap = 300 if len(relevant_rows) > 15 else None
+    rows_text = "\n".join(f"- {r['id']}: {r['text'][:row_cap] if row_cap else r['text']}" for r in relevant_rows)
     all_ids = [r["id"] for r in spec_input.rows]
     flows_text = (
         "\n".join(f"- {f.src} -> {f.dst} ({f.label})" for f in planned_out_flows)
@@ -519,6 +651,8 @@ async def author_prototype_ir(
     lang = spec_input.language
 
     s1_schema = strict_json_schema(ScreenPlanWire)
+    s1_classify_schema = strict_json_schema(RowClassificationBatchWire)
+    s1_outline_schema = strict_json_schema(ScreenPlanOutlineWire)
     s2_schema = strict_json_schema(Stage2ScreenOutput)
     review_schema = strict_json_schema(PrototypeReviewResult)
 
@@ -528,38 +662,151 @@ async def author_prototype_ir(
     s1_errors: list[str] = []
     s1_rounds = 0
     model_id = ""
-    for attempt in range(fix_budget + 1):
-        with get_eval().stage(f"prototype_stage1_r{attempt}"):
-            up = (
-                build_stage1_user_prompt(spec_input)
-                if attempt == 0
-                else build_stage1_fix_prompt(spec_input, s1_raw, s1_errors)
-            )
-            s1_raw, model_id = await caller.complete_json(
-                call_name=f"prototype_stage1_r{attempt}",
-                schema_name="screen_plan",
-                schema=s1_schema,
-                system_prompt=build_stage1_system_prompt(max_screens=max_screens),
-                user_prompt=up,
-            )
-            s1_rounds = attempt
-            try:
-                pw = ScreenPlanWire.model_validate_json(s1_raw)
-                cand_plan = ScreenPlan.model_validate(pw.model_dump())
-                lrep = lint_screen_plan(
-                    cand_plan,
-                    known_spec_rows=spec_input.rows,
-                    max_screens=max_screens,
-                    sensitive_tokens=spec_input.sensitive_tokens,
-                    language=lang,
+    coverage_rows = [r for r in spec_input.rows if r["id"].startswith(COVERAGE_REF_PREFIXES)]
+    stage1_batched = len(coverage_rows) > STAGE1_CLASSIFY_BATCH_SIZE
+    stage1_classify_batches = 0
+
+    if not stage1_batched:
+        for attempt in range(fix_budget + 1):
+            with get_eval().stage(f"prototype_stage1_r{attempt}"):
+                up = (
+                    build_stage1_user_prompt(spec_input)
+                    if attempt == 0
+                    else build_stage1_fix_prompt(spec_input, s1_raw, s1_errors)
                 )
-                plan = cand_plan
-                if lrep.ok:
-                    s1_errors = []
-                    break
-                s1_errors = [f"[{e.code}] {e.path}: {e.message}" for e in lrep.errors]
-            except Exception as exc:  # noqa: BLE001
-                s1_errors = [f"stage1_schema_error: {exc}"]
+                s1_raw, model_id = await caller.complete_json(
+                    call_name=f"prototype_stage1_r{attempt}",
+                    schema_name="screen_plan",
+                    schema=s1_schema,
+                    system_prompt=build_stage1_system_prompt(max_screens=max_screens),
+                    user_prompt=up,
+                )
+                s1_rounds = attempt
+                try:
+                    pw = ScreenPlanWire.model_validate_json(s1_raw)
+                    cand_plan = ScreenPlan.model_validate(pw.model_dump())
+                    lrep = lint_screen_plan(
+                        cand_plan,
+                        known_spec_rows=spec_input.rows,
+                        max_screens=max_screens,
+                        sensitive_tokens=spec_input.sensitive_tokens,
+                        language=lang,
+                    )
+                    plan = cand_plan
+                    if lrep.ok:
+                        s1_errors = []
+                        break
+                    s1_errors = [f"[{e.code}] {e.path}: {e.message}" for e in lrep.errors]
+                except Exception as exc:  # noqa: BLE001
+                    s1_errors = [f"stage1_schema_error: {exc}"]
+    else:
+        batches = [
+            coverage_rows[i : i + STAGE1_CLASSIFY_BATCH_SIZE]
+            for i in range(0, len(coverage_rows), STAGE1_CLASSIFY_BATCH_SIZE)
+        ]
+        stage1_classify_batches = len(batches)
+        classify_sys = build_stage1_classify_system_prompt()
+        merged_classifications: list[RowClassification] = []
+
+        for b_idx, batch_rows in enumerate(batches, start=1):
+            b_raw = ""
+            b_errors: list[str] = []
+            batch_result: list[RowClassification] | None = None
+            for attempt in range(fix_budget + 1):
+                with get_eval().stage(f"prototype_stage1_classify_b{b_idx}_r{attempt}"):
+                    up = (
+                        build_stage1_classify_user_prompt(
+                            spec_input, batch_rows, batch_index=b_idx, total_batches=stage1_classify_batches
+                        )
+                        if attempt == 0
+                        else build_stage1_classify_fix_prompt(
+                            spec_input,
+                            batch_rows,
+                            batch_index=b_idx,
+                            total_batches=stage1_classify_batches,
+                            prior_json=b_raw,
+                            errors=b_errors,
+                        )
+                    )
+                    b_raw, used_model = await caller.complete_json(
+                        call_name=f"prototype_stage1_classify_b{b_idx}_r{attempt}",
+                        schema_name="row_classification_batch",
+                        schema=s1_classify_schema,
+                        system_prompt=classify_sys,
+                        user_prompt=up,
+                    )
+                    model_id = used_model or model_id
+                    s1_rounds = max(s1_rounds, attempt)
+                    try:
+                        bw = RowClassificationBatchWire.model_validate_json(b_raw)
+                        ordered_batch, brep = lint_row_classifications(
+                            bw.row_classifications,
+                            batch_rows,
+                            sensitive_tokens=spec_input.sensitive_tokens,
+                            language=lang,
+                        )
+                        if brep.ok:
+                            batch_result = ordered_batch
+                            b_errors = []
+                            break
+                        b_errors = [f"[{e.code}] {e.path}: {e.message}" for e in brep.errors]
+                    except Exception as exc:  # noqa: BLE001
+                        b_errors = [f"stage1_classify_b{b_idx}_schema_error: {exc}"]
+            if batch_result is None:
+                raise PrototypeAuthoringError(
+                    f"Stage 1 batch {b_idx}/{stage1_classify_batches} classification failed: {'; '.join(b_errors)}"
+                )
+            merged_classifications.extend(batch_result)
+
+        class_by_id = {rc.req_id: rc for rc in merged_classifications}
+        ui_noted_rows = [
+            {
+                "id": r["id"],
+                "kind": r["kind"],
+                "disposition": class_by_id[r["id"]].disposition,
+                "text": r["text"],
+            }
+            for r in coverage_rows
+            if class_by_id[r["id"]].disposition in ("ui", "noted")
+        ]
+        supporting_ids = [r["id"] for r in spec_input.rows if r["id"].startswith(SUPPORTING_REF_PREFIXES)]
+        outline_sys = build_stage1_outline_system_prompt(max_screens=max_screens)
+
+        for attempt in range(fix_budget + 1):
+            with get_eval().stage(f"prototype_stage1_outline_r{attempt}"):
+                up = (
+                    build_stage1_outline_user_prompt(spec_input, ui_noted_rows, supporting_ids)
+                    if attempt == 0
+                    else build_stage1_outline_fix_prompt(spec_input, ui_noted_rows, supporting_ids, s1_raw, s1_errors)
+                )
+                s1_raw, used_model = await caller.complete_json(
+                    call_name=f"prototype_stage1_outline_r{attempt}",
+                    schema_name="screen_plan_outline",
+                    schema=s1_outline_schema,
+                    system_prompt=outline_sys,
+                    user_prompt=up,
+                )
+                model_id = used_model or model_id
+                s1_rounds = max(s1_rounds, attempt)
+                try:
+                    ow = ScreenPlanOutlineWire.model_validate_json(s1_raw)
+                    merged_payload = ow.model_dump()
+                    merged_payload["row_classifications"] = [rc.model_dump() for rc in merged_classifications]
+                    cand_plan = ScreenPlan.model_validate(merged_payload)
+                    lrep = lint_screen_plan(
+                        cand_plan,
+                        known_spec_rows=spec_input.rows,
+                        max_screens=max_screens,
+                        sensitive_tokens=spec_input.sensitive_tokens,
+                        language=lang,
+                    )
+                    plan = cand_plan
+                    if lrep.ok:
+                        s1_errors = []
+                        break
+                    s1_errors = [f"[{e.code}] {e.path}: {e.message}" for e in lrep.errors]
+                except Exception as exc:  # noqa: BLE001
+                    s1_errors = [f"stage1_outline_schema_error: {exc}"]
 
     if plan is None:
         raise PrototypeAuthoringError(f"Stage 1 planning failed: {'; '.join(s1_errors)}")
@@ -682,6 +929,8 @@ async def author_prototype_ir(
 
     meta = {
         "model_id": model_id or "unknown",
+        "stage1_batched": stage1_batched,
+        "stage1_classify_batches": stage1_classify_batches,
         "stage1_fix_rounds": s1_rounds,
         "stage2_fix_rounds": s2_rounds,
         "stage1_errors": s1_errors,
@@ -791,6 +1040,8 @@ async def generate_prototype_for_session(
                 "ui_coverage_ratio": cov.ui_coverage_ratio,
                 "dangling_refs": cov.dangling_refs,
             },
+            "stage1_batched": auth_meta["stage1_batched"],
+            "stage1_classify_batches": auth_meta["stage1_classify_batches"],
             "stage1_fix_rounds": auth_meta["stage1_fix_rounds"],
             "stage2_fix_rounds": auth_meta["stage2_fix_rounds"],
             "stage1_errors": auth_meta["stage1_errors"],

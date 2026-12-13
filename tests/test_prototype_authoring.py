@@ -18,6 +18,8 @@ from ba_agent import cli
 from ba_agent.config import AppConfig, PrototypeConfig
 from ba_agent.eval_harness import JsonlEval
 from ba_agent.prototype_authoring import (
+    STAGE1_CLASSIFY_BATCH_SIZE,
+    GatewayStrictJsonCaller,
     PrototypeAuthoringError,
     extract_prototype_spec_input,
     generate_prototype_for_session,
@@ -622,3 +624,325 @@ async def test_zip_export_includes_flat_prototype_files_and_does_not_disturb_del
             "prototype_coverage.json",
             "prototype_metadata.json",
         } <= names
+
+
+@pytest.mark.asyncio
+async def test_large_ledger_batches_stage1_classifications_and_assembles_cleanly(config: AppConfig) -> None:
+    import math
+    import re
+
+    services = Services.create(config)
+    ledger: list[LedgerItem] = []
+    for i in range(1, 161):
+        ledger.append(
+            LedgerItem(
+                id=f"FR-{i:03d}",
+                kind="requirement",
+                category=RequirementCategory.FUNCTIONAL,
+                title=f"Capability {i}",
+                body=f"Users can inspect and submit synthetic broker claim workflow step {i}.",
+            )
+        )
+    for i in range(1, 91):
+        ledger.append(
+            LedgerItem(
+                id=f"KPI-{i:03d}",
+                kind="requirement",
+                category=RequirementCategory.REPORTING,
+                title=f"Metric {i}",
+                body=f"Track broker portal SLA or throughput metric {i}.",
+            )
+        )
+    for i in range(1, 101):
+        ledger.append(
+            LedgerItem(
+                id=f"NFR-{i:03d}",
+                kind="requirement",
+                category=RequirementCategory.NON_FUNCTIONAL,
+                title=f"NFR {i}",
+                body=f"Maintain synthetic auditability and uptime constraint {i}.",
+            )
+        )
+    for i in range(1, 46):
+        ledger.append(
+            LedgerItem(
+                id=f"DAT-{i:03d}",
+                kind="requirement",
+                category=RequirementCategory.DATA,
+                title=f"Entity {i}",
+                body=f"Persist synthetic claim data field {i}.",
+            )
+        )
+    for i in range(1, 21):
+        ledger.append(
+            LedgerItem(
+                id=f"INT-{i:03d}",
+                kind="requirement",
+                category=RequirementCategory.INTEGRATION,
+                title=f"API {i}",
+                body=f"Integrate with existing policy system REST endpoint {i}.",
+            )
+        )
+    stories = [
+        GeneratedStory(
+            id=f"US-{i:03d}",
+            role="broker",
+            story=f"As a broker, I can complete portal task {i} for insurance claims.",
+        )
+        for i in range(1, 26)
+    ]
+
+    state = SessionState(
+        session_id="sess-large-440-rows",
+        title="Large Broker Claims Portal",
+        brief="Portal for 300 insurance brokers integrating with the existing policy system over REST.",
+        phase=Phase.DONE,
+        status=RunStatus.DONE,
+        plan=PlanResult(
+            project_name="Large Broker Claims Portal",
+            objective="Replace email intake with trackable claim submission and REST validation.",
+            summary="Broker portal covering 440 spec rows across intake, queue, and settlement tracking.",
+        ),
+        ledger=ledger,
+        generated_stories=stories,
+    )
+    _persist_session(services, state)
+
+    spec_input = extract_prototype_spec_input(state)
+    assert len(spec_input.rows) == 440
+
+    class _LargeBatchedCaller:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+            self.non_ui_ids: set[str] = set()
+            self.assigned_refs: dict[str, list[str]] = {}
+
+        async def complete_json(
+            self,
+            *,
+            call_name: str,
+            schema_name: str,
+            schema: dict[str, Any],
+            system_prompt: str,
+            user_prompt: str,
+        ) -> tuple[str, str]:
+            del system_prompt
+            self.calls.append({"call_name": call_name, "schema_name": schema_name, "schema": schema})
+            if schema_name == "row_classification_batch":
+                batch_ids = re.findall(r"^- ((?:FR|US|KPI)-\d+) \[(?:FR|US|KPI)\]:", user_prompt, re.M)
+                assert 1 <= len(batch_ids) <= STAGE1_CLASSIFY_BATCH_SIZE
+                items: list[dict[str, str]] = []
+                for rid in batch_ids:
+                    if rid.startswith("KPI-") and int(rid.split("-")[1]) % 3 == 0:
+                        self.non_ui_ids.add(rid)
+                        items.append(
+                            {
+                                "req_id": rid,
+                                "disposition": "non-ui",
+                                "reason": "Backend SLA telemetry with no user interface.",
+                            }
+                        )
+                    else:
+                        items.append(
+                            {
+                                "req_id": rid,
+                                "disposition": "ui",
+                                "reason": "Rendered inside the broker claim portal screens.",
+                            }
+                        )
+                return json.dumps({"row_classifications": items}), "Qwen4-35B-A3B-Fake"
+
+            if schema_name == "screen_plan_outline":
+                for non_ui_id in self.non_ui_ids:
+                    assert f"- {non_ui_id} [" not in user_prompt
+                ui_ids = re.findall(r"^- ((?:FR|US|KPI)-\d+) \[(?:ui|noted)\]:", user_prompt, re.M)
+                third = max(1, len(ui_ids) // 3)
+                s1 = ui_ids[:third]
+                s2 = ui_ids[third : 2 * third]
+                s3 = ui_ids[2 * third :]
+                self.assigned_refs = {
+                    "broker_login": s1,
+                    "claims_queue": s2,
+                    "claim_detail": s3,
+                }
+                outline = {
+                    "title": "Large Broker Claims Portal",
+                    "actors": ["broker"],
+                    "start_screen": "broker_login",
+                    "screens": [
+                        {
+                            "id": "broker_login",
+                            "title": "Broker Sign In",
+                            "actor": "broker",
+                            "archetype": "auth",
+                            "purpose": "Authenticate brokers and start claim entry.",
+                            "req_refs": s1,
+                        },
+                        {
+                            "id": "claims_queue",
+                            "title": "Claims Queue",
+                            "actor": "broker",
+                            "archetype": "list",
+                            "purpose": "Browse and filter submitted claims.",
+                            "req_refs": s2,
+                        },
+                        {
+                            "id": "claim_detail",
+                            "title": "Claim Detail",
+                            "actor": "broker",
+                            "archetype": "detail",
+                            "purpose": "Inspect policy REST validation and status history.",
+                            "req_refs": s3,
+                        },
+                    ],
+                    "flows": [
+                        {"src": "broker_login", "dst": "claims_queue", "label": "Sign in"},
+                        {"src": "claims_queue", "dst": "claim_detail", "label": "Open claim"},
+                        {"src": "claim_detail", "dst": "claims_queue", "label": "Back to queue"},
+                    ],
+                }
+                return json.dumps(outline), "Qwen4-35B-A3B-Fake"
+
+            if schema_name == "stage2_screen":
+                sid = call_name.replace("prototype_stage2_", "").rsplit("_r0", 1)[0]
+                refs = self.assigned_refs[sid]
+                target = "claims_queue" if sid != "claims_queue" else "claim_detail"
+                arch = {"broker_login": "auth", "claims_queue": "list", "claim_detail": "detail"}[sid]
+                payload = {
+                    "screen": {
+                        "id": sid,
+                        "title": sid.replace("_", " ").title(),
+                        "actor": "broker",
+                        "archetype": arch,
+                        "states": ["default", "empty"],
+                        "req_refs": refs,
+                        "elements": [
+                            {"type": "heading", "id": "hdr", "props": {"text": sid.replace("_", " ").title()}},
+                            {
+                                "type": "card",
+                                "id": "summary_card",
+                                "props": {"title": "Assigned Scope", "body": "Synthetic coverage summary."},
+                                "req_refs": refs,
+                            },
+                            {
+                                "type": "button",
+                                "id": "nav_btn",
+                                "props": {"label": "Continue", "variant": "primary"},
+                                "on": [{"event": "click", "kind": "goto", "target": target}],
+                            },
+                        ],
+                        "slots": [
+                            {"slot": "header", "element_ids": ["hdr"]},
+                            {"slot": "main", "element_ids": ["summary_card"]},
+                            {"slot": "actions", "element_ids": ["nav_btn"]},
+                        ],
+                    },
+                    "datasets": [],
+                }
+                return json.dumps(payload), "Qwen4-35B-A3B-Fake"
+            raise AssertionError(f"unexpected call {call_name} ({schema_name})")
+
+    caller = _LargeBatchedCaller()
+    res = await generate_prototype_for_session(services, state, caller=caller, run_chromium=False)
+
+    expected_batches = math.ceil(275 / STAGE1_CLASSIFY_BATCH_SIZE)
+    assert expected_batches == 5
+    classify_calls = [c for c in caller.calls if c["schema_name"] == "row_classification_batch"]
+    outline_calls = [c for c in caller.calls if c["schema_name"] == "screen_plan_outline"]
+    stage2_calls = [c for c in caller.calls if c["schema_name"] == "stage2_screen"]
+    assert len(classify_calls) == 5
+    assert len(outline_calls) == 1
+    assert len(stage2_calls) == 3
+
+    assert res.lint_report.ok, res.lint_report.errors
+    assert res.qa_report.ok, res.qa_report.gates
+    assert res.metadata["stage1_batched"] is True
+    assert res.metadata["stage1_classify_batches"] == 5
+    assert res.coverage.total_coverage_rows == 275
+    assert res.coverage.non_ui_count == len(caller.non_ui_ids)
+    assert res.coverage.gap_count == 0
+    assert res.coverage.ui_coverage_ratio == 1.0
+
+
+@pytest.mark.asyncio
+async def test_gateway_strict_json_caller_retries_uncapped_on_length_truncation(
+    config: AppConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import asynccontextmanager
+
+    import httpx
+
+    services = Services.create(config)
+    state = _build_finished_session()
+
+    async def _fake_resolve(_override: str | None = None) -> str:
+        return "Qwen4-35B-A3B"
+
+    @asynccontextmanager
+    async def _fake_lane(_model_id: str):
+        yield
+
+    monkeypatch.setattr(services.gateway, "resolve_model", _fake_resolve)
+    monkeypatch.setattr(services.gateway, "_lane", _fake_lane)
+
+    sent_payloads: list[dict[str, Any]] = []
+    responses = [
+        {
+            "choices": [{"finish_reason": "length", "message": {"content": '{"title": "Brok'}}],
+            "usage": {
+                "prompt_tokens": 1200,
+                "completion_tokens": 16384,
+                "completion_tokens_details": {"reasoning_tokens": 12288},
+            },
+        },
+        {
+            "choices": [{"finish_reason": "stop", "message": {"content": '{"title": "Complete"}'}}],
+            "usage": {
+                "prompt_tokens": 1200,
+                "completion_tokens": 5000,
+                "completion_tokens_details": {"reasoning_tokens": 4100},
+            },
+        },
+        {
+            "choices": [{"finish_reason": "stop", "message": {"content": '{"title": "NoRetry"}'}}],
+            "usage": {
+                "prompt_tokens": 400,
+                "completion_tokens": 600,
+                "completion_tokens_details": {"reasoning_tokens": 300},
+            },
+        },
+    ]
+
+    async def _fake_post(self: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Response:
+        del self
+        sent_payloads.append(copy.deepcopy(kwargs["json"]))
+        body = responses.pop(0)
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _fake_post)
+
+    caller = GatewayStrictJsonCaller(services, state)
+    content1, model1 = await caller.complete_json(
+        call_name="prototype_stage1_r0",
+        schema_name="screen_plan",
+        schema={"type": "object"},
+        system_prompt="sys",
+        user_prompt="usr",
+    )
+    assert model1 == "Qwen4-35B-A3B"
+    assert content1 == '{"title": "Complete"}'
+    assert len(sent_payloads) == 2
+    assert sent_payloads[0]["max_tokens"] == 16384
+    assert "max_tokens" not in sent_payloads[1]
+
+    # Second invocation stops cleanly without retrying
+    content2, _ = await caller.complete_json(
+        call_name="prototype_stage1_classify_b1_r0",
+        schema_name="row_classification_batch",
+        schema={"type": "object"},
+        system_prompt="sys",
+        user_prompt="usr",
+    )
+    assert content2 == '{"title": "NoRetry"}'
+    assert len(sent_payloads) == 3
+    assert sent_payloads[2]["max_tokens"] == 16384

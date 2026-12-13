@@ -631,6 +631,22 @@ class ScreenPlanWire(_StrictWireModel):
     row_classifications: list[RowClassification] = Field(default_factory=list)
 
 
+class RowClassificationBatchWire(_StrictWireModel):
+    """Schema-constrained batch output for classifying a slice of FR/US/KPI rows."""
+
+    row_classifications: list[RowClassification]
+
+
+class ScreenPlanOutlineWire(_StrictWireModel):
+    """Schema-constrained Stage 1 screen/flow outline used when classifications are batched."""
+
+    title: Text
+    actors: list[ID]
+    start_screen: ID
+    screens: list[ScreenPlanItem]
+    flows: list[FlowEdge] = Field(default_factory=list)
+
+
 class PrototypeWire(_StrictWireModel):
     prototype_id: PrototypeID = "prototype-01"
     title: Text
@@ -1320,6 +1336,64 @@ def lint_screen_plan(
             )
 
     return PrototypeLintReport(ok=not errors, errors=errors, warnings=warnings)
+
+
+def lint_row_classifications(
+    classifications: Sequence[RowClassification],
+    batch_rows: Sequence[dict[str, Any] | str],
+    *,
+    sensitive_tokens: Sequence[str] = (),
+    language: str = "en",
+) -> tuple[list[RowClassification], PrototypeLintReport]:
+    """Validate and deduplicate a Stage 1 row-classification batch against *batch_rows*."""
+    errors: list[LintFinding] = []
+    warnings: list[LintFinding] = []
+    expected_ids: list[str] = []
+    expected_set: set[str] = set()
+    for item in batch_rows:
+        rid = str(item.get("id") if isinstance(item, dict) else item).strip()
+        if rid and rid not in expected_set:
+            expected_set.add(rid)
+            expected_ids.append(rid)
+
+    _check_string_safety_and_privacy(
+        list(classifications), "row_classifications", errors, warnings, sensitive_tokens=sensitive_tokens
+    )
+    lang_code = (language or "en").strip().lower().split("-")[0].split("_")[0]
+    allowed_scripts = _expected_scripts_for_language(language)
+
+    deduped_by_id: dict[str, RowClassification] = {}
+    for idx, rc in enumerate(classifications):
+        rid = rc.req_id.strip()
+        _check_len(f"row_classifications[{idx}].reason", rc.reason, MAX_BODY_TEXT_LEN, errors)
+        if allowed_scripts is not None:
+            _check_script(f"row_classifications[{idx}].reason", rc.reason, lang_code, allowed_scripts, errors)
+        if rid not in expected_set:
+            errors.append(
+                LintFinding(
+                    code="dangling_req_ref",
+                    path=f"row_classifications[{idx}].req_id",
+                    message=f"classification req_id '{rid}' is not in the supplied batch",
+                    severity="error",
+                )
+            )
+            continue
+        if rid not in deduped_by_id:
+            deduped_by_id[rid] = RowClassification(req_id=rid, disposition=rc.disposition, reason=rc.reason)
+
+    for rid in expected_ids:
+        if rid not in deduped_by_id:
+            errors.append(
+                LintFinding(
+                    code="unclassified_ui_row",
+                    path="row_classifications",
+                    message=f"specification row '{rid}' is missing from row_classifications batch",
+                    severity="error",
+                )
+            )
+
+    ordered = [deduped_by_id[rid] for rid in expected_ids if rid in deduped_by_id]
+    return ordered, PrototypeLintReport(ok=not errors, errors=errors, warnings=warnings)
 
 
 def _check_screen_children_and_depth(
