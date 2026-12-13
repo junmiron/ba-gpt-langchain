@@ -4172,14 +4172,14 @@ def test_one_commitment_written_twice_is_reported_not_merged():
     and 24 in leg D's 141, and the top of each list is visibly one commitment written twice (FR-026 ~ FR-045 in C,
     KPI-007 ~ KPI-010 in D, both at 1.00).
     """
-    same = "The portal shall export the monthly claims register to the finance system each month"
+    same = "The portal shall export the monthly claims register with attachments, receipts and the broker ledger to the finance system each month"
     rows = [
         LedgerItem(id="FR-001", kind="requirement", title=same, body=same, category=RequirementCategory.FUNCTIONAL),
         LedgerItem(
             id="INT-001",
             kind="requirement",
-            title="Monthly export of the claims register to finance",
-            body="The claims register is exported monthly to the finance system through the portal.",
+            title="Monthly export of the claims register with attachments, receipts and the broker ledger to finance",
+            body="The claims register is exported monthly to the finance system through the portal with attachments and receipts.",
             category=RequirementCategory.INTEGRATION,
         ),
         LedgerItem(

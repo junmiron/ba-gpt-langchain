@@ -20,12 +20,13 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .. import __version__
 from ..artifacts import pdf_engine
 from ..artifacts.typst import find_typst
 from ..config import AppConfig, configure_logging, get_config
+from ..i18n import Language, parse_api_language
 from ..runtime import SessionManager
 from ..schemas import Priority
 from ..services import Services
@@ -79,6 +80,16 @@ class CreateSessionRequest(BaseModel):
     # engine triages it into the ledger and the interview only asks about what it left open.
     transcript: str = Field(default="", max_length=200000)
     transcript_source: str = Field(default="", max_length=200)
+    #: Output language for the session ("en" | "es"). Unsupported codes are rejected with HTTP 422
+    #: (owner-confirmed preference P1); known aliases normalise to their canonical code.
+    language: Language = "en"
+
+    @field_validator("language", mode="before")
+    @classmethod
+    def _validate_language(cls, value: object) -> Language:
+        if not isinstance(value, str):
+            raise ValueError("language must be a string")
+        return parse_api_language(value)
 
 
 class AnswerRequest(BaseModel):
@@ -346,6 +357,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             model_overrides=payload.model_overrides,
             transcript=payload.transcript,
             transcript_source=payload.transcript_source,
+            language=payload.language,
         )
         return {"session": _session_summary(manager, state.session_id), "indexed": indexed}
 
@@ -768,6 +780,7 @@ def _session_summary(manager: SessionManager, session_id: str, detailed: bool = 
         "id": state.session_id,
         "title": state.title,
         "brief": state.brief,
+        "language": state.language,
         "phase": state.phase.value,
         "status": state.status.value,
         "awaiting": state.awaiting.value,
@@ -866,7 +879,7 @@ def _run_facts(manager: SessionManager, session_id: str) -> dict[str, Any]:
 def _summary_markdown(state) -> str:
     from ..context import render_summary_markdown
 
-    return render_summary_markdown(state.summary)
+    return render_summary_markdown(state.summary, language=state.language)
 
 
 # --------------------------------------------------------------------------- entry point

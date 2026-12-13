@@ -34,6 +34,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from .events import EventType
+from .i18n import COVER_LABELS, SECTION_ES, Language
 from .schemas import (
     ChangedSectionsReport,
     ConsistencyFinding,
@@ -72,12 +73,29 @@ PRODUCER_KINDS: tuple[str, ...] = ("section_changed", "ledger_field_conflict", "
 #: ``## Functional Specification Document``) joins the ``title`` bucket.
 _H2_RE = re.compile(r"^## (.*)$")
 
+
+def _label_alternation(key: str) -> str:
+    """Catalog labels for one cover key in every language, regex-escaped and alternated."""
+    return "|".join(re.escape(labels[key]) for labels in COVER_LABELS.values())
+
+
 #: The cover-page volatile fields (D9, rule 6): the cover-date row's ISO ``YYYY-MM-DD`` token
 #: and the status row's value, both rendered by ``cover_fields``/``render_title`` as
 #: ``| **Date** | … |`` / ``| **Status** | … |``. Normalization replaces only those two values;
 #: any other difference (author, version label, any other line) forces ``cover_date_only`` false.
-_COVER_DATE_RE = re.compile(r"(?m)^(\|\s*\*\*Date\*\*\s*\|\s*)\d{4}-\d{2}-\d{2}(\s*\|.*)$")
-_COVER_STATUS_RE = re.compile(r"(?m)^(\|\s*\*\*Status\*\*\s*\|\s*).*?(\|\s*)$")
+#: The labels are derived from the i18n catalog for every language (design D7), so a Spanish cover
+#: (``| **Fecha** |`` / ``| **Estado** |``) normalizes exactly like the English one; the alternation
+#: is bilingual because a document is written in one language and the marker must not depend on
+#: which side of a diff it appears on.
+_COVER_DATE_RE = re.compile(
+    rf"(?m)^(\|\s*\*\*(?:{_label_alternation('date')})\*\*\s*\|\s*)\d{{4}}-\d{{2}}-\d{{2}}(\s*\|.*)$"
+)
+_COVER_STATUS_RE = re.compile(rf"(?m)^(\|\s*\*\*(?:{_label_alternation('status')})\*\*\s*\|\s*).*?(\s*\|)$")
+
+#: Display name of the untitled title-page bucket. ``SECTION_ES["title"]`` is intentionally empty
+#: (the title page carries no numbered section title), so the Spanish display name lives here;
+#: ``RENDERER_STRINGS["es"]["cover_kind"]`` is the heading printed on the page, not the bucket name.
+_TITLE_PAGE_DISPLAY: dict[Language, str] = {"en": "Title page", "es": "Portada"}
 
 #: The excerpt length for finding statements — a pointer into the section, not the whole body.
 _EXCERPT_LIMIT = 200
@@ -86,17 +104,26 @@ _EXCERPT_LIMIT = 200
 # --------------------------------------------------------------------------- splitting
 
 
-def _section_title(section_id: str) -> str:
-    """A display title for a section id; the untitled title page reads as "Title page"."""
+def _section_title(section_id: str, language: Language = "en") -> str:
+    """A display title for a section id; the untitled title page reads as "Title page"/"Portada".
+
+    Spanish display titles come from :data:`ba_agent.i18n.SECTION_ES` (design D3: the template stays
+    the single English source of truth; the catalog localizes at render time). An id the catalog does
+    not know falls back to the English template title, then to the bare id.
+    """
     if section_id == "title":
-        return "Title page"
+        return _TITLE_PAGE_DISPLAY.get(language, _TITLE_PAGE_DISPLAY["en"])
+    if language == "es":
+        es_entry = SECTION_ES.get(section_id)
+        if es_entry is not None and es_entry[0]:
+            return es_entry[0]
     section = SECTION_BY_ID.get(section_id)
     if section is not None and section.title:
         return section.title
     return section_id
 
 
-def split_document(markdown: str) -> list[tuple[str, str]]:
+def split_document(markdown: str, *, language: Language = "en") -> list[tuple[str, str]]:
     """Split an assembled/shipped document into ordered ``(section_id, raw_text)`` blocks.
 
     Raw text keeps every line (heading included, terminators preserved) so an unchanged
@@ -111,17 +138,17 @@ def split_document(markdown: str) -> list[tuple[str, str]]:
         if match:
             blocks.append((current_id, "".join(current)))
             current = [line]
-            current_id = section_id_for_title(match.group(1)) or "title"
+            current_id = section_id_for_title(match.group(1), language=language) or "title"
         else:
             current.append(line)
     blocks.append((current_id, "".join(current)))
     return blocks
 
 
-def _sections_by_id(markdown: str) -> dict[str, str]:
+def _sections_by_id(markdown: str, *, language: Language = "en") -> dict[str, str]:
     """Section id -> concatenated raw block text, in document order (same-id blocks merge)."""
     merged: dict[str, str] = {}
-    for section_id, text in split_document(markdown):
+    for section_id, text in split_document(markdown, language=language):
         merged[section_id] = merged.get(section_id, "") + text
     return merged
 
@@ -154,6 +181,7 @@ def diff_section_bodies(
     *,
     before_lineage: str = "shipped",
     after_lineage: str = "shipped",
+    language: Language = "en",
 ) -> list[ConsistencySectionDiff]:
     """Section-level change set between two documents of one byte lineage (task 2.1).
 
@@ -177,8 +205,8 @@ def diff_section_bodies(
             f"cross-lineage diff refused ({before_lineage} vs {after_lineage}): a report never compares "
             "assembled (pre-transform) against shipped (post-transform) bytes (design D2)"
         )
-    before_sections = _sections_by_id(before)
-    after_sections = _sections_by_id(after)
+    before_sections = _sections_by_id(before, language=language)
+    after_sections = _sections_by_id(after, language=language)
     diffs: list[ConsistencySectionDiff] = []
     ordered = list(before_sections) + [sid for sid in after_sections if sid not in before_sections]
     for section_id in ordered:
@@ -188,7 +216,7 @@ def diff_section_bodies(
             diffs.append(
                 ConsistencySectionDiff(
                     section_id=section_id,
-                    title=_section_title(section_id),
+                    title=_section_title(section_id, language),
                     change_kind="added",
                     after_sha256=_sha(new or ""),
                 )
@@ -198,7 +226,7 @@ def diff_section_bodies(
             diffs.append(
                 ConsistencySectionDiff(
                     section_id=section_id,
-                    title=_section_title(section_id),
+                    title=_section_title(section_id, language),
                     change_kind="removed",
                     before_sha256=_sha(old),
                 )
@@ -210,7 +238,7 @@ def diff_section_bodies(
         diffs.append(
             ConsistencySectionDiff(
                 section_id=section_id,
-                title=_section_title(section_id),
+                title=_section_title(section_id, language),
                 change_kind="modified",
                 before_sha256=_sha(old),
                 after_sha256=_sha(new),
@@ -554,6 +582,7 @@ def build_consistency_report(
     target_seq: int,
     seal_ref: dict[str, Any] | None = None,
     edit_rows: Sequence[dict[str, Any]] | None = None,
+    language: Language | None = None,
 ) -> ChangedSectionsReport:
     """Assemble the change-impact report for one recorded pass (Mode 3 post-edit rebuild, Mode 2
     final-gate advisory; tasks 2.1-2.4, 3.x and add-mode2-final-gate-advisory 2.2).
@@ -585,6 +614,7 @@ def build_consistency_report(
         "source": "version_row",
         "version_label": document_version(state),
     }
+    lang = language or state.language  # D2: state-derived unless the caller pins it
     report_id = make_report_id(
         mode=mode, base_seq=base_seq, base_sha256=base_sha, target_seq=target_seq, target_sha256=target_sha256
     )
@@ -601,7 +631,7 @@ def build_consistency_report(
             status="degraded",
             incomplete_reason="no_baseline",
             sections=[
-                ConsistencySectionDiff(section_id=sid, title=_section_title(sid), change_kind="unknown")
+                ConsistencySectionDiff(section_id=sid, title=_section_title(sid, lang), change_kind="unknown")
                 for sid in dirty
             ],
             changed_section_ids=dirty,
@@ -609,9 +639,9 @@ def build_consistency_report(
             findings=[],
             created_at=utcnow(),
         )
-    before_sections = _sections_by_id(base_markdown)
-    after_sections = _sections_by_id(target_markdown)
-    diffs = diff_section_bodies(base_markdown, target_markdown)
+    before_sections = _sections_by_id(base_markdown, language=lang)
+    after_sections = _sections_by_id(target_markdown, language=lang)
+    diffs = diff_section_bodies(base_markdown, target_markdown, language=lang)
     headline = [
         diff for diff in diffs if diff.change_kind in ("added", "removed", "modified") and not diff.cover_date_only
     ]

@@ -328,7 +328,7 @@ def test_graphviz_missing_falls_back_to_mmdc_preserving_provenance(
         "ba_agent.diagram_renderers.find_neato", lambda: (_ for _ in ()).throw(FileNotFoundError("no neato"))
     )
 
-    async def _fake_render_chain(kind: str, source: str, *, diagram_id: str, chain: Any) -> Any:
+    async def _fake_render_chain(kind: str, source: str, *, diagram_id: str, chain: Any, language: str = "en") -> Any:
         if kind == "process":
             from ba_agent.diagram_renderers import Outcome
 
@@ -489,7 +489,7 @@ def test_closed_set_kind_selection_generates_process_and_c4_within_max_diagrams(
 
     sample_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60"><rect width="120" height="60"/><text x="10" y="30">Label</text></svg>'
 
-    async def _fake_chain(kind: str, _src: str, *, diagram_id: str, chain: Any) -> Any:
+    async def _fake_chain(kind: str, _src: str, *, diagram_id: str, chain: Any, language: str = "en") -> Any:
         from ba_agent.diagram_renderers import Outcome
 
         r_name = "graphviz" if kind == "process" else "mmdc"

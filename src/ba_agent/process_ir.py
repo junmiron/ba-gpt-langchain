@@ -9,8 +9,9 @@ from collections import defaultdict, deque
 from collections.abc import Iterable, Sequence
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
+from .i18n import DIAGRAM_LABELS, Language, fold_accents
 from .mermaid_utils import RESERVED_IDS
 
 ID_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
@@ -18,9 +19,25 @@ NodeKind = Literal["start", "end", "task", "xor", "and"]
 _HTML_MARKUP_RE = re.compile(r"<\s*/?\s*(?:br|b|i|strong|em|p|div|span|script|a|img)\b[^>]*>", re.I)
 
 
+def _fold_ir_id(value: object) -> object:
+    """Accent-fold and case-fold an IR identifier before the ASCII pattern validates it.
+
+    A Spanish-authored IR sometimes carries ``Decisión`` or ``INICIO`` as a node id (design
+    add-spanish-support §4: ``fold_accents()`` ``mode="before"``). Folding lets those reach the
+    strict ``ID_PATTERN`` instead of burning an IR-repair cycle; every id field shares this one
+    normaliser, so node, lane and edge references stay consistent. Non-string payloads pass
+    through for pydantic to reject. Display labels are never folded — ids only.
+    """
+    if not isinstance(value, str):
+        return value
+    return fold_accents(value.strip(), mode="before").lower()
+
+
 class Lane(BaseModel):
     id: str = Field(pattern=ID_PATTERN)
     name: str = Field(min_length=1, max_length=40)
+
+    _fold_id = field_validator("id", mode="before")(_fold_ir_id)
 
 
 class Node(BaseModel):
@@ -30,12 +47,16 @@ class Node(BaseModel):
     lane: str | None = None
     step_ref: str | None = None
 
+    _fold_id = field_validator("id", mode="before")(_fold_ir_id)
+
 
 class Edge(BaseModel):
     src: str = Field(pattern=ID_PATTERN)
     dst: str = Field(pattern=ID_PATTERN)
     label: str = Field("", max_length=40)
     conditional: bool = False
+
+    _fold_ids = field_validator("src", "dst", mode="before")(_fold_ir_id)
 
 
 class FidelityLedgerEntry(BaseModel):
@@ -190,7 +211,9 @@ def lint_process_diagram(ir: ProcessDiagram, *, max_nodes: int = 24) -> tuple[li
     return errors, warnings
 
 
-def enforce_node_budget(ir: ProcessDiagram, *, max_nodes: int = 24) -> tuple[ProcessDiagram, list[FidelityLedgerEntry]]:
+def enforce_node_budget(
+    ir: ProcessDiagram, *, max_nodes: int = 24, language: Language = "en"
+) -> tuple[ProcessDiagram, list[FidelityLedgerEntry]]:
     """Collapse excess tail steps when ``len(ir.nodes) > max_nodes``, recording a ledger entry."""
     if len(ir.nodes) <= max_nodes:
         return ir, []
@@ -231,7 +254,7 @@ def enforce_node_budget(ir: ProcessDiagram, *, max_nodes: int = 24) -> tuple[Pro
     while summary_id in kept_set:
         summary_id = f"{summary_id}_n"[:40]
     summary_lane = next((nodes_by_id[nid].lane for nid in collapsed_ids if nodes_by_id[nid].lane is not None), None)
-    summary_label = f"Collapsed {len(collapsed_ids)} additional steps (see ledger)"[:80]
+    summary_label = DIAGRAM_LABELS[language]["process_ir"]["collapsed_steps"].format(count=len(collapsed_ids))[:80]
     summary_node = Node(id=summary_id, kind="task", label=summary_label, lane=summary_lane, step_ref=None)
 
     kept_nodes = [n.model_copy(deep=True) for n in ir.nodes if n.id in kept_set and n.kind != "end"]
@@ -282,8 +305,9 @@ def ir_sha256(ir: ProcessDiagram) -> str:
     return hashlib.sha256(canonical_json(ir).encode("utf-8")).hexdigest()
 
 
-def to_mermaid(ir: ProcessDiagram) -> str:
+def to_mermaid(ir: ProcessDiagram, *, language: Language = "en") -> str:
     """Compatibility emitter: ``ProcessDiagram`` -> plain Mermaid ``flowchart TD`` (Design Section 8.1)."""
+    proc_labels = DIAGRAM_LABELS[language]["process_ir"]
     lines: list[str] = ["flowchart TD"]
     nodes_by_lane: dict[str | None, list[Node]] = defaultdict(list)
     for node in ir.nodes:
@@ -292,16 +316,16 @@ def to_mermaid(ir: ProcessDiagram) -> str:
     def _decl(node: Node) -> str:
         mid = _mmd_node_id(node.id)
         if node.kind == "start":
-            lbl = _escape_mermaid_label(node.label or "Start")
+            lbl = _escape_mermaid_label(node.label or proc_labels["start"])
             return f'{mid}(["{lbl}"])'
         if node.kind == "end":
-            lbl = _escape_mermaid_label(node.label or "End")
+            lbl = _escape_mermaid_label(node.label or proc_labels["end"])
             return f'{mid}(["{lbl}"])'
         if node.kind == "xor":
-            lbl = _escape_mermaid_label(node.label or "Decision?")
+            lbl = _escape_mermaid_label(node.label or proc_labels["decision"])
             return f'{mid}{{"{lbl}"}}'
         if node.kind == "and":
-            lbl = _escape_mermaid_label(node.label or "Parallel")
+            lbl = _escape_mermaid_label(node.label or proc_labels["parallel"])
             return f'{mid}{{"{lbl}"}}'
         lbl = _escape_mermaid_label(node.label)
         return f'{mid}["{lbl}"]'
@@ -371,8 +395,25 @@ def coverage_errors(ir: ProcessDiagram, spec_rows: Sequence[dict[str, Any]]) -> 
     return errors
 
 
-def derived_process_steps(ir: ProcessDiagram) -> list[dict[str, Any]]:
+def _kind_fallback(kind: str, language: Language) -> str:
+    """Display label for a node whose ``label`` is empty (lint only guarantees labels on task nodes).
+
+    Spanish maps the gateway kinds onto the catalog's process-IR labels; ``task`` keeps the
+    capitalised kind (unreachable in lint-valid IRs, where task labels are mandatory).
+    """
+    if language == "es":
+        proc = DIAGRAM_LABELS["es"]["process_ir"]
+        mapped = {"start": proc["start"], "end": proc["end"], "xor": proc["decision"], "and": proc["parallel"]}.get(
+            kind
+        )
+        if mapped is not None:
+            return mapped
+    return kind.capitalize()
+
+
+def derived_process_steps(ir: ProcessDiagram, *, language: Language = "en") -> list[dict[str, Any]]:
     """Deterministic DFS walk from ``start`` over edges for section 7.2 swimlane summary (Design Section 9)."""
+    proc_labels = DIAGRAM_LABELS[language]["process_ir"]
     nodes_by_id = {n.id: n for n in ir.nodes}
     lanes_by_id = {ln.id: ln.name for ln in ir.lanes}
     outgoing: dict[str, list[Edge]] = defaultdict(list)
@@ -388,7 +429,7 @@ def derived_process_steps(ir: ProcessDiagram) -> list[dict[str, Any]]:
             return
         visited_nodes.add(node_id)
         src_node = nodes_by_id[node_id]
-        src_label = src_node.label or src_node.kind.capitalize()
+        src_label = src_node.label or _kind_fallback(src_node.kind, language)
         actor = lanes_by_id.get(src_node.lane or "", src_node.lane) if src_node.lane else None
 
         for edge in outgoing.get(node_id, ()):
@@ -397,14 +438,16 @@ def derived_process_steps(ir: ProcessDiagram) -> list[dict[str, Any]]:
                 continue
             seen_edges.add(edge_key)
             dst_node = nodes_by_id[edge.dst]
-            dst_label = dst_node.label or dst_node.kind.capitalize()
+            dst_label = dst_node.label or _kind_fallback(dst_node.kind, language)
             stage = f"{src_label} — {edge.label}" if edge.label else src_label
             is_cycle = edge.dst in visited_nodes
             if is_cycle:
-                status = f"returns to {dst_label}"
+                status = proc_labels["returns_to"].format(dst=dst_label)
                 action = status
             else:
-                status = f"{dst_label} (decision)" if dst_node.kind in ("xor", "and") else dst_label
+                status = (
+                    f"{dst_label} {proc_labels['decision_marker']}" if dst_node.kind in ("xor", "and") else dst_label
+                )
                 action = dst_label
             rows.append(
                 {

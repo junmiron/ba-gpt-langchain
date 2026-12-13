@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from .events import EventType, now_iso
+from .i18n import WORKFLOW_STRINGS, Language
 from .schemas import ArtifactRef, LedgerItem, Phase, QAPair, SessionState
 from .versioning import VersionRecorder, VersionRow
 
@@ -582,22 +583,30 @@ class Store:
         model_overrides: dict[str, str] | None = None,
         transcript: str = "",
         transcript_source: str = "",
+        language: Language = "en",
     ) -> SessionState:
         """Create a session.
 
         `transcript` is an optional elicitation record (meeting notes / a prior interview) that the engine
         triages into the ledger instead of re-asking the stakeholder. It rides in state_json, so Phase 3
         transcript ingestion needs no schema migration.
+
+        `language` selects the session's user-facing output language ("en" | "es"); it rides in state_json
+        like the rest of the state, so no schema migration is needed (design D2).
         """
         transcript = (transcript or "").strip()
         seed = brief.strip() or transcript
+        # Default titles follow the session language (design add-spanish-support §2); the catalog values
+        # are plain strings, `str()` only satisfies the shared `str | tuple` annotation.
+        strings = WORKFLOW_STRINGS[language]
         state = SessionState(
             session_id=new_session_id(),
-            title=title or (seed.splitlines()[0][:80] if seed else "Untitled interview"),
+            title=title or (seed.splitlines()[0][:80] if seed else str(strings["untitled_interview"])),
             brief=brief.strip(),
             model_overrides=dict(model_overrides or {}),
             transcript=transcript,
-            transcript_source=transcript_source or ("uploaded transcript" if transcript else ""),
+            transcript_source=transcript_source or (str(strings["uploaded_transcript"]) if transcript else ""),
+            language=language,
         )
         with self._lock:
             self._conn.execute(
@@ -657,11 +666,16 @@ class Store:
         self.trim_events(state.session_id, keep=self.event_retention)
 
     def list_sessions(self, limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
-        """One page of sessions, newest first. Pair with :meth:`count_sessions` for pagination."""
+        """One page of sessions, newest first. Pair with :meth:`count_sessions` for pagination.
+
+        The `language` column is read out of state_json (`json_extract`), not a table column — zero
+        schema-version bumps (design D2). Legacy rows without the field coalesce to "en".
+        """
         with self._lock:
             rows = self._conn.execute(
-                "SELECT id,title,brief,phase,status,awaiting,created_at,updated_at FROM sessions"
-                " ORDER BY updated_at DESC LIMIT ? OFFSET ?",
+                "SELECT id,title,brief,phase,status,awaiting,created_at,updated_at,"
+                " COALESCE(json_extract(state_json, '$.language'), 'en') AS language"
+                " FROM sessions ORDER BY updated_at DESC LIMIT ? OFFSET ?",
                 (limit, offset),
             ).fetchall()
         return [dict(row) for row in rows]

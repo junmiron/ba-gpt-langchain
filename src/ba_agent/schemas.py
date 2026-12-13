@@ -20,23 +20,73 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
+from .i18n import (
+    CLEAN_MARKDOWN_PREAMBLES,
+    NFR_CATEGORY_ES,
+    OPEN_GAP_MARKERS,
+    STOPWORDS_ES,
+    Language,
+    fold_accents,
+    normalize_language,
+    unicode_words,
+)
+
 
 def utcnow() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def _match_language_alias(text: str, aliases: dict[str, str], *, min_containment: int = 4) -> str | None:
+    """Spanish/alias coercion shared by every lenient validator: exact folded match first, then
+    longest-alias-first word-boundary containment (design D5: "exact-alias-before-longest-first").
+
+    Word boundaries treat ``_`` as a word character, so the negation arm ``no_funcional`` never
+    matches inside a bare ``funcional`` candidate and ``debe`` never matches inside ``deberia`` —
+    the negation-before-affirmative ordering falls out of the boundary check, not of table order.
+    Aliases are keyed by their folded form; ``min_containment`` keeps single short words
+    ("base", "no") out of the containment pass so they only match exactly.
+    """
+    folded = fold_accents(" ".join(str(text or "").split()).lower())
+    if not folded:
+        return None
+    if folded in aliases:
+        return aliases[folded]
+    for alias in sorted(aliases, key=len, reverse=True):
+        if len(alias) < min_containment:
+            continue
+        if re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", folded):
+            return aliases[alias]
+    return None
+
+
+#: Spanish alias table for :func:`coerce_enum`, keyed by enum class. Populated right after the
+#: enum definitions below — the classes do not exist yet at this point in the module, but the
+#: lookup happens at call time, long after import finished.
+_ENUM_ALIASES: dict[type[Enum], dict[str, str]] = {}
+
+
 def coerce_enum(value: Any, enum_cls: type[Enum], default: Any) -> Any:
-    """Local models emit ``'Non-Functional'`` / ``'non functional'`` / ``'MUST'``.
+    """Local models emit ``'Non-Functional'`` / ``'non functional'`` / ``'MUST'`` — and in a Spanish
+    session ``'No funcional'`` / ``'Debe tener'`` / ``'No tendrá'``.
 
     Normalise instead of failing the whole step; a wrong-but-valid enum is far cheaper than a retry.
+    Order: exact canonical value, then exact Spanish alias, then longest-alias-first word-boundary
+    containment (so ``no_funcional`` resolves before the bare ``funcional`` arm ever sees it), then
+    the legacy English containment pass, then the default.
     """
     if isinstance(value, enum_cls):
         return value
     if isinstance(value, str):
-        candidate = value.strip().lower().replace("-", "_").replace(" ", "_")
+        candidate = fold_accents(value.strip().lower()).replace("-", "_").replace(" ", "_")
         for item in enum_cls:
             if item.value == candidate:
                 return item
+        alias = _match_language_alias(candidate, _ENUM_ALIASES.get(enum_cls, {}))
+        if alias is not None:
+            try:
+                return enum_cls(alias)
+            except ValueError:  # pragma: no cover — the table below is pinned by a unit test
+                pass
         for item in enum_cls:
             if item.value.replace("_", " ") in candidate or candidate in item.value:
                 return item
@@ -44,36 +94,55 @@ def coerce_enum(value: Any, enum_cls: type[Enum], default: Any) -> Any:
 
 
 def _normalise(text: str) -> str:
-    return re.sub(r"[^a-z0-9 ]+", " ", (text or "").lower()).strip()
+    """Matching key for near-duplicate checks: accent-folded, lowercased, punctuation-to-space.
+
+    Folding first keeps accented Spanish words whole ("integración" -> one token "integracion");
+    the old ASCII-only regex split them at every diacritic ("integraci n") and broke dedup.
+    """
+    return re.sub(r"[^a-z0-9 ]+", " ", fold_accents((text or "").lower())).strip()
 
 
-def one_of(value: Any, allowed: tuple[str, ...], default: str) -> str:
-    """Map a free-form model string onto a small set of literals."""
+def one_of(value: Any, allowed: tuple[str, ...], default: str, aliases: dict[str, str] | None = None) -> str:
+    """Map a free-form model string onto a small set of literals.
+
+    ``aliases`` (folded key -> literal) is consulted between the exact pass and the containment
+    pass: exact alias first, then longest-first word-boundary containment (:func:`_match_language_alias`).
+    """
     text = str(value or "").strip().lower()
     if not text:
         return default
     for option in allowed:
         if text == option:
             return option
+    if aliases:
+        alias = _match_language_alias(text, aliases)
+        if alias is not None and alias in allowed:
+            return alias
     for option in allowed:
         if option in text or text in option:
             return option
     return default
 
 
-def match_canonical(value: Any, options: tuple[str, ...], default: str) -> str:
+def match_canonical(value: Any, options: tuple[str, ...], default: str, aliases: dict[str, str] | None = None) -> str:
     """Map a model string onto a canonical option, ignoring case, spaces, hyphens and underscores.
 
     ``'High'`` -> ``'high'``, ``'sequence diagram'`` -> ``'sequenceDiagram'``. Unlike :func:`one_of` the canonical
     spelling (camelCase included) is returned. An option matches when its normalised form is contained in the
-    model's string, so ``'Sequence Diagram (UML)'`` also resolves.
+    model's string, so ``'Sequence Diagram (UML)'`` also resolves. Input and option keys are accent-folded
+    first, so ``'Decisión'`` and ``'decisión'`` produce the same key. ``aliases`` (folded key -> option) is
+    consulted between the exact pass and the containment pass.
     """
-    key = re.sub(r"[^a-z]", "", str(value or "").lower())
+    key = re.sub(r"[^a-z]", "", fold_accents(str(value or "").lower()))
     if not key:
         return default
-    keyed = {re.sub(r"[^a-z]", "", option.lower()): option for option in options}
+    keyed = {re.sub(r"[^a-z]", "", fold_accents(option.lower())): option for option in options}
     if key in keyed:
         return keyed[key]
+    if aliases:
+        alias = _match_language_alias(key, aliases)
+        if alias is not None and alias in options:
+            return alias
     for norm, option in keyed.items():
         if norm and norm in key:
             return option
@@ -196,16 +265,27 @@ def _question_terms(text: str) -> set[str]:
     """Subject-matter words of a question, ignoring boilerplate and short tokens.
 
     Plurals are folded (`targets` == `target`) and thousands separators are removed (`1,200` == `1200`)
-    so a rephrased question does not look like a different one just because of inflection.
+    so a rephrased question does not look like a different one just because of inflection. Words are
+    accent-folded and read as Unicode tokens, so accented Spanish survives matching ("integración"
+    stays one word); the Spanish stopword table keeps Spanish function words out of the comparison.
     """
-    normalised = re.sub(r"(\d)[,.](\d{3})", r"\1\2", (text or "").lower())
+    normalised = re.sub(r"(\d)[,.](\d{3})", r"\1\2", fold_accents((text or "").lower()))
     terms: set[str] = set()
-    for word in re.findall(r"[a-z0-9]+", normalised):
-        if len(word) < 3 or word in QUESTION_STOPWORDS:
+    for word in unicode_words(normalised):
+        word = fold_accents(word)
+        if len(word) < 3 or word in QUESTION_STOPWORDS or word in STOPWORDS_ES:
             continue
         if len(word) > 4 and word.endswith("s") and not word.endswith("ss"):
             word = word[:-1]
-        terms.add(word)
+            terms.add(word)
+            # Spanish consonant-ending plurals add "es" ("integración" -> "integraciones"); the
+            # s-stem of such a plural still ends in "e", so also record the es-stem — that is the
+            # form the singular folds to, and matching on it is what lets an accented-shifting
+            # plural meet its singular (design D5).
+            if word.endswith("e"):
+                terms.add(word[:-1])
+        else:
+            terms.add(word)
     return terms
 
 
@@ -270,6 +350,41 @@ QUESTION_DUPLICATE_EXACT_RATIO = 0.85
 QUESTION_DUPLICATE_SUBSET_CONTAINMENT = 0.70
 QUESTION_DUPLICATE_SUBSET_NOVELTY = 0.30
 
+_NFR_ES_BY_EN: dict[str, str] = dict(NFR_CATEGORY_ES)
+
+#: Folded name (English *and* Spanish display form) -> folded canonical English title. Two names in
+#: one group are the same NFR category, so an English question about "Availability" and a Spanish
+#: question about "Disponibilidad" name the same entry, not disjoint ones (resolution C5).
+_NFR_CANONICAL: dict[str, str] = {}
+for _en_title, _es_title in NFR_CATEGORY_ES.items():
+    _canonical = fold_accents(_en_title.lower())
+    _NFR_CANONICAL[_canonical] = _canonical
+    _NFR_CANONICAL[fold_accents(_es_title.lower())] = _canonical
+
+
+def _canonical_subject_key(subject: str) -> str:
+    """The canonical identity of a checklist subject: its folded English title when the subject
+    (in either language) names a known NFR category, else its own folded form."""
+    folded = fold_accents(subject.lower())
+    return _NFR_CANONICAL.get(folded, folded)
+
+
+def _subject_named(subject: str, folded_text: str) -> bool:
+    """True when the subject — or its other-language alias — is word-named inside the question.
+
+    ``folded_text`` is the already accent-folded question. Word-boundary matching keeps
+    "Disponibilidad" from matching inside "indisponibilidad" and vice versa.
+    """
+    names = [subject]
+    es_name = _NFR_ES_BY_EN.get(subject)
+    if es_name:
+        names.append(es_name)
+    for name in names:
+        folded_name = fold_accents(name.lower())
+        if re.search(rf"(?<!\w){re.escape(folded_name)}(?!\w)", folded_text):
+            return True
+    return False
+
 
 def question_is_duplicate(
     a: str, b: str, corpus: Iterable[str] | None = None, *, distinct_subjects: Iterable[str] | None = None
@@ -299,15 +414,18 @@ def question_is_duplicate(
     ten untouched categories kept **one**, because "What has to hold for Availability in this system…" and "What has
     to hold for Backup in this system…" share ~93 % of their characters. When each text names one entry of
     `distinct_subjects` and they name *different* entries, they are not the same question however the word overlap
-    reads. Naming the same entry, or neither, leaves the original signals in charge.
+    reads. Subjects are compared through their canonical alias group (resolution C5): an English title and its
+    Spanish display name are the same entry, two genuinely different categories stay disjoint. Naming the same
+    entry, or neither, leaves the original signals in charge.
     """
     if not (a or "").strip() or not (b or "").strip():
         return False
 
     if distinct_subjects:
         subjects = [str(subject) for subject in distinct_subjects if str(subject).strip()]
-        left_named = {s for s in subjects if re.search(rf"\b{re.escape(s)}\b", a, re.I)}
-        right_named = {s for s in subjects if re.search(rf"\b{re.escape(s)}\b", b, re.I)}
+        folded_a, folded_b = fold_accents(a.lower()), fold_accents(b.lower())
+        left_named = {_canonical_subject_key(s) for s in subjects if _subject_named(s, folded_a)}
+        right_named = {_canonical_subject_key(s) for s in subjects if _subject_named(s, folded_b)}
         if left_named and right_named and left_named.isdisjoint(right_named):
             return False
 
@@ -444,6 +562,59 @@ RiskSeverity = Literal["High", "Medium", "Low"]
 QuestionKind = Literal["open", "closed", "confirm"]
 QuestionPurpose = Literal["agenda", "gap", "review"]
 
+# --------------------------------------------------------------------------- Spanish enum aliases
+
+#: ``coerce_enum`` alias tables, folded keys -> canonical enum value. Negation arms are written
+#: so the word-boundary check in :func:`_match_language_alias` keeps them apart from their
+#: affirmative counterparts (``no_funcional`` vs ``funcional``, ``no_tendra`` vs ``debe``).
+_ENUM_ALIASES.update(
+    {
+        RequirementCategory: {
+            "no_funcional": "non_functional",
+            "no_funcional_requisito": "non_functional",
+            "requisito_no_funcional": "non_functional",
+            "funcional": "functional",
+            "requisito_funcional": "functional",
+            "integracion": "integration",
+            "datos": "data",
+            "dato": "data",
+            "gestion_de_datos": "data",
+            "reportes": "reporting",
+            "reporte": "reporting",
+            "kpi": "reporting",
+            "kpis": "reporting",
+            "metrica": "reporting",
+            "metricas": "reporting",
+        },
+        Priority: {
+            "must": "must",
+            "must_have": "must",
+            "debe": "must",
+            "debe_tener": "must",
+            "obligatorio": "must",
+            "obligatoria": "must",
+            "imprescindible": "must",
+            "should": "should",
+            "should_have": "should",
+            "deberia": "should",
+            "deberia_tener": "should",
+            "deseable": "should",
+            "could": "could",
+            "could_have": "could",
+            "podria": "could",
+            "podria_tener": "could",
+            "opcional": "could",
+            "wont": "wont",
+            "wont_have": "wont",
+            "no_tendra": "wont",
+            "no_se_incluira": "wont",
+            "no_incluira": "wont",
+            "no_se_incluye": "wont",
+            "fuera_de_alcance_v1": "wont",
+        },
+    }
+)
+
 
 # --------------------------------------------------------------------------- LLM: planning
 
@@ -456,7 +627,22 @@ class SubjectSpec(_Strict):
     @field_validator("priority", mode="before")
     @classmethod
     def _lenient_priority(cls, value: Any) -> str:
-        return match_canonical(value, ("high", "medium", "low"), "medium")
+        # Keys are in the stripped form ``match_canonical`` compares against.
+        return match_canonical(value, ("high", "medium", "low"), "medium", _PRIORITY_ALIASES)
+
+
+#: Spanish priority labels (folded, stripped of non-letters the way :func:`match_canonical` does).
+_PRIORITY_ALIASES: dict[str, str] = {
+    "alta": "high",
+    "alto": "high",
+    "prioridadalta": "high",
+    "media": "medium",
+    "medio": "medium",
+    "prioridadmedia": "medium",
+    "baja": "low",
+    "bajo": "low",
+    "prioridadbaja": "low",
+}
 
 
 class PlanResult(_Strict):
@@ -495,12 +681,27 @@ class QuestionDraft(_Strict):
     @field_validator("kind", mode="before")
     @classmethod
     def _lenient_kind(cls, value: Any) -> str:
-        return one_of(value, ("open", "closed", "confirm"), "open")
+        return one_of(value, ("open", "closed", "confirm"), "open", _QUESTION_KIND_ALIASES)
 
     options: list[str] = Field(
         default_factory=list,
         description="For closed questions, 2-5 short answer choices the user can click. Empty for open ones.",
     )
+
+
+#: Spanish question-kind labels (folded keys; the matcher folds the input before lookup).
+_QUESTION_KIND_ALIASES: dict[str, str] = {
+    "abierta": "open",
+    "abierto": "open",
+    "abiertas": "open",
+    "cerrada": "closed",
+    "cerrado": "closed",
+    "cerradas": "closed",
+    "confirmar": "confirm",
+    "confirmacion": "confirm",
+    "es si o no": "closed",
+    "si o no": "closed",
+}
 
 
 class ProbeDecision(_Strict):
@@ -544,13 +745,40 @@ ORIGIN_FIELD_DESCRIPTION = (
 
 
 def _coerce_origin(value: object) -> RequirementOrigin:
-    """Map what a small model actually writes in this field onto the three buckets the census reads."""
+    """Map what a small model actually writes in this field onto the three buckets the census reads.
+
+    Accent-folded before matching, so a Spanish session's ``'norma'`` / ``'está confirmado'`` /
+    ``'buena práctica'`` land in the same buckets as their English spellings. Short tokens
+    (``sí``) use word boundaries — containment would fire inside ``también`` / ``así``.
+    """
     text = " ".join(str(value or "").split()).lower()
     if not text:
         return "said"
-    if any(word in text for word in ("standard", "convention", "policy", "regulator", "industry", "best practice")):
+    folded = fold_accents(text)
+    if any(
+        word in folded
+        for word in (
+            "standard",
+            "convention",
+            "policy",
+            "regulator",
+            "industry",
+            "best practice",
+            "estandar",
+            "norma",
+            "politica",
+            "regulador",
+            "industria",
+            "buena practica",
+        )
+    ):
         return "standard"
-    if any(word in text for word in ("confirm", "agreed", "approved", "yes", "accepted")):
+    if any(
+        word in folded
+        for word in ("confirm", "agreed", "approved", "yes", "accepted", "acuerdo", "aprobado", "aceptado")
+    ):
+        return "confirmed"
+    if re.search(r"(?<!\w)(si|ok)(?!\w)", folded):
         return "confirmed"
     return "said"
 
@@ -571,10 +799,19 @@ class RiskDraft(_Strict):
     @field_validator("severity", mode="before")
     @classmethod
     def _lenient_severity(cls, value: Any) -> RiskSeverity:
-        text = " ".join(str(value or "").split()).lower()
-        if text.startswith("high") or "critical" in text or "severe" in text:
+        text = fold_accents(" ".join(str(value or "").split()).lower())
+        if (
+            text.startswith("high")
+            or "critical" in text
+            or "severe" in text
+            or text.startswith(("alta", "alto"))
+            or "critica" in text
+            or "critico" in text
+            or "grave" in text
+            or "severa" in text
+        ):
             return "High"
-        if text.startswith("low") or "minor" in text:
+        if text.startswith("low") or "minor" in text or text.startswith(("baja", "bajo")) or "menor" in text:
             return "Low"
         return "Medium"
 
@@ -774,6 +1011,65 @@ class ApprovalResult(_Strict):
     decision: Literal["approve", "changes"]
     notes: str = ""
 
+    @field_validator("decision", mode="before")
+    @classmethod
+    def _lenient_decision(cls, value: Any) -> Any:
+        """Coerce a free-form approval answer onto the two literals (design D5).
+
+        Negation is read before affirmation ("no estoy de acuerdo" is a rejection, not an
+        approval), exact aliases beat containment, and anything unrecognisable lands on
+        "changes" — the conservative arm, because silently approving on a misread is the
+        one error a signature must not carry. Empty input passes through so the required
+        field still fails validation loudly.
+        """
+        raw = " ".join(str(value or "").split())
+        if not raw:
+            return raw
+        folded = fold_accents(raw.lower())
+        if re.match(r"^no\b", folded) or "no estoy" in folded or "no acepto" in folded or "no apruebo" in folded:
+            return "changes"
+        if folded in _APPROVE_ALIASES:
+            return "approve"
+        if folded in _CHANGES_ALIASES:
+            return "changes"
+        alias = _match_language_alias(folded, {**_APPROVE_ALIASES, **_CHANGES_ALIASES}, min_containment=5)
+        return alias if alias is not None else "changes"
+
+
+#: Approval-answer aliases (folded keys). Short tokens ("no", "si", "ok") are exact-match only.
+_APPROVE_ALIASES: dict[str, str] = {
+    "approve": "approve",
+    "aprobar": "approve",
+    "aprueba": "approve",
+    "apruebo": "approve",
+    "aprobado": "approve",
+    "aprobada": "approve",
+    "acepto": "approve",
+    "de acuerdo": "approve",
+    "ok": "approve",
+    "yes": "approve",
+    "si": "approve",
+    "confirmo": "approve",
+    "accepted": "approve",
+    "agreed": "approve",
+}
+_CHANGES_ALIASES: dict[str, str] = {
+    "changes": "changes",
+    "change": "changes",
+    "cambios": "changes",
+    "cambio": "changes",
+    "cambiar": "changes",
+    "modificar": "changes",
+    "modificaciones": "changes",
+    "rechazar": "changes",
+    "rechazado": "changes",
+    "reject": "changes",
+    "rejected": "changes",
+    "no": "changes",
+    "revise": "changes",
+    "revisar": "changes",
+}
+
 
 # --------------------------------------------------------------------------- LLM: spec writing
 
@@ -805,8 +1101,14 @@ class Issue(_Strict):
     @field_validator("kind", mode="before")
     @classmethod
     def _lenient_kind(cls, value: Any) -> str:
-        text = str(value or "").strip().lower()
-        if text.startswith("u") or "stakeholder" in text or "user" in text:
+        text = fold_accents(str(value or "").strip().lower())
+        if (
+            text.startswith("u")
+            or "stakeholder" in text
+            or "user" in text
+            or "interlocutor" in text
+            or "patrocinador" in text
+        ):
             return "user"
         return "internal"
 
@@ -826,10 +1128,26 @@ class Issue(_Strict):
     @field_validator("resolvable", mode="before")
     @classmethod
     def _lenient_resolvable(cls, value: Any) -> str:
-        text = str(value or "").strip().lower()
-        if text.startswith("mach") or text in {"auto", "writer", "fix", "fixable"}:
+        text = fold_accents(str(value or "").strip().lower())
+        if text.startswith(("mach", "maquina")) or text in {
+            "auto",
+            "writer",
+            "fix",
+            "fixable",
+            "automatico",
+            "automatica",
+            "escritor",
+        }:
             return "machine"
-        if text.startswith("hum") or text in {"user", "stakeholder", "ask"}:
+        if text.startswith("hum") or text in {
+            "user",
+            "stakeholder",
+            "ask",
+            "humano",
+            "usuario",
+            "interlocutor",
+            "persona",
+        }:
             return "human"
         return ""
 
@@ -838,7 +1156,12 @@ class Issue(_Strict):
     @field_validator("severity", mode="before")
     @classmethod
     def _lenient_severity(cls, value: Any) -> str:
-        return "blocker" if str(value or "").strip().lower().startswith(("b", "crit", "high", "maje")) else "warning"
+        text = fold_accents(str(value or "").strip().lower())
+        return (
+            "blocker"
+            if text.startswith(("b", "crit", "high", "maje", "grav", "alta", "mayor", "bloque"))
+            else "warning"
+        )
 
     description: str = ""
     fix_hint: str = Field(default="", description="For internal issues: what to change.")
@@ -882,11 +1205,29 @@ class CriticVerdict(_Strict):
     @field_validator("status", mode="before")
     @classmethod
     def _lenient_status(cls, value: Any) -> str:
-        text = str(value or "").strip().lower().replace(" ", "_")
-        if "need" in text and ("user" in text or "stakeholder" in text or "info" in text):
+        text = fold_accents(str(value or "").strip().lower()).replace(" ", "_")
+        if ("need" in text or "necesita" in text or "requiere" in text) and (
+            "user" in text
+            or "stakeholder" in text
+            or "info" in text
+            or "usuario" in text
+            or "interlocutor" in text
+            or "informacion" in text
+        ):
             return "needs_user"
-        if "auto" in text or "fix" in text or "writer" in text:
+        if (
+            "auto" in text
+            or "fix" in text
+            or "writer" in text
+            or "automatico" in text
+            or "arreglo" in text
+            or "escritor" in text
+            or "correccion" in text
+            or "corregir" in text
+        ):
             return "auto_fixable"
+        if "complet" in text:
+            return "complete"
         return one_of(text, ("complete", "auto_fixable", "needs_user"), "")
 
     @model_validator(mode="after")
@@ -922,6 +1263,56 @@ class FinalFixItem(_Strict):
     value: str = Field(default="", description="The proposed value, quoted from the document.")
     evidence: str = Field(default="", description="Where in the document / interview the value comes from.")
     reason: str = Field(default="", description="Why the field is wrong or empty as printed.")
+
+    @field_validator("field", mode="before")
+    @classmethod
+    def _lenient_field(cls, value: Any) -> Any:
+        """Coerce a free-form field label onto the canonical register tokens.
+
+        A Spanish final pass may name the column in Spanish ("línea base", "responsable"); the
+        gate matches on the canonical English token, so an unnormalised label silently means
+        "no fix applied". Exact alias first, then longest-first containment; unknown labels
+        pass through untouched (the gate ignores them, as today).
+        """
+        raw = " ".join(str(value or "").split())
+        if not raw:
+            return raw
+        folded = fold_accents(raw.lower())
+        if folded in _FINAL_FIELD_ALIASES:
+            return _FINAL_FIELD_ALIASES[folded]
+        alias = _match_language_alias(folded, _FINAL_FIELD_ALIASES)
+        return alias if alias is not None else raw
+
+
+#: Final-pass field aliases (folded keys -> canonical token). The canonical tokens themselves are
+#: keys too, so an English label round-trips through the exact pass unchanged.
+_FINAL_FIELD_ALIASES: dict[str, str] = {
+    "baseline": "baseline",
+    "linea base": "baseline",
+    "base": "baseline",
+    "punto de partida": "baseline",
+    "valor inicial": "baseline",
+    "situacion actual": "baseline",
+    "owner": "owner",
+    "responsable": "owner",
+    "dueno": "owner",
+    "propietario": "owner",
+    "accountable": "owner",
+    "cadence": "cadence",
+    "frecuencia": "cadence",
+    "cadencia": "cadence",
+    "periodicidad": "cadence",
+    "rapidez de reporte": "cadence",
+    "sponsor": "sponsor",
+    "patrocinador": "sponsor",
+    "related_area": "related_area",
+    "area relacionada": "related_area",
+    "areas": "related_area",
+    "project_name": "project_name",
+    "nombre del proyecto": "project_name",
+    "nombre": "project_name",
+    "proyecto": "project_name",
+}
 
 
 class FinalPassReport(_Strict):
@@ -1080,7 +1471,31 @@ class DiagramDraft(_Strict):
                 "c4_component",
             ),
             "flowchart",
+            _DIAGRAM_TYPE_ALIASES,
         )
+
+
+#: Spanish diagram-type labels, in the letter-stripped form :func:`match_canonical` compares
+#: against ("diagrama de secuencia" -> "diagramadecesuencia"; the digit in "c4" is stripped too).
+_DIAGRAM_TYPE_ALIASES: dict[str, str] = {
+    "flujo": "flowchart",
+    "diagramadeflujo": "flowchart",
+    "secuencia": "sequenceDiagram",
+    "diagramadesecuencia": "sequenceDiagram",
+    "estado": "stateDiagram",
+    "diagramadeestado": "stateDiagram",
+    "clases": "classDiagram",
+    "diagramadeclases": "classDiagram",
+    "proceso": "process",
+    "procesos": "process",
+    "contexto": "c4_context",
+    "diagramadecontexto": "c4_context",
+    "contenedor": "c4_container",
+    "diagramadecontenedor": "c4_container",
+    "componente": "c4_component",
+    "componentes": "c4_component",
+    "diagramadecomponentes": "c4_component",
+}
 
 
 class DiagramSet(_Strict):
@@ -1096,18 +1511,30 @@ class MermaidReviewResult(_Strict):
 
 # --------------------------------------------------------------------------- session state
 
-OPEN_GAP_MARKER = "open gap:"
+OPEN_GAP_MARKER = OPEN_GAP_MARKERS[0]
 """Marks a subject the interview pressed without an answer ever becoming a ledger row.
 
 The engine writes it (`workflow._after_agenda_answer`) and `spec.subject_open_gaps` reads it back into
 `metadata.json`, so a thin register can be traced to the subjects that caused it instead of being reported as a
 bare count. The phrasing is the artifact: `docs/baseline/09` §2 measured 16 questions producing 9
 requirement-family rows while every subject still read `done`.
+
+:data:`OPEN_GAP_MARKERS` (from :mod:`ba_agent.i18n`) is the language-paired tuple — index 0 is the
+English marker this constant keeps for existing readers, index 1 the Spanish one a Spanish session
+writes; `spec.subject_open_gaps` recognises both.
 """
 
 
-def open_gap_note(answers: int) -> str:
-    """The note for a subject whose answers have produced no ledger row."""
+def open_gap_note(answers: int, *, language: Language = "en") -> str:
+    """The note for a subject whose answers have produced no ledger row.
+
+    The Spanish form is written for Spanish sessions and read back through
+    :data:`OPEN_GAP_MARKERS`, so a thin register stays traceable in the document's language.
+    """
+    if language == "es":
+        return (
+            f"{OPEN_GAP_MARKERS[1]} {answers} {'respuesta' if answers == 1 else 'respuestas'}, sin fila en el registro"
+        )
     return f"{OPEN_GAP_MARKER} {answers} {'answer' if answers == 1 else 'answers'}, no ledger row"
 
 
@@ -1285,6 +1712,11 @@ class SessionState(BaseModel):
 
     session_id: str
     title: str = ""
+    #: BCP-47-ish language code for the session's user-facing output ("en" | "es"). Set at session
+    #: creation and immutable afterwards; every rendering, elicitation and QA surface reads it from
+    #: here. Lenient on load: a missing or unknown value coerces to "en" (design D2), so states
+    #: written before the field — and hand-edited legacy rows — keep loading with SCHEMA_VERSION 4.
+    language: Language = "en"
     brief: str = ""
     phase: Phase = Phase.INTAKE
     status: RunStatus = RunStatus.IDLE
@@ -1348,6 +1780,12 @@ class SessionState(BaseModel):
                         "write the file and store its path instead"
                     )
         return diagrams
+
+    @field_validator("language", mode="before")
+    @classmethod
+    def _lenient_language(cls, value: Any) -> Language:
+        """Unknown or missing languages coerce to English rather than failing the load (design D2)."""
+        return normalize_language(value)
 
     artifacts: list[ArtifactRef] = Field(default_factory=list)
     #: Stories derived from the requirement register at assembly time, for functional requirements the writer's
@@ -1635,6 +2073,47 @@ class ChangedSectionsReport(BaseModel):
 
 # --------------------------------------------------------------------------- helpers
 
+#: Accent-tolerant character classes for the preamble regex. Keys cover both the plain and the
+#: accented spelling, so a phrase stored with accents ("aquí tienes") still matches the unaccented
+#: spelling models drop in prose ("Aqui tienes") and vice versa.
+_ES_ACCENT_CLASS: dict[str, str] = {
+    "a": "[aá]",
+    "á": "[aá]",
+    "e": "[eé]",
+    "é": "[eé]",
+    "i": "[ií]",
+    "í": "[ií]",
+    "o": "[oó]",
+    "ó": "[oó]",
+    "u": "[uú]",
+    "ú": "[uú]",
+    "n": "[nñ]",
+    "ñ": "[nñ]",
+}
+
+
+def _es_preamble_pattern() -> str:
+    """Expand the Spanish preamble phrases from :data:`CLEAN_MARKDOWN_PREAMBLES` into one regex.
+
+    Each accented vowel gains its accented sibling as a character class and spaces become ``\\s+``,
+    so "aquí tienes" also matches "AQUI TIENES" and "aqui tienes" — models drop accents in prose.
+    """
+    alternatives: list[str] = []
+    for phrase in CLEAN_MARKDOWN_PREAMBLES["es"]:
+        parts: list[str] = []
+        for char in phrase:
+            if char == " ":
+                parts.append(r"\s+")
+            elif char in _ES_ACCENT_CLASS:
+                parts.append(_ES_ACCENT_CLASS[char])
+            else:
+                parts.append(re.escape(char))
+        alternatives.append("".join(parts))
+    return "|".join(alternatives)
+
+
+_ES_PREAMBLE_RE = re.compile(rf"^({_es_preamble_pattern()})[^\n]{{0,60}}:?\s*\n+", re.I)
+
 
 def clean_markdown(text: str) -> str:
     """Strip code fences / stray role prefixes a local model may wrap around real content.
@@ -1650,6 +2129,10 @@ def clean_markdown(text: str) -> str:
     if fence:
         cleaned = fence.group("body").strip()
     cleaned = re.sub(r"^(Here (is|are)[^\n]{0,60}):\s*\n+", "", cleaned, flags=re.I)
+    # Spanish sessions: the writer wraps content in "Aquí tienes la sección:" style filler
+    # (resolution C6). The English line above is untouched; Spanish filler never appears in
+    # English output, so the strip runs unconditionally.
+    cleaned = _ES_PREAMBLE_RE.sub("", cleaned)
     if cleaned.startswith("{"):
         from .jsonx import extract_json  # local import: jsonx is leaf-level, keep schemas import-light
 

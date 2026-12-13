@@ -11,6 +11,7 @@ from typing import Any, Literal, Protocol
 from . import mermaid_utils
 from .config import DiagramConfig
 from .graphviz_swimlane import find_neato, graphviz_semver, render_process_svg
+from .i18n import Language
 from .process_ir import ProcessDiagram
 from .svg_checks import AcceptanceVerdict, accept_svg, normalise_svg
 
@@ -70,7 +71,9 @@ class DiagramRenderer(Protocol):
 
     def version(self) -> str: ...
 
-    async def render(self, kind: str, source: str, *, diagram_id: str) -> RenderResult | None: ...
+    async def render(
+        self, kind: str, source: str, *, diagram_id: str, language: Language = "en"
+    ) -> RenderResult | None: ...
 
 
 def _safe_version(renderer: DiagramRenderer) -> str:
@@ -118,7 +121,10 @@ class MmdcRenderer:
         _MMDC_VERSION_CACHE[binary] = detected
         return detected
 
-    async def render(self, kind: str, source: str, *, diagram_id: str) -> RenderResult | None:
+    async def render(
+        self, kind: str, source: str, *, diagram_id: str, language: Language = "en"
+    ) -> RenderResult | None:
+        # `language` is accepted for Protocol parity; mermaid sources arrive already localized.
         if kind not in self.kinds:
             self.last_error = f"unsupported diagram kind: {kind}"
             return None
@@ -179,7 +185,10 @@ class RemoteRenderer:
         _REMOTE_VERSION_CACHE[self.endpoint] = detected
         return detected
 
-    async def render(self, kind: str, source: str, *, diagram_id: str) -> RenderResult | None:
+    async def render(
+        self, kind: str, source: str, *, diagram_id: str, language: Language = "en"
+    ) -> RenderResult | None:
+        # `language` is accepted for Protocol parity; mermaid sources arrive already localized.
         if kind not in self.kinds:
             self.last_error = f"unsupported diagram kind: {kind}"
             return None
@@ -197,9 +206,18 @@ class GraphvizRenderer:
     name: str = "graphviz"
     kinds: frozenset[str] = frozenset({"process"})
 
-    def __init__(self, *, timeout: float = 30.0, lane_mode: str = "bands_friendly") -> None:
+    def __init__(
+        self,
+        *,
+        timeout: float = 30.0,
+        lane_mode: str = "bands_friendly",
+        language: Language = "en",
+    ) -> None:
         self.timeout = timeout
         self.lane_mode = lane_mode
+        # The session language rides on the renderer instance (set by build_renderer_chain); the
+        # renderer Protocol's render() stays keyword-compatible with every existing implementer.
+        self.language = language
         self.last_error: str | None = None
 
     def version(self) -> str:
@@ -209,7 +227,10 @@ class GraphvizRenderer:
             return "unknown"
         return graphviz_semver(binary)
 
-    async def render(self, kind: str, source: str, *, diagram_id: str) -> RenderResult | None:
+    async def render(
+        self, kind: str, source: str, *, diagram_id: str, language: Language | None = None
+    ) -> RenderResult | None:
+        lang = language or self.language
         if kind not in self.kinds:
             self.last_error = f"unsupported diagram kind: {kind}"
             return None
@@ -226,6 +247,7 @@ class GraphvizRenderer:
                 lane_mode=self.lane_mode,
                 neato_bin=binary,
                 timeout=self.timeout,
+                language=lang,
             )
         except Exception as exc:  # noqa: BLE001 - renderer failures fall through cleanly
             self.last_error = f"{type(exc).__name__}: {exc}"
@@ -238,6 +260,7 @@ def build_renderer_chain(
     cfg: DiagramConfig,
     *,
     working_dir: Path,
+    language: Language = "en",
 ) -> dict[str, list[DiagramRenderer]]:
     """Build the ordered renderer chain per diagram kind from config.
 
@@ -257,7 +280,7 @@ def build_renderer_chain(
             )
         )
     process_chain: list[DiagramRenderer] = [
-        GraphvizRenderer(timeout=min(float(cfg.render_timeout_seconds), 60.0)),
+        GraphvizRenderer(timeout=min(float(cfg.render_timeout_seconds), 60.0), language=language),
     ]
     return {"mermaid": mermaid_chain, "process": process_chain}
 
@@ -269,6 +292,7 @@ async def render_with_chain(
     diagram_id: str,
     chain: Mapping[str, Sequence[DiagramRenderer]],
     accept: Callable[..., AcceptanceVerdict] = accept_svg,
+    language: Language = "en",
 ) -> Outcome:
     """Try each configured renderer for *kind* until one yields an accepted SVG."""
     attempts: list[Attempt] = []
@@ -279,7 +303,7 @@ async def render_with_chain(
 
     for renderer in candidates:
         try:
-            res = await renderer.render(kind, source, diagram_id=diagram_id)
+            res = await renderer.render(kind, source, diagram_id=diagram_id, language=language)
         except Exception as exc:  # noqa: BLE001 - renderer failures fall through to the next candidate
             reason = f"{type(exc).__name__}: {exc}"
             last_error = reason

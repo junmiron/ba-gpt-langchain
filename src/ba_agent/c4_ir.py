@@ -9,9 +9,10 @@ from collections import Counter
 from collections.abc import Iterable
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .process_ir import FidelityLedgerEntry
+from .i18n import DIAGRAM_LABELS, Language
+from .process_ir import FidelityLedgerEntry, _fold_ir_id
 
 _ID_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 _MARKUP_RE = re.compile(r"<br\s*/?>|%%|\r|\n", re.I)
@@ -36,6 +37,8 @@ class C4Element(_StrictIR):
     boundary: str | None = None
     element_ref: str | None = None
 
+    _fold_id = field_validator("id", mode="before")(_fold_ir_id)
+
 
 class C4Boundary(_StrictIR):
     """Logical grouping boundary around C4 elements."""
@@ -43,6 +46,8 @@ class C4Boundary(_StrictIR):
     id: str = Field(pattern=_ID_PATTERN)
     name: str = Field(max_length=60)
     parent: str | None = None
+
+    _fold_id = field_validator("id", mode="before")(_fold_ir_id)
 
 
 class C4Relationship(_StrictIR):
@@ -52,6 +57,10 @@ class C4Relationship(_StrictIR):
     dst: str
     label: str = Field(max_length=60)
     technology: str = Field("", max_length=40)
+
+    # Same normaliser as the element/boundary ids so a Spanish-authored ``Decisión`` reference
+    # still resolves to the folded element id during lint (design add-spanish-support §4).
+    _fold_ids = field_validator("src", "dst", mode="before")(_fold_ir_id)
 
 
 class C4Diagram(_StrictIR):
@@ -72,7 +81,7 @@ def normalise_c4_boundaries(ir: C4Diagram) -> C4Diagram:
     for elem in ir.elements:
         bnd = elem.boundary
         if bnd is not None and (
-            not bnd.strip() or bnd.strip().lower() in {"external", "none", "null"} or bnd not in declared
+            not bnd.strip() or bnd.strip().lower() in {"external", "none", "null", "ninguno"} or bnd not in declared
         ):
             fixed_elements.append(elem.model_copy(update={"boundary": None}))
             changed = True
@@ -231,22 +240,23 @@ def element_link_verdicts(ir: C4Diagram, valid_ids: Iterable[str]) -> dict[str, 
     }
 
 
-def _render_element_line(elem: C4Element, indent: str = "    ") -> str:
+def _render_element_line(elem: C4Element, indent: str = "    ", *, language: Language = "en") -> str:
     name = _escape_plain(elem.name)
     desc = _escape_plain(elem.description)
     tech = _escape_plain(elem.technology)
+    c4_labels = DIAGRAM_LABELS[language]["c4_ir"]
     if elem.kind == "person":
         return f'{indent}Person({elem.id}, "{name}", "{desc}")'
     if elem.kind == "external_system":
         return f'{indent}System_Ext({elem.id}, "{name}", "{desc}")'
     if elem.kind == "container":
-        return f'{indent}Container({elem.id}, "{name}", "{tech or "Service"}", "{desc}")'
+        return f'{indent}Container({elem.id}, "{name}", "{tech or c4_labels["service"]}", "{desc}")'
     if elem.kind == "component":
-        return f'{indent}Component({elem.id}, "{name}", "{tech or "Module"}", "{desc}")'
+        return f'{indent}Component({elem.id}, "{name}", "{tech or c4_labels["module"]}", "{desc}")'
     return f'{indent}System({elem.id}, "{name}", "{desc}")'
 
 
-def to_mermaid_c4(ir: C4Diagram) -> str:
+def to_mermaid_c4(ir: C4Diagram, *, language: Language = "en") -> str:
     """Emit Mermaid 12.2.0 C4 text with calibrated layout config (Design §8.4, P6 calibration)."""
     shape_in_row = 2 if len(ir.elements) <= 5 else 3
     init_cfg = {
@@ -302,14 +312,14 @@ def to_mermaid_c4(ir: C4Diagram) -> str:
         pad = "    " * depth
         lines.append(f'{pad}{boundary_macro}({bnd.id}, "{_escape_plain(bnd.name)}") {{')
         for elem in by_boundary.get(bnd.id, ()):
-            lines.append(_render_element_line(elem, indent="    " * (depth + 1)))
+            lines.append(_render_element_line(elem, indent="    " * (depth + 1), language=language))
             rendered_elements.add(elem.id)
         for sub in child_boundaries.get(bnd.id, ()):
             emit_boundary(sub, depth + 1)
         lines.append(f"{pad}}}")
 
     for elem in by_boundary.get(None, ()):
-        lines.append(_render_element_line(elem, indent="    "))
+        lines.append(_render_element_line(elem, indent="    ", language=language))
         rendered_elements.add(elem.id)
     for bnd in child_boundaries.get(None, ()):
         emit_boundary(bnd, depth=1)
@@ -318,7 +328,7 @@ def to_mermaid_c4(ir: C4Diagram) -> str:
             emit_boundary(bnd, depth=1)
     for elem in ir.elements:
         if elem.id not in rendered_elements:
-            lines.append(_render_element_line(elem, indent="    "))
+            lines.append(_render_element_line(elem, indent="    ", language=language))
             rendered_elements.add(elem.id)
 
     for rel in ir.relationships:

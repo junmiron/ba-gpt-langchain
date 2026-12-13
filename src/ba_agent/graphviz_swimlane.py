@@ -15,6 +15,7 @@ from typing import Any
 
 from PIL import ImageFont
 
+from .i18n import DIAGRAM_LABELS, Language
 from .process_ir import (
     FidelityLedgerEntry,
     Node,
@@ -100,6 +101,8 @@ def _esc_dot(text: str) -> str:
 
 def _normalise_lanes_for_layout(
     ir: ProcessDiagram,
+    *,
+    language: Language = "en",
 ) -> tuple[list[dict[str, str]], list[dict[str, Any]], list[dict[str, Any]]]:
     lanes = [{"id": lane.id, "name": lane.name} for lane in ir.lanes]
     lane_ids = {lane["id"] for lane in lanes}
@@ -108,7 +111,7 @@ def _normalise_lanes_for_layout(
     if needs_default:
         default_id = lanes[0]["id"] if lanes else "system"
         if not lanes:
-            lanes = [{"id": default_id, "name": "System"}]
+            lanes = [{"id": default_id, "name": DIAGRAM_LABELS[language]["swimlane"]["system"]}]
         for n in nodes:
             if not n.get("lane") or n["lane"] not in {ln["id"] for ln in lanes}:
                 n["lane"] = default_id
@@ -197,10 +200,11 @@ def build_dot(
     splines: str = "ortho",
     font_name: str = "Inter",
     font_file: Path | str | None = DEFAULT_FONT_FILE,
+    language: Language = "en",
 ) -> tuple[str, float, float, dict[str, tuple[float, float, str]]]:
     """Compute pinned own-grid swimlane coordinates and emit DOT source."""
     width_fn = _text_width_measurer(font_file)
-    lanes_list, nodes, edges = _normalise_lanes_for_layout(ir)
+    lanes_list, nodes, edges = _normalise_lanes_for_layout(ir, language=language)
     rank, back = rank_nodes(nodes, edges)
     lane_ids = [ln["id"] for ln in lanes_list]
     lane_idx = {lid: i for i, lid in enumerate(lane_ids)}
@@ -314,9 +318,10 @@ def measure_process_width(
     ir: ProcessDiagram,
     *,
     font_file: Path | str | None = DEFAULT_FONT_FILE,
+    language: Language = "en",
 ) -> tuple[float, float, float]:
     """Return ``(natural_width_pt, natural_height_pt, effective_node_font_pt)`` without invoking Graphviz."""
-    _, total_w, total_h, _ = build_dot(ir, font_file=font_file)
+    _, total_w, total_h, _ = build_dot(ir, font_file=font_file, language=language)
     eff_node_pt = float(NODE_PT) * (CONTENT_WIDTH_PT / total_w) if total_w > 0 else float(NODE_PT)
     return round(total_w, 2), round(total_h, 2), round(eff_node_pt, 2)
 
@@ -333,9 +338,9 @@ def _prune_empty_lanes(ir: ProcessDiagram) -> ProcessDiagram:
     return ir.model_copy(update={"lanes": kept_lanes})
 
 
-def _collapse_widest_cell_pair(ir: ProcessDiagram) -> tuple[ProcessDiagram, list[str]]:
+def _collapse_widest_cell_pair(ir: ProcessDiagram, *, language: Language = "en") -> tuple[ProcessDiagram, list[str]]:
     """Merge the rightmost pair of same-lane/same-rank sibling tasks to shave horizontal fanout."""
-    _lanes_list, nodes, edges = _normalise_lanes_for_layout(ir)
+    _lanes_list, nodes, edges = _normalise_lanes_for_layout(ir, language=language)
     rank, _ = rank_nodes(nodes, edges)
     cell: dict[tuple[str, int], list[str]] = defaultdict(list)
     for node in nodes:
@@ -352,7 +357,11 @@ def _collapse_widest_cell_pair(ir: ProcessDiagram) -> tuple[ProcessDiagram, list
             drop_id = task_ids[-1]
             new_nodes = [
                 (
-                    n.model_copy(update={"label": f"{n.label} + bundled check"[:80]})
+                    n.model_copy(
+                        update={
+                            "label": DIAGRAM_LABELS[language]["swimlane"]["bundled_check"].format(label=n.label)[:80]
+                        }
+                    )
                     if n.id == keep_id
                     else n.model_copy(deep=True)
                 )
@@ -381,35 +390,36 @@ def enforce_process_width_budget(
     max_width_pt: float = MAX_PROCESS_NATURAL_WIDTH_PT,
     max_nodes: int = MAX_PROCESS_NODES,
     font_file: Path | str | None = DEFAULT_FONT_FILE,
+    language: Language = "en",
 ) -> tuple[ProcessDiagram, list[FidelityLedgerEntry]]:
     """Enforce both hard node cap and calibrated natural-width budget (``>= 7 pt`` effective font)."""
-    orig_w, _, orig_eff = measure_process_width(ir, font_file=font_file)
-    cur, ledger = enforce_node_budget(ir, max_nodes=max_nodes)
+    orig_w, _, orig_eff = measure_process_width(ir, font_file=font_file, language=language)
+    cur, ledger = enforce_node_budget(ir, max_nodes=max_nodes, language=language)
     cur = _prune_empty_lanes(cur)
 
     width_dropped: list[str] = []
-    cur_w, _, _ = measure_process_width(cur, font_file=font_file)
+    cur_w, _, _ = measure_process_width(cur, font_file=font_file, language=language)
     while cur_w > max_width_pt and len(cur.nodes) > 4:
-        stepped, merged = _collapse_widest_cell_pair(cur)
+        stepped, merged = _collapse_widest_cell_pair(cur, language=language)
         if merged:
             width_dropped.extend(merged)
             cur = stepped
         else:
             next_cap = len(cur.nodes) - 1
-            stepped, extra_entries = enforce_node_budget(cur, max_nodes=next_cap)
+            stepped, extra_entries = enforce_node_budget(cur, max_nodes=next_cap, language=language)
             stepped = _prune_empty_lanes(stepped)
             if not extra_entries or len(stepped.nodes) >= len(cur.nodes):
                 break
             for entry in extra_entries:
                 width_dropped.extend(entry.ids)
             cur = stepped
-        new_w, _, _ = measure_process_width(cur, font_file=font_file)
+        new_w, _, _ = measure_process_width(cur, font_file=font_file, language=language)
         if new_w >= cur_w and not merged and len(cur.nodes) <= 4:
             break
         cur_w = new_w
 
     if width_dropped:
-        final_w, _, final_eff = measure_process_width(cur, font_file=font_file)
+        final_w, _, final_eff = measure_process_width(cur, font_file=font_file, language=language)
         ledger.append(
             FidelityLedgerEntry(
                 kind="collapse",
@@ -442,6 +452,7 @@ def render_process_svg(
     lane_mode: str = "bands_friendly",
     neato_bin: str | None = None,
     timeout: float = 30.0,
+    language: Language = "en",
 ) -> str:
     """Render *ir* via ``neato -n -Tsvg`` (no shell, stdin, timeout, output cap) and normalise."""
     dot, _total_w, total_h, bands = build_dot(
@@ -450,6 +461,7 @@ def render_process_svg(
         splines=splines,
         font_name=font_name,
         font_file=font_file,
+        language=language,
     )
     exe = neato_bin or find_neato()
     proc = subprocess.run(

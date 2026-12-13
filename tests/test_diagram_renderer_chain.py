@@ -162,7 +162,7 @@ class _FakeRenderer:
     def version(self) -> str:
         return self._ver
 
-    async def render(self, kind: str, source: str, *, diagram_id: str):
+    async def render(self, kind: str, source: str, *, diagram_id: str, language: str = "en"):
         self.calls += 1
         if self._exc is not None:
             raise self._exc

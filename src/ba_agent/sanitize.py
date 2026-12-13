@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from xml.etree import ElementTree as ET
 
+from .i18n import RENDERER_STRINGS, SUMMARY_HEADINGS
+
 SVG_NS = "http://www.w3.org/2000/svg"
 
 #: Elements that are removed together with their content.
@@ -237,9 +239,17 @@ def register_id_header_rows(markdown: str) -> list[str]:
     return found
 
 
-#: The `## Functional Specification Document` heading `render_title` writes under the document title.
-_TITLE_SECTION_RE = re.compile(r"^##\s+functional specification document\s*$", re.I)
-_OBJECTIVE_QUOTE_RE = re.compile(r"^>\s*\*\*Objective\.\?\*\*", re.I)
+#: The ``## <document kind>`` heading `render_title` writes under the document title — English and
+#: Spanish alike, derived from the catalog so the matcher cannot drift from the renderer (design D7).
+_TITLE_KINDS = "|".join(re.escape(strings["cover_kind"]) for strings in RENDERER_STRINGS.values())
+_TITLE_SECTION_RE = re.compile(rf"^##\s+(?:{_TITLE_KINDS})\s*$", re.I)
+#: The objective quote line (`> **Objective.** …` / `> **Objetivo.** …`). The old pattern spelled the
+#: optional dot as ``\.\?`` — a literal dot AND a literal question mark — so it matched neither; the
+#: label comes from the summary catalog, the dot is optional (``\.?``).
+_OBJECTIVE_LABELS = "|".join(
+    re.escape(headings["objective_label"].rstrip(".")) for headings in SUMMARY_HEADINGS.values()
+)
+_OBJECTIVE_QUOTE_RE = re.compile(rf"^>\s*\*\*(?:{_OBJECTIVE_LABELS})\.?\*\*", re.I)
 
 
 def strip_title_block(markdown: str) -> str:
