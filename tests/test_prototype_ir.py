@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import sys
 from pathlib import Path
@@ -408,3 +409,140 @@ def test_plan_to_flow_ir_renders_graphviz_when_neato_available() -> None:
     svg = render_process_svg(proc, slug="proto-test-flow")
     assert "<svg" in svg and "INV-881" not in svg  # flow uses screen titles, not table row content
     assert "AP Invoice Queue" in svg
+
+
+def test_screen_wire_states_schema_bounds_and_dedupe() -> None:
+    schema = strict_json_schema(Stage2ScreenOutput)
+    states_schema = schema["$defs"]["ScreenWire"]["properties"]["states"]
+    assert states_schema["minItems"] == 1
+    assert states_schema["maxItems"] == 4
+    assert states_schema["uniqueItems"] is True
+
+    # Ensure elements precedes slots in ScreenWire properties
+    sw_props = list(schema["$defs"]["ScreenWire"]["properties"].keys())
+    assert sw_props.index("elements") < sw_props.index("slots")
+
+    # Wire and internal Screen deduplicate repeated states cleanly
+    sw_dict = dict(GOLDEN_PROTOTYPE_CASES["order_checkout_01"][0]["screens"][0])
+    sw_dict["states"] = ["default", "error", "error"]
+    sw = ScreenWire.model_validate(sw_dict)
+    assert sw.states == ["default", "error"]
+    scr = wire_to_screen(sw)
+    assert scr.states == ["default", "error"]
+
+    # Reject > 4 items even before dedupe
+    sw_dict["states"] = ["default", "empty", "loading", "error", "error"]
+    with pytest.raises(ValidationError):
+        ScreenWire.model_validate(sw_dict)
+
+
+def test_wire_converter_drops_duplicate_event_handler_with_warning(caplog: pytest.LogCaptureFixture) -> None:
+    sw_dict = dict(GOLDEN_PROTOTYPE_CASES["order_checkout_01"][0]["screens"][0])
+    elements = [dict(e) for e in sw_dict["elements"]]
+    for el in elements:
+        if el["id"] == "btn_pay":
+            el["on"] = [
+                {"event": "click", "kind": "goto", "target": "order_receipt", "text": None},
+                {"event": "click", "kind": "toast", "target": None, "text": "Duplicate later click"},
+            ]
+    sw_dict["elements"] = elements
+    sw = ScreenWire.model_validate(sw_dict)
+
+    with caplog.at_level(logging.WARNING, logger="ba_agent.prototype_ir"):
+        scr = wire_to_screen(sw)
+
+    assert scr.elements["btn_pay"].on["click"].kind == "goto"
+    assert scr.elements["btn_pay"].on["click"].target == "order_receipt"
+    assert any(
+        "btn_pay" in r.message and "click" in r.message and "duplicate" in r.message.lower() for r in caplog.records
+    )
+
+
+def test_text_length_caps_lint_without_silent_truncation() -> None:
+    schema = strict_json_schema(Stage2ScreenOutput)
+    assert "maxLength" not in schema["$defs"]["NoteProps"]["properties"]["text"]
+    assert "maxLength" not in schema["$defs"]["ButtonProps"]["properties"]["label"]
+
+    # Note text up to 400 chars passes without truncation
+    proto_ok = load_golden_prototype("order_checkout_01")
+    long_note = "Synthetic explanation sentence repeated safely. " * 6  # ~294 chars (<= 400)
+    proto_ok.screens[0].elements["chk_auth_note"].props["text"] = long_note.strip()
+    rep_ok = lint_prototype(proto_ok)
+    assert rep_ok.ok, rep_ok.errors
+    assert proto_ok.screens[0].elements["chk_auth_note"].props["text"] == long_note.strip()
+
+    # Over 400 chars on note body -> preserved full text AND fails lint with text_too_long
+    proto_bad = load_golden_prototype("order_checkout_01")
+    over_note = "N" * 450
+    over_label = "L" * 140
+    over_edge = "E" * 55
+    proto_bad.screens[0].elements["chk_auth_note"].props["text"] = over_note
+    proto_bad.screens[0].elements["btn_pay"].props["label"] = over_label
+    proto_bad.flows[0].label = over_edge
+    assert len(proto_bad.screens[0].elements["chk_auth_note"].props["text"]) == 450
+    rep_bad = lint_prototype(proto_bad)
+    assert not rep_bad.ok
+    too_long_paths = {e.path for e in rep_bad.errors if e.code == "text_too_long"}
+    assert "screens.checkout_form.elements.chk_auth_note.props.text" in too_long_paths
+    assert "screens.checkout_form.elements.btn_pay.props.label" in too_long_paths
+    assert "flows[0].label" in too_long_paths
+
+    # Stage 1 plan enforces edge cap and title cap too
+    plan = ScreenPlan(
+        title="X" * 130,
+        actors=["shopper"],
+        start_screen="checkout_form",
+        screens=[
+            ScreenPlanItem(
+                id="checkout_form",
+                title="Checkout",
+                actor="shopper",
+                archetype="form",
+                purpose="Review",
+                req_refs=["FR-001"],
+            )
+        ],
+        flows=[FlowEdge(src="checkout_form", dst="checkout_form", label="Z" * 50)],
+        row_classifications=[RowClassification(req_id="FR-001", disposition="ui", reason="Shown")],
+    )
+    rep_plan = lint_screen_plan(plan)
+    assert not rep_plan.ok
+    assert {"plan.title", "plan.flows[0].label"} <= {e.path for e in rep_plan.errors if e.code == "text_too_long"}
+
+
+def test_dangling_slot_element_not_dropped_and_names_missing_ids() -> None:
+    proto = load_golden_prototype("order_checkout_01")
+    proto.screens[0].slots["actions"].extend(["ghost_btn_a", "ghost_btn_b"])
+    report = lint_prototype(proto)
+    assert not report.ok
+    dangling = [e for e in report.errors if e.code == "dangling_slot_element"]
+    assert len(dangling) == 2
+    assert any("ghost_btn_a" in e.message for e in dangling)
+    assert any("ghost_btn_b" in e.message for e in dangling)
+    assert "ghost_btn_a" not in proto.screens[0].elements
+
+
+def test_script_language_lint_rejects_unexpected_scripts_and_allows_session_script() -> None:
+    proto = load_golden_prototype("order_checkout_01")
+    proto.screens[0].elements["chk_hdr"].props["text"] = "Review its重试 queue"
+    proto.flows[0].label = "dual控制"
+    rep_en = lint_prototype(proto, language="en")
+    assert not rep_en.ok
+    bad_paths = {e.path for e in rep_en.errors if e.code == "unexpected_script_character"}
+    assert "screens.checkout_form.elements.chk_hdr.props.text" in bad_paths
+    assert "flows[0].label" in bad_paths
+
+    # Cyrillic inside Spanish fails
+    proto_cyr = load_golden_prototype("order_checkout_01")
+    proto_cyr.screens[0].elements["chk_hdr"].props["text"] = "Pago Проверка"
+    rep_es_bad = lint_prototype(proto_cyr, language="es")
+    assert any(e.code == "unexpected_script_character" for e in rep_es_bad.errors)
+
+    # Spanish diacritics and punctuation pass cleanly for language="es"
+    proto_es = load_golden_prototype("order_checkout_01")
+    proto_es.screens[0].elements["chk_hdr"].props["text"] = "Solicitación de autorización — ¿continuar? ¡Sí!"
+    proto_es.screens[0].elements["chk_auth_note"].props["text"] = (
+        "Nota técnica: verificación síncrona simulada (año 2026)."
+    )
+    rep_es_ok = lint_prototype(proto_es, language="es")
+    assert rep_es_ok.ok, rep_es_ok.errors

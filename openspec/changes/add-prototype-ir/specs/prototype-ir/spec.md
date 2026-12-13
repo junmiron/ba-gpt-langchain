@@ -7,7 +7,7 @@ The system SHALL define validated Pydantic v2 Prototype IR models with a closed 
 
 #### Scenario: Wire schema converts to internal map representation cleanly
 - **WHEN** a valid `PrototypeWire` or `Stage2ScreenOutput` list-with-id payload is converted via `wire_to_prototype` or `wire_to_screen`
-- **THEN** the converter returns internal `Prototype` or `Screen` models keyed by validated `id` strings and rejects duplicate IDs
+- **THEN** the converter returns internal `Prototype` or `Screen` models keyed by validated `id` strings, rejects duplicate screen/slot/element IDs, bounds `states` to 1–4 unique values with `uniqueItems`, and drops any later duplicate event handler on an element with a logged warning
 
 #### Scenario: Strict JSON Schema export satisfies OpenAI strict mode rules
 - **WHEN** `strict_json_schema` exports `ScreenPlanWire` or `Stage2ScreenOutput`
@@ -35,6 +35,10 @@ The system SHALL deterministically lint both `ScreenPlan` and `Prototype` IRs fo
 #### Scenario: Width, node, element, row, column, and screen budgets are enforced in lint
 - **WHEN** a prototype exceeds `max_screens` (12), 40 elements per screen, depth 4, 8 table columns, 10 dataset rows, byte caps, or 24-node / 737 pt screen-flow width
 - **THEN** `lint_prototype` reports explicit budget errors before rendering
+
+#### Scenario: Text caps and session script hygiene are enforced in lint without silent truncation
+- **WHEN** a label exceeds 120 chars, body/note text exceeds 400 chars, or a flow edge label exceeds 40 chars, OR a human-visible string contains characters outside the session language's expected scripts (such as CJK characters inside `en`/`es`)
+- **THEN** `ScreenWire` preserves the full input without silent truncation and `lint_screen_plan` / `lint_prototype` report blocking `text_too_long` or `unexpected_script_character` errors naming the offending path
 
 #### Scenario: Non-synthetic data patterns trigger warnings
 - **WHEN** a mock dataset or prop includes an email outside `example.*` or a digit run of 9 or more digits or sensitive tokens

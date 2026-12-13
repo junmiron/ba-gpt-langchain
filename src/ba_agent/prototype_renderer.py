@@ -230,6 +230,11 @@ body.comment-mode [data-proto-el]:hover { outline: 2px solid var(--color-info); 
 .timeline-vertical > li { grid-template-columns: 1.5rem minmax(0, 1fr) !important; justify-items: start; }
 .timeline-vertical > li > .timeline-middle { grid-column-start: 1; }
 .timeline-vertical > li > .timeline-end { grid-column-start: 2; justify-self: start; width: 100%; }
+/* Responsive wrapping for stats bars so 4+ KPIs never clip horizontally */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); width: 100%; overflow-x: visible; }
+.stats > .stat { min-width: 0; border-inline-end: none; border: 1px dashed color-mix(in oklab, var(--color-base-content) 14%, transparent); border-radius: var(--radius-box, 0.25rem); }
+.stats .stat-title, .stats .stat-desc { white-space: normal; overflow-wrap: anywhere; }
+.stats .stat-value { font-size: 1.5rem; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 860px) {
   .proto-shell { grid-template-columns: 1fr; }
   .proto-sidebar { border-right: none; border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent); }

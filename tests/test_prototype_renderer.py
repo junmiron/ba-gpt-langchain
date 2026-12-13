@@ -343,3 +343,23 @@ def test_cross_screen_shared_element_ids_render_unique_dom_ids() -> None:
     assert 'name="rad-screen_a--shared_radio"' in html
     assert 'name="rad-screen_b--shared_radio"' in html
     assert html.count('id="dlg-screen_a--shared_modal"') == 1
+
+
+def test_stats_css_supports_responsive_wrapping() -> None:
+    proto = load_golden_prototype("order_checkout_01")
+    proto.screens[0].elements["kpi_bar"] = Element(
+        type="stats",
+        props={
+            "items": [
+                "First Long Telemetry Metric Label|12 ms",
+                "Second Settlement Hold Metric|4",
+                "Third Exception Queue Count|9",
+                "Timed Out Settlements Pending Review|18",
+            ]
+        },
+    )
+    proto.screens[0].slots["main"].append("kpi_bar")
+    html, _ = render_prototype(proto)
+    assert ".stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));" in html
+    assert "white-space: normal; overflow-wrap: anywhere;" in html
+    assert "Timed Out Settlements Pending Review" in html

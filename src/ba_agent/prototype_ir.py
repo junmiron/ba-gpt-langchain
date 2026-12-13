@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
+import unicodedata
 from collections import defaultdict, deque
 from collections.abc import Iterable, Sequence
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 
 from .graphviz_swimlane import (
     MAX_PROCESS_NATURAL_WIDTH_PT,
@@ -19,13 +21,64 @@ from .graphviz_swimlane import (
 )
 from .process_ir import Edge, FidelityLedgerEntry, Lane, Node, ProcessDiagram
 
+logger = logging.getLogger(__name__)
+
 ID_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 PROTOTYPE_ID_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 
 ID = Annotated[str, StringConstraints(pattern=ID_PATTERN)]
 PrototypeID = Annotated[str, StringConstraints(pattern=PROTOTYPE_ID_PATTERN)]
-Text = Annotated[str, StringConstraints(max_length=160)]
-EdgeLabel = Annotated[str, StringConstraints(max_length=40)]
+# Human-visible strings use plain `str` so strict JSON Schema never truncates silently;
+# length budgets are enforced deterministically by lint instead.
+Text = str
+EdgeLabel = str
+
+MAX_LABEL_LEN = 120
+MAX_BODY_TEXT_LEN = 400
+MAX_EDGE_LABEL_LEN = 40
+
+_BODY_TEXT_PROPS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("note", "text"),
+        ("text", "text"),
+        ("alert", "message"),
+        ("card", "body"),
+        ("modal", "body"),
+        ("empty_state", "message"),
+        ("field", "hint"),
+        ("list", "items"),
+        ("timeline", "events"),
+    }
+)
+_NON_TEXT_PROPS: frozenset[str] = frozenset({"dataset", "kind", "variant", "level", "chart_kind"})
+
+EXPECTED_SCRIPTS_BY_LANGUAGE: dict[str, tuple[str, ...]] = {
+    "en": ("LATIN",),
+    "es": ("LATIN",),
+    "fr": ("LATIN",),
+    "de": ("LATIN",),
+    "pt": ("LATIN",),
+    "it": ("LATIN",),
+    "nl": ("LATIN",),
+    "ca": ("LATIN",),
+    "gl": ("LATIN",),
+    "eu": ("LATIN",),
+    "sv": ("LATIN",),
+    "no": ("LATIN",),
+    "da": ("LATIN",),
+    "fi": ("LATIN",),
+    "pl": ("LATIN",),
+    "cs": ("LATIN",),
+    "ro": ("LATIN",),
+    "zh": ("LATIN", "CJK"),
+    "ja": ("LATIN", "CJK", "HIRAGANA", "KATAKANA"),
+    "ko": ("LATIN", "HANGUL"),
+    "ru": ("LATIN", "CYRILLIC"),
+    "uk": ("LATIN", "CYRILLIC"),
+    "ar": ("LATIN", "ARABIC"),
+    "he": ("LATIN", "HEBREW"),
+    "el": ("LATIN", "GREEK"),
+}
 
 Archetype = Literal["list", "detail", "form", "dashboard", "wizard", "auth", "blank"]
 SlotName = Literal["header", "filters", "main", "side", "actions"]
@@ -275,9 +328,14 @@ class Screen(BaseModel):
     archetype: Archetype
     slots: dict[str, list[ID]]
     elements: dict[ID, Element]
-    states: list[StateName] = Field(default_factory=_default_states)
+    states: list[StateName] = Field(default_factory=_default_states, min_length=1, max_length=4)
     req_refs: list[str] = Field(default_factory=list)
     state_waiver: Text | None = None
+
+    @field_validator("states", mode="after")
+    @classmethod
+    def _dedupe_states(cls, value: list[StateName]) -> list[StateName]:
+        return list(dict.fromkeys(value))
 
 
 class Dataset(BaseModel):
@@ -538,11 +596,21 @@ class ScreenWire(_StrictWireModel):
     title: Text
     actor: ID
     archetype: Archetype
-    slots: list[SlotBindingWire]
     elements: list[ElementWire]
-    states: list[StateName] = Field(default_factory=_default_states)
+    slots: list[SlotBindingWire]
+    states: list[StateName] = Field(
+        default_factory=_default_states,
+        min_length=1,
+        max_length=4,
+        json_schema_extra={"uniqueItems": True},
+    )
     req_refs: list[str] = Field(default_factory=list)
     state_waiver: Text | None = None
+
+    @field_validator("states", mode="after")
+    @classmethod
+    def _dedupe_states(cls, value: list[StateName]) -> list[StateName]:
+        return list(dict.fromkeys(value))
 
 
 class Stage2ScreenOutput(_StrictWireModel):
@@ -590,7 +658,13 @@ def wire_to_screen(wire: ScreenWire) -> Screen:
         on_map: dict[EventTrigger, Action] = {}
         for ev in el.on:
             if ev.event in on_map:
-                raise ValueError(f"element '{el.id}' declares duplicate event handler '{ev.event}'")
+                logger.warning(
+                    "screen '%s' element '%s' declares duplicate event handler '%s'; dropping later duplicate",
+                    wire.id,
+                    el.id,
+                    ev.event,
+                )
+                continue
             on_map[ev.event] = Action(kind=ev.kind, target=ev.target, text=ev.text)
         elements_map[el.id] = Element(
             type=el.type,
@@ -984,12 +1058,126 @@ def _coerce_spec_ids(
     return all_ids, ui_relevant_ids
 
 
+def _find_unexpected_script_chars(text: str, allowed_scripts: tuple[str, ...]) -> list[str]:
+    bad: list[str] = []
+    seen: set[str] = set()
+    for ch in text:
+        if not unicodedata.category(ch).startswith("L"):
+            continue
+        uname = unicodedata.name(ch, "")
+        if not any(script in uname for script in allowed_scripts) and ch not in seen:
+            seen.add(ch)
+            bad.append(ch)
+    return bad
+
+
+def _expected_scripts_for_language(language: str) -> tuple[str, ...] | None:
+    lang_code = (language or "en").strip().lower().split("-")[0].split("_")[0]
+    return EXPECTED_SCRIPTS_BY_LANGUAGE.get(lang_code)
+
+
+def _check_len(path: str, val: str, cap: int, errors: list[LintFinding]) -> None:
+    if len(val) > cap:
+        errors.append(
+            LintFinding(
+                code="text_too_long",
+                path=path,
+                message=f"text length {len(val)} exceeds max {cap} characters ({val[:40]!r}...)",
+                severity="error",
+            )
+        )
+
+
+def _check_script(
+    path: str, val: str, lang_code: str, allowed_scripts: tuple[str, ...], errors: list[LintFinding]
+) -> None:
+    bad = _find_unexpected_script_chars(val, allowed_scripts)
+    if bad:
+        errors.append(
+            LintFinding(
+                code="unexpected_script_character",
+                path=path,
+                message=f"text contains character(s) outside expected script for language '{lang_code}': {''.join(bad[:8])!r} in {val[:60]!r}",
+                severity="error",
+            )
+        )
+
+
+def _check_text_length_caps_and_script_plan(
+    plan: ScreenPlan,
+    language: str,
+    errors: list[LintFinding],
+) -> None:
+    lang_code = (language or "en").strip().lower().split("-")[0].split("_")[0]
+    allowed_scripts = _expected_scripts_for_language(language)
+
+    def _visit(path: str, val: str, cap: int) -> None:
+        _check_len(path, val, cap, errors)
+        if allowed_scripts is not None:
+            _check_script(path, val, lang_code, allowed_scripts, errors)
+
+    _visit("plan.title", plan.title, MAX_LABEL_LEN)
+    for idx, scr in enumerate(plan.screens):
+        _visit(f"plan.screens[{idx}].title", scr.title, MAX_LABEL_LEN)
+        _visit(f"plan.screens[{idx}].purpose", scr.purpose, MAX_BODY_TEXT_LEN)
+    for idx, edge in enumerate(plan.flows):
+        _visit(f"plan.flows[{idx}].label", edge.label, MAX_EDGE_LABEL_LEN)
+    for idx, rc in enumerate(plan.row_classifications):
+        _visit(f"plan.row_classifications[{idx}].reason", rc.reason, MAX_BODY_TEXT_LEN)
+
+
+def _check_text_length_caps_and_script_proto(
+    proto: Prototype,
+    language: str,
+    errors: list[LintFinding],
+) -> None:
+    lang_code = (language or "en").strip().lower().split("-")[0].split("_")[0]
+    allowed_scripts = _expected_scripts_for_language(language)
+
+    def _visit(path: str, val: str, cap: int | None) -> None:
+        if cap is not None:
+            _check_len(path, val, cap, errors)
+        if allowed_scripts is not None:
+            _check_script(path, val, lang_code, allowed_scripts, errors)
+
+    _visit("title", proto.title, MAX_LABEL_LEN)
+    for idx, edge in enumerate(proto.flows):
+        _visit(f"flows[{idx}].label", edge.label, MAX_EDGE_LABEL_LEN)
+    for idx, rc in enumerate(proto.row_classifications):
+        _visit(f"row_classifications[{idx}].reason", rc.reason, MAX_BODY_TEXT_LEN)
+    for did, ds in proto.datasets.items():
+        for c_idx, col in enumerate(ds.columns):
+            _visit(f"datasets.{did}.columns[{c_idx}]", col, MAX_LABEL_LEN)
+        for r_idx, row in enumerate(ds.rows):
+            for c_idx, cell in enumerate(row):
+                _visit(f"datasets.{did}.rows[{r_idx}][{c_idx}]", cell, MAX_LABEL_LEN)
+    for scr in proto.screens:
+        _visit(f"screens.{scr.id}.title", scr.title, MAX_LABEL_LEN)
+        if scr.state_waiver:
+            _visit(f"screens.{scr.id}.state_waiver", scr.state_waiver, MAX_BODY_TEXT_LEN)
+        for eid, el in scr.elements.items():
+            for prop_name, prop_val in el.props.items():
+                if prop_name in _NON_TEXT_PROPS:
+                    continue
+                cap = MAX_BODY_TEXT_LEN if (el.type, prop_name) in _BODY_TEXT_PROPS else MAX_LABEL_LEN
+                if isinstance(prop_val, str):
+                    _visit(f"screens.{scr.id}.elements.{eid}.props.{prop_name}", prop_val, cap)
+                elif isinstance(prop_val, list):
+                    for item_idx, item in enumerate(prop_val):
+                        if isinstance(item, str):
+                            _visit(f"screens.{scr.id}.elements.{eid}.props.{prop_name}[{item_idx}]", item, cap)
+            for ev_name, act in el.on.items():
+                if act.text is not None:
+                    _visit(f"screens.{scr.id}.elements.{eid}.on.{ev_name}.text", act.text, MAX_BODY_TEXT_LEN)
+
+
 def lint_screen_plan(
     plan: ScreenPlan,
     *,
     known_spec_rows: Iterable[str] | Sequence[dict[str, Any]] | None = None,
     max_screens: int = DEFAULT_MAX_SCREENS,
     sensitive_tokens: Sequence[str] = (),
+    language: str = "en",
 ) -> PrototypeLintReport:
     """Validate Stage 1 ``ScreenPlan`` deterministically before running Stage 2."""
     errors: list[LintFinding] = []
@@ -997,6 +1185,7 @@ def lint_screen_plan(
     known_ids, coverage_ids = _coerce_spec_ids(known_spec_rows)
 
     _check_string_safety_and_privacy(plan, "plan", errors, warnings, sensitive_tokens=sensitive_tokens)
+    _check_text_length_caps_and_script_plan(plan, language, errors)
 
     if not plan.actors:
         errors.append(
@@ -1158,7 +1347,10 @@ def _check_screen_children_and_depth(
                     LintFinding(
                         code="dangling_slot_element",
                         path=f"screens.{scr.id}.slots.{slot_name}",
-                        message=f"slot '{slot_name}' references missing element '{eid}'",
+                        message=(
+                            f"slot '{slot_name}' references missing element '{eid}' — "
+                            f"define element '{eid}' in screen.elements or remove it from slots.{slot_name}"
+                        ),
                         severity="error",
                     )
                 )
@@ -1238,6 +1430,7 @@ def lint_prototype(
     known_spec_rows: Iterable[str] | Sequence[dict[str, Any]] | None = None,
     max_screens: int = DEFAULT_MAX_SCREENS,
     sensitive_tokens: Sequence[str] = (),
+    language: str = "en",
 ) -> PrototypeLintReport:
     """Validate full ``Prototype`` IR deterministically before rendering."""
     errors: list[LintFinding] = []
@@ -1245,6 +1438,7 @@ def lint_prototype(
     known_ids, _ = _coerce_spec_ids(known_spec_rows)
 
     _check_string_safety_and_privacy(proto, "prototype", errors, warnings, sensitive_tokens=sensitive_tokens)
+    _check_text_length_caps_and_script_proto(proto, language, errors)
 
     if not proto.actors:
         errors.append(
