@@ -305,6 +305,40 @@ def test_adversarial_budgets_screens_elements_depth_columns_rows_bytes_and_flow(
     r_wide = lint_prototype(p_wide)
     assert any(e.code == "budget_flow_width" for e in r_wide.errors)
 
+    # Unused declared actors must NOT create empty swimlanes that falsely inflate flow width
+    p_unused_actors = Prototype(
+        title="Pruned Actors Flow",
+        actors=wide_actors,
+        start_screen="ws_0",
+        screens=[
+            Screen(
+                id=f"ws_{i}",
+                title=f"Screen {i}",
+                actor=f"actor_{i}",
+                archetype="blank",
+                states=["default", "empty"],
+                slots={"header": [f"wh_{i}"], "actions": [f"wb_{i}"]},
+                elements={
+                    f"wh_{i}": Element(type="heading", props={"text": f"Screen {i}"}),
+                    f"wb_{i}": Element(
+                        type="button",
+                        props={"label": "Go"},
+                        on={"click": {"kind": "goto", "target": f"ws_{(i + 1) % 2}"}},
+                    ),
+                },
+            )
+            for i in range(2)
+        ],
+        flows=[
+            FlowEdge(src="ws_0", dst="ws_1", label="Next"),
+            FlowEdge(src="ws_1", dst="ws_0", label="Back"),
+        ],
+    )
+    proc_pruned, _ = plan_to_flow_ir(p_unused_actors, enforce_budget=False)
+    assert [ln.id for ln in proc_pruned.lanes] == ["actor_0", "actor_1"]
+    r_pruned = lint_prototype(p_unused_actors)
+    assert not any(e.code == "budget_flow_width" for e in r_pruned.errors), r_pruned.errors
+
     # Strict byte limit failure check (> 262144 bytes)
     big_screens = [
         Screen(

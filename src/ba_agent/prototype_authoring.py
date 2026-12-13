@@ -416,8 +416,8 @@ def extract_prototype_spec_input(
 def build_stage1_system_prompt(*, max_screens: int) -> str:
     return f"""You are a UX information architect authoring Stage 1 (`ScreenPlanWire`) of a Prototype IR.
 Return strictly valid JSON matching the schema. Obey these rules strictly:
-1. `actors` must use only declared actor IDs (`^[a-z][a-z0-9_]{{0,39}}$`).
-2. `screens`: design cohesive screens (between 2 and {max_screens} max; never exceed {max_screens}), each with lowercase snake_case `id`, concise human `title` (`<= {MAX_LABEL_LEN}` chars), valid `actor`, one `archetype` (`list|detail|form|dashboard|wizard|auth|blank`), concise `purpose` (`<= {MAX_BODY_TEXT_LEN}` chars), and `req_refs`.
+1. `actors` must use only declared actor IDs (`^[a-z][a-z0-9_]{{0,39}}$`), grouped into at most **3 distinct primary UI swimlanes** across `screens` (merge secondary/back-office roles onto the closest primary UI actor so the screen-flow diagram stays <= 737 pt wide).
+2. `screens`: design cohesive screens (between 2 and {max_screens} max; never exceed {max_screens}), each with lowercase snake_case `id`, concise human `title` (`<= {MAX_LABEL_LEN}` chars, prefer <= 28 chars), valid `actor` (at most 3 distinct screen `actor` values total), one `archetype` (`list|detail|form|dashboard|wizard|auth|blank`), concise `purpose` (`<= {MAX_BODY_TEXT_LEN}` chars), and `req_refs`.
 3. `start_screen` must equal one screen's `id` in `screens`.
 4. `flows`: connect `start_screen` so EVERY screen is reachable and non-start screens can transition cleanly. Keep each edge `label <= {MAX_EDGE_LABEL_LEN}` chars.
 5. `req_refs` and `row_classifications`:
@@ -450,6 +450,8 @@ def build_stage1_fix_prompt(spec_input: PrototypeSpecInput, prior_json: str, err
     return (
         f"{build_stage1_user_prompt(spec_input)}\n\n"
         f"FIX REQUIRED — previous ScreenPlanWire had these exact lint/validation errors:\n{err_text}\n\n"
+        "Targeted repair rule for `budget_flow_width` / `budget_flow_nodes`: consolidate screens onto at most 3 distinct "
+        "primary `screen.actor` values and keep screen titles concise so the swimlane flow is <= 737 pt wide.\n\n"
         f"Previous ScreenPlanWire JSON:\n{prior_json[:12000]}\n\n"
         f"Fix EVERY error above and return clean ScreenPlanWire JSON strictly in session language '{spec_input.language}'."
     )
@@ -505,8 +507,8 @@ def build_stage1_outline_system_prompt(*, max_screens: int) -> str:
     return f"""You are a UX information architect authoring Stage 1 (`ScreenPlanOutlineWire`) of a Prototype IR.
 All `FR-`/`US-`/`KPI-` rows have already been classified; assign every `"ui"` and `"noted"` row supplied below to cohesive screens.
 Return strictly valid JSON matching the schema. Obey these rules strictly:
-1. `actors`: use only declared actor IDs (`^[a-z][a-z0-9_]{{0,39}}$`).
-2. `screens`: design cohesive screens (between 2 and {max_screens} max; never exceed {max_screens}), each with lowercase snake_case `id`, concise `title` (`<= {MAX_LABEL_LEN}` chars), valid `actor`, one `archetype` (`list|detail|form|dashboard|wizard|auth|blank`), concise `purpose` (`<= {MAX_BODY_TEXT_LEN}` chars), and `req_refs`.
+1. `actors`: use only declared actor IDs (`^[a-z][a-z0-9_]{{0,39}}$`), grouped into at most **3 distinct primary UI swimlanes** across `screens` (merge secondary/back-office roles onto the closest primary UI actor so the screen-flow diagram stays <= 737 pt wide).
+2. `screens`: design cohesive screens (between 2 and {max_screens} max; never exceed {max_screens}), each with lowercase snake_case `id`, concise `title` (`<= {MAX_LABEL_LEN}` chars, prefer <= 28 chars), valid `actor` (at most 3 distinct screen `actor` values total), one `archetype` (`list|detail|form|dashboard|wizard|auth|blank`), concise `purpose` (`<= {MAX_BODY_TEXT_LEN}` chars), and `req_refs`.
 3. `start_screen` must equal one screen's `id` in `screens`.
 4. `flows`: connect `start_screen` so EVERY screen is reachable cleanly. Keep each edge `label <= {MAX_EDGE_LABEL_LEN}` chars.
 5. Coverage: EVERY `FR-`/`US-`/`KPI-` ID listed under `UI/Noted Rows to Assign` MUST appear in at least one screen's `req_refs`. Supporting IDs (`INT-`/`NFR-`/`DAT-`) may also be referenced where relevant. NEVER invent IDs.
@@ -548,6 +550,8 @@ def build_stage1_outline_fix_prompt(
     return (
         f"{build_stage1_outline_user_prompt(spec_input, ui_noted_rows, supporting_ids)}\n\n"
         f"FIX REQUIRED — previous ScreenPlanOutlineWire had these exact lint/validation errors:\n{err_text}\n\n"
+        "Targeted repair rule for `budget_flow_width` / `budget_flow_nodes`: consolidate screens onto at most 3 distinct "
+        "primary `screen.actor` values and keep screen titles concise so the swimlane flow is <= 737 pt wide.\n\n"
         f"Previous ScreenPlanOutlineWire JSON:\n{prior_json[:24000]}\n\n"
         f"Fix EVERY error above and return clean ScreenPlanOutlineWire JSON strictly in '{spec_input.language}'."
     )
@@ -674,6 +678,9 @@ def _route_lint_errors_to_screens(
             errs_by_screen.setdefault(plan.screens[0].id, []).append(err_msg)
 
     for lf in lint_report.errors:
+        # Flow-level width/node budgets depend on Stage 1 flows/actors; Stage 2 screen edits cannot change proto.flows.
+        if lf.path == "flows" or lf.code in ("budget_flow_width", "budget_flow_nodes"):
+            continue
         hit_scr: str | None = None
         if m := re.match(r"(?:prototype\.)?screens\.([a-z0-9_]+)\b", lf.path):
             hit_scr = m.group(1)
@@ -934,8 +941,10 @@ async def author_prototype_ir(
     for rnd in range(1, fix_budget + 1):
         if not stage2_schema_failures and lint_rep.ok:
             break
-        s2_rounds = rnd
         errs_by_screen = _route_lint_errors_to_screens(plan, proto, lint_rep, stage2_schema_failures)
+        if not errs_by_screen:
+            break
+        s2_rounds = rnd
         stage2_schema_failures = []
         for item in plan.screens:
             if item.id in errs_by_screen:

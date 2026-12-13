@@ -882,7 +882,10 @@ def plan_to_flow_ir(
 ) -> tuple[ProcessDiagram, list[FidelityLedgerEntry]]:
     """Convert *source* (``ScreenPlan`` or ``Prototype``) into a swimlane ``ProcessDiagram``."""
     title, actors, start_screen, items, flows = _coerce_plan_items_and_flows(source)
-    actor_order = list(dict.fromkeys([*actors, *(actor for _, _, actor, _ in items)]))
+    used_actors = {actor for _, _, actor, _ in items}
+    actor_order = [a for a in dict.fromkeys([*actors, *(actor for _, _, actor, _ in items)]) if a in used_actors]
+    if not actor_order:
+        actor_order = list(dict.fromkeys(actors))[:1] or ["system"]
     lanes = [Lane(id=a, name=a.replace("_", " ").title()[:40] or "Actor") for a in actor_order]
     screen_ids = {sid for sid, _, _, _ in items}
     used_ids = set(screen_ids)

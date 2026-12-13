@@ -1060,3 +1060,44 @@ async def test_partial_coverage_renders_visible_note_and_full_coverage_omits_it(
     html_full = (config.out_dir(state_full.session_id) / "prototype.html").read_text(encoding="utf-8")
     assert res_full.coverage.gap_count == 0
     assert 'id="proto-coverage-note"' not in html_full
+
+
+def test_route_lint_errors_skips_flow_width_errors_for_stage2() -> None:
+    from prototype_irs import load_golden_prototype
+
+    from ba_agent.prototype_authoring import _route_lint_errors_to_screens
+    from ba_agent.prototype_ir import LintFinding, PrototypeLintReport, ScreenPlan
+
+    proto = load_golden_prototype("order_checkout_01")
+    plan = ScreenPlan.model_validate(
+        {
+            "title": proto.title,
+            "actors": list(proto.actors),
+            "start_screen": proto.start_screen,
+            "screens": [
+                {
+                    "id": s.id,
+                    "title": s.title,
+                    "actor": s.actor,
+                    "archetype": s.archetype,
+                    "purpose": s.title,
+                    "req_refs": list(s.req_refs),
+                }
+                for s in proto.screens
+            ],
+            "flows": [f.model_dump() for f in proto.flows],
+            "row_classifications": [r.model_dump() for r in proto.row_classifications],
+        }
+    )
+    rep = PrototypeLintReport(
+        ok=False,
+        errors=[
+            LintFinding(
+                code="budget_flow_width",
+                path="flows",
+                message="screen-flow width 900.0 pt (> 737.0 pt)",
+                severity="error",
+            )
+        ],
+    )
+    assert _route_lint_errors_to_screens(plan, proto, rep, []) == {}
