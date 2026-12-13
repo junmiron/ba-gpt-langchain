@@ -24,3 +24,4 @@ With `Prototype` IR, linting, coverage, and `plan_to_flow_ir` validated in `add-
 ## Risks / Trade-offs
 - **CSP compatibility with `/api/artifacts`**: App-served HTML enforces `DELIVERABLE_CSP` and `_sanitize_inline_svg`. Verified via FastAPI `TestClient` + headless Chromium integration tests.
 - **Unverified browsers**: Firefox interactive controls (comment mode, `localStorage`, export) and Safari CSS/JS rendering remain `unverified` and are explicitly recorded in deliverable metadata and QA reports.
+- **Spanish UI chrome (`UI_STRINGS["es"]`)**: Built-in `"es"` prototype overlay/runtime strings are draft translations that require native-speaker review and must be reconciled with `add-spanish-support`'s localization (`i18n.py`) when that change merges.

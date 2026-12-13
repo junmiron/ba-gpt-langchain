@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import socket
 import subprocess
 import sys
 import threading
 import time
+import tomllib
 from pathlib import Path
 
 import httpx
@@ -260,3 +262,28 @@ def test_fastapi_artifacts_route_preserves_csp_and_inline_svgs(config, tmp_path:
         thread.join(timeout=5.0)
         # Ensure we don't hold Elements unused lint warning
         assert Element(type="text", props={"text": "ok"}).type == "text"
+
+
+def test_inlined_css_carries_mit_license_and_package_data_ships_assets() -> None:
+    proto = load_golden_prototype("order_checkout_01")
+    html, _ = render_prototype(proto)
+    assert f"daisyUI {DAISYUI_VERSION} ({DAISYUI_LICENSE})" in html
+    assert "MIT License" in html
+    assert "Copyright (c) 2020 Pouya Saadeghi" in html
+
+    # Verify pyproject.toml [tool.setuptools.package-data] globs match every vendored asset and Chromium helper.
+    repo_root = Path(__file__).resolve().parents[1]
+    pkg_dir = repo_root / "src" / "ba_agent"
+    pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+    patterns = pyproject["tool"]["setuptools"]["package-data"]["ba_agent"]
+    matched: set[str] = set()
+    for pat in patterns:
+        for hit in pkg_dir.glob(pat):
+            if hit.is_file():
+                matched.add(hit.relative_to(pkg_dir).as_posix())
+
+    manifest_data = json.loads((VENDOR_DAISYUI_DIR / "manifest.json").read_text(encoding="utf-8"))
+    assert "prototype_qa_chromium.mjs" in matched
+    assert "prototype_vendor/daisyui/manifest.json" in matched
+    for rel in manifest_data["files"]:
+        assert f"prototype_vendor/daisyui/{rel}" in matched, f"missing from package-data globs: {rel}"

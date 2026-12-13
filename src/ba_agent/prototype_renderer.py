@@ -137,6 +137,8 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "default_reviewer": "stakeholder",
         "unverified_notice": "Browser note: Firefox interactions and Safari unverified",
     },
+    # NOTE: "es" UI_STRINGS are draft translations that require native-speaker review
+    # and must be reconciled with add-spanish-support's localization (i18n.py) when it merges.
     "es": {
         "banner_prefix": "PROTOTIPO — NO ES DISEÑO FINAL",
         "ir_hash_label": "IR sha256",
@@ -492,7 +494,14 @@ def _collect_css(proto: Prototype, *, skin: SkinName, vendor_dir: Path = VENDOR_
             needed.update(COMPONENT_CSS_MAP.get(el.type, ()))
 
     theme_file = "theme/light.css" if skin == "plain" else "theme/wireframe.css"
-    chunks = [(vendor_dir / rel).read_text(encoding="utf-8") for rel in BASE_CSS_FILES]
+    license_path = vendor_dir / "LICENSE"
+    license_text = (
+        license_path.read_text(encoding="utf-8").replace("*/", "* /").strip() if license_path.is_file() else ""
+    )
+    chunks: list[str] = []
+    if license_text:
+        chunks.append(f"/* daisyUI {DAISYUI_VERSION} ({DAISYUI_LICENSE})\n{license_text}\n*/")
+    chunks.extend((vendor_dir / rel).read_text(encoding="utf-8") for rel in BASE_CSS_FILES)
     chunks.append((vendor_dir / theme_file).read_text(encoding="utf-8"))
 
     used_components = sorted(needed)
