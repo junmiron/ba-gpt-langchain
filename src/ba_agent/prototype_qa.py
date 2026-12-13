@@ -301,6 +301,8 @@ def qa_chromium(
         findings.append(f"page errors: {res['pageErrors']}")
     if res.get("missingGotoTargets"):
         findings.append(f"dangling goto targets: {res['missingGotoTargets']}")
+    for geom in res.get("geometryIssues") or []:
+        findings.append(f"layout geometry ({geom['kind']}) on '{geom['screen']}': {geom['detail']}")
     inter = res.get("interactive") or {}
     if not inter.get("dialogOpened"):
         findings.append("comment feedback dialog failed to open")

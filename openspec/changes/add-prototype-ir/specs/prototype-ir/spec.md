@@ -28,6 +28,10 @@ The system SHALL deterministically lint both `ScreenPlan` and `Prototype` IRs fo
 - **WHEN** a screen cannot be reached from `start_screen` or a non-start screen has no outgoing `goto` action
 - **THEN** `lint_prototype` reports a navigation error
 
+#### Scenario: Screen with no elements placed in any slot fails lint
+- **WHEN** a screen leaves every slot empty (zero placed element IDs)
+- **THEN** `lint_prototype` reports a blocking `empty_screen_slots` error without silently dropping the screen or auto-injecting elements
+
 #### Scenario: Table or form screens require empty or error state unless waived
 - **WHEN** a screen contains a `table` or `form` element without `"empty"` or `"error"` in `states` and without `state_waiver`
 - **THEN** `lint_prototype` reports a blocking error, whereas supplying a non-empty `state_waiver` clears that error

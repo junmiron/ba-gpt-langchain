@@ -25,6 +25,7 @@ from ba_agent.prototype_qa import (
     SIZE_FAIL_BYTES,
     SIZE_WARN_BYTES,
     _run_chromium_helper,
+    qa_chromium,
     qa_determinism,
     qa_gallery_stability,
     qa_html_structure,
@@ -130,7 +131,7 @@ def test_gallery_passes_lint_and_renders_all_22_elements_and_7_archetypes() -> N
 
     # Sticky overlay polish & left-aligned timeline CSS rules present
     assert ".proto-overlay-bar { position: sticky; top: 0;" in html
-    assert ".timeline-vertical > li > .timeline-end { grid-column-start: 2; justify-self: start;" in html
+    assert ".timeline-vertical > li > .timeline-end { grid-column-start: 2; justify-self: stretch;" in html
 
 
 def test_config_skin_and_language_table_fallback() -> None:
@@ -360,6 +361,55 @@ def test_stats_css_supports_responsive_wrapping() -> None:
     )
     proto.screens[0].slots["main"].append("kpi_bar")
     html, _ = render_prototype(proto)
-    assert ".stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));" in html
-    assert "white-space: normal; overflow-wrap: anywhere;" in html
+    assert (
+        ".stats { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));"
+        in html
+    )
+    assert "white-space: normal; overflow-wrap: break-word;" in html
     assert "Timed Out Settlements Pending Review" in html
+
+
+def test_stats_four_items_wrap_without_geometry_overflow(tmp_path: Path) -> None:
+    proto = Prototype(
+        prototype_id="stats-wrap-test",
+        title="Stats Wrap Geometry Verification",
+        actors=["dispatcher"],
+        start_screen="ops_summary",
+        screens=[
+            Screen(
+                id="ops_summary",
+                title="Outage Ops Summary",
+                actor="dispatcher",
+                archetype="dashboard",
+                slots={"header": ["hdr"], "main": ["kpi_bar"], "side": ["side_card"], "actions": ["btn_ok"]},
+                elements={
+                    "hdr": Element(type="heading", props={"text": "Outage Ops Summary"}),
+                    "kpi_bar": Element(
+                        type="stats",
+                        props={
+                            "items": [
+                                "Unacknowledged Critical Timeouts|7",
+                                "Crew Dispatch Count|12",
+                                "SCADA ACK Health|94%",
+                                "Affected Customers|3480",
+                            ]
+                        },
+                    ),
+                    "side_card": Element(
+                        type="card",
+                        props={"title": "Telemetry Feed", "body": "Regional substation feed healthy."},
+                    ),
+                    "btn_ok": Element(type="button", props={"label": "Acknowledge"}),
+                },
+            )
+        ],
+    )
+    assert lint_prototype(proto).ok
+    html, _ = render_prototype(proto)
+    out_html = tmp_path / "stats_wrap.html"
+    out_html.write_text(html, encoding="utf-8")
+    gate, res = qa_chromium(out_html)
+    if res.get("skipped"):
+        pytest.skip(str(res.get("reason")))
+    assert res.get("geometryIssues") == [], f"Chromium geometry issues: {res.get('geometryIssues')}"
+    assert gate.ok, f"Chromium QA failed: {gate.findings}"

@@ -546,3 +546,23 @@ def test_script_language_lint_rejects_unexpected_scripts_and_allows_session_scri
     )
     rep_es_ok = lint_prototype(proto_es, language="es")
     assert rep_es_ok.ok, rep_es_ok.errors
+
+
+def test_empty_screen_slots_is_blocking_lint_error() -> None:
+    # Case 1: elements exist on screen, but slots map has empty lists
+    proto = load_golden_prototype("order_checkout_01")
+    proto.screens[0].slots = {"header": [], "main": [], "actions": []}
+    before_count = len(proto.screens[0].elements)
+    rep = lint_prototype(proto)
+    assert not rep.ok
+    assert any(e.code == "empty_screen_slots" and e.path == "screens.checkout_form.slots" for e in rep.errors)
+    assert len(proto.screens[0].elements) == before_count
+
+    # Case 2: zero elements and slots={}
+    proto2 = load_golden_prototype("order_checkout_01")
+    proto2.screens[0].slots = {}
+    proto2.screens[0].elements = {}
+    rep2 = lint_prototype(proto2)
+    assert not rep2.ok
+    assert any(e.code == "empty_screen_slots" and "checkout_form" in e.message for e in rep2.errors)
+    assert proto2.screens[0].elements == {}

@@ -1357,6 +1357,19 @@ def _check_screen_children_and_depth(
             else:
                 placed_ids.add(eid)
 
+    if not placed_ids:
+        errors.append(
+            LintFinding(
+                code="empty_screen_slots",
+                path=f"screens.{scr.id}.slots",
+                message=(
+                    f"screen '{scr.id}' has no elements placed in any slot — "
+                    "place at least one existing element ID in a valid slot for its archetype"
+                ),
+                severity="error",
+            )
+        )
+
     for eid, el in scr.elements.items():
         for cid in el.children:
             if cid not in scr.elements:

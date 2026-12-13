@@ -69,6 +69,7 @@ async function runSingleFile(browser, args) {
   if (shotsDir) fs.mkdirSync(shotsDir, { recursive: true });
 
   const visited = [];
+  const geometryIssues = [];
   for (const sid of navAudit.screenIds) {
     const states = await page.evaluate((screenId) => {
       window.__protoApi.activateScreen(screenId);
@@ -86,6 +87,91 @@ async function runSingleFile(browser, args) {
         st,
       );
       visited.push({ screen: sid, state: st });
+      if (sid !== "_overview" && st === "default") {
+        const issues = await page.evaluate((screenId) => {
+          const found = [];
+          const activeBox = document.querySelector(`#scr-${screenId} .proto-state.active`);
+          if (!activeBox) return found;
+
+          if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 2) {
+            found.push({
+              screen: screenId,
+              kind: "horizontal_overflow",
+              detail: `document scrollWidth=${document.documentElement.scrollWidth} > clientWidth=${document.documentElement.clientWidth}`,
+            });
+          }
+
+          activeBox.querySelectorAll(".stats, .stat, [data-proto-el]").forEach((el) => {
+            if (el.tagName && el.tagName.toLowerCase() === "svg") return;
+            const style = getComputedStyle(el);
+            const isStatsBar = el.classList.contains("stats");
+            if (!isStatsBar && (style.overflowX === "auto" || style.overflowX === "scroll")) return;
+            if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 2) {
+              const label = el.getAttribute("data-proto-el") || el.className || el.tagName;
+              found.push({
+                screen: screenId,
+                kind: "container_horizontal_overflow",
+                detail: `${label} scrollWidth=${el.scrollWidth} > clientWidth=${el.clientWidth}`,
+              });
+            }
+          });
+
+          const walker = document.createTreeWalker(activeBox, NodeFilter.SHOW_TEXT, null);
+          let node;
+          while ((node = walker.nextNode())) {
+            const parent = node.parentElement;
+            if (!parent) continue;
+            const tag = parent.tagName.toUpperCase();
+            if (["SVG", "SCRIPT", "STYLE", "OPTION", "TEXTAREA"].includes(tag)) continue;
+            if (parent.closest("svg, [hidden], .modal")) continue;
+            if (parent.offsetWidth === 0 || parent.offsetHeight === 0) continue;
+
+            const container = parent.closest(".stat, [data-proto-el]") || parent;
+            const cStyle = getComputedStyle(container);
+            const containerScrollable = cStyle.overflowX === "auto" || cStyle.overflowX === "scroll";
+            const cRect = container.getBoundingClientRect();
+
+            const rawText = node.textContent || "";
+            const tokenRe = /[^\s\/\-|]+/g;
+            let m;
+            while ((m = tokenRe.exec(rawText)) !== null) {
+              const tok = m[0];
+              if (tok.length < 3 || tok.length > 40) continue;
+              const range = document.createRange();
+              range.setStart(node, m.index);
+              range.setEnd(node, m.index + tok.length);
+              const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0.5 && r.height > 0.5);
+              if (!rects.length) continue;
+
+              const lines = [];
+              for (const r of rects) {
+                if (!lines.some((top) => Math.abs(top - r.top) <= 2)) lines.push(r.top);
+              }
+              if (lines.length > 1) {
+                found.push({
+                  screen: screenId,
+                  kind: "word_split_across_lines",
+                  detail: `word "${tok}" wrapped across ${lines.length} lines inside ${container.className || tag}`,
+                });
+              }
+              const maxRight = Math.max(...rects.map((r) => r.right));
+              if (!containerScrollable && cRect.width > 0 && maxRight > cRect.right + 2) {
+                found.push({
+                  screen: screenId,
+                  kind: "word_wider_than_container",
+                  detail: `word "${tok}" right=${Math.round(maxRight)} > container right=${Math.round(cRect.right)}`,
+                });
+              }
+              if (found.length >= 12) break;
+            }
+            if (found.length >= 12) break;
+          }
+          return found;
+        }, sid);
+        for (const iss of issues) {
+          if (geometryIssues.length < 20) geometryIssues.push(iss);
+        }
+      }
       if (shotsDir && args.captureAllStates) {
         const prefix = args.screenshotPrefix ? `${args.screenshotPrefix}__` : "";
         await page.screenshot({ path: path.join(shotsDir, `${prefix}${sid}__${st}.png`), fullPage: true });
@@ -176,6 +262,7 @@ async function runSingleFile(browser, args) {
     missingGotoTargets: navAudit.missingGotoTargets,
     visitedCount: visited.length,
     visited,
+    geometryIssues,
     overlayCheck,
     interactive,
     galleryStable,

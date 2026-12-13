@@ -24,9 +24,13 @@ The system SHALL render any valid `Prototype` IR via pure-Python string building
 - **WHEN** the renderer renders golden prototypes and `render_gallery()` containing XSS payloads in labels
 - **THEN** every archetype uses its named-slot layout, all 22 element types render, and `<script>` payloads appear escaped with zero executable tags
 
-#### Scenario: Sticky overlay bar and left-aligned timeline prevent visual collisions
+#### Scenario: Sticky overlay bar, left-aligned timeline, and wrapping stats prevent visual collisions
 - **WHEN** the rendered prototype applies shipped `.proto-*` CSS
-- **THEN** `.proto-overlay-bar` uses `position: sticky; bottom: 0` so full-page captures do not obscure content, and `.timeline-vertical` aligns items cleanly left
+- **THEN** `.proto-overlay-bar` uses `position: sticky; top: 0` so content stays unobscured, `.timeline-vertical` aligns items cleanly left, and `.stats` uses `grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr))` so 4+ KPIs wrap cleanly without squeezing words
+
+#### Scenario: Chromium geometry QA detects horizontal overflow and mid-word line wrapping
+- **WHEN** `qa_chromium` visits active screens in `1280x900` Chromium
+- **THEN** it checks for document/container horizontal overflow, words wider than their container, and tokens wrapped mid-word across multiple visual lines, failing `chromium_runtime` on any violation
 
 #### Scenario: Config skin selection controls theme choice without dead knobs
 - **WHEN** `PrototypeConfig.skin` is `"wireframe"` or `"plain"` (or overridden via `skin=`)
