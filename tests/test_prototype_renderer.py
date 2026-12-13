@@ -27,6 +27,7 @@ from ba_agent.prototype_ir import (
     FlowEdge,
     Prototype,
     PrototypeCoverageReport,
+    RowClassification,
     Screen,
     lint_prototype,
 )
@@ -566,8 +567,13 @@ def test_broken_stats_without_row_wrap_fails_geometry_qa(tmp_path: Path) -> None
     assert res.get("geometryIssues"), "Expected Chromium geometryIssues on deliberately broken .stats layout"
 
 
-def test_partial_coverage_note_renders_deterministically_and_passes_chromium_qa(tmp_path: Path) -> None:
+def test_coverage_note_always_visible_lists_non_ui_and_passes_chromium_qa(tmp_path: Path) -> None:
     proto = load_golden_prototype("order_checkout_01")
+    non_ui_rows = [
+        RowClassification(req_id="KPI-001", disposition="non-ui", reason="Backend P95 SLA telemetry metric."),
+        RowClassification(req_id="FR-010", disposition="non-ui", reason="Nightly batch audit; <script>bad()</script>."),
+        RowClassification(req_id="US-009", disposition="non-ui", reason="Internal ops SLA rule with no UI."),
+    ]
     partial_cov = PrototypeCoverageReport(
         total_coverage_rows=18,
         shown_count=8,
@@ -575,15 +581,28 @@ def test_partial_coverage_note_renders_deterministically_and_passes_chromium_qa(
         non_ui_count=3,
         gap_count=5,
         ui_coverage_ratio=0.6667,
+        non_ui_audit=non_ui_rows,
     )
     html1, meta1 = render_prototype(proto, coverage=partial_cov)
     html2, meta2 = render_prototype(proto, coverage=partial_cov)
     assert html1 == html2
     assert meta1["html_sha256"] == meta2["html_sha256"]
     assert 'id="proto-coverage-note"' in html1
+    assert "Shows 10 of 18 requirements; 3 are not shown because they are not interface behaviour" in html1
     assert "covers 10 of 15 UI-relevant requirements" in html1
+    assert meta1["coverage_summary_note"] == (
+        "Shows 10 of 18 requirements; 3 are not shown because they are not interface behaviour"
+    )
     assert meta1["partial_coverage_note"] is not None
+    # Non-UI rows listed inside #proto-req-box with HTML escaping
+    req_box_slice = html1.split('id="proto-req-box"', 1)[1].split("</section>", 1)[0]
+    assert 'id="proto-non-ui-details"' in req_box_slice
+    assert "KPI-001" in req_box_slice
+    assert "Backend P95 SLA telemetry metric." in req_box_slice
+    assert "&lt;script&gt;bad()&lt;/script&gt;" in req_box_slice
+    assert "<script>bad()</script>" not in html1
 
+    # Full coverage (gap_count == 0) still shows the coverage summary and non-ui list, without partial warning
     full_cov = PrototypeCoverageReport(
         total_coverage_rows=13,
         shown_count=8,
@@ -591,15 +610,30 @@ def test_partial_coverage_note_renders_deterministically_and_passes_chromium_qa(
         non_ui_count=3,
         gap_count=0,
         ui_coverage_ratio=1.0,
+        non_ui_audit=non_ui_rows,
     )
     html_full, meta_full = render_prototype(proto, coverage=full_cov)
-    assert 'id="proto-coverage-note"' not in html_full
+    assert 'id="proto-coverage-note"' in html_full
+    cov_banner_full = html_full.split('id="proto-coverage-note"', 1)[1].split("</div>", 1)[0]
+    assert "Shows 10 of 13 requirements; 3 are not shown because they are not interface behaviour" in cov_banner_full
+    assert "Partial coverage:" not in cov_banner_full
+    assert meta_full["coverage_summary_note"] is not None
     assert meta_full["partial_coverage_note"] is None
+    assert 'id="proto-non-ui-details"' in html_full
+    assert "Not shown as interface behaviour (3)" in html_full
 
-    out_html = tmp_path / "partial_cov.html"
-    out_html.write_text(html1, encoding="utf-8")
-    gate, res = qa_chromium(out_html)
-    if res.get("skipped"):
-        pytest.skip(str(res.get("reason")))
-    assert res.get("geometryIssues") == [], res.get("geometryIssues")
-    assert gate.ok, gate.findings
+    # No coverage object omits the banner and panel details (standalone render backwards compatibility)
+    html_none, meta_none = render_prototype(proto, coverage=None)
+    assert 'id="proto-coverage-note"' not in html_none
+    assert 'id="proto-non-ui-details"' not in html_none
+    assert meta_none["coverage_summary_note"] is None
+    assert meta_none["partial_coverage_note"] is None
+
+    for label, rendered in (("partial", html1), ("full", html_full)):
+        out_html = tmp_path / f"{label}_cov.html"
+        out_html.write_text(rendered, encoding="utf-8")
+        gate, res = qa_chromium(out_html)
+        if res.get("skipped"):
+            pytest.skip(str(res.get("reason")))
+        assert res.get("geometryIssues") == [], f"{label} geometryIssues: {res.get('geometryIssues')}"
+        assert gate.ok, f"{label} QA failed: {gate.findings}"

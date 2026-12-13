@@ -1014,7 +1014,7 @@ async def test_gateway_strict_json_caller_retries_bounded_with_timeout_and_loggi
 
 
 @pytest.mark.asyncio
-async def test_partial_coverage_renders_visible_note_and_full_coverage_omits_it(config: AppConfig) -> None:
+async def test_coverage_note_always_visible_and_partial_adds_gap_warning(config: AppConfig) -> None:
     services = Services.create(config)
     state = _build_finished_session()
     state.ledger.append(
@@ -1045,10 +1045,14 @@ async def test_partial_coverage_renders_visible_note_and_full_coverage_omits_it(
     html_partial = (config.out_dir(state.session_id) / "prototype.html").read_text(encoding="utf-8")
     assert res_partial.coverage.gap_count == 2
     assert 'id="proto-coverage-note"' in html_partial
-    assert "covers 2 of 4 UI-relevant requirements" in html_partial
+    partial_banner = html_partial.split('id="proto-coverage-note"', 1)[1].split("</div>", 1)[0]
+    assert "Shows 2 of 6 requirements; 2 are not shown because they are not interface behaviour" in partial_banner
+    assert "covers 2 of 4 UI-relevant requirements" in partial_banner
+    assert 'id="proto-non-ui-details"' in html_partial
+    assert "KPI-001" in html_partial
     assert res_partial.qa_report.ok
 
-    # Full coverage case omits the partial banner
+    # Full coverage case still shows the coverage summary and non-UI list, without the partial-coverage warning
     state_full = _build_finished_session(session_id="sess-full-cov-01")
     wire_full = copy.deepcopy(ORDER_CHECKOUT_WIRE)
     wire_full["screens"][0]["elements"][0]["req_refs"].append("US-001")
@@ -1059,7 +1063,12 @@ async def test_partial_coverage_renders_visible_note_and_full_coverage_omits_it(
     res_full = await generate_prototype_for_session(services, state_full, caller=caller_full, run_chromium=False)
     html_full = (config.out_dir(state_full.session_id) / "prototype.html").read_text(encoding="utf-8")
     assert res_full.coverage.gap_count == 0
-    assert 'id="proto-coverage-note"' not in html_full
+    assert 'id="proto-coverage-note"' in html_full
+    full_banner = html_full.split('id="proto-coverage-note"', 1)[1].split("</div>", 1)[0]
+    assert "Shows 3 of 5 requirements; 2 are not shown because they are not interface behaviour" in full_banner
+    assert "Partial coverage:" not in full_banner
+    assert 'id="proto-non-ui-details"' in html_full
+    assert "KPI-001" in html_full
 
 
 def test_route_lint_errors_skips_flow_width_errors_for_stage2() -> None:

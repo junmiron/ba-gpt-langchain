@@ -137,6 +137,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "toast_default_action": "Action recorded",
         "default_reviewer": "stakeholder",
         "unverified_notice": "Browser note: Firefox interactions and Safari unverified",
+        "coverage_summary_note": "Shows {shown} of {total} requirements; {non_ui} are not shown because they are not interface behaviour",
+        "non_ui_panel_summary": "Not shown as interface behaviour ({count})",
+        "non_ui_panel_empty": "None",
         "partial_coverage_note": (
             "Partial coverage: covers {covered} of {total} UI-relevant requirements "
             "({gaps} uncovered in this {screens}-screen view; see prototype_coverage.json)."
@@ -189,6 +192,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "toast_default_action": "Acción registrada",
         "default_reviewer": "interesado",
         "unverified_notice": "Navegadores: interacciones en Firefox y Safari sin verificar",
+        "coverage_summary_note": "Muestra {shown} de {total} requisitos; {non_ui} no se muestran porque no son comportamiento de interfaz",
+        "non_ui_panel_summary": "No mostrados como comportamiento de interfaz ({count})",
+        "non_ui_panel_empty": "Ninguno",
         "partial_coverage_note": (
             "Cobertura parcial: cubre {covered} de {total} requisitos de interfaz "
             "({gaps} sin cubrir en esta vista de {screens} pantallas; consulte prototype_coverage.json)."
@@ -227,7 +233,11 @@ body { margin: 0; background: var(--color-base-200); color: var(--color-base-con
 .proto-overlay-bar label.proto-row { flex-wrap: nowrap; white-space: nowrap; }
 .proto-overlay-bar .select { width: auto; min-width: 7.5rem; }
 .proto-sidebar .menu a { transition: none; }
-.proto-req-panel { padding: 0.85rem 1rem; }
+.proto-req-panel { padding: 0.85rem 1rem; overflow-wrap: anywhere; }
+#proto-coverage-note { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; overflow-wrap: anywhere; }
+.proto-non-ui-details { margin-top: 0.5rem; }
+.proto-non-ui-details > summary { cursor: pointer; font-weight: 600; font-size: 0.85rem; }
+.proto-non-ui-list { margin: 0.4rem 0 0 1.25rem; padding: 0; font-size: 0.82rem; max-height: 16rem; overflow-y: auto; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 0.2rem; }
 body.comment-mode [data-proto-el] { cursor: crosshair; outline: 1px dashed color-mix(in oklab, var(--color-info) 60%, transparent); outline-offset: 2px; }
 body.comment-mode [data-proto-el]:hover { outline: 2px solid var(--color-info); background: color-mix(in oklab, var(--color-info) 6%, transparent); }
 .proto-fb-toast { position: fixed; right: 1rem; bottom: 4rem; z-index: 50; }
@@ -987,11 +997,20 @@ def render_prototype(
         .replace(">", "\\u003e")
     )
 
+    coverage_summary_text = ""
     partial_note_text = ""
-    partial_note_html = ""
+    coverage_note_html = ""
+    non_ui_panel_html = ""
     if coverage is not None:
         ui_covered = coverage.shown_count + coverage.noted_count
         ui_total = ui_covered + coverage.gap_count
+        coverage_summary_text = strings["coverage_summary_note"].format(
+            shown=ui_covered,
+            total=coverage.total_coverage_rows,
+            non_ui=coverage.non_ui_count,
+        )
+        note_parts = [f"<span>{escape(coverage_summary_text)}</span>"]
+        alert_cls = "alert-info"
         if ui_total > 0 and ui_covered < ui_total:
             partial_note_text = strings["partial_coverage_note"].format(
                 covered=ui_covered,
@@ -999,10 +1018,32 @@ def render_prototype(
                 gaps=coverage.gap_count,
                 screens=len(proto.screens),
             )
-            partial_note_html = (
-                '<div id="proto-coverage-note" class="alert alert-warning" role="status">'
-                f"<span>{escape(partial_note_text)}</span></div>"
+            note_parts.append(f"<span>{escape(partial_note_text)}</span>")
+            alert_cls = "alert-warning"
+        coverage_note_html = (
+            f'<div id="proto-coverage-note" class="alert {alert_cls}" role="status">{"".join(note_parts)}</div>'
+        )
+
+        non_ui_entries: list[tuple[str, str]] = []
+        if coverage.non_ui_audit:
+            non_ui_entries = [(item.req_id, item.reason) for item in coverage.non_ui_audit]
+        elif coverage.rows:
+            non_ui_entries = [(r.req_id, r.reason) for r in coverage.rows if r.status == "non-ui"]
+        non_ui_label = strings["non_ui_panel_summary"].format(count=coverage.non_ui_count)
+        if non_ui_entries:
+            non_ui_items = "".join(
+                f"<li><code>{escape(rid)}</code>: {escape(reason)}</li>"
+                if reason
+                else f"<li><code>{escape(rid)}</code></li>"
+                for rid, reason in non_ui_entries
             )
+            non_ui_body = f'<ul class="proto-non-ui-list">{non_ui_items}</ul>'
+        else:
+            non_ui_body = f'<p class="proto-muted">{escape(strings["non_ui_panel_empty"])}</p>'
+        non_ui_panel_html = (
+            f'<details id="proto-non-ui-details" class="proto-non-ui-details">'
+            f"<summary>{escape(non_ui_label)}</summary>{non_ui_body}</details>"
+        )
 
     doc = (
         f'<!doctype html><html lang="{escape(lang_attr)}" data-theme="{theme_attr}"><head><meta charset="utf-8"/>'
@@ -1031,9 +1072,10 @@ def render_prototype(
         f'<div class="breadcrumbs text-xs"><ul><li>{escape(strings["sidebar_root"])}</li><li>{escape(strings["sidebar_screens"])}</li></ul></div>'
         f'<ul class="menu menu-sm">{"".join(nav_items)}</ul>'
         "</aside>"
-        f'<main class="proto-main">{partial_note_html}{"".join(screens_html)}'
+        f'<main class="proto-main">{coverage_note_html}{"".join(screens_html)}'
         '<section id="proto-req-box" class="proto-surface-2 proto-req-panel">'
         f'<strong>{escape(strings["req_panel_label"])}</strong> <span id="proto-req-list"></span>'
+        f"{non_ui_panel_html}"
         "</section>"
         f"<details><summary>{escape(strings['copy_fallback_summary'])}</summary>"
         '<div class="proto-stack" style="margin-top:0.5rem">'
@@ -1075,6 +1117,7 @@ def render_prototype(
         "flow_ledger": flow_ledger,
         "unverified_notice": strings["unverified_notice"],
         "unverified_browsers": ["firefox_interactions", "safari"],
+        "coverage_summary_note": coverage_summary_text or None,
         "partial_coverage_note": partial_note_text or None,
     }
     return doc, meta
