@@ -1,0 +1,25 @@
+# prototype-feedback Specification
+
+## ADDED Requirements
+
+### Requirement: Prototype feedback schema validates exported review bundles and warns on IR hash mismatch
+The system SHALL validate exported stakeholder feedback JSON bundles against `PrototypeFeedbackBundle` (`prototype_id`, `ir_sha256`, `reviewer`, `created`, `items[]` with `screen`, `element`, `state`, `req_refs`, `kind`, `text`) and SHALL record an explicit non-fatal mismatch warning whenever `ir_sha256` differs from `prototype_ir_sha256(proto)`.
+
+#### Scenario: Mismatched ir_sha256 emits a prominent warning without dropping matching feedback
+- **WHEN** `ingest_prototype_feedback` processes a bundle whose `ir_sha256` differs from `prototype_ir_sha256(proto)`
+- **THEN** `ir_sha256_match` is `false`, a clear hash-mismatch warning is recorded in both report JSON and Markdown, and matching screens/elements still resolve
+
+#### Scenario: Malformed bundle or invalid feedback kind is rejected cleanly
+- **WHEN** a feedback file contains invalid JSON, an unknown `kind`, or empty comment text
+- **THEN** schema validation fails with a clear error (`cli` exits `1`)
+
+### Requirement: Feedback ingestion joins items per requirement and per screen without mutating SessionState
+The system SHALL normalize scoped DOM IDs (`el-{screen}--{el}`), join each feedback item to its `Prototype` IR screen/element and `SessionState` specification row read-only, write `prototype_feedback_report.json`, `prototype_feedback_report.md`, and `prototype_open_questions.md`, and NEVER mutate the persisted `SessionState` in SQLite (deferring typed IR patches to a later change).
+
+#### Scenario: Headless Chromium comment export round-trips cleanly through ingest-feedback CLI
+- **WHEN** a stakeholder opens rendered `prototype.html` (with `id="el-{screen}--{el}"` elements) in Chromium, creates comments, exports feedback JSON, and runs `ba-agent prototype ingest-feedback <session_id> <feedback_file>`
+- **THEN** every comment resolves to its exact IR `screen`, IR `element`, scoped `dom_id`, and joined specification row text inside `prototype_feedback_report.*`, `question` items appear in `prototype_open_questions.md`, and `SessionState` in SQLite remains byte-identical
+
+#### Scenario: Unknown screen, element, or requirement IDs are surfaced as warnings
+- **WHEN** a feedback item references a missing `screen`, missing `element`, or unknown `req_ref`
+- **THEN** ingestion records a descriptive warning without crashing and keeps the comment visible in the screen/unmatched section

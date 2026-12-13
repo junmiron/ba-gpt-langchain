@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import json
 import sys
+from pathlib import Path
 
 from .config import configure_logging, get_config
 from .runtime import SessionManager, apply_stored_model_choices, apply_stored_run_settings
@@ -95,6 +96,15 @@ def main(argv: list[str] | None = None) -> int:
     proto_gen.add_argument("--lang", default=None, help="session/UI language code (default: from session state or en)")
     proto_gen.add_argument("--review", action="store_true", help="run optional grounded self-review pass")
     proto_gen.add_argument("--no-chromium", action="store_true", help="skip headless Chromium runtime QA")
+    proto_ingest = proto_sub.add_parser(
+        "ingest-feedback",
+        help="validate exported prototype feedback JSON and write reports without mutating SessionState",
+        parents=[common],
+    )
+    proto_ingest.add_argument("session_id")
+    proto_ingest.add_argument("feedback_file", help="path to exported *-feedback.json file")
+    proto_ingest.add_argument("--ir-path", default=None, help="override path to prototype_ir.json")
+    proto_ingest.add_argument("--out-dir", default=None, help="override output directory for feedback reports")
 
     args = parser.parse_args(argv)
     config = get_config()
@@ -295,6 +305,50 @@ def main(argv: list[str] | None = None) -> int:
             f"coverage={res.coverage.ui_coverage_ratio:.2%} "
             f"(shown={res.coverage.shown_count}, noted={res.coverage.noted_count}, gap={res.coverage.gap_count}) "
             f"lint_ok={res.lint_report.ok} qa_ok={res.qa_report.ok}"
+        )
+        return 0
+
+    if args.command == "prototype" and args.prototype_command == "ingest-feedback":
+        from pydantic import ValidationError
+
+        from .prototype_feedback import ingest_prototype_feedback
+        from .prototype_ir import Prototype
+        from .services import Services
+
+        services = Services.create(config)
+        apply_saved_settings(services)
+        state = services.store.load_state(args.session_id)
+        if state is None:
+            print(f"unknown session {args.session_id}", file=sys.stderr)
+            return 2
+
+        fb_path = Path(args.feedback_file)
+        if not fb_path.is_file():
+            print(f"feedback file not found: {fb_path}", file=sys.stderr)
+            return 1
+
+        session_dir = services.config.session_dir(args.session_id)
+        ir_path = Path(args.ir_path) if args.ir_path else (session_dir / "prototype_ir.json")
+        if not ir_path.is_file():
+            print(f"prototype IR not found: {ir_path}", file=sys.stderr)
+            return 1
+
+        out_dir = Path(args.out_dir) if args.out_dir else services.config.out_dir(args.session_id)
+        try:
+            proto_model = Prototype.model_validate_json(ir_path.read_text(encoding="utf-8"))
+            ingested = ingest_prototype_feedback(fb_path, proto_model, state, output_dir=out_dir)
+        except (OSError, ValueError, ValidationError) as exc:
+            print(f"feedback ingestion failed: {exc}", file=sys.stderr)
+            return 1
+
+        for warn in ingested.report.warnings:
+            print(f"WARNING: {warn}", file=sys.stderr)
+        for fb_item in ingested.written:
+            print(f"{fb_item.bytes:>9} bytes  {fb_item.path}")
+        print(
+            f"items={ingested.report.total_items} "
+            f"open_questions={len(ingested.report.open_questions)} "
+            f"ir_sha256_match={ingested.report.ir_sha256_match}"
         )
         return 0
 
