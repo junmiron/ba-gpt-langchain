@@ -67,6 +67,16 @@ def test_vendored_daisyui_manifest_and_tamper_detection(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert f"daisyui@{DAISYUI_VERSION} ({DAISYUI_LICENSE})" in proc.stdout
 
+    # CRLF checkout invariance: Windows git checkouts with core.autocrlf=true must still verify cleanly
+    crlf_copy = tmp_path / "crlf_vendor"
+    shutil.copytree(VENDOR_DAISYUI_DIR, crlf_copy)
+    for rel in ("LICENSE", "theme/light.css", "theme/wireframe.css"):
+        p = crlf_copy / rel
+        raw_lf = p.read_bytes().replace(b"\r\n", b"\n")
+        p.write_bytes(raw_lf.replace(b"\n", b"\r\n"))
+    ok_crlf, crlf_errs = verify_vendored_daisyui(crlf_copy)
+    assert ok_crlf, f"CRLF-normalised verification failed: {crlf_errs}"
+
     # Adversarial tamper test: modify a CSS file in a copy and assert verification fails
     copied = tmp_path / "daisyui"
     shutil.copytree(VENDOR_DAISYUI_DIR, copied)

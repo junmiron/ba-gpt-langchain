@@ -60,7 +60,7 @@ VENDORED_REL_PATHS: tuple[str, ...] = (
 
 
 def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def vendor_from_package(source_dir: Path, target_dir: Path = VENDOR_DIR) -> dict[str, Any]:

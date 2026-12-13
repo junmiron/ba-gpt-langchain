@@ -488,7 +488,7 @@ def verify_vendored_daisyui(vendor_dir: Path = VENDOR_DAISYUI_DIR) -> tuple[bool
         if not fpath.is_file():
             errors.append(f"missing vendored file: {rel}")
             continue
-        actual = hashlib.sha256(fpath.read_bytes()).hexdigest()
+        actual = hashlib.sha256(fpath.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
         if actual != expected_hash:
             errors.append(f"SHA-256 mismatch for {rel}")
     return not errors, errors
