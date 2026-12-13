@@ -1,7 +1,7 @@
 # Prototype Generator — Verification, Live E2E & Promotion Report
 
 **Branch**: `q7-verify-and-docs` (worktree `D:\Code\Tools\scratch\Ba_langchain\prototype-wt`)  
-**Base Stack Origin**: `main` (`04edf82`) -> `add-prototype-ir` (`931af22`) -> `add-prototype-renderer` (`88ee2f9`) -> `add-prototype-authoring` (`051fe46`) -> `add-prototype-feedback` (`b24406f`) -> `q7-verify-and-docs`  
+**Base Stack Origin**: `main` (`04edf82`) -> `prototype-pr1-ir` (`931af22`) -> `prototype-pr2-renderer` (`88ee2f9`) -> `prototype-pr3-authoring` (`051fe46`) -> `prototype-pr4-feedback` (`b24406f`) -> `prototype-pr5-q7` (`q7-verify-and-docs`)  
 **Local Endpoint**: `Qwen4-35B-A3B` at `http://127.0.0.1:8080/v1` (zero cloud calls, zero customer specs)  
 **Default / Flip Policy**: Strictly **on-demand**; no default auto-enable (`t4_rubric_status: "open"`).
 
@@ -53,6 +53,47 @@ On the first attempt (`ba-20261213-173600-dedbfe` at `790db7b`), the full elicit
 2. **Windows CRLF checkout hash invariance** (`e36befe`): `git worktree add` on Windows (`core.autocrlf=true`) checked out `LICENSE`, `theme/light.css`, `theme/wireframe.css` with CRLF; fixed `verify_vendored_daisyui` and `scripts/vendor_daisyui.py` to normalise `\r\n -> \n` before hashing.
 3. **Unused swimlane pruning** (`101c98e`): `plan_to_flow_ir` now includes only actors owning `>= 1` screen, Stage 1 guides grouping into `<= 3` primary UI swimlanes, and `_route_lint_errors_to_screens` skips routing `flows` width errors to Stage 2 screen re-authoring.
 
+### Coverage Honesty & 25-Row Random `non-ui` Audit Sample (`ba-20261213-173600-dedbfe`)
+
+Every `prototype.html` generated with coverage tracking now always renders `#proto-coverage-note` showing `"Shows X of Y requirements; Z are not shown because they are not interface behaviour"`, lists all `non-ui` `req_id` + rationale pairs inside `#proto-req-box` (`#proto-non-ui-details`), and appends the partial-coverage warning whenever `gap_count > 0` (`tested`).
+
+To allow manual audit of the planner's `"non-ui"` boundary on a large real session, the table below records a deterministic seeded random sample (`seed=20261213`, `25` of `186` `"non-ui"` rows) from `.scratch/reports/e2e/proto-e2e-live-20261213-200325/outputs_dedbfe/prototype_coverage.json`, joined against `ba-20261213-173600-dedbfe`'s persisted ledger (`tested`):
+
+| # | Spec ID | Spec Row Summary (`state/ba_agent.db`) | Planner Stated `non-ui` Reason |
+|---|---|---|---|
+| 1 | `KPI-042` | 99% of submissions completed without a browser-compatibility failure by 1 December: The system sh... | Post-go-live compatibility target; a measurement obligation, not a screen. |
+| 2 | `FR-096` | Second reminder and escalation to the team leader at day 10: The system shall send a second remin... | Timed second reminder and escalation rule; no prototype screen surface. |
+| 3 | `KPI-043` | Assisted submissions held below 10 a month by 1 December and 0 by 31 March: The system shall supp... | Assisted submission volume targets; reporting metric with no screen surface. |
+| 4 | `KPI-071` | Provisioning progress reported by platform weekly: The system shall report provisioning progress ... | Weekly provisioning progress by platform is a delivery reporting metric, not a screen. |
+| 5 | `FR-120` | Contacts suppressed after 12 months without portal login: The system shall suppress the contacts ... | Contact suppression after 12 months of no login is a backend data-retention rule with no visible screen. |
+| 6 | `KPI-078` | Open claims re-keyed before cut-over reported weekly: The system shall report the number of claim... | Weekly count of mailbox claims still to re-key is a cut-over delivery metric, not a screen. |
+| 7 | `KPI-063` | Migration reconciliation report issued daily then to declining cadence: A migration reconciliatio... | Migration reconciliation reporting cadence to the sponsor; a reporting/SLA rule with no prototype screen surface. |
+| 8 | `US-022` | As a Head of IT security, I want the system shall require Head of IT security countersignature be... | Countersignature before sensitive-content changes go live is a governance control, not a screen. |
+| 9 | `FR-021` | Training delivered by the broker liaison lead with handler second line and vendor walkthrough: Th... | Training delivery staffing is an operational arrangement, not a screen. |
+| 10 | `KPI-006` | Weekly intake report owned by the claims desk team leader: The system shall report rework rate, c... | Report ownership and metric definition; no prototype screen surface. |
+| 11 | `FR-093` | Information-request deadline of 5 working days: The system shall set the broker information-reque... | Deadline value is an SLA rule with no interactive surface. |
+| 12 | `KPI-029` | New claims arriving by email reduced to zero from 1 November: The system shall report new claims ... | Target and reporting rule for email intake; a measurement obligation with no screen. |
+| 13 | `FR-079` | Background refresh every 15 minutes for open claims: The system shall refresh status in the backg... | Scheduled background refresh job for open claims; no user-facing screen. |
+| 14 | `US-020` | As a Head of IT security, I want the system shall not require Head of IT security countersignatur... | Conditional countersignature rule defines when approval is required; no prototype screen surface. |
+| 15 | `FR-020` | All firms trained by 17 October: The system shall have every one of the ~300 firms trained on or ... | Training completion deadline is a delivery milestone, not a prototype surface. |
+| 16 | `KPI-008` | All 300 firms live with at least one named submitter by go-live: The system shall report the numb... | Count of firms live with a named submitter is a rollout metric, not a screen. |
+| 17 | `KPI-003` | Remove 60% of manual transcription effort: The system shall remove 60% of the claims desk's manua... | Manual effort and FTE reduction target is an operational outcome, not a visible screen element. |
+| 18 | `KPI-010` | Identity and access queries reduced to zero within six months: The system shall report the volume... | Volume of identity and access query emails is an operational metric, not a screen. |
+| 19 | `KPI-021` | Availability reported against the peak and off-peak targets: The system shall report portal avail... | Availability against peak and off-peak targets are SLA metrics, not screens. |
+| 20 | `US-010` | As a Firm administrators, I want the system shall treat the firm administrator as the named conta... | Treating the firm administrator as named contact is a routing and data designation rule, not a screen. |
+| 21 | `FR-094` | Unanswered claim held in 'awaiting broker' and never auto-closed: The system shall hold a claim o... | Workflow state rule holding the claim open and blocking auto-close; no screen. |
+| 22 | `FR-125` | Browser support — Windows desktop and Android added to the boundary: The system shall support Win... | Extending the browser boundary to Windows desktop and Android is a platform constraint, not a screen. |
+| 23 | `FR-009` | Claim viewer role is read-only: The system shall allow a user holding the claim viewer role to tr... | Read-only role entitlement is an access rule, not a screen element. |
+| 24 | `KPI-039` | Browser-compatibility failures reported in the weekly intake report: The system shall report brow... | Browser-compatibility failures reported weekly; reporting metric, no screen. |
+| 25 | `FR-147` | Reopened claim returns to Under assessment: The system shall return a reopened claim to the Under... | Reopen routing back to Under assessment is a workflow transition rule, not a distinct screen. |
+
+### Flow Overview Width-Budget Behaviour (`read-from-source` & `tested`)
+
+Now that `_route_lint_errors_to_screens` (`src/ba_agent/prototype_authoring.py:674`) skips routing `budget_flow_width` / `budget_flow_nodes` errors to Stage 2 screen re-authoring:
+- During rendering (`_render_screen_flow` in `src/ba_agent/prototype_renderer.py:580-599`), `plan_to_flow_ir(proto, enforce_budget=True)` invokes `enforce_process_width_budget(max_nodes=24, max_width_pt=737.0)` (`src/ba_agent/graphviz_swimlane.py:378-432`).
+- Any overview diagram exceeding `737.0 pt` (`< 7.0 pt` effective font) is **deterministically collapsed** via `_collapse_widest_cell_pair` / `enforce_node_budget` before `render_process_svg` runs, replacing collapsed step nodes with an explicit summary node (`"Collapsed N additional steps (see ledger)"`), or emitting `kind="truncate"` if still above `737.0 pt` at minimum node count.
+- All collapsed IDs and before/after widths are recorded in `FidelityLedgerEntry` entries exposed in `render_meta["flow_ledger"]` and `prototype_metadata.json["flow_ledger"]` (observed live on `dedbfe` prior to actor pruning: `1096.8 pt -> 553.4 pt`, `9` collapsed IDs in `flow_ledger`). *(Note: individual collapsed screen IDs live in `prototype_metadata.json["flow_ledger"]`, while `#scr-_overview` displays only the SVG summary node.)*
+
 ### Real-Session Generation Metrics (`max_screens=12`, `Qwen4-35B-A3B`, Real Typst + Chromium + Graphviz)
 
 | Session / Lane | Total Cov Rows | Batches (`<=60`) | Shown / Noted / Non-UI / Gap (`<=12` screens) | Wall Time (s) | Calls | Tokens `Prompt / Reasoning / Output` | Stage Breakdown (`calls: wall / p / r / o`) | Max Stage 2 Out (hit `4096`? / retried?) | Fix Rounds (`S1 / S2`) | Lint / QA / Size |
@@ -92,36 +133,50 @@ On the first attempt (`ba-20261213-173600-dedbfe` at `790db7b`), the full elicit
 
 ---
 
-## 6. Unverified Items Remaining (`unverified`)
+## 6. Unverified Items Remaining & Follow-Ups (`unverified`)
 
+### Unverified Items
 - **T4 Human Rubric (`t4_rubric_status: "open"`)**: Owner scoring on 3 rendered prototypes (smoke output `outputs/ba-20261213-154051-8d667f/` kept intact for review). Feature remains gated on-demand.
 - **Browsers**: Firefox interactive flows (`comment mode`, `localStorage`, JSON download) and all Safari behaviour are `unverified`.
-- **Spanish localization**: `UI_STRINGS["es"]` needs native review and reconciliation with `add-spanish-support`.
+- **Spanish localization**: `UI_STRINGS["es"]` needs native review and reconciliation with `add-spanish-support`; Spanish prototype generation has only been benchmarked on synthetic `ps2_10_licencias_ambientales_es`, not a real Spanish session.
 - **CI runners & AutoGen sibling test**: `.github/workflows/ci.yml` lacks Typst/Chromium (those tests skip in CI), and `tests/test_units.py:3907` skips locally because the AutoGen reference repo is not beside `prototype-wt`.
+
+### Pre-Agreed Follow-Ups (Next Changes)
+1. **Web UI background job & polling**: Upgrade `POST /api/sessions/{id}/prototype` (currently blocking `~4–5 min` behind `_prototype_inflight` lock with `409 Conflict` guard) to enqueue a background job and poll status/progress from the Web UI.
+2. **Spanish run on a real session**: Reconcile `UI_STRINGS["es"]` with `add-spanish-support` (`i18n.py`) after native review, and execute a live `prototype generate` + Chromium QA + `ingest-feedback` leg on a real Spanish session.
+3. **Actor/epic scope option**: Implement `--actor <id>` / `--scope <epic/subject>` pre-Stage-1 filtering (`out_of_scope_audit` in `prototype_coverage.json`) so large enterprise specifications exceeding 12 distinct UI screens can be prototyped deeply one slice at a time.
+4. **Firefox and Safari interactive verification**: Run end-to-end interactive verification (`comment mode`, `localStorage` persistence, `Blob` JSON download + fallback) in Firefox and Safari and remove or narrow the `"unverified_browsers"` metadata banner accordingly.
 
 ---
 
-## 7. Promotion Plan & Owner Decisions Needed
+## 7. Promotion Plan, Merge Plan & Owner Decisions Needed
 
-### Critical Shared-Directory Warning
-**DO NOT merge or fast-forward anything from `D:\Code\Ba_gpt\Ba_langchain` or by its `add-prototype-ir` ref.**  
-In `D:\Code\Ba_gpt\Ba_langchain`, branch `add-prototype-ir` currently points to `f91676e` (carrying another session's 6 `add-spanish-support` commits `835525f..f91676e` plus uncommitted workspace changes), whereas the prototype stack branches cleanly from **`931af22`** in `prototype-wt`. Wait until the other session moves its commits and dirty working files onto its own branch/worktree and resets `add-prototype-ir` to `931af22` (or merge using explicit SHAs below from `prototype-wt`).
+### Preserved Prototype Stack & Shared-Directory Inspection
+- All five stack commits are preserved inside `prototype-wt` with annotated tags (create/verify from `prototype-wt` ONLY):
+  1. `prototype-pr1-ir` -> `931af22` (PR1: `add-prototype-ir`)
+  2. `prototype-pr2-renderer` -> `88ee2f9` (PR2: `add-prototype-renderer`)
+  3. `prototype-pr3-authoring` -> `051fe46` (PR3: `add-prototype-authoring`)
+  4. `prototype-pr4-feedback` -> `b24406f` (PR4: `add-prototype-feedback`)
+  5. `prototype-pr5-q7` -> final `q7-verify-and-docs` tip (PR5: `q7-verify-and-docs`)
+- **NEVER merge or fast-forward by the branch name `add-prototype-ir` or from `D:\Code\Ba_gpt\Ba_langchain`.** In the shared directory, `add-prototype-ir` currently points to `89190c6` (8 commits of another session's `add-spanish-support` work `835525f..89190c6` plus uncommitted workspace edits).
+- **Inspection of `89190c6` (`read-from-source`)**: Commit `89190c6` (`docs(contracts): correct stale READMEs for add-spanish-support`) modifies `5` directory contracts only (`src/ba_agent/{artifacts,roles,server,tools,web}/README.md`) — **0 files in `89190c6` touch the prototype stack**. Across the full `931af22..89190c6` Spanish series, exactly `3` files overlap with the prototype stack: `docs/e2e_pending.md`, `src/ba_agent/cli.py`, and `src/ba_agent/server/app.py` (plus future reconciliation of `UI_STRINGS["es"]` with `i18n.py`).
 
-### Fast-Forward Stack Order (from `main` `04edf82`)
-1. `931af22` (`add-prototype-ir` base commit — NOT `f91676e`)
-2. `88ee2f9` (`add-prototype-renderer`)
-3. `051fe46` (`add-prototype-authoring`)
-4. `b24406f` (`add-prototype-feedback`)
-5. `<Q7 tip>` (`q7-verify-and-docs` on `prototype-wt`)
-6. Archive `add-prototype-ir`, `add-prototype-renderer`, `add-prototype-authoring`, and `add-prototype-feedback` via `openspec-archive-change` after merge.
+### Merge Plan (Branch Order, Rebase, Isolated Per-Slice Tier 2, Post-Merge Archive)
+1. **Rebase onto current `main`**:
+   - Current `origin/main` / `main` (`04edf82`) is already the direct parent of `prototype-pr1-ir` (`931af22`). If the prototype stack merges before `add-spanish-support`, rebase onto `main` is a clean fast-forward (`0` conflicts).
+   - If `add-spanish-support` (`931af22..89190c6`) merges onto `main` first, rebase the 5-slice stack (`931af22..prototype-pr5-q7`) onto the new `main` tip (rebasing `88ee2f9..prototype-pr5-q7`, or starting from `prototype-pr2-renderer` if `931af22` is already shared ancestor) and expect minor merge conflicts only in `docs/e2e_pending.md`, `src/ba_agent/cli.py`, and `src/ba_agent/server/app.py`.
+2. **Per-slice isolated Tier 2 verification (with `typst.exe` present)**:
+   - Check out each slice commit in a clean detached worktree (`git worktree add --detach ...`) with `typst.exe` on `PATH` and `BA_CONFIG`/`BA_EVAL_ENABLED`/`BA_EVAL_DIR` unset, and verify every command exits `0`:
+     `ruff check src tests scripts/eval/ps2`, `ruff format --check src tests scripts/eval/ps2`, `mypy src`, `python scripts/config_audit.py`, `python scripts/check_workspace.py --strict`, `openspec validate --all --strict`, `pytest -rs -q` (`tests/test_units.py:3907` only expected skip when sibling AutoGen repo is absent).
+   - Merge slices consecutively onto `main` in strict order: `prototype-pr1-ir` -> `prototype-pr2-renderer` -> `prototype-pr3-authoring` -> `prototype-pr4-feedback` -> `prototype-pr5-q7`.
+3. **Post-merge OpenSpec archive commit**:
+   - After PR5 lands on `main`, create one single commit archiving all four prototype OpenSpec changes via `openspec-archive-change`: `add-prototype-ir`, `add-prototype-renderer`, `add-prototype-authoring`, and `add-prototype-feedback`, then run `openspec validate --all --strict` to confirm `exit 0`.
 
-**Per-PR Tier 2 Checklist**: `ruff check src tests scripts`, `ruff format --check src tests scripts`, `mypy src`, `python scripts/config_audit.py`, `python scripts/check_workspace.py --strict`, `openspec validate --all --strict`, `pytest -rs -q` (with `BA_CONFIG` unset and `typst` + Node/Puppeteer present on local Windows).
-
-### Spike Asset Promotion Proposal (Decision Needed)
-- **Propose PROMOTE**: Move `spike-prototype-ps2` (`239e191`)'s **10 synthetic PS2 specs** (6 original + 4 held-out), **`thresholds.md`**, and **`runner.py`** under `scripts/eval/ps2/`, pointing `runner.py` cleanly at shipped `src/ba_agent/` code (`src/` never imports `scripts/`).
-- **Propose DROP**: Do **not** promote pinned `daisyui_llms.txt` / `A_html` prompt unless maintaining the HTML baseline, and do **not** promote `spike-prototype-ps1` throwaway scripts (superseded by `src/ba_agent/prototype_renderer.py`).
+### Spike Asset Promotion Status (`tested`)
+- **Promoted to `scripts/eval/ps2/`**: `specs.py` (all `10` synthetic specs: `6` original `PS2_CASES` + `4` held-out `PS2_HELDOUT_CASES`), `thresholds.md`, and `runner.py` pointing strictly at shipped `src/ba_agent/` (`B_ir` only, zero `src -> scripts` imports enforced by `tests/test_ps2_promoted.py`).
+- **Not promoted (`spike-prototype-ps2` only)**: `daisyui_llms.txt`, `daisyui_llms.sha256`, `a_html_check.mjs`, and `prompts.py`. The **`A_html` baseline is NOT reproducible from the promoted code** because its pinned `daisyui_llms.txt` remains on scratch branch `spike-prototype-ps2` (`239e191`).
 
 ### Decisions Needed from Owner
 1. **T4 Human Rubric & Flip/Enable Gate**: Rate 3 prototypes (incl. `outputs/ba-20261213-154051-8d667f/prototype.html`); confirm prototypes stay strictly on-demand (no default auto-enable).
-2. **Spike Asset Promotion**: Approve promoting the 10 PS2 specs, `thresholds.md`, and `runner.py` to `scripts/eval/ps2/` (dropping `daisyui_llms.txt` and PS1 scripts).
-3. **Merge Coordination**: Confirm before touching `D:\Code\Ba_gpt\Ba_langchain` or merging the 5-PR SHA stack.
+2. **Non-UI 25-Row Audit Verdict**: Review the 25 sampled `non-ui` classifications above (notably boundary cases such as `FR-009` read-only role, `US-020`/`US-022` countersignature, `FR-147` workflow transition) to confirm `"non-ui"` scope matches stakeholder expectations.
+3. **Merge Coordination**: Confirm when to execute the Merge Plan above (keeping `D:\Code\Ba_gpt\Ba_langchain` untouched until the Spanish session moves off `add-prototype-ir`).

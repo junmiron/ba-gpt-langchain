@@ -38,7 +38,11 @@ Four flat artifacts are written alongside the specification deliverables in `out
 | `prototype_coverage.json` | Deterministic coverage counts (`shown`, `noted`, `non-ui` audit list, `gap`) |
 | `prototype_metadata.json` | Model ID, renderer & `daisyUI 5.8.3 (MIT)` versions, IR/HTML SHA-256 hashes, QA gates, Chrome version, and open T4 status |
 
-If the 12-screen cap (`prototype.max_screens: 12`) leaves any `UI`-relevant requirements uncovered (`gap_count > 0`), `prototype.html` displays a deterministic yellow warning banner (`#proto-coverage-note`):
+Every generated `prototype.html` displays a deterministic coverage summary banner (`#proto-coverage-note`) at the top of the main view:
+
+> *Shows X of Y requirements; Z are not shown because they are not interface behaviour.*
+
+All `non-ui` classifications (`Z`) and the planner's one-line rationale for each row are listed inside the requirements panel (`#proto-req-box` under **Not shown as interface behaviour (Z)**) and recorded in `prototype_coverage.json`. If the 12-screen cap (`prototype.max_screens: 12`) leaves any `UI`-relevant requirements uncovered (`gap_count > 0`), the banner switches to a yellow warning and appends:
 
 > *Partial coverage: covers N of M UI-relevant requirements (G uncovered in this K-screen view; see prototype_coverage.json).*
 
