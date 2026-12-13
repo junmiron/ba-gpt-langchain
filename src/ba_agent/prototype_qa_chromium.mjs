@@ -127,8 +127,17 @@ async function runSingleFile(browser, args) {
             if (parent.offsetWidth === 0 || parent.offsetHeight === 0) continue;
 
             const container = parent.closest(".stat, [data-proto-el]") || parent;
-            const cStyle = getComputedStyle(container);
-            const containerScrollable = cStyle.overflowX === "auto" || cStyle.overflowX === "scroll";
+            let containerScrollable = false;
+            for (let cur = parent; cur && cur !== activeBox.parentElement; cur = cur.parentElement) {
+              if (!cur.classList.contains("stats")) {
+                const curStyle = getComputedStyle(cur);
+                if (curStyle.overflowX === "auto" || curStyle.overflowX === "scroll") {
+                  containerScrollable = true;
+                  break;
+                }
+              }
+              if (cur === container) break;
+            }
             const cRect = container.getBoundingClientRect();
 
             const rawText = node.textContent || "";

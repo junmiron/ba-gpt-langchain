@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "golden"))
 from prototype_irs import GOLDEN_PROTOTYPE_CASES, load_golden_prototype
 
 from ba_agent.config import AppConfig, PrototypeConfig
-from ba_agent.prototype_ir import Action, Element, FlowEdge, Prototype, Screen, lint_prototype
+from ba_agent.prototype_ir import Action, Dataset, Element, FlowEdge, Prototype, Screen, lint_prototype
 from ba_agent.prototype_qa import (
     SIZE_FAIL_BYTES,
     SIZE_WARN_BYTES,
@@ -423,3 +423,135 @@ def test_stats_four_items_wrap_without_geometry_overflow(tmp_path: Path) -> None
         pytest.skip(str(res.get("reason")))
     assert res.get("geometryIssues") == [], f"Chromium geometry issues: {res.get('geometryIssues')}"
     assert gate.ok, f"Chromium QA failed: {gate.findings}"
+
+
+def test_wide_table_in_scroll_wrapper_passes_geometry_qa(tmp_path: Path) -> None:
+    proto = Prototype(
+        prototype_id="wide-table-scroll-test",
+        title="Wide Table Scroll Wrapper QA",
+        actors=["adjuster"],
+        start_screen="claims_queue",
+        datasets={
+            "claims_ds": Dataset(
+                columns=[
+                    "Claim ID",
+                    "Policyholder Name",
+                    "Coverage Determination",
+                    "Clinical Provider Reference",
+                    "Settlement Breakdown",
+                    "Regulatory Hold Reason",
+                    "Assigned Adjuster",
+                    "Disbursement Status",
+                ],
+                rows=[
+                    [
+                        "CLM-10042",
+                        "Elena Martinez",
+                        "Comprehensive Inpatient Coverage",
+                        "Memorial Regional Orthopedics",
+                        "Approved USD 4820.00 Net",
+                        "Secondary ICD-10 Documentation Review",
+                        "J. Holloway",
+                        "Pending Disbursement",
+                    ],
+                    [
+                        "CLM-10043",
+                        "Marcus Chen",
+                        "Emergency Outpatient Diagnostics",
+                        "Northside Imaging Specialists",
+                        "Approved USD 1140.50 Net",
+                        "Completed Clear",
+                        "R. Alvarez",
+                        "Scheduled Batch",
+                    ],
+                ],
+            )
+        },
+        screens=[
+            Screen(
+                id="claims_queue",
+                title="Claims Queue",
+                actor="adjuster",
+                archetype="dashboard",
+                states=["default", "empty"],
+                slots={"header": ["hdr"], "main": ["tbl"], "side": ["side_card"], "actions": ["btn_ok"]},
+                elements={
+                    "hdr": Element(type="heading", props={"text": "Claims Settlement Queue"}),
+                    "tbl": Element(type="table", props={"dataset": "claims_ds", "caption": "Wide Claims Queue"}),
+                    "side_card": Element(
+                        type="card",
+                        props={
+                            "title": "Queue Policy",
+                            "body": "Wide tables scroll horizontally inside their wrapper.",
+                        },
+                    ),
+                    "btn_ok": Element(type="button", props={"label": "Approve Selected"}),
+                },
+            )
+        ],
+    )
+    assert lint_prototype(proto).ok
+    html, _ = render_prototype(proto)
+    out_html = tmp_path / "wide_table.html"
+    out_html.write_text(html, encoding="utf-8")
+    gate, res = qa_chromium(out_html)
+    if res.get("skipped"):
+        pytest.skip(str(res.get("reason")))
+    assert res.get("geometryIssues") == [], f"Chromium geometry issues: {res.get('geometryIssues')}"
+    assert gate.ok, f"Chromium QA failed: {gate.findings}"
+
+
+def test_broken_stats_without_row_wrap_fails_geometry_qa(tmp_path: Path) -> None:
+    proto = Prototype(
+        prototype_id="broken-stats-wrap-test",
+        title="Broken Stats Wrap Geometry Verification",
+        actors=["dispatcher"],
+        start_screen="ops_summary",
+        screens=[
+            Screen(
+                id="ops_summary",
+                title="Outage Ops Summary",
+                actor="dispatcher",
+                archetype="dashboard",
+                slots={"header": ["hdr"], "main": ["kpi_bar"], "side": ["side_card"], "actions": ["btn_ok"]},
+                elements={
+                    "hdr": Element(type="heading", props={"text": "Outage Ops Summary"}),
+                    "kpi_bar": Element(
+                        type="stats",
+                        props={
+                            "items": [
+                                "Unacknowledged Critical Timeouts|7",
+                                "Crew Dispatch Count|12",
+                                "SCADA ACK Health|94%",
+                                "Affected Customers|3480",
+                            ]
+                        },
+                    ),
+                    "side_card": Element(
+                        type="card",
+                        props={"title": "Telemetry Feed", "body": "Regional substation feed healthy."},
+                    ),
+                    "btn_ok": Element(type="button", props={"label": "Acknowledge"}),
+                },
+            )
+        ],
+    )
+    assert lint_prototype(proto).ok
+    html, _ = render_prototype(proto)
+    target_css = (
+        ".stats { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));"
+    )
+    assert target_css in html
+    # Reproduce the exact pre-fix CSS defect (daisyUI grid-auto-flow: column overriding explicit 3-track repeat)
+    broken_html = html.replace(
+        target_css,
+        ".stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));",
+        1,
+    )
+    out_html = tmp_path / "broken_stats.html"
+    out_html.write_text(broken_html, encoding="utf-8")
+    gate, res = qa_chromium(out_html)
+    if res.get("skipped"):
+        pytest.skip(str(res.get("reason")))
+    assert not gate.ok
+    assert res.get("geometryIssues"), "Expected Chromium geometryIssues on deliberately broken .stats layout"
