@@ -312,27 +312,29 @@ RUNTIME_JS = r"""
     const kind = actEl.dataset.action;
     const tgt = actEl.dataset.target || "";
     const txt = actEl.dataset.text || "";
+    const ownerSec = actEl.closest ? actEl.closest(".proto-screen") : null;
+    const screenKey = ownerSec ? ownerSec.id.replace(/^scr-/, "") : currentScreen;
     if (kind === "goto") { activateScreen(tgt); }
     else if (kind === "show_state") {
       const nextSt = tgt || "default";
-      setState(currentScreen, nextSt);
+      setState(screenKey, nextSt);
       const sel = document.getElementById("proto-state-select");
       if (sel) sel.value = nextSt;
     }
     else if (kind === "open_modal") {
-      const d = document.getElementById("dlg-" + tgt);
+      const d = document.getElementById("dlg-" + screenKey + "--" + tgt) || document.getElementById("dlg-" + tgt);
       if (d && d.showModal) d.showModal(); else if (d) d.setAttribute("open", "");
     }
     else if (kind === "close_modal") {
-      const d = document.getElementById("dlg-" + tgt) || actEl.closest("dialog");
+      const d = document.getElementById("dlg-" + screenKey + "--" + tgt) || document.getElementById("dlg-" + tgt) || actEl.closest("dialog");
       if (d && d.close) d.close(); else if (d) d.removeAttribute("open");
     }
     else if (kind === "toggle") {
-      const el = document.getElementById("el-" + tgt);
+      const el = document.getElementById("el-" + screenKey + "--" + tgt) || document.getElementById("el-" + tgt);
       if (el) el.hidden = !el.hidden;
     }
     else if (kind === "set_value") {
-      const el = document.getElementById("el-" + tgt);
+      const el = document.getElementById("el-" + screenKey + "--" + tgt) || document.getElementById("el-" + tgt);
       if (el && "value" in el) el.value = txt;
     }
     else if (kind === "toast") { showToast(txt || S.toast_default_action || "Action recorded"); }
@@ -591,17 +593,24 @@ def _as_int(value: Any, default: int) -> int:
 
 
 def _render_element(
+    screen_id: str,
     el_id: str,
     elements_by_id: dict[str, Element],
     datasets_by_id: dict[str, Dataset],
     strings: dict[str, str],
+    rendered_ids: set[str],
 ) -> str:
+    if el_id in rendered_ids:
+        return ""
+    rendered_ids.add(el_id)
     el = elements_by_id[el_id]
     etype = el.type
     p = el.props
     refs_attr = escape(",".join(el.req_refs))
     act = _action_attrs(el)
-    wrap_attr = f' id="el-{escape(el_id)}" data-proto-el="{escape(el_id)}" data-req-refs="{refs_attr}"'
+    scoped_dom_id = f"{escape(screen_id)}--{escape(el_id)}"
+    data_attrs = f' data-proto-el="{escape(el_id)}" data-req-refs="{refs_attr}"'
+    wrap_attr = f' id="el-{scoped_dom_id}"{data_attrs}'
 
     if etype == "heading":
         lvl = _as_int(p.get("level"), 2)
@@ -636,7 +645,7 @@ def _render_element(
         return f'<a href="{href}"{wrap_attr} class="link"{act}>{escape(str(p.get("label", el_id)))}</a>'
     if etype == "card":
         kids = "".join(
-            _render_element(cid, elements_by_id, datasets_by_id, strings)
+            _render_element(screen_id, cid, elements_by_id, datasets_by_id, strings, rendered_ids)
             for cid in el.children
             if cid in elements_by_id
         )
@@ -741,7 +750,7 @@ def _render_element(
         return f'<div{wrap_attr} class="proto-surface-1">{_render_chart_svg(str(p.get("title", "Chart")), ds)}</div>'
     if etype == "form":
         kids = "".join(
-            _render_element(cid, elements_by_id, datasets_by_id, strings)
+            _render_element(screen_id, cid, elements_by_id, datasets_by_id, strings, rendered_ids)
             for cid in el.children
             if cid in elements_by_id
         )
@@ -769,7 +778,7 @@ def _render_element(
             return f'<label{wrap_attr} class="proto-row"><input type="checkbox" class="toggle"{chk}{act}/><span>{lbl}</span></label>'
         if kind == "radio":
             opts = "".join(
-                f'<label class="proto-row"><input type="radio" name="{escape(el_id)}" class="radio"{act}/><span>{escape(str(o))}</span></label>'
+                f'<label class="proto-row"><input type="radio" name="rad-{scoped_dom_id}" class="radio"{act}/><span>{escape(str(o))}</span></label>'
                 for o in opts_list
             )
             return f'<div{wrap_attr} class="proto-stack"><span>{lbl}</span><div class="proto-row">{opts}</div></div>'
@@ -786,12 +795,12 @@ def _render_element(
         return f'<label{wrap_attr} class="proto-stack"><span>{lbl}</span><input type="text" class="input" placeholder="{ph}"/></label>'
     if etype == "modal":
         kids = "".join(
-            _render_element(cid, elements_by_id, datasets_by_id, strings)
+            _render_element(screen_id, cid, elements_by_id, datasets_by_id, strings, rendered_ids)
             for cid in el.children
             if cid in elements_by_id
         )
         return (
-            f'<dialog id="dlg-{escape(el_id)}" class="modal"{wrap_attr}>'
+            f'<dialog id="dlg-{scoped_dom_id}" class="modal"{data_attrs}>'
             f'<div class="modal-box proto-surface-1"><h3>{escape(str(p.get("title", "Dialog")))}</h3>'
             f'<p>{escape(str(p.get("body", "")))}</p><div class="modal-action proto-row">{kids}</div></div></dialog>'
         )
@@ -803,20 +812,22 @@ def _render_slot_items(
     scr: Screen,
     datasets_by_id: dict[str, Dataset],
     strings: dict[str, str],
+    rendered_ids: set[str],
 ) -> str:
     return "".join(
-        _render_element(cid, scr.elements, datasets_by_id, strings)
+        _render_element(scr.id, cid, scr.elements, datasets_by_id, strings, rendered_ids)
         for cid in scr.slots.get(slot_name, [])
         if cid in scr.elements
     )
 
 
 def _render_archetype_layout(scr: Screen, datasets_by_id: dict[str, Dataset], strings: dict[str, str]) -> str:
-    hdr_html = _render_slot_items("header", scr, datasets_by_id, strings)
-    flt_html = _render_slot_items("filters", scr, datasets_by_id, strings)
-    main_html = _render_slot_items("main", scr, datasets_by_id, strings)
-    side_html = _render_slot_items("side", scr, datasets_by_id, strings)
-    act_html = _render_slot_items("actions", scr, datasets_by_id, strings)
+    rendered_ids: set[str] = set()
+    hdr_html = _render_slot_items("header", scr, datasets_by_id, strings, rendered_ids)
+    flt_html = _render_slot_items("filters", scr, datasets_by_id, strings, rendered_ids)
+    main_html = _render_slot_items("main", scr, datasets_by_id, strings, rendered_ids)
+    side_html = _render_slot_items("side", scr, datasets_by_id, strings, rendered_ids)
+    act_html = _render_slot_items("actions", scr, datasets_by_id, strings, rendered_ids)
 
     header_block = (
         f'<div class="proto-between" data-slot="header">'

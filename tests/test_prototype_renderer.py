@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "golden"))
 from prototype_irs import GOLDEN_PROTOTYPE_CASES, load_golden_prototype
 
 from ba_agent.config import AppConfig, PrototypeConfig
-from ba_agent.prototype_ir import Element, lint_prototype
+from ba_agent.prototype_ir import Action, Element, FlowEdge, Prototype, Screen, lint_prototype
 from ba_agent.prototype_qa import (
     SIZE_FAIL_BYTES,
     SIZE_WARN_BYTES,
@@ -287,3 +287,59 @@ def test_inlined_css_carries_mit_license_and_package_data_ships_assets() -> None
     assert "prototype_vendor/daisyui/manifest.json" in matched
     for rel in manifest_data["files"]:
         assert f"prototype_vendor/daisyui/{rel}" in matched, f"missing from package-data globs: {rel}"
+
+
+def test_cross_screen_shared_element_ids_render_unique_dom_ids() -> None:
+    def _make_screen(sid: str, nxt: str) -> Screen:
+        return Screen(
+            id=sid,
+            title=f"Screen {sid}",
+            actor="reviewer",
+            archetype="blank",
+            slots={
+                "header": ["hdr"],
+                "main": ["shared_note", "shared_radio", "shared_modal"],
+                "actions": ["btn_open", "btn_go"],
+            },
+            elements={
+                "hdr": Element(type="heading", props={"text": sid}),
+                "shared_note": Element(type="note", props={"text": f"Note on {sid}"}),
+                "shared_radio": Element(type="field", props={"kind": "radio", "label": "Mode", "options": ["A", "B"]}),
+                "shared_modal": Element(type="modal", props={"title": f"Modal {sid}"}, children=["btn_close"]),
+                "btn_close": Element(
+                    type="button",
+                    props={"label": "Close"},
+                    on={"click": Action(kind="close_modal", target="shared_modal")},
+                ),
+                "btn_open": Element(
+                    type="button",
+                    props={"label": "Open"},
+                    on={"click": Action(kind="open_modal", target="shared_modal")},
+                ),
+                "btn_go": Element(
+                    type="button", props={"label": "Next"}, on={"click": Action(kind="goto", target=nxt)}
+                ),
+            },
+        )
+
+    proto = Prototype(
+        prototype_id="shared-ids-test",
+        title="Shared IDs Regression",
+        actors=["reviewer"],
+        start_screen="screen_a",
+        screens=[_make_screen("screen_a", "screen_b"), _make_screen("screen_b", "screen_a")],
+        flows=[
+            FlowEdge(src="screen_a", dst="screen_b", label="Go"),
+            FlowEdge(src="screen_b", dst="screen_a", label="Back"),
+        ],
+    )
+    assert lint_prototype(proto).ok
+    html, _ = render_prototype(proto)
+    assert qa_html_structure(html).ok
+    assert 'id="el-screen_a--shared_note"' in html
+    assert 'id="el-screen_b--shared_note"' in html
+    assert 'id="dlg-screen_a--shared_modal"' in html
+    assert 'id="dlg-screen_b--shared_modal"' in html
+    assert 'name="rad-screen_a--shared_radio"' in html
+    assert 'name="rad-screen_b--shared_radio"' in html
+    assert html.count('id="dlg-screen_a--shared_modal"') == 1
