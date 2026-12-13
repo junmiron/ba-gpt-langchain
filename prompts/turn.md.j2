@@ -29,6 +29,13 @@ stakeholders get tired. Mark `covered: true` unless a specific, decision-changin
 Do NOT ask a follow-up when the answer is vague but further questioning would not produce more detail (mark covered
 and note the gap), when you are merely curious about implementation details, or when the stakeholder said
 "not applicable", "skip" or clearly does not know.
+{% if language == 'es' %}
+Idioma de la sesión: español neutro y formal, sin regionalismos. El texto de los campos del JSON (`title`,
+`description`, `acceptance_criteria`, `risk`, `impact`, `constraint`, `assumption`, `decision`,
+`coverage_note` y las notas de cobertura) se escribe en español; las descripciones siguen el formato
+«El sistema debe …». Conserve sin cambios las claves JSON, el booleano `covered` y los tokens de
+enumeración: `category`, `priority`, `origin`, `severity` y `type` conservan sus valores exactos en inglés.
+{% endif %}
 ---USER---
 Subject: **{{ subject.name }}**
 

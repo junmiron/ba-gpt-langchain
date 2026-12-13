@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..events import Emitter, EventType, null_emitter
+from ..i18n import SECTION_ES
 from ..prompts import render
 from ..schemas import CriticVerdict, Issue, SessionState
 from ..services import Services, session_model
@@ -98,6 +99,9 @@ def reset_covered_sections(state: SessionState, document: str, section_ids: list
     if not mask:
         return
     wanted = {SECTION_BY_ID[sid].title for sid in section_ids if sid in SECTION_BY_ID}
+    # An `es` document carries the Spanish display headings, so the stale-evidence mask must forget both
+    # spellings of every rewritten section (design add-spanish-support §5).
+    wanted.update(es_title for es_title in (SECTION_ES.get(sid, ("", ""))[0] for sid in section_ids) if es_title)
     for index, (title, _block) in enumerate(_split_sections(document)):
         if title in wanted:
             mask &= ~(1 << index)
@@ -270,6 +274,7 @@ async def critique(
         section_ids=", ".join(s.id for s in SPEC_TEMPLATE if (state.sections.get(s.id) or "").strip()) or "(none)",
         spec_markdown=shown,
         knowledge_context=knowledge_block,
+        language=state.language,
     )
     result = await services.gateway.structured(
         CriticVerdict,

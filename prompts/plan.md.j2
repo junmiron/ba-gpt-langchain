@@ -14,6 +14,14 @@ Rules
   Data & Integrations · Non-Functional Requirements (performance, security, compliance, availability) ·
   Constraints & Assumptions · Dependencies & Risks · Reporting & Analytics · Migration & Rollout.
 - If the reference material below contains a template or methodology for this kind of project, follow it.
+{% if language == 'es' %}
+Idioma de la sesión: español neutro y formal, sin regionalismos. En el JSON de salida escriba en español
+`project_name`, `objective`, `sponsor`, `related_area`, `summary`, los campos `name` y `why` de cada subject
+y las listas `known_facts` y `assumptions`; conserve sin cambios las claves JSON y los identificadores.
+Los nombres de subject siguen este catálogo en español: Resumen del Producto · Objetivos y KPIs · Alcance
+Dentro y Fuera · Usuarios, Roles y Personas · Procesos de Negocio · Datos e Integraciones · Requisitos No
+Funcionales · Restricciones, Supuestos y Riesgos.
+{% endif %}
 
 Reference material:
 {% if knowledge_context %}{{ knowledge_context }}

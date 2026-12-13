@@ -10,16 +10,20 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
+from .i18n import CONTEXT_STRINGS, SECTION_ES, SUMMARY_HEADINGS, Language
 from .schemas import SessionState, SummaryDoc
 
 
 def coverage_table(state: SessionState) -> str:
+    # Chrome localizes; subject names and status tokens are ledger content (design D3).
+    strings = CONTEXT_STRINGS[state.language]
     if not state.subjects:
-        return "(no subjects planned yet)"
+        return strings["no_subjects"]
     lines = []
     for subject in state.subjects:
         note = f" — {subject.notes}" if subject.notes else ""
-        lines.append(f"- {subject.name}: {subject.status} (questions asked: {subject.asked}){note}")
+        asked = strings["questions_asked"].format(count=subject.asked)
+        lines.append(f"- {subject.name}: {subject.status} ({asked}){note}")
     return "\n".join(lines)
 
 
@@ -33,6 +37,7 @@ def requirements_rendered(state: SessionState, *, limit: int = 60) -> list[str]:
     """
     rows = state.requirements()
     compact_first = len(rows) > limit
+    acceptance_label = CONTEXT_STRINGS[state.language]["acceptance_label"]
     lines: list[str] = []
     for item in rows:
         category = item.category.value if item.category else "functional"
@@ -41,7 +46,7 @@ def requirements_rendered(state: SessionState, *, limit: int = 60) -> list[str]:
         if compact_first:
             lines.append(head)
             continue
-        acceptance = f" | acceptance: {'; '.join(item.acceptance)}" if item.acceptance else ""
+        acceptance = f" | {acceptance_label} {'; '.join(item.acceptance)}" if item.acceptance else ""
         body = re.sub(r"\s+", " ", item.body or "").strip()
         lines.append(f"{head}: {body}{acceptance}")
     return lines
@@ -107,16 +112,21 @@ def known_facts_lines(state: SessionState) -> list[str]:
 def ledger_digest(state: SessionState, *, limit: int = 120) -> str:
     """Compact full-ledger view for steps that need everything (critic, diagrammer)."""
     lines = [item.as_line() for item in state.ledger[-limit:]]
-    return "\n".join(lines) if lines else "(empty ledger)"
+    return "\n".join(lines) if lines else CONTEXT_STRINGS[state.language]["empty_ledger"]
 
 
 # --------------------------------------------------------------------------- summary rendering
 
 
-def render_summary_markdown(summary: SummaryDoc | None) -> str:
-    """Deterministic markdown from the structured summary — used by UI, approval card and deliverable."""
+def render_summary_markdown(summary: SummaryDoc | None, *, language: Language = "en") -> str:
+    """Deterministic markdown from the structured summary — used by UI, approval card and deliverable.
+
+    `language` selects the heading language from :data:`SUMMARY_HEADINGS`; the recorded content
+    itself is never translated (design D3 — the summary mirrors what the stakeholder said).
+    """
     if not summary:
         return ""
+    headings = SUMMARY_HEADINGS[language]
 
     def block(title: str, items: Iterable[str]) -> list[str]:
         values = [re.sub(r"\s+", " ", (i or "").strip()) for i in items if (i or "").strip()]
@@ -124,34 +134,35 @@ def render_summary_markdown(summary: SummaryDoc | None) -> str:
             return []
         return [f"### {title}", "", *[f"- {value}" for value in values], ""]
 
-    parts = [f"# Requirements Summary — {summary.project_name}".strip(), ""]
+    parts = [("# " + headings["title"]).format(project_name=summary.project_name).strip(), ""]
     if summary.objective:
-        parts += [f"> **Objective.** {summary.objective}", ""]
+        parts += [f"> **{headings['objective_label']}** {summary.objective}", ""]
     if summary.background:
-        parts += ["### Background", "", summary.background.strip(), ""]
-    parts += block("Objectives", summary.objectives)
-    parts += block("Stakeholders & Personas", summary.stakeholders)
-    parts += block("In Scope", summary.scope_in)
-    parts += block("Out of Scope", summary.scope_out)
-    parts += block("Key Requirements", summary.key_requirements)
-    parts += block("Non-Functional Requirements", summary.non_functional)
-    parts += block("Assumptions", summary.assumptions)
-    parts += block("Open Questions", summary.open_questions)
+        parts += ["### " + headings["background"], "", summary.background.strip(), ""]
+    parts += block(headings["objectives"], summary.objectives)
+    parts += block(headings["stakeholders"], summary.stakeholders)
+    parts += block(headings["scope_in"], summary.scope_in)
+    parts += block(headings["scope_out"], summary.scope_out)
+    parts += block(headings["key_requirements"], summary.key_requirements)
+    parts += block(headings["non_functional"], summary.non_functional)
+    parts += block(headings["assumptions"], summary.assumptions)
+    parts += block(headings["open_questions"], summary.open_questions)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(parts)).strip() + "\n"
 
 
 # --------------------------------------------------------------------------- transcript / excerpts
 
 
-def transcript_lines(qa_rows: list[dict], *, limit: int = 40) -> list[str]:
+def transcript_lines(qa_rows: list[dict], *, limit: int = 40, language: Language = "en") -> list[str]:
+    strings = CONTEXT_STRINGS[language]
     lines = []
     for row in qa_rows[-limit:]:
         subject = row.get("subject") or ""
         question = re.sub(r"\s+", " ", (row.get("question") or "").strip())
         if row.get("na"):
-            answer_text = "(not applicable)"
+            answer_text = strings["not_applicable"]
         elif row.get("skipped"):
-            answer_text = "(skipped)"
+            answer_text = strings["skipped"]
         elif row.get("answer") is None:
             continue  # unanswered question, nothing to show the model
         else:
@@ -198,4 +209,12 @@ def _heading_for(section_id: str, state: SessionState) -> str:
     from .spec import SECTION_BY_ID
 
     section = SECTION_BY_ID.get(section_id)
-    return f"## {section.title}" if section and section.title else ""
+    if not section or not section.title:
+        return ""
+    title = section.title
+    if state.language == "es":
+        # The Spanish display title from the catalog wins; SPEC_TEMPLATE stays the English source.
+        es_entry = SECTION_ES.get(section_id)
+        if es_entry and es_entry[0]:
+            title = es_entry[0]
+    return f"## {title}"

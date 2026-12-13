@@ -39,6 +39,14 @@ from .context import answered_pairs, known_facts_lines, render_summary_markdown
 from .eval_harness import get_eval
 from .events import Emitter, EventType, now_iso, null_emitter
 from .export import write_deliverables
+from .i18n import (
+    COVERAGE_LABELS_LOCALE,
+    DEFER_CONFIRM_PATTERNS,
+    NFR_CATEGORY_ES,
+    UNDECIDED_PATTERNS,
+    WORKFLOW_STRINGS,
+    Language,
+)
 from .mermaid_utils import clean_mermaid, validate_mermaid
 from .models import no_model_message
 from .process_ir import ProcessDiagram, canonical_json, coverage_errors, ir_sha256, lint_process_diagram
@@ -70,7 +78,6 @@ from .schemas import (
 )
 from .services import Services, session_model
 from .spec import (
-    COVERAGE_LABELS,
     COVERAGE_SECTIONS,
     LLM_SECTIONS,
     SECTION_BY_ID,
@@ -134,17 +141,38 @@ def _plain_answer(text: str | None) -> str:
 #: closed every subject while producing 9 requirement-family rows (docs/baseline/09 §2): an entry saying
 #: "nothing is decided yet" is a fact about the interview, not about the project.
 SUBSTANTIVE_KINDS = ("requirement", "decision", "constraint", "risk", "assumption")
-_UNDECIDED_RE = re.compile(r"not (yet )?decided|undecided|no decision|has not chosen|unclear|tbd", re.IGNORECASE)
+# Design C7: both answer analyzers are bilingual tables compiled once per language. The
+# undecided phrases keep a subject open; the defer patterns mark a confirmation reply as
+# deferred (accepted=False, no `confirmed` restamp). English patterns are the pre-i18n
+# literals verbatim, so an `en` session behaves exactly as it did before.
+_UNDECIDED_RE: dict[Language, re.Pattern[str]] = {
+    lang: re.compile(pattern, re.IGNORECASE) for lang, pattern in UNDECIDED_PATTERNS.items()
+}
+_DEFER_CONFIRM_RE: dict[Language, re.Pattern[str]] = {
+    lang: re.compile(pattern, re.IGNORECASE) for lang, pattern in DEFER_CONFIRM_PATTERNS.items()
+}
 
 
-def _landed(rows: list[LedgerItem]) -> bool:
+def _workflow_text(language: Language, key: str) -> str:
+    """``WORKFLOW_STRINGS[language][key]`` narrowed to ``str``.
+
+    The catalog types every value ``str | tuple[str, str]`` so the option table can ride
+    the same dict; the text keys the engine reads are always ``str``. A tuple here would
+    be a catalog bug — the first element is the honest fallback for the type checker,
+    never a rendering path.
+    """
+    value = WORKFLOW_STRINGS[language][key]
+    return value if isinstance(value, str) else value[0]
+
+
+def _landed(rows: list[LedgerItem], *, language: Language = "en") -> bool:
     """True when the answer put something the document can use into the ledger."""
     for item in rows:
         if item.kind in SUBSTANTIVE_KINDS:
             return True
         if item.kind == "fact":
             body = " ".join((item.body or "").split())
-            if len(body) >= 40 and not _UNDECIDED_RE.search(body):
+            if len(body) >= 40 and not _UNDECIDED_RE[language].search(body):
                 return True
     return False
 
@@ -502,7 +530,13 @@ class WorkflowEngine:
         added_rows: list[LedgerItem] = []
         confirming = bool(question.confirm_ids) and question.kind == "confirm"
         if confirming:
-            accepted = bool(usable) and not _UNDECIDED_RE.search(usable)
+            # C7: a reply that keeps the choice open (undecided) or defers it ("defer",
+            # "más tarde") is not an acceptance — deferring leaves it a convention the
+            # agent chose, never something the business owner confirmed.
+            lang = state.language
+            undecided = _UNDECIDED_RE[lang].search(usable) is not None
+            deferred = _DEFER_CONFIRM_RE[lang].search(usable) is not None
+            accepted = bool(usable) and not undecided and not deferred
             wanted = set(question.confirm_ids)
             for item in state.ledger:
                 if accepted and item.id in wanted and item.provenance == "standard":
@@ -537,7 +571,7 @@ class WorkflowEngine:
                 )
             # A restatement folded into an existing row (`LedgerItem.absorb`) adds acceptance criteria
             # without adding a row, and that is genuine refinement — the footprint half of the test.
-            landed = _landed(added_rows) or _ledger_footprint(state) != footprint
+            landed = _landed(added_rows, language=state.language) or _ledger_footprint(state) != footprint
 
         # 2. Route deterministically based on why the question was asked.
         if question.purpose == "agenda":
@@ -605,6 +639,7 @@ class WorkflowEngine:
             subject=question.subject,
             question=question.text,
             previous_pairs=answered_pairs(state, limit=8),
+            language=state.language,
         )
         # CR-20 / design D4B: the stakeholder's answer is prose, so it is fetched as prose. Wrapping one
         # sentence in a one-field JSON object sent the call through the whole structured-output ladder —
@@ -672,7 +707,7 @@ class WorkflowEngine:
             }
             await self._apply_final_approval(state, True, "", emit=emit, source="simulated", payload=payload)
             return True
-        summary_markdown = render_summary_markdown(state.summary)
+        summary_markdown = render_summary_markdown(state.summary, language=state.language)
         if not summary_markdown.strip():
             await emit(
                 EventType.WARNING,
@@ -689,6 +724,7 @@ class WorkflowEngine:
             brief=state.seed,
             summary=summary_markdown,
             rejections_so_far=state.summary_rejections,
+            language=state.language,
         )
         result = await self.services.gateway.structured(
             ApprovalResult,
@@ -952,12 +988,7 @@ class WorkflowEngine:
             EventType.SESSION,
             {
                 "event": "interview_handoff",
-                "message": (
-                    "The interview rounds are finished. Any remaining clarification gaps are asked now, and "
-                    "the summary and scope still get your confirmation; after that the review and fix passes "
-                    "run on their own, filling in everything the record already evidences, and anything only "
-                    "you can decide will be listed for sign-off in the final document."
-                ),
+                "message": _workflow_text(state.language, "interview_handoff"),
             },
         )
 
@@ -1050,18 +1081,20 @@ class WorkflowEngine:
         if not budget_left or already_asked:
             return None
         names = [" ".join((item.title or item.body).split())[:90] for item in proposals[:3]]
+        lang = state.language
+        # The human-visible option labels localize (Aceptar/Diferir); the approval machinery
+        # keys on `kind="confirm"` and the answer text, never on the label strings.
+        options_value = WORKFLOW_STRINGS[lang]["propose_confirm_options"]
         asked = await self._ask(
             state,
             subject=question.subject,
-            text="The brief does not decide this. Accept these as the standard, or defer them: "
-            + "; ".join(names)
-            + ".",
+            text=_workflow_text(lang, "propose_confirm").format(names="; ".join(names)),
             rationale=(
                 "propose-and-confirm: the answer left the choice open, so the proposed default is asked about "
                 "instead of being written into the deliverable as fact"
             ),
             kind="confirm",
-            options=["accept", "defer"],
+            options=list(options_value) if isinstance(options_value, tuple) else [options_value],
             purpose=question.purpose,
             emit=emit,
         )
@@ -1127,7 +1160,7 @@ class WorkflowEngine:
                 # 16-question interview ended with 9 requirement-family rows and no trace of which subjects had
                 # been pressed for nothing (`docs/baseline/09` §2).
                 subject.status = "pending"
-                subject.notes = open_gap_note(subject.asked)
+                subject.notes = open_gap_note(subject.asked, language=state.language)
                 await emit("warning", {"message": f"{subject.name}: {subject.notes}", "kind": "open_gap"})
             else:
                 # The probe has already had its chance at a follow-up and declined to use it. When the per-subject
@@ -1135,7 +1168,7 @@ class WorkflowEngine:
                 # interview cannot spin re-asking the same one past its budget.
                 subject.status = "done"
                 if not landed:
-                    subject.notes = open_gap_note(subject.asked)
+                    subject.notes = open_gap_note(subject.asked, language=state.language)
                     await emit("warning", {"message": f"{subject.name}: {subject.notes}", "kind": "open_gap"})
                 elif decision.reason:
                     subject.notes = decision.reason[:160]
@@ -1310,7 +1343,9 @@ class WorkflowEngine:
     async def _step_summary(self, state: SessionState, emit: Emitter) -> None:
         summary = await analysis.summarise(self.services, state, emit=emit)
         state.summary = summary
-        await emit(EventType.SPEC, {"kind": "summary", "markdown": render_summary_markdown(summary)})
+        await emit(
+            EventType.SPEC, {"kind": "summary", "markdown": render_summary_markdown(summary, language=state.language)}
+        )
         await emit(
             EventType.APPROVAL,
             {"requested": True, "project_name": summary.project_name, "objective": summary.objective},
@@ -1481,7 +1516,7 @@ class WorkflowEngine:
             first, first_text = fresh_user[0]
             asked = await self._ask(
                 state,
-                subject=section_title(first.section_id),
+                subject=section_title(first.section_id, language=state.language),
                 text=first_text,
                 rationale=first.description,
                 kind="open",
@@ -1503,7 +1538,7 @@ class WorkflowEngine:
                 if (
                     self._queue_question(
                         state,
-                        subject=section_title(extra.section_id),
+                        subject=section_title(extra.section_id, language=state.language),
                         text=extra_text,
                         rationale=extra.description,
                         purpose="review",
@@ -1729,10 +1764,12 @@ class WorkflowEngine:
         state.mermaid_code = primary["code"] if primary else ""
 
         if state.mermaid_code:
+            # The comment template carries no date suffix (design D1); export.py renders it the same way.
+            comment = _workflow_text(state.language, "mermaid_comment")
             artifact = self._write_text_artifact(
                 state,
                 "process_diagram.mmd",
-                f"%% {state.title} — generated by BA agent (LangChain)\n{state.mermaid_code}\n",
+                f"{comment.format(title=state.title)}\n{state.mermaid_code}\n",
             )
             if artifact:
                 await emit(
@@ -2068,22 +2105,29 @@ class WorkflowEngine:
         `open_issues`, which the next review cycle clears — and the engine channel stamp keeps a machine
         listing distinguishable from a human attestation (A1 rules, design D7).
         """
-        listed: list[str] = [f"Final-gate finding for sign-off: {item}" for item in self._gate_open_items(state)]
+        lang = state.language
+        subject_label = _workflow_text(lang, "machine_remediation_subject")
+        listed: list[str] = [
+            _workflow_text(lang, "final_gate_finding").format(item=item) for item in self._gate_open_items(state)
+        ]
         record = state.machine_remediation
         for conflict in record.get("conflicts", []):
             listed.append(
-                f"Proposed fill for {conflict.get('item_id', '?')}.{conflict.get('field', '')} "
-                f"('{conflict.get('proposed', '')}') conflicts with the recorded value "
-                f"('{conflict.get('recorded', '')}') — confirm or replace to change it "
-                f"(evidence: {conflict.get('evidence', '')})."
+                _workflow_text(lang, "remediation_conflict").format(
+                    item_id=conflict.get("item_id", "?"),
+                    field=conflict.get("field", ""),
+                    proposed=conflict.get("proposed", ""),
+                    recorded=conflict.get("recorded", ""),
+                    evidence=conflict.get("evidence", ""),
+                )
             )
         for observation in record.get("observations", []):
-            listed.append(f"Final-pass observation for sign-off: {observation}")
+            listed.append(_workflow_text(lang, "final_pass_observation").format(observation=observation))
         for text in listed:
-            if self._append_open_question(state, text, "machine remediation"):
+            if self._append_open_question(state, text, subject_label):
                 await emit(
                     EventType.LEDGER,
-                    {"action": "open_question", "subject": "machine remediation", "text": text[:300]},
+                    {"action": "open_question", "subject": subject_label, "text": text[:300]},
                 )
 
     async def _remediate(self, state: SessionState, emit: Emitter) -> dict[str, Any]:
@@ -2218,13 +2262,15 @@ class WorkflowEngine:
             self._append_open_question(
                 state,
                 "Machine remediation could not run: the remediation lane produced no verdict (cause: no_model_lane).",
-                "machine remediation",
+                _workflow_text(state.language, "machine_remediation_subject"),
             )
         elif stop not in {"green", "clean_first_pass"} and (open_blockers or thin_rows or self._gate_open_items(state)):
             # D4's honest-exhaustion line: §14 and the run log say which cause ended the loop, so a
             # machine-stopped run is never mistaken for "the human stopped answering".
             self._append_open_question(
-                state, f"Machine remediation ended without closing every finding (cause: {stop})", "machine remediation"
+                state,
+                f"Machine remediation ended without closing every finding (cause: {stop})",
+                _workflow_text(state.language, "machine_remediation_subject"),
             )
         await emit(
             EventType.SESSION,
@@ -2344,6 +2390,7 @@ class WorkflowEngine:
         report = build_consistency_report(
             session_id=state.session_id,
             state=state,
+            language=state.language,
             baseline=baseline,
             base_markdown=base_markdown,
             target_markdown=shipped_markdown,
@@ -2434,6 +2481,7 @@ class WorkflowEngine:
             mode="final_gate",
             session_id=state.session_id,
             state=state,
+            language=state.language,
             baseline=baseline,
             base_markdown=base_markdown,
             target_markdown=gate_row.markdown,
@@ -2586,6 +2634,11 @@ class WorkflowEngine:
 
         The already-asked questions are passed as a corpus so the comparison discounts the domain
         vocabulary that recurs in every question of the session.
+
+        Canonical NFR alias grouping (design C5) is reused from ``schemas.question_is_duplicate``:
+        the checklist titles passed as ``distinct_subjects`` are folded against the catalog's
+        en/es alias table there, so an es question about "Disponibilidad" and one about "Respaldo"
+        name disjoint canonical categories and stay unblocked instead of cancelling each other out.
         """
         prior = [existing.text for existing in state.questions]
         subjects = self._coverage_kwargs()["nfr_categories"] or ()
@@ -2739,11 +2792,17 @@ class WorkflowEngine:
         critic's, because the character budget after it is what truncates.
         """
         coverage = self.config.coverage
+        lang = state.language
         pieces: list[str] = []
         for kind, (have, floor) in sorted(coverage_shortfalls(state, coverage=coverage).items()):
             if COVERAGE_SECTIONS[kind] == section_id:
                 pieces.append(
-                    f"Coverage: {have} of {floor} {COVERAGE_LABELS[kind]} captured — {floor - have} still missing."
+                    _workflow_text(lang, "coverage_hint").format(
+                        have=have,
+                        floor=floor,
+                        label=COVERAGE_LABELS_LOCALE[lang][kind],
+                        missing=floor - have,
+                    )
                 )
         if (
             coverage is not None
@@ -2752,9 +2811,15 @@ class WorkflowEngine:
         ):
             touched, untouched = nfr_category_census(state, checklist=self._coverage_kwargs()["nfr_categories"])
             if len(touched) < int(coverage.min_nfr_categories) and untouched:
+                # An es session names the uncovered categories the way the catalog does;
+                # en keeps the census titles verbatim.
+                names = untouched if lang == "en" else [NFR_CATEGORY_ES.get(name, name) for name in untouched]
                 pieces.append(
-                    f"Quality-attribute categories with no requirement behind them ({len(touched)} of "
-                    f"{coverage.min_nfr_categories} expected): {', '.join(untouched)}."
+                    _workflow_text(lang, "nfr_coverage_hint").format(
+                        touched=len(touched),
+                        expected=coverage.min_nfr_categories,
+                        names=", ".join(names),
+                    )
                 )
         return " ".join(pieces)
 

@@ -95,6 +95,7 @@ async def run_final_pass(
             f"sections={stats.get('sections', '?')} requirements={stats.get('requirements', '?')} "
             f"swimlane_links={stats.get('swimlane_link_sources') or {}} actor_sources={stats.get('swimlane_actor_sources') or {}}"
         ),
+        language=state.language,
     )
     result = await services.gateway.structured(
         FinalPassReport,

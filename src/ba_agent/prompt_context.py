@@ -22,11 +22,34 @@ from jinja2.nodes import Name, Node
 from jinja2.parser import Parser
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .i18n import Language, normalize_language
+
 
 class _Contract(BaseModel):
     """Names only: extra keys are a bug, missing ones are a crash later."""
 
     model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+
+class _LanguageContract(_Contract):
+    """Base for the format-branching contracts only (resolution C1).
+
+    `language` is declared here — and *only* here — because `tests/test_prompt_contracts.py` asserts a
+    contract declares exactly the variables its template reads (`unused == set()`), and just the nine
+    format-branching templates grow a `{% if language == 'es' %}` branch. The other eleven contracts
+    must not declare it: their templates are frozen against it (`human.md.j2` included). ``prompts.render``
+    still accepts `language` on every call and injects the system directive from it; this field only
+    governs what the *template* sees.
+    """
+
+    language: Language = "en"
+
+    @field_validator("language", mode="before")
+    @classmethod
+    def _normalise_language(cls, value: object) -> Language:
+        # Lenient like the rest of the state (design D2): an unknown code coerces to English rather
+        # than crashing a run mid-interview; the API boundary rejects with 422 instead (parse_api_language).
+        return normalize_language(value)
 
 
 class SubjectRef(BaseModel):
@@ -46,7 +69,7 @@ class SubjectRef(BaseModel):
         return str(value or "")
 
 
-class PlanContext(_Contract):
+class PlanContext(_LanguageContract):
     brief: str
     knowledge_context: str = ""
     max_subjects_min: int = 4
@@ -87,14 +110,14 @@ class ApproverContext(_Contract):
     rejections_so_far: int = 0
 
 
-class TriageContext(_Contract):
+class TriageContext(_LanguageContract):
     subject: SubjectRef
     question: str
     answer: str
     existing_titles: list[str] = Field(default_factory=list)
 
 
-class TurnContext(_Contract):
+class TurnContext(_LanguageContract):
     """One call doing what `triage` and the coverage probe used to do separately.
 
     The variables are the union of the two old contracts: the extraction half needs the titles already in
@@ -129,7 +152,7 @@ class GapContext(_Contract):
     max_questions: int = 3
 
 
-class SummaryContext(_Contract):
+class SummaryContext(_LanguageContract):
     project_name: str
     objective: str = ""
     brief: str = ""
@@ -139,7 +162,7 @@ class SummaryContext(_Contract):
     transcript: list[str] = Field(default_factory=list)
 
 
-class SectionContext(_Contract):
+class SectionContext(_LanguageContract):
     section: dict[str, Any]
     project_name: str
     objective: str = ""
@@ -154,7 +177,7 @@ class SectionContext(_Contract):
     extra_instructions: str = ""
 
 
-class UseCasesContext(_Contract):
+class UseCasesContext(_LanguageContract):
     project_name: str
     objective: str = ""
     stakeholders: list[str] = Field(default_factory=list)
@@ -163,7 +186,7 @@ class UseCasesContext(_Contract):
     max_use_cases: int = 6
 
 
-class GlossaryContext(_Contract):
+class GlossaryContext(_LanguageContract):
     project_name: str
     corpus: str
 
@@ -176,7 +199,7 @@ class CriticContext(_Contract):
     knowledge_context: str = ""
 
 
-class DiagramContext(_Contract):
+class DiagramContext(_LanguageContract):
     project_name: str
     spec_excerpt: str
     requirements: list[str] = Field(default_factory=list)
@@ -224,7 +247,7 @@ class ChatAgentContext(_Contract):
     requirement_count: int = 0
 
 
-class FinalPassContext(_Contract):
+class FinalPassContext(_LanguageContract):
     """The read-only final pass over the assembled markdown (R5) — it reports, it never rewrites."""
 
     document: str

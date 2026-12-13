@@ -20,6 +20,7 @@ from ..diagram_renderers import Attempt, Outcome, build_renderer_chain, render_w
 from ..eval_harness import get_eval
 from ..events import Emitter, EventType, null_emitter
 from ..graphviz_swimlane import build_dot, enforce_process_width_budget
+from ..i18n import RENDERER_STRINGS
 from ..mermaid_utils import (
     clean_mermaid,
     close_open_blocks,
@@ -76,7 +77,9 @@ async def render_diagram(
     ) as obs:
         code = clean_mermaid(item.get("code") or "")
         item["code"] = code
-        chain = build_renderer_chain(cfg, working_dir=services.config.out_dir(state.session_id) / "_render")
+        chain = build_renderer_chain(
+            cfg, working_dir=services.config.out_dir(state.session_id) / "_render", language=state.language
+        )
         diagram_id = f"ba-diagram-{position}"
         diagram_type = str(item.get("diagram_type") or "mermaid")
         ir_payload = item.get("ir") if isinstance(item.get("ir"), dict) else None
@@ -86,10 +89,14 @@ async def render_diagram(
             try:
                 proc_ir = ProcessDiagram.model_validate(ir_payload)
                 proc_json = canonical_json(proc_ir)
-                item["dot"] = build_dot(proc_ir, slug=diagram_id)[0]
-                outcome = await render_with_chain("process", proc_json, diagram_id=diagram_id, chain=chain)
+                item["dot"] = build_dot(proc_ir, slug=diagram_id, language=state.language)[0]
+                outcome = await render_with_chain(
+                    "process", proc_json, diagram_id=diagram_id, chain=chain, language=state.language
+                )
                 if outcome.result is None and code:
-                    fallback = await render_with_chain("mermaid", code, diagram_id=diagram_id, chain=chain)
+                    fallback = await render_with_chain(
+                        "mermaid", code, diagram_id=diagram_id, chain=chain, language=state.language
+                    )
                     combined_attempts: tuple[Attempt, ...] = tuple(outcome.attempts) + tuple(fallback.attempts)
                     outcome = Outcome(
                         result=fallback.result,
@@ -97,9 +104,13 @@ async def render_diagram(
                         error=fallback.error if fallback.result is None else None,
                     )
             except Exception:  # noqa: BLE001 - fall back to Mermaid chain if IR payload cannot validate
-                outcome = await render_with_chain("mermaid", code, diagram_id=diagram_id, chain=chain)
+                outcome = await render_with_chain(
+                    "mermaid", code, diagram_id=diagram_id, chain=chain, language=state.language
+                )
         else:
-            outcome = await render_with_chain("mermaid", code, diagram_id=diagram_id, chain=chain)
+            outcome = await render_with_chain(
+                "mermaid", code, diagram_id=diagram_id, chain=chain, language=state.language
+            )
         png_path = ""
         if outcome.result and outcome.result.png:
             # A PNG is a deliverable, so it goes straight into the output folder and only its path is kept in
@@ -151,6 +162,7 @@ async def _generate_diagrams_run(
         spec_excerpt=spec_excerpt(state, max_chars=5200),
         requirements=requirements_rendered(state),
         max_diagrams=cfg.max_diagrams,
+        language=state.language,
     )
     result = await services.gateway.structured(
         DiagramSet,
@@ -260,6 +272,7 @@ async def _generate_process_ir_diagrams(
         project_name=project_name,
         spec_excerpt=spec_excerpt(state, max_chars=5200),
         spec_rows_json=spec_rows_json,
+        language=state.language,
     )
     result = await services.gateway.structured(
         ProcessDiagram,
@@ -284,7 +297,7 @@ async def _generate_process_ir_diagrams(
         return []
 
     ledger: list[FidelityLedgerEntry] = []
-    ir, budget_entries = enforce_process_width_budget(ir, max_nodes=24)
+    ir, budget_entries = enforce_process_width_budget(ir, max_nodes=24, language=state.language)
     ledger.extend(budget_entries)
     lint_errs, lint_warns = lint_process_diagram(ir)
     cov_errs = coverage_errors(ir, spec_rows)
@@ -298,6 +311,7 @@ async def _generate_process_ir_diagrams(
             spec_rows_json=spec_rows_json,
             current_ir_json=ir.model_dump_json(indent=2),
             errors=lint_errs + cov_errs,
+            language=state.language,
         )
         fix_res = await services.gateway.structured(
             ProcessDiagram,
@@ -311,7 +325,7 @@ async def _generate_process_ir_diagrams(
         cand = fix_res.parsed if isinstance(fix_res.parsed, ProcessDiagram) else None
         if cand is None:
             break
-        ir, more_entries = enforce_process_width_budget(cand, max_nodes=24)
+        ir, more_entries = enforce_process_width_budget(cand, max_nodes=24, language=state.language)
         ledger.extend(more_entries)
         lint_errs, lint_warns = lint_process_diagram(ir)
         cov_errs = coverage_errors(ir, spec_rows)
@@ -320,11 +334,11 @@ async def _generate_process_ir_diagrams(
     get_eval().score("fix_rounds", fix_rounds, scope="stage")
     get_eval().score("coverage_gaps", len(cov_errs), scope="stage")
 
-    code = to_mermaid(ir)
+    code = to_mermaid(ir, language=state.language)
     item = {
         "title": (ir.title or "Process diagram (BPMN-style)").strip(),
         "diagram_type": "process",
-        "kind_label": "process flow (BPMN-style)",
+        "kind_label": RENDERER_STRINGS[state.language]["kind_label_process"],
         "authoring": "ir",
         "ir": ir.model_dump(mode="json"),
         "ir_json": canonical_json(ir),
@@ -395,6 +409,7 @@ async def _author_c4_diagram(
         target_kind=target_kind,
         spec_excerpt=spec_excerpt(state, max_chars=5200),
         spec_rows_json=spec_rows_json,
+        language=state.language,
     )
     res = await services.gateway.structured(
         C4Diagram,
@@ -454,6 +469,7 @@ async def review_process_ir(
             spec_rows_json=json.dumps(spec_rows, ensure_ascii=False, indent=2),
             narration=narration(ir),
             current_ir_json=ir.model_dump_json(indent=2),
+            language=state.language,
         )
         result = await services.gateway.structured(
             Review,
@@ -514,7 +530,7 @@ async def review_process_ir(
                 },
             )
         revised_ir = patched_ir.model_dump(mode="json") if applied_cnt else None
-        revised_code = to_mermaid(patched_ir) if applied_cnt else None
+        revised_code = to_mermaid(patched_ir, language=state.language) if applied_cnt else None
         return {
             "approved": False,
             "status": "unresolved",
@@ -530,7 +546,12 @@ async def _repair(
     services: Services, state: SessionState, code: str, errors: list[str], *, emit: Emitter = null_emitter
 ) -> str:
     review = await review_diagram(
-        services, state, {"title": "Repair pass", "code": code}, errors, emit=emit, step="diagram:repair"
+        services,
+        state,
+        {"title": RENDERER_STRINGS[state.language]["repair_pass"], "code": code},
+        errors,
+        emit=emit,
+        step="diagram:repair",
     )
     return clean_mermaid(review.get("revised_code", "")) if review else ""
 
@@ -564,10 +585,11 @@ async def _review_diagram_run(
 ) -> dict:
     system, user = render(
         "mermaid_review",
-        title=diagram.get("title", "Diagram"),
+        title=diagram.get("title", RENDERER_STRINGS[state.language]["diagram_default_title"]),
         validation_errors=validation_errors or [],
         code=diagram.get("code", ""),
         spec_excerpt=spec_excerpt(state, max_chars=3500),
+        language=state.language,
     )
     result = await services.gateway.structured(
         MermaidReviewResult,

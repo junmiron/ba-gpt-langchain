@@ -23,6 +23,7 @@ from pydantic import ValidationError
 from .agent_loop import run_agent
 from .config import AppConfig
 from .events import EventFanout, EventType, now_iso
+from .i18n import Language
 from .models import ModelGateway
 from .prompts import render as render_prompt
 from .schemas import AwaitKind, LedgerItem, Phase, RunStatus, SessionState
@@ -200,6 +201,7 @@ class SessionManager:
         model_overrides: dict[str, str] | None = None,
         transcript: str = "",
         transcript_source: str = "",
+        language: Language = "en",
         start: bool = True,
     ) -> SessionState:
         state = self.services.store.create_session(
@@ -208,6 +210,7 @@ class SessionManager:
             model_overrides=model_overrides or {},
             transcript=transcript,
             transcript_source=transcript_source,
+            language=language,
         )
         runtime = SessionRuntime(session_id=state.session_id, state=state)
         self.runtimes[state.session_id] = runtime
@@ -590,6 +593,10 @@ class SessionManager:
             awaiting=state.awaiting.value,
             coverage_summary=", ".join(f"{s.name}: {s.status}" for s in state.subjects) or "(none)",
             requirement_count=len(state.requirements()),
+            # prompts.render pops `language` for non-declared contracts and injects the
+            # Spanish directive into the system half — the chat lane answers in the
+            # session's language without the template changing.
+            language=state.language,
         )
 
         self.log_event(session_id, EventType.ANSWER, {"channel": "chat", "answer": message})
@@ -604,6 +611,7 @@ class SessionManager:
             model=session_model(state, "chat"),
             emit=emit,
             step="chat",
+            language=state.language,
         )
 
         self.log_event(

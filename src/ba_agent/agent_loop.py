@@ -25,6 +25,7 @@ from langchain_core.runnables import Runnable, RunnableLambda, RunnableParallel
 from langchain_core.tools import BaseTool
 
 from .events import Emitter, EventType, null_emitter
+from .i18n import WORKFLOW_STRINGS, Language
 from .models import ModelGateway
 
 #: Tool results handed back to the model are capped so one huge document cannot blow the window.
@@ -209,6 +210,7 @@ async def run_agent(
     emit: Emitter = null_emitter,
     step: str = "chat",
     max_history_chars: int = DEFAULT_HISTORY_CHARS,
+    language: Language = "en",
 ) -> AgentResult:
     """Run the chain until a turn has no tool calls. Never raises: failures land in ``AgentResult.error``."""
     resolved_model = await gateway.resolve_model(model)
@@ -274,5 +276,8 @@ async def run_agent(
             return result
 
     if not result.text:
-        result.text = "I ran out of steps while looking that up — try asking in a narrower way."
+        # The one user-facing reply this loop owns. Everything else here (trim notices, tool
+        # failures, the no-tools warning) is an internal diagnostic and stays English.
+        reply = WORKFLOW_STRINGS[language]["agent_step_cap_reply"]
+        result.text = reply if isinstance(reply, str) else reply[0]
     return result

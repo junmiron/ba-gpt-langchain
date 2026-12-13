@@ -19,6 +19,7 @@ from ..context import (
     risks_lines,
 )
 from ..events import Emitter, EventType, null_emitter
+from ..i18n import SECTION_ES
 from ..prompts import render
 from ..schemas import SessionState, clean_markdown
 from ..services import Services, session_model
@@ -26,7 +27,7 @@ from ..spec import SectionSpec, ensure_notation_rows, glossary_to_table, outline
 
 
 def _summary_block(state: SessionState) -> str:
-    rendered = render_summary_markdown(state.summary).strip()
+    rendered = render_summary_markdown(state.summary, language=state.language).strip()
     if rendered:
         return rendered[:4000]
     return "(no approved summary — work directly from the ledger)"
@@ -40,9 +41,16 @@ async def write_section(
     extra_instructions: str = "",
     emit: Emitter = null_emitter,
 ) -> str:
+    # An `es` session writes Spanish display headings, so the model sees the Spanish section spec and the
+    # heading strip below recognises both spellings (design add-spanish-support §5).
+    es_title, es_guidance = SECTION_ES.get(section.id, ("", ""))
     system, user = render(
         "section",
-        section={"id": section.id, "title": section.title, "guidance": section.guidance},
+        section={
+            "id": section.id,
+            "title": es_title or section.title,
+            "guidance": es_guidance or section.guidance,
+        },
         project_name=(state.plan.project_name if state.plan else state.title),
         objective=(state.plan.objective if state.plan else ""),
         summary_block=_summary_block(state),
@@ -54,6 +62,7 @@ async def write_section(
         knowledge_context=await services.knowledge.context_block(f"{section.title} {state.seed[:200]}", max_chars=1600),
         target_words=section.target_words,
         extra_instructions=extra_instructions,
+        language=state.language,
     )
     result = await services.gateway.stream_text(
         system_prompt=system,
@@ -77,8 +86,13 @@ async def write_section(
         )
         return ""
 
-    # A model that ignores "no heading" would break the assembler's numbering.
-    markdown = re.sub(rf"^\s*#{{1,4}}\s*{re.escape(section.title)}\s*\n+", "", markdown, flags=re.I)
+    # A model that ignores "no heading" would break the assembler's numbering. An `es` session answers with
+    # the Spanish display title, so both spellings are stripped.
+    headings = [section.title]
+    if es_title and es_title != section.title:
+        headings.append(es_title)
+    pattern = "|".join(re.escape(heading) for heading in headings)
+    markdown = re.sub(rf"^\s*#{{1,4}}\s*(?:{pattern})\s*\n+", "", markdown, flags=re.I)
     return markdown.strip()
 
 
@@ -119,6 +133,7 @@ async def write_use_cases(services: Services, state: SessionState, *, emit: Emit
         max_use_cases=max(
             1, min(len([i for i in state.requirements() if i.category and i.category.value == "functional"]), 12)
         ),
+        language=state.language,
     )
     result = await services.gateway.stream_text(
         system_prompt=system,
@@ -136,7 +151,10 @@ async def write_use_cases(services: Services, state: SessionState, *, emit: Emit
 
 async def write_glossary(services: Services, state: SessionState, corpus: str, *, emit: Emitter = null_emitter) -> str:
     system, user = render(
-        "glossary", project_name=(state.plan.project_name if state.plan else state.title), corpus=corpus[:7000]
+        "glossary",
+        project_name=(state.plan.project_name if state.plan else state.title),
+        corpus=corpus[:7000],
+        language=state.language,
     )
     result = await services.gateway.stream_text(
         system_prompt=system,
@@ -157,5 +175,5 @@ def glossary_corpus(state: SessionState) -> str:
     """Everything the glossary may define terms from, cheapest-first."""
     parts = [state.spec_markdown[:4000], ledger_digest(state, limit=60)]
     if state.summary:
-        parts.append(render_summary_markdown(state.summary)[:1500])
+        parts.append(render_summary_markdown(state.summary, language=state.language)[:1500])
     return "\n\n".join(p for p in parts if p and p.strip())

@@ -17,6 +17,7 @@ from ..context import (
     transcript_lines,
 )
 from ..events import Emitter, EventType, null_emitter
+from ..i18n import ROLE_STRINGS, STOPWORDS_ES, Language, fold_accents
 from ..knowledge import chunk_text
 from ..prompts import render
 from ..schemas import (
@@ -201,6 +202,7 @@ async def triage(
         question=question_text,
         answer=answer_text[:3500],
         existing_titles=existing_titles,
+        language=state.language,
     )
     result = await services.gateway.structured(
         TriageResult,
@@ -302,6 +304,7 @@ async def analyze_turn(
         objective=state.plan.objective if state.plan else "",
         known_facts=known_facts_lines(state),
         previous_questions=interview.previous_questions(state),
+        language=state.language,
     )
     result = await services.gateway.structured(
         TurnAnalysis,
@@ -489,11 +492,22 @@ _STOPWORDS = frozenset(
     }
 )
 
+#: The English list and :data:`ba_agent.i18n.STOPWORDS_ES` share no word, so filtering subject terms by the
+#: union keeps every English term the English list keeps while also stripping Spanish function words
+#: (design add-spanish-support §5).
+_STOPWORDS_ALL = _STOPWORDS | frozenset(STOPWORDS_ES)
+
 
 def subject_terms(subject: SubjectState) -> set[str]:
-    """The distinctive words that identify what an agenda subject is actually about."""
+    """The distinctive words that identify what an agenda subject is actually about.
+
+    Tokens are Unicode word characters of four or more, accent-folded, and filtered by the stopword union: an
+    `es` subject name such as "Resumen del Producto" yields ``{"resumen", "producto"}``, and folding lets the
+    same terms match accented transcript chunks in :func:`transcript_covered_subjects`.
+    """
     text = f"{subject.name} {subject.why}".lower()
-    return {token for token in re.findall(r"[a-z0-9]{4,}", text) if token not in _STOPWORDS}
+    tokens = (fold_accents(token) for token in re.findall(r"[^\W_]{4,}", text))
+    return {token for token in tokens if token not in _STOPWORDS_ALL}
 
 
 def transcript_covered_subjects(subjects: Sequence[SubjectState], chunks: Sequence[str], threshold: int) -> list[str]:
@@ -512,7 +526,8 @@ def transcript_covered_subjects(subjects: Sequence[SubjectState], chunks: Sequen
             continue
         hits = 0
         for chunk in chunks:
-            lowered = chunk.lower()
+            # Folded like the subject terms, so an accented chunk ("producción") matches the folded term.
+            lowered = fold_accents(chunk.lower())
             matched = {
                 term
                 for term in terms
@@ -571,6 +586,7 @@ async def gap_analysis(
         facts=facts_lines(state),
         knowledge_context=knowledge_block,
         max_questions=cfg.max_gap_questions_per_round,
+        language=state.language,
     )
     result = await services.gateway.structured(
         GapAnalysis,
@@ -593,7 +609,9 @@ async def gap_analysis(
                 "detail": (result.error or "")[:300],
             },
         )
-        return _deterministic_items(deterministic_gaps, cfg.max_gap_questions_per_round, guarantee=candidates)
+        return _deterministic_items(
+            deterministic_gaps, cfg.max_gap_questions_per_round, guarantee=candidates, language=state.language
+        )
 
     gaps = [g for g in parsed.gaps if (g.question or "").strip()][: cfg.max_gap_questions_per_round]
     if not gaps and deterministic_gaps:
@@ -611,11 +629,15 @@ async def gap_analysis(
                 "detail": f"{len(deterministic_gaps)} measured gap(s) would otherwise be dropped",
             },
         )
-        return _deterministic_items(deterministic_gaps, cfg.max_gap_questions_per_round, guarantee=candidates)
+        return _deterministic_items(
+            deterministic_gaps, cfg.max_gap_questions_per_round, guarantee=candidates, language=state.language
+        )
     return gaps
 
 
-def _deterministic_items(deterministic_gaps: list[str], limit: int, *, guarantee: Sequence[str] = ()) -> list[GapItem]:
+def _deterministic_items(
+    deterministic_gaps: list[str], limit: int, *, guarantee: Sequence[str] = (), language: Language = "en"
+) -> list[GapItem]:
     """The checker's gaps as question items — the answer when the model gives the round nothing to ask.
 
     `guarantee` (task 4.5's candidates) gets a slot even though it sits at the tail of the list: the leading
@@ -635,8 +657,9 @@ def _deterministic_items(deterministic_gaps: list[str], limit: int, *, guarantee
                 chosen[slot] = wanted
                 break
         break
+    strings = ROLE_STRINGS[language]
     return [
-        GapItem(subject="Clarification", question=gap, why="detected by the completeness checker") for gap in chosen
+        GapItem(subject=strings["clarification_subject"], question=gap, why=strings["checker_why"]) for gap in chosen
     ]
 
 
@@ -644,8 +667,12 @@ def deterministic_summary(state: SessionState) -> SummaryDoc:
     """Ledger projection used when the model cannot produce a summary — approval can still happen."""
     plan = state.plan
     requirements = state.requirements()
+    # The role-word scan recognizes the Spanish spellings too: a Spanish transcript says "usuario",
+    # not "user", and the fallback summary must still surface the stakeholder lines.
     stakeholders = [
-        line for line in facts_lines(state) if re.search(r"\b(role|user|persona|team|admin)\b", line.lower())
+        line
+        for line in facts_lines(state)
+        if re.search(r"\b(role|user|persona|team|admin|rol|usuario|equipo|administrador)\b", line.lower())
     ]
     return SummaryDoc(
         project_name=(plan.project_name if plan else state.title),
@@ -656,7 +683,7 @@ def deterministic_summary(state: SessionState) -> SummaryDoc:
                 [
                     (plan.summary if plan else state.seed[:400]),
                     *[
-                        f"Functional requirement {r.id}: {r.body}"
+                        ROLE_STRINGS[state.language]["functional_requirement_line"].format(id=r.id, body=r.body)
                         for r in requirements
                         if r.category and r.category.value == "functional"
                     ][:12],
@@ -686,7 +713,8 @@ async def summarise(services: Services, state: SessionState, *, emit: Emitter = 
         requirements=requirements_rendered(state),
         facts=facts_lines(state) + assumptions_lines(state),
         risks=risks_lines(state),
-        transcript=transcript_lines(qa_rows, limit=40),
+        transcript=transcript_lines(qa_rows, limit=40, language=state.language),
+        language=state.language,
     )
     result = await services.gateway.structured(
         SummaryDoc,

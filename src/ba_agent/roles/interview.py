@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from typing import cast
 
 from ..context import coverage_table, known_facts_lines
 from ..events import Emitter, EventType, null_emitter
+from ..i18n import INTERVIEW_STRINGS, NFR_CATEGORY_ES, WORKFLOW_STRINGS, Language
 from ..prompts import render
 from ..schemas import PlanResult, QuestionDraft, SessionState, SubjectSpec, question_is_duplicate
 from ..services import Services, session_model
@@ -26,14 +28,25 @@ DEFAULT_SUBJECTS: tuple[str, ...] = (
 )
 
 
+def _subjects(language: Language) -> tuple[str, ...]:
+    """The agenda subject names for one language; ``DEFAULT_SUBJECTS`` stays the English source of truth."""
+    return cast(tuple[str, ...], INTERVIEW_STRINGS[language]["subjects"])
+
+
+def _agenda_why(language: Language) -> str:
+    return cast(str, INTERVIEW_STRINGS[language]["fallback_agenda_why"])
+
+
 def _fallback_plan(state: SessionState) -> PlanResult:
+    lang = state.language
+    untitled = WORKFLOW_STRINGS[lang]["untitled_project"]
     return PlanResult(
-        project_name=state.title or "Untitled project",
+        project_name=state.title or (untitled if isinstance(untitled, str) else untitled[0]),
         objective=(state.seed.strip().splitlines() or [""])[0][:200],
         summary=state.seed.strip()[:600],
         subjects=[
-            SubjectSpec(name=name, why="Standard elicitation agenda.", priority="high" if index < 4 else "medium")
-            for index, name in enumerate(DEFAULT_SUBJECTS)
+            SubjectSpec(name=name, why=_agenda_why(lang), priority="high" if index < 4 else "medium")
+            for index, name in enumerate(_subjects(lang))
         ],
         known_facts=[],
         assumptions=[],
@@ -54,6 +67,7 @@ async def make_plan(services: Services, state: SessionState, *, emit: Emitter = 
         max_subjects_min=min(cfg.min_subjects, cfg.max_subjects),
         max_subjects=cfg.max_subjects,
         prior_lessons=[row["text"] for row in services.store.list_lessons(limit=8)],
+        language=state.language,
     )
     result = await services.gateway.structured(
         PlanResult,
@@ -91,11 +105,11 @@ async def make_plan(services: Services, state: SessionState, *, emit: Emitter = 
     # Top a thin agenda up to the configured floor using the standard BA agenda, so a vague brief still gets a
     # competent interview. The floor comes from config — no magic number overriding an explicit min_subjects.
     target = min(cfg.min_subjects, cfg.max_subjects)
-    for name in DEFAULT_SUBJECTS:
+    for name in _subjects(state.language):
         if len(cleaned) >= target:
             break
         if name.lower() not in seen:
-            cleaned.append(SubjectSpec(name=name, why="Standard elicitation agenda.", priority="medium"))
+            cleaned.append(SubjectSpec(name=name, why=_agenda_why(state.language), priority="medium"))
             seen.add(name.lower())
     plan.subjects = cleaned
     return plan
@@ -161,29 +175,41 @@ _QUESTION_STARTERS = (
 CATEGORY_QUESTION_PHRASE = "What has to hold for"
 
 
-def category_question(category: str) -> str:
+def category_question(category: str, *, language: Language = "en") -> str:
     """The question a quality-attribute category with no requirement behind it deserves.
 
     Phrased for a stakeholder, not for the writer: the ask is the requirement *and* the evidence, because a coverage
-    floor met by an unmeasurable NFR is the failure `docs/baseline/09` §2 measured.
+    floor met by an unmeasurable NFR is the failure `docs/baseline/09` §2 measured. The English default reproduces
+    the historical sentence byte-for-byte; `CATEGORY_QUESTION_PHRASE` stays the recognisable stem for en.
     """
-    return (
-        f"{CATEGORY_QUESTION_PHRASE} {category} in this system, who decides when it is good enough, "
-        f"and how would we know we are meeting it?"
-    )
+    template = cast(str, INTERVIEW_STRINGS[language]["category_question"])
+    phrase = cast(str, INTERVIEW_STRINGS[language]["category_question_phrase"])
+    if language == "es":
+        # Design scenario "uncovered NFR category questions use Spanish category display labels":
+        # the raw canonical category token picks up its catalog display label; unknowns pass through.
+        category = NFR_CATEGORY_ES.get(category, category)
+    return template.format(phrase=phrase, category=category)
 
 
-def corpus_question_lines(text: str, *, limit: int = 8) -> list[str]:
+def corpus_question_lines(text: str, *, limit: int = 8, language: Language = "en") -> list[str]:
     """Question-shaped lines from retrieved corpus text.
 
     The pinned corpus is largely question lists ("11 Effective Questions…", "Business Analyst questions for functional
     requirements interviews"), so its own wording is available for the gap round instead of the analyst inventing a
     generic ask. One line, no markdown bullets, no fragments under 15 characters.
+
+    The starter list is language-specific: an `es` round filters with the Spanish starters (C6), strips the leading
+    `¿`/`¡` a Spanish question line opens with, and matches multi-word starters ("por qué …") by prefix, because a
+    first-word split can never see past "por".
     """
+    starters = cast(tuple[str, ...], INTERVIEW_STRINGS[language]["question_starters"])
+    strip_chars = "-*0123456789.) \t" + ("¿¡" if language == "es" else "")
     out: list[str] = []
     for match in re.findall(r"[^\n?]{15,240}\?", text or ""):
-        line = " ".join(match.split()).lstrip("-*0123456789.) \t")
-        if line.lower().split(" ", 1)[0].rstrip(":") in _QUESTION_STARTERS:
+        line = " ".join(match.split()).lstrip(strip_chars)
+        lowered = line.lower()
+        first_word = lowered.split(" ", 1)[0].rstrip(":")
+        if first_word in starters or any(lowered.startswith(s) for s in starters if " " in s):
             out.append(line)
         if len(out) >= limit:
             break
@@ -208,18 +234,17 @@ def metric_field_questions(state: SessionState, limit: int = GAP_CANDIDATE_LIMIT
     A gate that reports a gap the interview could still close is only half a gate: this turns the finding back into a
     question, which is the other half. A metric that already states all three earns nothing.
     """
+    lang = state.language
+    phrasings = cast(dict[str, str], INTERVIEW_STRINGS[lang]["metric_field_phrasings"])
+    template = cast(str, INTERVIEW_STRINGS[lang]["metric_question"])
     out: list[str] = []
     for item in state.requirements():
         if not item.category or item.category.value != "reporting":
             continue
-        missing = [phrasing for field, phrasing in _METRIC_FIELDS if not getattr(item, field, "")]
+        missing = [phrasings[field] for field, _en_phrasing in _METRIC_FIELDS if not getattr(item, field, "")]
         if not missing:
             continue
-        out.append(
-            f"For {item.id} ({item.title or item.body}): " + ", ".join(missing) + ". "
-            "Answer in the stakeholder's own terms, or say the metric has never been measured - an "
-            "unmeasured metric is a decision the sponsor has not made yet."
-        )
+        out.append(template.format(item_id=item.id, item_title=item.title or item.body, fields=", ".join(missing)))
         if len(out) >= limit:
             break
     return out
@@ -249,7 +274,7 @@ def gap_candidate_questions(
     #: printed cells - and unlike a category question they name the exact row the deliverable cannot sign.
     candidates = (
         metric_field_questions(state)
-        + [category_question(category) for category in untouched]
+        + [category_question(category, language=state.language) for category in untouched]
         + [line.strip() for line in corpus_lines if line.strip()]
     )
 
@@ -297,6 +322,9 @@ async def next_question(
         asked_count=subject.asked,
         max_questions=services.config.interview.max_questions_per_subject,
         knowledge_context=knowledge_context,
+        # "question" is not one of the nine format-branching contracts, so render() drops the field and
+        # uses it only to append the language directive to the system half (design C1).
+        language=state.language,
     )
     result = await services.gateway.structured(
         QuestionDraft,

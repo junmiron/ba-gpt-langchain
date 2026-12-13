@@ -13,6 +13,15 @@ Content rules
 - Model what the specification actually says: actors/systems as lanes or participants, decisions from the business rules.
 - Label edges with the condition or event that triggers them.
 - Never invent steps that are not in the spec; if a branch is unknown, stop the path at `TBD["To be confirmed"]`.
+{% if language == 'es' %}
+Idioma de la sesión: español neutro y formal, sin regionalismos. Los títulos, las etiquetas de nodos y las
+etiquetas de aristas se escriben en español; los ids de nodos siguen siendo solo letras, dígitos y guion
+bajo (`checkout_ok`). Toda etiqueta con acentos, signos de interrogación (`¿…?`) o puntuación va entre
+comillas dobles. Los nodos de decisión usan la forma `D{"¿…?"}`. Si un paso es desconocido, detenga el
+camino en `TBD["Por confirmar"]`. Conserve sin cambios las claves del JSON (`title`, `diagram_type`,
+`code`, `notes`, `links`, `step_ref`, `row_id`), los tokens de tipo (`flowchart TD`, `sequenceDiagram`,
+`stateDiagram-v2`) y los ids de registro citados.
+{% endif %}
 
 ---USER---
 Project: {{ project_name }}

@@ -21,6 +21,15 @@ Where each entry came from — set `origin` on every requirement, risk, constrai
   produced.
 Nothing is dropped for not being the stakeholder's own invention — the marker is what stops a standard reading to the
 sponsor as their own commitment, and an unmarked one is a commitment nobody agreed to.
+{% if language == 'es' %}
+Idioma de la sesión: español neutro y formal, sin regionalismos. El texto de los campos del JSON (`title`,
+`description`, `acceptance_criteria`, `risk`, `impact`, `constraint`, `assumption`, `decision`,
+`coverage_note`) se escribe en español; las descripciones siguen el formato «El sistema debe …», un
+comportamiento por requisito. Conserve sin cambios las claves JSON y los tokens de enumeración:
+`category` (functional, non_functional, integration, data, reporting), `priority` (must, should, could,
+wont), `origin` (said, confirmed, standard), `severity` (High, Medium, Low) y `type` (Budget, Timeline,
+Regulatory, Technical, Resource, Operational).
+{% endif %}
 
 ---USER---
 Subject: **{{ subject.name }}**

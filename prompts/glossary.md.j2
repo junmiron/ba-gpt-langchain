@@ -12,6 +12,12 @@ Rules
 - Group with `### Business terms`, `### Technical terms`, `### Acronyms` sub-headings; omit empty groups.
 - Never define generic software words (database, API, user) unless this project gives them a special meaning.
 - 10 to 30 terms. Output plain Markdown only — no code fences, no commentary.
+{% if language == 'es' %}
+Idioma de la sesión: español neutro y formal, sin regionalismos. La tabla usa exactamente estos
+encabezados: `| Término | Definición |`; los grupos son `### Términos de negocio`, `### Términos técnicos`
+y `### Acrónimos` (omita los vacíos). Las definiciones se escriben en español; conserve sin cambios los
+términos técnicos, las siglas y los nombres de sistema tal como aparecen en el material.
+{% endif %}
 
 ---USER---
 Project: {{ project_name }}
