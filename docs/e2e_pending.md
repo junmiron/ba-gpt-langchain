@@ -12,6 +12,8 @@ committed before this rule stay as written.
 
 ## Pending
 
+- 2026-12-13 | `4253e93` | Batch Stage 1 `RowClassificationBatchWire` (`<=60` rows) + `GatewayStrictJsonCaller` uncapped retry on `finish_reason=="length"` (`q7-verify-and-docs`) | HIGH | Offline `40 passed` (`authoring`+`ir`) incl. 440-row/275-cov batch & truncation retry tests, ruff/mypy clean; addresses live failure on `ba-20261213-173600-dedbfe`.
+- 2026-12-13 | `790db7b` | Walk computed `overflow-x` ancestors in Chromium geometry QA (`prototype_qa_chromium.mjs`) + wide-table & broken-`.stats` tests (`q7-verify-and-docs`) | LOW | Offline `19 passed` (`test_prototype_renderer` w/ `HeadlessChrome/156.0.8078.47`) + Q5 smoke re-probe `qa_ok=True`, ruff/mypy clean.
 - 2026-12-13 | `5a4fe11` | Add prototype feedback bundle schema, `ir_sha256` mismatch warning, scoped `el-{screen}--{el}` join, `ingest-feedback` CLI, and Chromium round-trip test (`add-prototype-feedback`) | LOW | Offline `1234 passed, 1 skipped [AutoGen ref], 1 deselected` incl. `HeadlessChrome/156.0.8078.47` round-trip, ruff/mypy/openspec clean.
 - 2026-12-13 | `d965f83` | Add on-demand Stage 1/2 `PrototypeConfig`/authoring prompts, `<=2`-round fix loop, optional grounded review, flat `prototype_*` bundle, CLI & HTTP route (`add-prototype-authoring`) | HIGH | Offline `1229 passed, 1 skipped [AutoGen ref], 1 deselected` w/ scripted `StrictJsonCaller`, ruff/mypy/openspec clean; live Q5 E2E not yet run.
 - 2026-12-13 | `541f9c0` | Block `empty_screen_slots` in IR lint, fix `.stats` wrapping/`timeline-end` CSS, and enforce Chromium geometry overflow/wrapping QA (`add-prototype-renderer`) | LOW | Offline `1221 passed, 1 skipped [AutoGen ref], 1 deselected`, `HeadlessChrome/156.0.8078.47`, ruff/mypy/openspec clean.
@@ -21,7 +23,7 @@ committed before this rule stay as written.
 - 2026-12-12 | `8894a73` | Escape nested/unbalanced Mermaid delimiters in `process_ir._escape_mermaid_label` + quote paren-bearing edge labels in `to_mermaid` + add standalone regression tests for `hard_21`/`hard_22` labels, `normalise_c4_boundaries`, 6 hard cases, and platform/version-gated Graphviz byte-hash golden (`p7-verify-and-docs`) | LOW | Offline targeted `25 passed` twice (`test_process_diagram_ir`, `test_bpmn_c4_kinds`, `test_s2_spike`) + 6/6 `B_ir` hard_21/hard_22 retest `acceptance_ok`, ruff/mypy clean.
 - 2026-12-13 | `a07a7d0` | First-class neutral formal Spanish (es) across prompts, elicitation, spec assembly, diagram IR, HTML/PDF deliverables, QA and web UI; en behavior and baseline prompt hashes unchanged (`add-spanish-support`: `835525f`+`977d59d`+`a07a7d0`) | HIGH | Offline: full suite 1359 passed (test_spanish_support.py 160 tests, contract parity 25, 20-template en byte-identity zero-diff, 62/62 es/en probes), ruff/mypy clean; es full-flow integration test + en control.
 
-**Unverified HIGH entries: 2. Pending entries: 8 (2 HIGH, 6 LOW).** Prior diagram-IR stack entries
+**Unverified HIGH entries: 3. Pending entries: 10 (3 HIGH, 7 LOW).** (Note: 2026-12-13 leg `ba-20261213-173600-dedbfe` at `790db7b` passed full Typst pipeline in 25.7 min, then failed in `prototype generate` Stage 1 due to `max_tokens=16384` truncation on 272 coverage rows; fixed offline in `4253e93`, awaiting re-run authorization.) Prior diagram-IR stack entries
 (`fix-remote-diagram-renderer-lane`: `324e29e..ec2a8de` LOW; `add-process-diagram-ir`:
 `a634500..539c0e9` HIGH; `add-bpmn-c4-diagram-kinds`: `320ce76..6c5b6a9` HIGH; and
 `p7-verify-and-docs`: `c9ad6bb..27cc7ea` MEDIUM + `13fcfe8..a3b8a9c` LOW, rebased from
