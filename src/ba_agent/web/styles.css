@@ -267,3 +267,10 @@ dialog textarea, dialog input, dialog select { max-width: none }
 .ledger-edit { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
 .ledger-edit input, .ledger-edit textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; }
 .busy-note { font-size: 12px; color: var(--muted); margin: 6px 0; }
+
+/* UI language toggle + per-session language badge (add-spanish-support task 7.1). */
+.lang-toggle { display: inline-flex; gap: 2px; border: 1px solid var(--border); border-radius: 6px; padding: 2px; }
+.lang-btn { border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; padding: 2px 7px; border-radius: 4px; font-family: inherit; }
+.lang-btn:hover { color: var(--fg); }
+.lang-btn.active { background: var(--accent); color: #08130e; font-weight: 600; }
+.lang-badge { font-size: 9px; padding: 0 4px; border-radius: 8px; background: var(--bg-hover); color: var(--fg-dim); margin-left: 4px; letter-spacing: 0.5px; }

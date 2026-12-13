@@ -123,7 +123,10 @@ def main(argv: list[str] | None = None) -> int:
         services = Services.create(config)
         apply_saved_settings(services)
         for row in services.store.list_sessions(limit=args.limit):
-            print(f"{row['id']}  {row['phase']:<10} {row['status']:<13} {row['updated_at']}  {row['title'][:60]}")
+            print(
+                f"{row['id']}  {row['language']:<3} {row['phase']:<10} {row['status']:<13} "
+                f"{row['updated_at']}  {row['title'][:60]}"
+            )
         return 0
 
     if args.command == "export":

@@ -141,6 +141,260 @@ function bytes(n) {
   return `${n.toFixed(n >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+/* ----------------------------------------------------------------------- i18n */
+
+// The UI language is a browser preference, not a session property: it lives in localStorage and never
+// mutates `S.snapshot.language`, which a session fixes at creation (design add-spanish-support §7 / C10).
+const UI_LANG_KEY = "ba-agent-ui-lang";
+
+const I18N = {
+  en: {
+    "nav.new_interview": "＋ New interview",
+    "nav.sessions": "Sessions",
+    "nav.knowledge_base": "Knowledge base",
+    "nav.index_files": "Index files",
+    "nav.index_data": "Index data/",
+    "nav.loading": "loading…",
+    "nav.checking": "checking…",
+    "nav.backend_checking": "backend: checking…",
+    "topbar.model": "Model",
+    "topbar.no_session": "No session selected",
+    "topbar.settings": "Settings",
+    "topbar.resume": "Resume",
+    "topbar.stop": "Stop",
+    "tab.spec": "Spec",
+    "tab.diagram": "Diagram",
+    "tab.ledger": "Ledger",
+    "tab.files": "Files",
+    "tab.trace": "Trace",
+    "composer.send": "Send answer",
+    "composer.skip": "Skip",
+    "composer.na": "Not applicable",
+    "composer.ask": "Ask",
+    "phase.intake": "Plan",
+    "phase.interview": "Interview",
+    "phase.clarify": "Clarify",
+    "phase.summary": "Summary",
+    "phase.approval": "Approval",
+    "phase.draft": "Draft",
+    "phase.review": "Review",
+    "phase.diagram": "Diagram",
+    "phase.deliver": "Deliver",
+    "phase.done": "Done",
+    "status.thinking": "Thinking",
+    "status.chunks": "{chunks} chunks from {documents} document(s)",
+    "status.retrieval_label": "retrieval:",
+    "status.pdf_label": "PDF:",
+    "status.kb_unavailable": "knowledge base unavailable",
+    "status.unreachable": "{provider}: unreachable",
+    "status.no_models": "{provider}: no models found",
+    "status.models": "{provider} · {count} model(s)",
+    "status.loaded": ", {loaded} loaded",
+    "warning.fanout_dropped": "fan-out dropped {dropped} event(s)",
+    "new.title_h": "New requirements interview",
+    "new.brief": "Project brief",
+    "new.title_label": "Title (optional)",
+    "new.model": "Model",
+    "new.language": "Session language",
+    "new.urls": "Reference URLs to index first (one per line, optional)",
+    "new.transcript": "Meeting transcript to start from (optional)",
+    "new.attach": "Attach .txt / .md / .csv",
+    "new.transcript_note": "A transcript seeds the ledger. Only the subjects it actually answers are skipped; the rest are still interviewed. Nothing leaves your machine except indexed URLs you type here.",
+    "new.start": "Start interview",
+    "common.cancel": "Cancel",
+    "common.close": "Close",
+    "common.save": "Save",
+    "adv.title": "Per-role models",
+    "adv.note": "Leave a role empty to use the default model. Changes apply from the next step — no restart.",
+    "adv.embedding": "Embedding model (knowledge base)",
+    "settings.title": "Run settings",
+    "settings.note": "Budgets cap how long the interview and review loops can run; model lanes pick which model each role uses. Both persist across restarts.",
+    "settings.backend": "Backend",
+    "settings.backend_note": "Which local model server the agents call. Switching takes effect on the next step — no restart.",
+    "settings.provider": "Provider",
+    "settings.lanes": "Model lanes",
+    "settings.lanes_note": "Human defaults to real input. Selecting a model simulates stakeholder replies; summary approval always stays with you.",
+    "settings.lessons": "Lessons from previous runs",
+    "settings.lessons_note": "Recurring gaps the engine has learned to ask about. They are pinned into the next interview plan.",
+    "settings.apply": "Apply",
+    "settings.reset": "Reset to defaults",
+    "reject.title": "Request changes to the summary",
+    "reject.notes": "What is wrong or missing?",
+    "reject.send": "Send back to interview",
+    "ledger.title_h": "Edit ledger entry",
+    "ledger.name": "Title",
+    "ledger.details": "Details",
+    "ledger.priority": "Priority",
+    "ledger.acceptance": "Acceptance criteria (one per line)",
+    "ledger.note": "Editing the ledger clears the drafted spec so it is regenerated from the corrected entries.",
+    "ledger.updated": "Ledger updated — the spec will be rebuilt from it",
+    "sessions.none_yet": "none yet",
+    "sessions.pager": "{shown} of {total} sessions · ",
+    "sessions.load_older": "Load older",
+    "sessions.deleted": "Session deleted",
+    "sessions.delete_confirm": "Delete \"{title}\" and its outputs?",
+    "sessions.renamed": "Renamed",
+    "sessions.rename_title": "Session title",
+    "toast.stop_requested": "Stop requested",
+    "toast.resumed": "Resumed",
+    "toast.brief_required": "Give a project brief, or paste a transcript to start from.",
+    "toast.transcript_too_large": "That transcript is larger than 200 KB — paste the relevant part instead.",
+    "toast.file_loaded": "Loaded {name} ({chars} characters).",
+    "transcript.count_loaded": "{chars} characters loaded",
+  },
+  es: {
+    "nav.new_interview": "＋ Nueva entrevista",
+    "nav.sessions": "Sesiones",
+    "nav.knowledge_base": "Base de conocimiento",
+    "nav.index_files": "Indexar archivos",
+    "nav.index_data": "Indexar data/",
+    "nav.loading": "cargando…",
+    "nav.checking": "verificando…",
+    "nav.backend_checking": "backend: verificando…",
+    "topbar.model": "Modelo",
+    "topbar.no_session": "Ninguna sesión seleccionada",
+    "topbar.settings": "Configuración",
+    "topbar.resume": "Reanudar",
+    "topbar.stop": "Detener",
+    "tab.spec": "Especificación",
+    "tab.diagram": "Diagrama",
+    "tab.ledger": "Registro",
+    "tab.files": "Archivos",
+    "tab.trace": "Trazas",
+    "composer.send": "Enviar respuesta",
+    "composer.skip": "Omitir",
+    "composer.na": "No aplica",
+    "composer.ask": "Preguntar",
+    "phase.intake": "Plan",
+    "phase.interview": "Entrevista",
+    "phase.clarify": "Aclaración",
+    "phase.summary": "Resumen",
+    "phase.approval": "Aprobación",
+    "phase.draft": "Borrador",
+    "phase.review": "Revisión",
+    "phase.diagram": "Diagrama",
+    "phase.deliver": "Entrega",
+    "phase.done": "Hecho",
+    "status.thinking": "Pensando",
+    "status.chunks": "{chunks} fragmentos de {documents} documento(s)",
+    "status.retrieval_label": "recuperación:",
+    "status.pdf_label": "PDF:",
+    "status.kb_unavailable": "base de conocimiento no disponible",
+    "status.unreachable": "{provider}: no accesible",
+    "status.no_models": "{provider}: no se encontraron modelos",
+    "status.models": "{provider} · {count} modelo(s)",
+    "status.loaded": ", {loaded} cargados",
+    "warning.fanout_dropped": "el dispersado descartó {dropped} evento(s)",
+    "new.title_h": "Nueva entrevista de requisitos",
+    "new.brief": "Resumen del proyecto",
+    "new.title_label": "Título (opcional)",
+    "new.model": "Modelo",
+    "new.language": "Idioma de la sesión",
+    "new.urls": "URLs de referencia para indexar primero (una por línea, opcional)",
+    "new.transcript": "Transcripción de la reunión para empezar (opcional)",
+    "new.attach": "Adjuntar .txt / .md / .csv",
+    "new.transcript_note": "Una transcripción siembra el registro. Solo se omiten los temas que realmente responde; el resto se entrevista igual. Nada sale de su máquina excepto las URLs indexadas que escriba aquí.",
+    "new.start": "Iniciar entrevista",
+    "common.cancel": "Cancelar",
+    "common.close": "Cerrar",
+    "common.save": "Guardar",
+    "adv.title": "Modelos por rol",
+    "adv.note": "Deje un rol vacío para usar el modelo predeterminado. Los cambios aplican desde el siguiente paso — sin reiniciar.",
+    "adv.embedding": "Modelo de embeddings (base de conocimiento)",
+    "settings.title": "Configuración de la ejecución",
+    "settings.note": "Los presupuestos limitan cuánto pueden durar los ciclos de entrevista y revisión; los carriles de modelos eligen qué modelo usa cada rol. Ambos persisten entre reinicios.",
+    "settings.backend": "Backend",
+    "settings.backend_note": "Qué servidor local de modelos llaman los agentes. El cambio aplica en el siguiente paso — sin reiniciar.",
+    "settings.provider": "Proveedor",
+    "settings.lanes": "Carriles de modelos",
+    "settings.lanes_note": "Human usa entrada real por defecto. Seleccionar un modelo simula las respuestas del interlocutor; la aprobación del resumen siempre queda con usted.",
+    "settings.lessons": "Lecciones de ejecuciones anteriores",
+    "settings.lessons_note": "Brechas recurrentes que el motor aprendió a preguntar. Se fijan en el siguiente plan de entrevista.",
+    "settings.apply": "Aplicar",
+    "settings.reset": "Restaurar valores predeterminados",
+    "reject.title": "Solicitar cambios al resumen",
+    "reject.notes": "¿Qué está mal o falta?",
+    "reject.send": "Devolver a la entrevista",
+    "ledger.title_h": "Editar entrada del registro",
+    "ledger.name": "Título",
+    "ledger.details": "Detalles",
+    "ledger.priority": "Prioridad",
+    "ledger.acceptance": "Criterios de aceptación (uno por línea)",
+    "ledger.note": "Editar el registro borra la especificación borrador para que se regenere desde las entradas corregidas.",
+    "ledger.updated": "Registro actualizado: la especificación se reconstruirá a partir de él",
+    "sessions.none_yet": "ninguna todavía",
+    "sessions.pager": "{shown} de {total} sesiones · ",
+    "sessions.load_older": "Cargar anteriores",
+    "sessions.deleted": "Sesión eliminada",
+    "sessions.delete_confirm": "¿Eliminar \"{title}\" y sus salidas?",
+    "sessions.renamed": "Renombrada",
+    "sessions.rename_title": "Título de la sesión",
+    "toast.stop_requested": "Detención solicitada",
+    "toast.resumed": "Reanudada",
+    "toast.brief_required": "Indique un resumen del proyecto o pegue una transcripción para empezar.",
+    "toast.transcript_too_large": "Esa transcripción supera los 200 KB; pegue solo la parte relevante.",
+    "toast.file_loaded": "Se cargó {name} ({chars} caracteres).",
+    "transcript.count_loaded": "{chars} caracteres cargados",
+  },
+};
+
+function uiLang() {
+  try {
+    return localStorage.getItem(UI_LANG_KEY) === "es" ? "es" : "en";
+  } catch (_) {
+    return "en";  // storage can throw in private modes; the UI then simply stays English.
+  }
+}
+
+function setUiLang(lang) {
+  try {
+    localStorage.setItem(UI_LANG_KEY, lang === "es" ? "es" : "en");
+  } catch (_) { /* persistence is best-effort */ }
+  applyUiLanguage();
+}
+
+/** Translate a dictionary key with `{param}` interpolation; unknown keys fall back to English, then to the key. */
+function t(key, params) {
+  const table = I18N[uiLang()] || I18N.en;
+  let text = table[key];
+  if (text === undefined) text = I18N.en[key];
+  if (text === undefined) return key;
+  if (params) {
+    for (const [name, value] of Object.entries(params)) {
+      text = text.split(`{${name}}`).join(String(value));
+    }
+  }
+  return text;
+}
+
+function phaseLabel(id) {
+  // Unknown phases show the raw id, exactly like the old PHASES label lookup did.
+  if (I18N.en[`phase.${id}`] === undefined) return id;
+  return t(`phase.${id}`);
+}
+
+/**
+ * Re-render the live chrome in the active UI language: `data-i18n` labels, the toggle state, the
+ * new-interview language default, the settings grid, the session header and the session list badges.
+ * It never touches `S.snapshot.language` — a session keeps the language it was created with.
+ */
+function applyUiLanguage() {
+  const lang = uiLang();
+  document.documentElement.lang = lang;
+  for (const el of $$("[data-i18n]")) {
+    const text = t(el.getAttribute("data-i18n"));
+    if (text) el.textContent = text;
+  }
+  for (const btn of $$("[data-ui-lang]")) {
+    btn.classList.toggle("active", btn.getAttribute("data-ui-lang") === lang);
+  }
+  const langSelect = $("#new-language");
+  if (langSelect) langSelect.value = lang;
+  if (S.settings) renderSettingsGrid(S.settings);
+  if (S.snapshot) renderHeader(S.snapshot);
+  loadSessions().catch(() => { /* the event stream still drives the session view */ });
+}
+
 /* ------------------------------------------------------------------- timeline */
 
 function card({ role = "engine", title = "", kind = "", time = "", tags = [] }) {
@@ -240,7 +494,7 @@ function renderStepper(snapshot) {
     else if (index < currentIndex || snapshot.phase === "done") cls += " done";
     else if (index === currentIndex) cls += snapshot.awaiting !== "none" ? " waiting" : " active";
     step.className = cls;
-    step.innerHTML = `<i class="bullet"></i>${escapeHtml(phase.label)}`;
+    step.innerHTML = `<i class="bullet"></i>${escapeHtml(phaseLabel(phase.id))}`;
     stepper.appendChild(step);
   });
 }
@@ -250,11 +504,10 @@ function startActivityIndicator(phase) {
   if (!box) return;
   if (!activityStartedAt) activityStartedAt = Date.now();
   activityPhase = phase || activityPhase || "workflow";
-  const labels = Object.fromEntries(PHASES.map((item) => [item.id, item.label]));
   const update = () => {
     const seconds = Math.floor((Date.now() - activityStartedAt) / 1000);
     const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-    box.textContent = `Thinking · ${labels[activityPhase] || activityPhase} · ${elapsed}`;
+    box.textContent = `${t("status.thinking")} · ${phaseLabel(activityPhase)} · ${elapsed}`;
   };
   box.hidden = false;
   update();
@@ -737,7 +990,11 @@ async function handleEvent(event) {
 
     case "warning": {
       const { el, body } = card({ role: payload.role || "engine", kind: "warning", time: event.ts, tags: [{ text: "warning", cls: "warn" }] });
-      body.innerHTML = `<p>${escapeHtml(payload.message || "")}</p>` +
+      // Fan-out drop warnings stay stateless in events.py (untouched by design); the UI owns their text.
+      const warningText = payload.source === "fanout"
+        ? t("warning.fanout_dropped", { dropped: payload.dropped })
+        : (payload.message || "");
+      body.innerHTML = `<p>${escapeHtml(warningText)}</p>` +
         (payload.detail ? `<details class="tool"><summary>detail</summary><pre>${escapeHtml(payload.detail)}</pre></details>` : "");
       pushCard(el);
       break;
@@ -844,13 +1101,13 @@ async function loadSessions() {
 
   const list = $("#session-list");
   list.innerHTML = "";
-  if (!rows.length) { list.innerHTML = '<li class="empty">none yet</li>'; return; }
+  if (!rows.length) { list.innerHTML = `<li class="empty">${escapeHtml(t("sessions.none_yet"))}</li>`; return; }
   rows.forEach((row) => {
     const li = document.createElement("li");
     li.className = "session-item" + (row.id === S.sessionId ? " active" : "");
     const pillClass = row.status === "error" ? "error" : (row.phase === "done" ? "done" : "");
     li.innerHTML = `<span class="t">${escapeHtml(row.title || row.id)}${row.busy ? ' <span class="busy-dot" title="run in progress">●</span>' : ""}</span>
-      <span class="m"><span class="phase-pill ${pillClass}">${escapeHtml(row.phase)}</span>${escapeHtml((row.updated_at || "").slice(0, 16).replace("T", " "))}
+      <span class="m"><span class="phase-pill ${pillClass}">${escapeHtml(row.phase)}</span><span class="lang-badge">${row.language === "es" ? "ES" : "EN"}</span>${escapeHtml((row.updated_at || "").slice(0, 16).replace("T", " "))}
         <button class="icon-btn" data-action="rename" title="Rename" aria-label="Rename session">&#9998;</button>
         <button class="icon-btn danger" data-action="delete" title="Delete" aria-label="Delete session">&#10005;</button>
       </span>`;
@@ -860,11 +1117,11 @@ async function loadSessions() {
     });
     li.querySelector('[data-action="delete"]').addEventListener("click", async (event) => {
       event.stopPropagation();
-      if (!confirm(`Delete "${row.title || row.id}" and its outputs?`)) return;
+      if (!confirm(t("sessions.delete_confirm", { title: row.title || row.id }))) return;
       try {
         await api(`/api/sessions/${row.id}`, { method: "DELETE" });
         if (S.sessionId === row.id) S.sessionId = null;
-        toast("Session deleted");
+        toast(t("sessions.deleted"));
         await loadSessions();
       } catch (error) { toast(error.message, true); }
     });
@@ -876,10 +1133,10 @@ async function loadSessions() {
     pager.innerHTML = "";
     if (total > SESSION_PAGE) {
       pager.hidden = false;
-      pager.textContent = `${rows.length} of ${total} sessions · `;
+      pager.textContent = t("sessions.pager", { shown: rows.length, total });
       const older = document.createElement("button");
       older.className = "btn btn-ghost btn-sm";
-      older.textContent = "Load older";
+      older.textContent = t("sessions.load_older");
       older.addEventListener("click", async () => {
         S.sessionOffset += SESSION_PAGE;
         try { await loadSessions(); } catch (error) { toast(error.message, true); }
@@ -890,11 +1147,11 @@ async function loadSessions() {
 }
 
 async function renameSession(sessionId, currentTitle) {
-  const title = prompt("Session title", currentTitle || "");
+  const title = prompt(t("sessions.rename_title"), currentTitle || "");
   if (!title || title === currentTitle) return;
   try {
     await api(`/api/sessions/${sessionId}`, { method: "PATCH", body: { title } });
-    toast("Renamed");
+    toast(t("sessions.renamed"));
     await loadSessions();
   } catch (error) { toast(error.message, true); }
 }
@@ -1004,7 +1261,7 @@ async function loadModels() {
     data = await api("/api/models");
   } catch (error) {
     $("#health-dot").className = "dot dot-off";
-    $("#health-text").textContent = (S.provider || "LM Studio") + ": unreachable";
+    $("#health-text").textContent = t("status.unreachable", { provider: S.provider || "LM Studio" });
     return;
   }
   S.models = data.chat_models || [];
@@ -1022,8 +1279,8 @@ async function loadModels() {
   const loaded = models.filter((m) => m.state === "loaded").length;
   const providerName = data.provider || "LM Studio";
   $("#health-text").textContent = !healthy
-    ? `${providerName}: no models found`
-    : `${providerName} · ${models.length} model(s)${reportsState ? `, ${loaded} loaded` : ""}`;
+    ? t("status.no_models", { provider: providerName })
+    : t("status.models", { provider: providerName, count: models.length }) + (reportsState ? t("status.loaded", { loaded }) : "");
 
   renderProviderSelect(data);
   fillModelSelect($("#model-select"), S.defaultModel, true);
@@ -1118,6 +1375,39 @@ const SETTING_LABELS = {
   emit_png: "Also save a PNG of each diagram",
 };
 
+// Spanish mirror of SETTING_LABELS — the parity test keeps both 1:1 with the server allow-list.
+const SETTING_LABELS_ES = {
+  max_questions_per_subject: "Preguntas por tema",
+  min_subjects: "Temas mínimos",
+  max_subjects: "Temas máximos",
+  max_gap_rounds: "Rondas de brechas",
+  max_gap_questions_per_round: "Preguntas de brecha por ronda",
+  max_summary_rejections: "Rechazos de resumen permitidos",
+  max_total_questions: "Tope total de preguntas",
+  max_transcript_chunks: "Fragmentos de transcripción",
+  transcript_chunk_chars: "Tamaño de fragmento de transcripción",
+  max_review_rounds: "Rondas de revisión",
+  min_functional_requirements: "Requisitos mínimos",
+  require_acceptance_criteria: "Exigir criterios de aceptación",
+  max_revision_rounds: "Rondas de revisión de diagramas",
+  max_diagrams: "Diagramas máximos",
+  local_renderer: "Renderizador Mermaid local",
+  docs_dir: "Directorio de documentos de conocimiento",
+  chunk_size: "Tamaño de fragmento de conocimiento",
+  chunk_overlap: "Superposición de fragmentos",
+  heading_aware: "Fragmentación por encabezados",
+  top_k: "Top-k de recuperación",
+  min_score: "Puntuación mínima",
+  subject_coverage_threshold: "Cobertura de transcripción para omitir una pregunta",
+  render_timeout_seconds: "Tiempo límite de render Mermaid (s)",
+  emit_png: "Guardar también un PNG de cada diagrama",
+};
+
+function settingLabel(key) {
+  if (uiLang() === "es" && SETTING_LABELS_ES[key]) return SETTING_LABELS_ES[key];
+  return SETTING_LABELS[key] || key;
+}
+
 async function loadSettings() {
   try {
     const data = await api("/api/settings");
@@ -1166,7 +1456,7 @@ function renderSettingsGrid(settings) {
       <div class="settings-section">
         <h3>${escapeHtml(section)}</h3>
         ${Object.entries(values).map(([key, value]) => `
-          <label>${escapeHtml(SETTING_LABELS[key] || key)}
+          <label>${escapeHtml(settingLabel(key))}
             ${typeof value === "boolean"
               ? `<select data-section="${section}" data-key="${key}">
                    <option value="true" ${value ? "selected" : ""}>yes</option>
@@ -1236,15 +1526,23 @@ async function loadHealth() {
       ? `${escapeHtml(pdf.engine)}${pdf.engine === "typst" ? "" : " (Typst binary not found)"}`
       : "none";
     $("#kb-status").innerHTML =
-      `${kb.chunks || 0} chunks from ${kb.document_count || 0} document(s)<br>retrieval: ${retrieval}<br>PDF: ${engine}`;
+      `${escapeHtml(t("status.chunks", { chunks: kb.chunks || 0, documents: kb.document_count || 0 }))}<br>` +
+      `${escapeHtml(t("status.retrieval_label"))} ${retrieval}<br>` +
+      `${escapeHtml(t("status.pdf_label"))} ${engine}`;
   } catch (error) {
-    $("#kb-status").textContent = "knowledge base unavailable";
+    $("#kb-status").textContent = t("status.kb_unavailable");
   }
 }
 
 /* ------------------------------------------------------------------ wiring */
 
 function wire() {
+  // UI language toggle: persists the preference and re-renders live chrome without touching any
+  // session's own language (design add-spanish-support §7 / C10).
+  for (const btn of $$("[data-ui-lang]")) {
+    btn.addEventListener("click", () => setUiLang(btn.getAttribute("data-ui-lang")));
+  }
+
   // tabs
   $$(".tab").forEach((tab) => tab.addEventListener("click", () => {
     $$(".tab").forEach((t) => t.classList.toggle("active", t === tab));
@@ -1252,13 +1550,19 @@ function wire() {
   }));
 
   // new session
-  $("#btn-new").addEventListener("click", () => { fillModelSelect($("#new-model"), S.defaultModel, true); $("#dlg-new").showModal(); });
+  $("#btn-new").addEventListener("click", () => {
+    fillModelSelect($("#new-model"), S.defaultModel, true);
+    // The modal defaults to the active UI language; the user may still override it before submitting.
+    const langSelect = $("#new-language");
+    if (langSelect) langSelect.value = uiLang();
+    $("#dlg-new").showModal();
+  });
   $("#new-form").addEventListener("submit", async (event) => {
     if (event.submitter && event.submitter.value !== "create") return;
     event.preventDefault();
     const brief = $("#new-brief").value.trim();
     const transcript = $("#new-transcript").value.trim();
-    if (!brief && !transcript) { toast("Give a project brief, or paste a transcript to start from.", true); return; }
+    if (!brief && !transcript) { toast(t("toast.brief_required"), true); return; }
     const urls = $("#new-urls").value.split("\n").map((u) => u.trim()).filter(Boolean);
     const button = $("#new-create");
     button.disabled = true;
@@ -1273,7 +1577,9 @@ function wire() {
           urls,
           model_overrides: overrides,
           transcript,
-          transcript_source: transcript ? (S.transcriptSource || "pasted transcript") : "",
+          transcript_source: transcript ? (S.transcriptSource || "") : "",
+          // The session language comes from the modal's select (UI language unless overridden).
+          language: $("#new-language") ? $("#new-language").value : uiLang(),
         },
       });
       $("#dlg-new").close();
@@ -1289,7 +1595,7 @@ function wire() {
     const count = $("#transcript-count");
     if (!count) return;
     const length = $("#new-transcript").value.length;
-    count.textContent = length ? `${length.toLocaleString()} characters loaded` : "";
+    count.textContent = length ? t("transcript.count_loaded", { chars: length.toLocaleString() }) : "";
   };
   $("#new-transcript").addEventListener("input", updateTranscriptCount);
   $("#new-transcript-file-btn").addEventListener("click", () => $("#new-transcript-file").click());
@@ -1297,14 +1603,14 @@ function wire() {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
     if (file.size > 200000) {
-      toast("That transcript is larger than 200 KB — paste the relevant part instead.", true);
+      toast(t("toast.transcript_too_large"), true);
       return;
     }
     file.text().then((text) => {
       $("#new-transcript").value = text;
       S.transcriptSource = file.name;
       updateTranscriptCount();
-      toast(`Loaded ${file.name} (${text.length.toLocaleString()} characters).`);
+      toast(t("toast.file_loaded", { name: file.name, chars: text.length.toLocaleString() }));
     });
   });
 
@@ -1397,11 +1703,11 @@ function wire() {
 
   // run controls
   $("#btn-stop").addEventListener("click", async () => {
-    try { await api(`/api/sessions/${S.sessionId}/cancel`, { method: "POST" }); toast("Stop requested"); }
+    try { await api(`/api/sessions/${S.sessionId}/cancel`, { method: "POST" }); toast(t("toast.stop_requested")); }
     catch (error) { toast(error.message, true); }
   });
   $("#btn-resume").addEventListener("click", async () => {
-    try { await api(`/api/sessions/${S.sessionId}/resume`, { method: "POST" }); toast("Resumed"); }
+    try { await api(`/api/sessions/${S.sessionId}/resume`, { method: "POST" }); toast(t("toast.resumed")); }
     catch (error) { toast(error.message, true); }
   });
 
@@ -1448,7 +1754,7 @@ function wire() {
           },
         });
         ledgerDialog.close();
-        toast("Ledger updated — the spec will be rebuilt from it");
+        toast(t("ledger.updated"));
         await refreshSnapshot();
       } catch (error) { toast(error.message, true); }
     });
@@ -1462,6 +1768,7 @@ async function init() {
     window.mermaid.initialize({ startOnLoad: false, theme: "default", securityLevel: "strict", flowchart: { htmlLabels: true } });
   }
   wire();
+  applyUiLanguage();
   await Promise.all([loadModels(), loadHealth(), loadSessions()]);
 }
 

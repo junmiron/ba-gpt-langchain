@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from ..c4_ir import C4Diagram, c4_sha256
+from ..i18n import QA_NEEDLES, Language
 from ..process_ir import ProcessDiagram, ir_sha256
 from ..sanitize import strip_title_block
 from ..svg_checks import (
@@ -66,18 +67,36 @@ MARKDOWN_LEAKS = ("|---|", "```", "**")
 #: typeset cells wrap into longer extracted lines.
 _PIPE_ROW_RE = re.compile(r"\|[^|\n]+\|(?:[^|\n]+\|)+")
 
-#: A band page's own caption: "Figure 3 — tall flowchart — page 2 of 5". The figure number and the
-#: figure's own pagination, never a document page number - that is what the continuation lines cite.
-_FIGURE_PAGE_RE = re.compile(r"Figure\s+(\d+)[^\n]*?page\s+(\d+)\s+of\s+(\d+)")
-#: The same caption with its title captured, so a band audit record can be cross-referenced to the
-#: physical PDF page that carries it (task 4.5): "Figure 1 — <title> — page 1 of 2".
-_FIGURE_CAPTION_RE = re.compile(
-    r"Figure\s+(\d+)\s*[\u2014\u2013-]\s*(.*?)\s*[\u2014\u2013-]\s*page\s+(\d+)\s+of\s+(\d+)"
-)
-#: The continuation lines Typst resolves from the band anchors. A citation that disagrees with the page it
-#: was printed on means the anchor->page mapping broke, which is exactly the failure the mechanism exists
-#: to make visible (WP3 step 23).
-_PAGE_CITE_RE = re.compile(r"(From Page|Continue on Page)\s+(\d+)")
+#: QA text-layer needles are language pairs in :mod:`ba_agent.i18n` (``(en, es)`` tuples); the figure
+#: patterns are built per language so an `es` PDF is audited with Spanish words and an `en` PDF with
+#: English ones (design add-spanish-support §6).
+_QA_LANG_INDEX: dict[Language, int] = {"en": 0, "es": 1}
+
+
+def _qa_regexes(language: Language) -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str]]:
+    """(figure-page caption, banded figure caption, continuation citation) patterns for one language.
+
+    A band page's own caption reads "Figure 3 — tall flowchart — page 2 of 5" / "Figura 3 — … — página 2
+    de 5": the figure number and the figure's own pagination, never a document page number - that is what
+    the continuation lines cite. The same caption with its title captured lets a band audit record be
+    cross-referenced to the physical PDF page that carries it (task 4.5). The continuation lines are what
+    Typst resolves from the band anchors; a citation that disagrees with the page it was printed on means
+    the anchor->page mapping broke, which is exactly the failure the mechanism exists to make visible
+    (WP3 step 23).
+    """
+    i = _QA_LANG_INDEX[language]
+    figure_word = QA_NEEDLES["figure_word"][i]
+    page_word = QA_NEEDLES["page_word"][i]
+    of_word = QA_NEEDLES["of_word"][i]
+    figure_page = re.compile(rf"{figure_word}\s+(\d+)[^\n]*?{page_word}\s+(\d+)\s+{of_word}\s+(\d+)")
+    figure_caption = re.compile(
+        rf"{figure_word}\s+(\d+)\s*[\u2014\u2013-]\s*(.*?)\s*[\u2014\u2013-]\s*"
+        rf"{page_word}\s+(\d+)\s+{of_word}\s+(\d+)"
+    )
+    page_cite = re.compile(rf"({QA_NEEDLES['from_page'][i]}|{QA_NEEDLES['continue_on_page'][i]})\s+(\d+)")
+    return figure_page, figure_caption, page_cite
+
+
 #: Labels pulled in by reference. The scan sees no coordinates for them, so a diagram that labels with
 #: `<use>` has ink the profile cannot price — recorded rather than hidden (Q3).
 _USE_RE = re.compile(r"<use\b")
@@ -301,7 +320,7 @@ def audit_html(html_path: Path) -> dict:
     return {"ok": ok, "checks": checks, "warnings": warnings}
 
 
-def _continuation_mismatches(pages: list[str]) -> list[str]:
+def _continuation_mismatches(pages: list[str], *, language: Language = "en") -> list[str]:
     """Where a band page's continuation line disagrees with the sheet it was printed on.
 
     The citation arithmetic is checkable only against a rendered PDF: Typst resolves the anchors, and the
@@ -310,8 +329,10 @@ def _continuation_mismatches(pages: list[str]) -> list[str]:
     records rather than hides (WP3 step 23).
     """
     mismatches: list[str] = []
+    figure_page_re, _, page_cite_re = _qa_regexes(language)
+    from_page_word = QA_NEEDLES["from_page"][_QA_LANG_INDEX[language]]
     for physical_page, page_text in enumerate(pages, start=1):
-        captions = _FIGURE_PAGE_RE.findall(page_text)
+        captions = figure_page_re.findall(page_text)
         if not captions:
             continue
         if len(captions) > 1:
@@ -326,8 +347,8 @@ def _continuation_mismatches(pages: list[str]) -> list[str]:
             continue
         figure, band, total = captions[0]
         where = f"Figure {figure} page {band} of {total} (PDF page {physical_page})"
-        for word, cited in _PAGE_CITE_RE.findall(page_text):
-            expected = physical_page - 1 if word == "From Page" else physical_page + 1
+        for word, cited in page_cite_re.findall(page_text):
+            expected = physical_page - 1 if word == from_page_word else physical_page + 1
             if int(cited) != expected:
                 mismatches.append(
                     f'{where} (PDF page {physical_page}): "{word} {cited}" should read "{word} {expected}"'
@@ -982,7 +1003,14 @@ def _table_pagination_audit(pdf_path: Path, spec_markdown: str | None = None) ->
     }
 
 
-def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engine: str | None = None) -> dict:
+def audit_pdf(
+    pdf_path: Path,
+    spec_markdown: str,
+    diagrams: list[dict],
+    *,
+    engine: str | None = None,
+    language: Language = "en",
+) -> dict:
     """Return a QA report. ``ok`` is False for structural failures — including a missing, blank or stale diagram.
 
     The heading comparison runs against :func:`~ba_agent.sanitize.strip_title_block` output: the renderers drop
@@ -1072,7 +1100,7 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
     # The continuation lines must cite the page they are on, plus or minus one. Read from the rendered text,
     # so it checks Typst's resolved numbers rather than the source it was handed.
     page_texts = _extract_pages(pdf_path)
-    checks["continuation_errors"] = _continuation_mismatches(page_texts)
+    checks["continuation_errors"] = _continuation_mismatches(page_texts, language=language)
 
     # The geometry lane (see the block comment above): report-only findings on where table rules
     # actually fall, so an orphaned continuation fragment can never again be a clean sheet.
@@ -1101,12 +1129,13 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
     # Re-run the banding the renderer used, so QA measures the exact rows the PDF will slice at.
     # Task 4.5: map every printed band caption (title + figure-local page) to the physical PDF page,
     # so the audit JSON is triageable without hunting for the figure.
+    _, figure_caption_re, _ = _qa_regexes(language)
     band_pdf_pages: dict[tuple[str, int], int] = {}
     for page_index, page_text in enumerate(page_texts, start=1):
-        for match in _FIGURE_CAPTION_RE.finditer(page_text):
+        for match in figure_caption_re.finditer(page_text):
             band_pdf_pages.setdefault((match.group(2).strip(), int(match.group(3))), page_index)
     with tempfile.TemporaryDirectory(prefix="ba_qa_") as working:
-        for figure in prepare_diagrams(diagrams or [], Path(working)):
+        for figure in prepare_diagrams(diagrams or [], Path(working), language=language):
             checks["diagram_bands"] += len(figure.files)
             checks["diagram_figures"].append({"figure": figure.title, "bands": len(figure.files), "mode": figure.mode})
             # One scan per figure here too: the coverage line, the per-cut straddlers and the gate all read it.
@@ -1118,7 +1147,10 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
                 # #37-F1: a single-mode figure prints no 'page k of m' caption and has no band
                 # cuts, so it used to be invisible in the JSON. Record its physical page from the
                 # plain caption line instead ('Figure N - <title>').
-                caption = re.compile(r"Figure\s+\d+\s*[\u2014\u2013-]\s*" + re.escape(figure.title.strip()))
+                caption = re.compile(
+                    rf"{QA_NEEDLES['figure_word'][_QA_LANG_INDEX[language]]}\s+\d+\s*[\u2014\u2013-]\s*"
+                    + re.escape(figure.title.strip())
+                )
                 checks["diagram_pages"].append(
                     {
                         "figure": figure.title,
@@ -1315,7 +1347,7 @@ def audit_pdf(pdf_path: Path, spec_markdown: str, diagrams: list[dict], *, engin
         # on every fallback run with diagrams and masked the real verdict cause. The renderer's own
         # failure marker is the honest signal: an undrawn band leaves its named note in the text
         # (reportlab_pdf._fallback_note). `form_objects`/`images` stay in `checks` as reported data.
-        undrawn = re.sub(r"\s+", " ", text or "").count("could not be drawn by the fallback engine")
+        undrawn = re.sub(r"\s+", " ", text or "").count(QA_NEEDLES["undrawn_notice"][_QA_LANG_INDEX[language]])
         if undrawn:
             warnings.append(
                 f"{undrawn} diagram band(s) could not be drawn by the fallback engine — the figures are "

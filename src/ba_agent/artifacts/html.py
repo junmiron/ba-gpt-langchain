@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from html import escape
 
+from ..i18n import RENDERER_STRINGS, Language
 from ..svg_checks import EXECUTABLE_SVG_RE as _EXECUTABLE_SVG_RE
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
@@ -120,7 +122,7 @@ _JS = """<script>
 #: on the SVG's root id, so two diagrams on one page were overriding each other (CR-04). The size comes from
 #: the SVG's own viewBox, because mmdc writes `width="100%"`, a stale `max-width` style and no `height`.
 _DIAGRAM_DOC = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>{title}</title><style>
+<html lang="{lang}"><head><meta charset="utf-8"><title>{title}</title><style>
 html,body {{ margin:0; height:100%; overflow:hidden; background:#fff }}
 .wrap {{ position:absolute; top:0; left:0; transform-origin:0 0 }}
 svg {{ display:block }}
@@ -130,11 +132,11 @@ svg {{ display:block }}
 @media print {{ svg {{ width:100%; height:auto }} .bar {{ display:none }} }}
 </style></head><body>
 <div class="wrap" id="wrap">{svg}</div>
-<div class="bar" role="toolbar" aria-label="Diagram controls">
-<button id="fit" title="Fit the whole diagram">fit</button>
-<button id="zin" title="Zoom in">+</button>
-<button id="zout" title="Zoom out">&#8211;</button>
-<span id="readout">fit</span>
+<div class="bar" role="toolbar" aria-label="{toolbar_aria}">
+<button id="fit" title="{fit_title}">{readout_fit}</button>
+<button id="zin" title="{zoom_in_title}">+</button>
+<button id="zout" title="{zoom_out_title}">&#8211;</button>
+<span id="readout">{readout_fit}</span>
 </div>
 <script>
 (function(){{
@@ -189,7 +191,11 @@ svg {{ display:block }}
 
 
 def _slug(text: str, used: set[str]) -> str:
-    base = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-") or "section"
+    # Accents are folded out first (NFD + strip combining marks): a Spanish heading "Integración"
+    # slugs to "integracion", not "integraci-n" (task 6.1).
+    folded = unicodedata.normalize("NFD", text or "").lower()
+    folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    base = re.sub(r"[^a-z0-9]+", "-", folded).strip("-") or "section"
     slug, n = base, 2
     while slug in used:
         slug = f"{base}-{n}"
@@ -369,7 +375,7 @@ def markdown_to_html(markdown: str, headings: list[tuple[int, str, str]]) -> str
     return "\n".join(out)
 
 
-_FIGURE_HEADING_RE = re.compile(r"process diagram", re.I)
+_FIGURE_HEADING_RE = re.compile(r"process diagrams?|diagramas? de proceso", re.I)
 
 
 def _diagram_figure(
@@ -381,28 +387,40 @@ def _diagram_figure(
     ir_json: str = "",
     dot: str = "",
     kind_label: str = "",
+    language: Language = "en",
 ) -> str:
     """One diagram: its own sandboxed viewport, its caption, and disclosed source folded underneath."""
+    strings = RENDERER_STRINGS[language]
     safe_title = escape(title)
     if _EXECUTABLE_SVG_RE.search(svg):
         return (
             f'<figure class="diagram" id="diagram-{position}">'
             f'<img src="process_diagram_{position}.svg" alt="{safe_title}" loading="lazy">'
-            f"<figcaption>{safe_title} (renderer output suppressed)</figcaption>"
+            f"<figcaption>{safe_title} {escape(strings['renderer_suppressed'])}</figcaption>"
             "</figure>"
         )
-    inner = _DIAGRAM_DOC.format(title=safe_title, svg=svg)
+    inner = _DIAGRAM_DOC.format(
+        title=safe_title,
+        svg=svg,
+        lang=language,
+        toolbar_aria=strings["toolbar_aria"],
+        fit_title=strings["fit_title"],
+        zoom_in_title=strings["zoom_in_title"],
+        zoom_out_title=strings["zoom_out_title"],
+        readout_fit=strings["readout_fit"],
+    )
     disclosures = (
-        f'<details class="mermaid-src"><summary>Diagram source (Mermaid)</summary><pre>{escape(code)}</pre></details>'
+        f'<details class="mermaid-src"><summary>{escape(strings["disclosure_mermaid"])}</summary>'
+        f"<pre>{escape(code)}</pre></details>"
     )
     if ir_json:
         disclosures += (
-            f'<details class="diagram-src ir-src"><summary>Diagram source (IR JSON)</summary>'
+            f'<details class="diagram-src ir-src"><summary>{escape(strings["disclosure_ir"])}</summary>'
             f"<pre>{escape(ir_json)}</pre></details>"
         )
     if dot:
         disclosures += (
-            f'<details class="diagram-src dot-src"><summary>Diagram source (DOT)</summary>'
+            f'<details class="diagram-src dot-src"><summary>{escape(strings["disclosure_dot"])}</summary>'
             f"<pre>{escape(dot)}</pre></details>"
         )
     caption_kind = f"{escape(kind_label)} — " if kind_label else ""
@@ -412,7 +430,7 @@ def _diagram_figure(
         f'<iframe title="{safe_title}" sandbox="allow-scripts" srcdoc="{escape(inner, quote=True)}"></iframe>'
         f"</div>"
         f'<img class="diagram-print" src="process_diagram_{position}.svg" alt="{safe_title}">'
-        f"<figcaption>{safe_title} — {caption_kind}fitted to the frame; drag to pan, +/− to zoom</figcaption>"
+        f"<figcaption>{safe_title} — {caption_kind}{escape(strings['fitted_caption'])}</figcaption>"
         f"{disclosures}"
         "</figure>"
     )
@@ -468,6 +486,7 @@ def build_html(
     *,
     meta: str = "",
     cover: list[tuple[str, str]] | dict[str, str] | None = None,
+    language: Language = "en",
 ) -> str:
     """Render the spec as a standalone HTML document with a sidebar Contents and diagram viewports.
 
@@ -491,15 +510,18 @@ def build_html(
         )
         cover_html = (
             f'<div class="cover"><div class="cover-title">{escape(state_title)}</div>\n'
-            f'<p class="cover-kind">Functional Specification Document</p>\n{items}</div>\n'
+            f'<p class="cover-kind">{escape(RENDERER_STRINGS[language]["cover_kind"])}</p>\n{items}</div>\n'
         )
 
     def _toc_title(title: str) -> bool:
-        return title.lower().strip() not in {
+        excluded = {
             "contents",
             "table of contents",
             "functional specification document",
+            str(RENDERER_STRINGS["es"]["toc_title"]).lower(),
+            str(RENDERER_STRINGS["es"]["cover_kind"]).lower(),
         }
+        return title.lower().strip() not in excluded
 
     # The document title is the cover block, not a section: the sidebar lists h2 sections and their h3
     # subsections (AutoGen's Contents does the same).
@@ -513,13 +535,15 @@ def build_html(
         svg = diagram.get("svg") if isinstance(diagram, dict) else None
         if not svg:
             continue
-        title = (diagram.get("title") or f"Process diagram {position}").strip()
+        title = (
+            diagram.get("title") or RENDERER_STRINGS[language]["process_diagram_fallback"].format(position=position)
+        ).strip()
         ir_payload = diagram.get("ir")
         ir_json = json.dumps(ir_payload, indent=2, ensure_ascii=False) if isinstance(ir_payload, dict) else ""
         dot_src = str(diagram.get("dot") or "")
         kind_label = str(diagram.get("kind_label") or "")
         if not kind_label and str(diagram.get("diagram_type") or "") == "process":
-            kind_label = "process flow (BPMN-style)"
+            kind_label = RENDERER_STRINGS[language]["kind_label_process"]
         figures.append(
             _diagram_figure(
                 position,
@@ -529,22 +553,23 @@ def build_html(
                 ir_json=ir_json,
                 dot=dot_src,
                 kind_label=kind_label,
+                language=language,
             )
         )
     body_html = _place_figures(markdown_to_html(body_markdown, headings), chr(10).join(figures), headings)
 
     return (
-        f'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        f'<!doctype html>\n<html lang="{language}">\n<head>\n<meta charset="utf-8">\n'
         f'<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{escape(state_title)} — Functional Specification</title>\n<style>{_CSS}</style>\n</head>\n"
+        f"<title>{escape(state_title)} — {escape(str(RENDERER_STRINGS[language]['title_suffix']))}</title>\n"
+        f"<style>{_CSS}</style>\n</head>\n"
         f'<body>\n<div class="layout">\n'
-        f'<aside class="toc" aria-label="Document contents">'
+        f'<aside class="toc" aria-label="{escape(str(RENDERER_STRINGS[language]["toc_aria"]))}">'
         f"{cover_html}"
-        f'<p class="toc-title">Contents</p><ul>{toc_items}</ul></aside>\n'
+        f'<p class="toc-title">{escape(str(RENDERER_STRINGS[language]["toc_title"]))}</p><ul>{toc_items}</ul></aside>\n'
         f"<main><article>\n"
         f'<div class="meta">{meta or escape(state_title)}</div>\n'
         f"{body_html}\n"
-        f"<footer>Generated by the BA agent (LangChain implementation). Items still needing sponsor input are "
-        f"listed as open questions in section 14.</footer>\n</article></main>\n</div>\n"
+        f"<footer>{escape(str(RENDERER_STRINGS[language]['footer']))}</footer>\n</article></main>\n</div>\n"
         f"{_JS}\n</body>\n</html>\n"
     )

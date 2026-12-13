@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from ba_agent.artifacts.qa import _FIGURE_CAPTION_RE, _text_leaks
+from ba_agent.artifacts.qa import _qa_regexes, _text_leaks
 
 
 def test_a_wrapped_pipe_row_is_a_leak():
@@ -27,7 +27,7 @@ def test_band_captions_resolve_to_physical_pages():
         "Figure 1 — Broker claim submission and tracking end-to-end flow — page 2 of 2\n"
         "From Page 41\n"
     )
-    match = _FIGURE_CAPTION_RE.search(page_text)
+    match = _qa_regexes("en")[1].search(page_text)
     assert match is not None
     assert match.group(2).strip() == "Broker claim submission and tracking end-to-end flow"
     assert int(match.group(3)) == 2

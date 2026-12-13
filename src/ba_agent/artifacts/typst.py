@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..i18n import COVER_HEADER_LABELS, COVER_LABELS, RENDERER_STRINGS, Language
 from ..sanitize import ensure_table_separators, strip_title_block
 from ..spec import is_swimlane_disclosure_row
 from ..svg_checks import effective_min_font_pt, normalize_svg_root
@@ -105,11 +106,11 @@ _TEMPLATE = r"""#set document(title: "__TITLE__")
   },
   footer: context {
     if counter(page).get().first() > 1 {
-      align(right, text(doc-version + "  ·  " + doc-date + "   ·   page " + counter(page).display() + " of " + str(counter(page).final().first()), size: 8.5pt, fill: faint))
+      align(right, text(doc-version + "  ·  " + doc-date + "   ·   __PAGE_WORD__ " + counter(page).display() + " __OF_WORD__ " + str(counter(page).final().first()), size: 8.5pt, fill: faint))
     }
   },
 )
-#set text(size: 10pt, lang: "en", font: ("Inter", "Segoe UI"))
+#set text(size: 10pt, lang: "__LANG__", font: ("Inter", "Segoe UI"))
 #set par(justify: true, leading: 0.85em)
 #set heading(numbering: none)
 #show heading.where(level: 1): set text(size: 17pt, weight: "bold", fill: ink)
@@ -133,23 +134,23 @@ _TEMPLATE = r"""#set document(title: "__TITLE__")
 // ---------- cover ----------
 #align(top + left, {
   v(4.5cm)
-  text("BUSINESS ANALYSIS", size: 12pt, weight: "semibold", fill: accent)
+  text("__KICKER__", size: 12pt, weight: "semibold", fill: accent)
   v(0.6cm)
   set text(hyphenate: false)
   text(doc-title, size: 24pt, weight: "bold")
   v(0.8cm)
   block(width: 6cm, height: 2.5pt, fill: accent)
   v(1.4cm)
-  info-row("Version", doc-version)
-  info-row("Date", doc-date)
-  info-row("Status", doc-status)
+  info-row("__VERSION_LABEL__", doc-version)
+  info-row("__DATE_LABEL__", doc-date)
+  info-row("__STATUS_LABEL__", doc-status)
 __COVER_ROWS__
 })
 
 #pagebreak()
 
 // ---------- linked contents ----------
-#outline(title: [Contents], depth: 3, indent: 0.6em)
+#outline(title: [__OUTLINE_TITLE__], depth: 3, indent: 0.6em)
 #pagebreak()
 
 __BODY__
@@ -564,14 +565,14 @@ def markdown_to_typst(markdown: str) -> str:
         line = lines[index]
 
         if _FENCE_RE.match(line):
-            language = line.strip().lstrip("`").strip().lower()
+            fence_lang = line.strip().lstrip("`").strip().lower()
             block: list[str] = []
             index += 1
             while index < len(lines) and not _FENCE_RE.match(lines[index]):
                 block.append(lines[index])
                 index += 1
             index += 1
-            if language == "mermaid":
+            if fence_lang == "mermaid":
                 continue  # diagrams are rendered as figures elsewhere
             body = "\n".join(block)
             if body.strip():
@@ -1397,22 +1398,30 @@ def cut_ink(svg: str, cut_rows: list[float], rows: int = 4) -> int:
     return worst
 
 
-def _single_caption(index: int, title: str) -> str:
+def _single_caption(index: int, title: str, *, language: Language = "en") -> str:
     """`Figure 2 — Renewal handling` for a diagram that fits one page."""
-    return f"Figure {index} — {title}"
+    return RENDERER_STRINGS[language]["caption"].format(index=index, title=title)
 
 
-def _band_caption(index: int, title: str, band: int, total: int) -> str:
+def _band_caption(index: int, title: str, band: int, total: int, *, language: Language = "en") -> str:
     """The same figure number on every page of a banded diagram, with the figure's own page count.
 
     "page k of n" is the figure's pagination, never the document's: the document page numbers come from the
     From/Continue lines, which Typst resolves from labels (`D3`), so a caption cannot go stale when a figure
     page is pushed to another sheet.
     """
-    return f"Figure {index} — {title} — page {band} of {total}"
+    return RENDERER_STRINGS[language]["caption_banded"].format(index=index, title=title, band=band, total=total)
 
 
-def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[DiagramFigure]:
+#: Defensive fallback when a caller did not set a diagram title. Localised titles are the caller's
+#: job (roles/diagram.py); this only keeps a titleless figure from reading English in a Spanish
+#: document (design add-spanish-support §6).
+_FIGURE_TITLE_FALLBACK: dict[Language, str] = {"en": "Process diagram {n}", "es": "Diagrama de proceso {n}"}
+
+
+def prepare_diagrams(
+    diagrams: list[dict[str, Any]], directory: Path, *, language: Language = "en"
+) -> list[DiagramFigure]:
     """Write each Mermaid diagram to disk, banding anything taller than one page.
 
     Band cuts are snapped to the quietest row inside a search window above the cut, so a band boundary
@@ -1425,7 +1434,7 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
             continue
         size = svg_native_size(svg)
         path = directory / f"process_diagram_{position}.svg"
-        title = diagram.get("title") or f"Process diagram {position}"
+        title = diagram.get("title") or _FIGURE_TITLE_FALLBACK[language].format(n=position)
         # A previous run may have banded this diagram into several files. Typst only compiles the paths this
         # pass returns, but the deliverable folder is not cleaned between runs, and QA/README point a reviewer
         # at whatever SVGs are sitting there — so stale bands are removed here, not left behind (a nit).
@@ -1438,7 +1447,7 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
                     title=title,
                     files=[path],
                     widths=[100.0],
-                    captions=[_single_caption(position, title)],
+                    captions=[_single_caption(position, title, language=language)],
                     source_svg=svg,
                     diagram_index=position,
                 )
@@ -1471,7 +1480,7 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
                     title=title,
                     files=[path],
                     widths=[fitted_width_pct],
-                    captions=[_single_caption(position, title)],
+                    captions=[_single_caption(position, title, language=language)],
                     source_svg=svg,
                     diagram_index=position,
                     landscape=landscape,
@@ -1520,7 +1529,8 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
                 files=files,
                 widths=widths,
                 captions=[
-                    _band_caption(position, title, band_index + 1, len(files)) for band_index in range(len(files))
+                    _band_caption(position, title, band_index + 1, len(files), language=language)
+                    for band_index in range(len(files))
                 ],
                 cuts=cut_rows[1:-1],
                 source_svg=svg,
@@ -1532,7 +1542,7 @@ def prepare_diagrams(diagrams: list[dict[str, Any]], directory: Path) -> list[Di
     return figures
 
 
-def figures_to_typst(figures: list[DiagramFigure], *, with_heading: bool = True) -> str:
+def figures_to_typst(figures: list[DiagramFigure], *, with_heading: bool = True, language: Language = "en") -> str:
     """Emit the figures, with page-continuation semantics for a banded diagram (WP3).
 
     The figure number is not Typst's: `#set figure(numbering: none)` plus "Figure *i*" in the caption, because
@@ -1542,7 +1552,7 @@ def figures_to_typst(figures: list[DiagramFigure], *, with_heading: bool = True)
     """
     if not figures:
         return ""
-    blocks: list[str] = ["#pagebreak()", "== Process Diagrams", ""] if with_heading else [""]
+    blocks: list[str] = ["#pagebreak()", RENDERER_STRINGS[language]["diagrams_heading"], ""] if with_heading else [""]
     blocks.append("#set figure(numbering: none)")
     blocks.append("")
     for figure in figures:
@@ -1564,13 +1574,19 @@ def figures_to_typst(figures: list[DiagramFigure], *, with_heading: bool = True)
             # (measured: 636 pt drawing + 42 pt caption + 28 pt of cites = the 706 pt content height).
             lines: list[str] = []
             if band_index > 1:
-                lines.append(_continuation_line("From Page", figure.diagram_index, band_index - 1))
+                lines.append(
+                    _continuation_line(RENDERER_STRINGS[language]["from_page"], figure.diagram_index, band_index - 1)
+                )
             lines.append(
                 f'#figure(image("{band_file.name}", width: {width:.1f}%), caption: [{_escape(caption)}])'
                 f" <diagram-{figure.diagram_index}-page-{band_index}>"
             )
             if band_index < total:
-                lines.append(_continuation_line("Continue on Page", figure.diagram_index, band_index + 1))
+                lines.append(
+                    _continuation_line(
+                        RENDERER_STRINGS[language]["continue_on_page"], figure.diagram_index, band_index + 1
+                    )
+                )
             # `breakable: false` is the point: without it a page break can fall between a "From Page" line
             # and its figure, leaving the note stranded on the previous sheet — which is what QA's citation
             # arithmetic then reports (measured on the §-fixture band 2 before this was set).
@@ -1591,8 +1607,9 @@ def _continuation_line(word: str, diagram_index: int, cited_band: int) -> str:
     return f"{word} #context counter(page).at(<diagram-{diagram_index}-page-{cited_band}>).first()"
 
 
-#: The document's own diagram subsection (§ "Process Diagram"), used to anchor the figures in place.
-_PROCESS_DIAGRAM_HEADING_RE = re.compile(r"^={1,4}\s+.*process diagram", re.I)
+#: The document's own diagram subsection (§ "Process Diagram" / § "Diagrama de Proceso"), used to anchor
+#: the figures in place. The Spanish heading is what `spec.render_process_flow` emits for `es` sessions.
+_PROCESS_DIAGRAM_HEADING_RE = re.compile(r"^={1,4}\s+.*(process diagrams?|diagramas? de proceso)", re.I)
 
 
 def place_figures(body: str, figure_blocks: str) -> str | None:
@@ -1614,18 +1631,23 @@ def place_figures(body: str, figure_blocks: str) -> str | None:
 # ---------------------------------------------------------------- render
 
 
-#: Rows the cover template already prints from its own #let bindings; a cover list must not repeat them.
-_TEMPLATE_COVER_LABELS = {"Version", "Date", "Status"}
+def cover_rows_typst(cover: list[tuple[str, str]] | None, *, language: Language = "en") -> str:
+    """Extra cover rows (Author, Sponsor, Related Area, …) as Typst `info-row` calls.
 
-
-def cover_rows_typst(cover: list[tuple[str, str]] | None) -> str:
-    """Extra cover rows (Author, Sponsor, Related Area, …) as Typst `info-row` calls."""
+    Rows the cover template already prints from its own #let bindings are filtered through
+    ``COVER_HEADER_LABELS`` (every supported language's Version/Date/Status spellings), so a cover
+    list must not repeat them (design add-spanish-support §6).
+    """
     if not cover:
-        return '  info-row("Generated by", "BA agent — LangChain implementation")'
+        strings = RENDERER_STRINGS[language]
+        return (
+            f'  info-row("{_typst_string(strings["generated_by_label"])}", '
+            f'"{_typst_string(strings["generated_by_value"])}")'
+        )
     return "\n".join(
         f'  info-row("{_typst_string(label)}", "{_typst_string(value)}")'
         for label, value in cover
-        if label not in _TEMPLATE_COVER_LABELS
+        if label not in COVER_HEADER_LABELS
     )
 
 
@@ -1636,13 +1658,37 @@ def build_typst_source(
     status: str,
     body: str,
     cover: list[tuple[str, str]] | None = None,
+    *,
+    language: Language = "en",
 ) -> str:
+    """Assemble the Typst source.
+
+    Static locale placeholders are substituted *before* any user content, so a title, cover value or
+    body that itself contains something like ``__LANG__`` is never rewritten (design
+    add-spanish-support §6). ``language`` is keyword-only and lands after ``cover`` so the existing
+    six-positional-argument call shape keeps working.
+    """
+    strings = RENDERER_STRINGS[language]
+    labels = COVER_LABELS[language]
+    # The footer words come from the pinned `page {current} of {total}` footer template.
+    footer_template = strings["page_footer"]
+    _before_current, _after_current = footer_template.split("{current}")
+    page_word = _before_current.strip()
+    of_word = _after_current.split("{total}")[0].strip()
     return (
-        _TEMPLATE.replace("__TITLE__", _typst_string(title))
+        _TEMPLATE.replace("__LANG__", _typst_string(language))
+        .replace("__KICKER__", _typst_string(strings["kicker"]))
+        .replace("__VERSION_LABEL__", _typst_string(labels["version"]))
+        .replace("__DATE_LABEL__", _typst_string(labels["date"]))
+        .replace("__STATUS_LABEL__", _typst_string(labels["status"]))
+        .replace("__OUTLINE_TITLE__", _typst_string(strings["outline_title"]))
+        .replace("__PAGE_WORD__", _typst_string(page_word))
+        .replace("__OF_WORD__", _typst_string(of_word))
+        .replace("__TITLE__", _typst_string(title))
         .replace("__VERSION__", _typst_string(version))
         .replace("__DATE__", _typst_string(date))
         .replace("__STATUS__", _typst_string(status))
-        .replace("__COVER_ROWS__", cover_rows_typst(cover))
+        .replace("__COVER_ROWS__", cover_rows_typst(cover, language=language))
         .replace("__BODY__", body)
     )
 
@@ -1658,6 +1704,7 @@ def render_pdf(
     diagrams: list[dict[str, Any]] | None = None,
     working_dir: Path | None = None,
     cover: list[tuple[str, str]] | None = None,
+    language: Language = "en",
 ) -> dict[str, Any]:
     """Typeset the spec with Typst. Returns ``{"ok": bool, "engine": str, "error": str | None}``."""
     binary = find_typst()
@@ -1668,15 +1715,19 @@ def render_pdf(
         raise ValueError("render_pdf requires a working_dir; band SVGs must not be written to the caller's cwd")
     directory = working_dir
     directory.mkdir(parents=True, exist_ok=True)
-    figures = prepare_diagrams(diagrams or [], directory)
+    figures = prepare_diagrams(diagrams or [], directory, language=language)
 
     from datetime import date as _date
 
     body = markdown_to_typst(spec_markdown)
     if figures:
-        anchored = place_figures(body, figures_to_typst(figures, with_heading=False))
-        body = anchored if anchored is not None else body.rstrip() + "\n\n" + figures_to_typst(figures)
-    source = build_typst_source(title, version, date or _date.today().isoformat(), status, body, cover)
+        anchored = place_figures(body, figures_to_typst(figures, with_heading=False, language=language))
+        body = (
+            anchored if anchored is not None else body.rstrip() + "\n\n" + figures_to_typst(figures, language=language)
+        )
+    source = build_typst_source(
+        title, version, date or _date.today().isoformat(), status, body, cover, language=language
+    )
     typst_path = directory / "functional_specification.typ"
     typst_path.write_text(source, encoding="utf-8")
 

@@ -9,10 +9,45 @@ from __future__ import annotations
 
 import html
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
-from .typst import CONTENT_HEIGHT_PT, CONTENT_WIDTH_PT, prepare_diagrams
+from ..i18n import COVER_HEADER_LABELS, RENDERER_STRINGS, Language
+from ..sanitize import strip_title_block
+from .typst import CONTENT_HEIGHT_PT, CONTENT_WIDTH_PT, bundled_font_dir, prepare_diagrams
+
+_INTER_FONT_LOCK = threading.Lock()
+_INTER_FONTS_READY = False
+
+
+def _register_inter_fonts() -> bool:
+    """Register the vendored Inter TTFs with ReportLab once; False when the fonts are absent.
+
+    Thread-safe: the registration flag is only flipped under the module lock, and re-registering the
+    same face is harmless, so concurrent deliverables on one process cannot half-initialise the font
+    (design add-spanish-support §6: the fallback must render Spanish accents with the same face as
+    the Typst lane).
+    """
+    global _INTER_FONTS_READY
+    with _INTER_FONT_LOCK:
+        if _INTER_FONTS_READY:
+            return True
+        font_dir = bundled_font_dir()
+        if font_dir is None:
+            return False
+        try:
+            from reportlab.pdfbase import pdfmetrics
+            from reportlab.pdfbase.ttfonts import TTFont
+
+            for name, filename in (("Inter", "Inter-Regular.ttf"), ("Inter-Bold", "Inter-Bold.ttf")):
+                path = font_dir / filename
+                if path.is_file():
+                    pdfmetrics.registerFont(TTFont(name, str(path)))
+        except Exception:  # noqa: BLE001 - a font problem must not fail the deliverable
+            return False
+        _INTER_FONTS_READY = True
+        return True
 
 
 def _available() -> bool:
@@ -53,6 +88,7 @@ def render_pdf(
     diagrams: list[dict[str, Any]] | None = None,
     working_dir: Path | None = None,
     cover: list[tuple[str, str]] | None = None,
+    language: Language = "en",
 ) -> dict[str, Any]:
     """Write a PDF with ReportLab. Returns ``{"ok": bool, "engine": "reportlab", "error": str | None}``."""
     if not _available():
@@ -66,14 +102,29 @@ def render_pdf(
     from reportlab.platypus.tableofcontents import TableOfContents
 
     styles = getSampleStyleSheet()
-    body = ParagraphStyle("spec-body", parent=styles["BodyText"], fontSize=9.5, leading=12.5, spaceAfter=6)
+    inter = _register_inter_fonts()
+    body_font = "Inter" if inter else "Helvetica"
+    bold_font = "Inter-Bold" if inter else "Helvetica-Bold"
+    body = ParagraphStyle(
+        "spec-body", parent=styles["BodyText"], fontName=body_font, fontSize=9.5, leading=12.5, spaceAfter=6
+    )
     h1 = ParagraphStyle(
-        "spec-h1", parent=styles["Heading1"], fontSize=15, spaceAfter=10, textColor=colors.HexColor("#111827")
+        "spec-h1",
+        parent=styles["Heading1"],
+        fontName=bold_font,
+        fontSize=15,
+        spaceAfter=10,
+        textColor=colors.HexColor("#111827"),
     )
     h2 = ParagraphStyle(
-        "spec-h2", parent=styles["Heading2"], fontSize=12, spaceAfter=8, textColor=colors.HexColor("#1f2937")
+        "spec-h2",
+        parent=styles["Heading2"],
+        fontName=bold_font,
+        fontSize=12,
+        spaceAfter=8,
+        textColor=colors.HexColor("#1f2937"),
     )
-    h3 = ParagraphStyle("spec-h3", parent=styles["Heading3"], fontSize=10.5, spaceAfter=6)
+    h3 = ParagraphStyle("spec-h3", parent=styles["Heading3"], fontName=bold_font, fontSize=10.5, spaceAfter=6)
     # The cover title is not a section, so it gets its own style name and never enters the Contents.
     cover_title = ParagraphStyle("spec-title", parent=h1, fontSize=19)
     meta = ParagraphStyle("spec-meta", parent=body, fontSize=9, textColor=colors.HexColor("#6b7280"))
@@ -127,18 +178,21 @@ def render_pdf(
 
     toc = TableOfContents()
     toc.levelStyles = [
-        ParagraphStyle("toc-1", fontName="Helvetica-Bold", fontSize=10, leading=13, spaceAfter=3),
-        ParagraphStyle("toc-2", fontName="Helvetica", fontSize=9, leading=12, leftIndent=14, spaceAfter=2),
+        ParagraphStyle("toc-1", fontName=bold_font, fontSize=10, leading=13, spaceAfter=3),
+        ParagraphStyle("toc-2", fontName=body_font, fontSize=9, leading=12, leftIndent=14, spaceAfter=2),
     ]
 
+    strings = RENDERER_STRINGS[language]
     story: list[Any] = [
-        Paragraph(title, cover_title),
+        # The title is user content: escape it like every other Paragraph input so an "&" or "<" in a
+        # project name cannot break ReportLab's mini-XML (design add-spanish-support §6).
+        Paragraph(_paragraph(title), cover_title),
         Spacer(1, 8),
-        Paragraph(f"Version {version} · {date} · {status}", meta),
+        Paragraph(_paragraph(strings["cover_line"].format(version=version, date=date, status=status)), meta),
     ]
     # Sponsor / Related Area / Author come from the same cover list the Markdown title page uses;
-    # Version, Date and Status are already in the line above.
-    extra_rows = [(label, value) for label, value in (cover or []) if label not in {"Version", "Date", "Status"}]
+    # Version, Date and Status are already in the line above (both languages' spellings are filtered).
+    extra_rows = [(label, value) for label, value in (cover or []) if label not in COVER_HEADER_LABELS]
     if extra_rows:
         story.append(Spacer(1, 14))
         story.append(
@@ -152,11 +206,13 @@ def render_pdf(
         )
     story += [PageBreak(), toc, PageBreak()]
 
-    lines = (spec_markdown or "").replace("\r\n", "\n").split("\n")
+    # The cover above is drawn from `cover_fields`, so the Markdown title page `assemble_spec` prepends
+    # would duplicate it (the Typst lane strips it for the same reason — CR-09).
+    lines = strip_title_block((spec_markdown or "").replace("\r\n", "\n")).split("\n")
     index = 0
     in_code = False
     code: list[str] = []
-    language = ""
+    fence_lang = ""
     while index < len(lines):
         line = lines[index]
         if line.strip().startswith("```"):
@@ -166,13 +222,13 @@ def render_pdf(
                 # here leaks the fence markers and the `flowchart TD` line into reader text — the QA
                 # gate's leak scan assumes fences are gone before rendering (qa.py SHOWN_SOURCE_RE
                 # comment); the fallback was the one lane that did not honour it.
-                if language != "mermaid":
+                if fence_lang != "mermaid":
                     story.append(Paragraph("<br/>".join(_diagram_svg_text(c) for c in code) or "", body))
                 code = []
                 in_code = False
             else:
                 in_code = True
-                language = line.strip().lstrip("`").strip().lower()
+                fence_lang = line.strip().lstrip("`").strip().lower()
             index += 1
             continue
         if in_code:
@@ -226,7 +282,7 @@ def render_pdf(
             story.append(Paragraph(_paragraph(line.strip()), body))
         index += 1
 
-    figure = _diagram_block(diagrams or [], styles, body, h2, working_dir)
+    figure = _diagram_block(diagrams or [], styles, body, h2, working_dir, language=language)
     if figure:
         story.append(PageBreak())
         story.extend(figure)
@@ -247,7 +303,13 @@ def _diagram_svg_text(chunk: str) -> str:
 
 
 def _diagram_block(
-    diagrams: list[dict[str, Any]], styles: Any, body: Any, h2: Any, working_dir: Path | None
+    diagrams: list[dict[str, Any]],
+    styles: Any,
+    body: Any,
+    h2: Any,
+    working_dir: Path | None,
+    *,
+    language: Language = "en",
 ) -> list[Any]:
     """Embed diagrams as vector paths, banded to the page box.
 
@@ -262,14 +324,18 @@ def _diagram_block(
     story: list[Any] = []
     if working_dir is None:
         raise ValueError("render_pdf requires a working_dir; band SVGs must not be written to the caller's cwd")
-    figures = prepare_diagrams(diagrams or [], working_dir)
+    figures = prepare_diagrams(diagrams or [], working_dir, language=language)
     for figure in figures:
         # The fallback has no page anchors to cite, so it prints its own part-of caption rather than the
         # Typst form's document page numbers (WP3 step 19): a "Page 7" line that pointed at nothing would be
         # a worse lie than a pagination that is only relative to the figure.
         total = len(figure.files)
         for band_index, band_file in enumerate(figure.files, start=1):
-            caption = f"{figure.title} — part {band_index} of {total}" if total > 1 else figure.title
+            caption = (
+                RENDERER_STRINGS[language]["part_caption"].format(title=figure.title, band=band_index, total=total)
+                if total > 1
+                else figure.title
+            )
             story.append(Paragraph(_paragraph(caption), h2))
             drawing = None
             try:
@@ -283,11 +349,11 @@ def _diagram_block(
                 drawing.width, drawing.height = drawing.width * scale, drawing.height * scale
                 story.append(drawing)
             else:
-                story.append(Paragraph(_paragraph(_fallback_note(figure)), body))
+                story.append(Paragraph(_paragraph(_fallback_note(figure, language=language)), body))
             story.append(Spacer(1, 10))
     return story
 
 
-def _fallback_note(figure: Any) -> str:
+def _fallback_note(figure: Any, *, language: Language = "en") -> str:
     """What a reader sees when the fallback engine cannot draw a band."""
-    return f"{figure.title} could not be drawn by the fallback engine; see process_diagrams.md for the source."
+    return RENDERER_STRINGS[language]["undrawn_notice"].format(title=figure.title)
