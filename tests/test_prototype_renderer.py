@@ -20,7 +20,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "golden"))
 from prototype_irs import GOLDEN_PROTOTYPE_CASES, load_golden_prototype
 
 from ba_agent.config import AppConfig, PrototypeConfig
-from ba_agent.prototype_ir import Action, Dataset, Element, FlowEdge, Prototype, Screen, lint_prototype
+from ba_agent.prototype_ir import (
+    Action,
+    Dataset,
+    Element,
+    FlowEdge,
+    Prototype,
+    PrototypeCoverageReport,
+    Screen,
+    lint_prototype,
+)
 from ba_agent.prototype_qa import (
     SIZE_FAIL_BYTES,
     SIZE_WARN_BYTES,
@@ -555,3 +564,42 @@ def test_broken_stats_without_row_wrap_fails_geometry_qa(tmp_path: Path) -> None
         pytest.skip(str(res.get("reason")))
     assert not gate.ok
     assert res.get("geometryIssues"), "Expected Chromium geometryIssues on deliberately broken .stats layout"
+
+
+def test_partial_coverage_note_renders_deterministically_and_passes_chromium_qa(tmp_path: Path) -> None:
+    proto = load_golden_prototype("order_checkout_01")
+    partial_cov = PrototypeCoverageReport(
+        total_coverage_rows=18,
+        shown_count=8,
+        noted_count=2,
+        non_ui_count=3,
+        gap_count=5,
+        ui_coverage_ratio=0.6667,
+    )
+    html1, meta1 = render_prototype(proto, coverage=partial_cov)
+    html2, meta2 = render_prototype(proto, coverage=partial_cov)
+    assert html1 == html2
+    assert meta1["html_sha256"] == meta2["html_sha256"]
+    assert 'id="proto-coverage-note"' in html1
+    assert "covers 10 of 15 UI-relevant requirements" in html1
+    assert meta1["partial_coverage_note"] is not None
+
+    full_cov = PrototypeCoverageReport(
+        total_coverage_rows=13,
+        shown_count=8,
+        noted_count=2,
+        non_ui_count=3,
+        gap_count=0,
+        ui_coverage_ratio=1.0,
+    )
+    html_full, meta_full = render_prototype(proto, coverage=full_cov)
+    assert 'id="proto-coverage-note"' not in html_full
+    assert meta_full["partial_coverage_note"] is None
+
+    out_html = tmp_path / "partial_cov.html"
+    out_html.write_text(html1, encoding="utf-8")
+    gate, res = qa_chromium(out_html)
+    if res.get("skipped"):
+        pytest.skip(str(res.get("reason")))
+    assert res.get("geometryIssues") == [], res.get("geometryIssues")
+    assert gate.ok, gate.findings

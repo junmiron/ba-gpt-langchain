@@ -18,6 +18,9 @@ from ba_agent import cli
 from ba_agent.config import AppConfig, PrototypeConfig
 from ba_agent.eval_harness import JsonlEval
 from ba_agent.prototype_authoring import (
+    CONTEXT_SAFETY_MARGIN_TOKENS,
+    INITIAL_MAX_TOKENS,
+    MAX_RETRY_OUTPUT_TOKENS,
     STAGE1_CLASSIFY_BATCH_SIZE,
     GatewayStrictJsonCaller,
     PrototypeAuthoringError,
@@ -865,12 +868,16 @@ async def test_large_ledger_batches_stage1_classifications_and_assembles_cleanly
 
 
 @pytest.mark.asyncio
-async def test_gateway_strict_json_caller_retries_uncapped_on_length_truncation(
-    config: AppConfig, monkeypatch: pytest.MonkeyPatch
+async def test_gateway_strict_json_caller_retries_bounded_with_timeout_and_logging(
+    config: AppConfig, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    import asyncio
+    import logging
     from contextlib import asynccontextmanager
 
     import httpx
+
+    from ba_agent.models import ModelInfo
 
     services = Services.create(config)
     state = _build_finished_session()
@@ -878,15 +885,22 @@ async def test_gateway_strict_json_caller_retries_uncapped_on_length_truncation(
     async def _fake_resolve(_override: str | None = None) -> str:
         return "Qwen4-35B-A3B"
 
+    ctx_len = {"value": 262144}
+
+    async def _fake_model_info(_model_id: str | None) -> ModelInfo:
+        return ModelInfo(id="Qwen4-35B-A3B", max_context_length=ctx_len["value"])
+
     @asynccontextmanager
     async def _fake_lane(_model_id: str):
         yield
 
     monkeypatch.setattr(services.gateway, "resolve_model", _fake_resolve)
+    monkeypatch.setattr(services.gateway, "model_info", _fake_model_info)
     monkeypatch.setattr(services.gateway, "_lane", _fake_lane)
 
     sent_payloads: list[dict[str, Any]] = []
-    responses = [
+    responses: list[dict[str, Any] | str] = [
+        # Case 1: huge 262k context -> retry max_tokens bounded at MAX_RETRY_OUTPUT_TOKENS (65536)
         {
             "choices": [{"finish_reason": "length", "message": {"content": '{"title": "Brok'}}],
             "usage": {
@@ -903,6 +917,24 @@ async def test_gateway_strict_json_caller_retries_uncapped_on_length_truncation(
                 "completion_tokens_details": {"reasoning_tokens": 4100},
             },
         },
+        # Case 2: tighter 32k context -> retry max_tokens bounded to server_ctx - prompt - safety margin
+        {
+            "choices": [{"finish_reason": "length", "message": {"content": '{"title": "Half'}}],
+            "usage": {
+                "prompt_tokens": 4000,
+                "completion_tokens": 16384,
+                "completion_tokens_details": {"reasoning_tokens": 12288},
+            },
+        },
+        {
+            "choices": [{"finish_reason": "stop", "message": {"content": '{"title": "Complete32k"}'}}],
+            "usage": {
+                "prompt_tokens": 4000,
+                "completion_tokens": 6000,
+                "completion_tokens_details": {"reasoning_tokens": 4000},
+            },
+        },
+        # Case 3: clean finish -> no retry
         {
             "choices": [{"finish_reason": "stop", "message": {"content": '{"title": "NoRetry"}'}}],
             "usage": {
@@ -911,38 +943,120 @@ async def test_gateway_strict_json_caller_retries_uncapped_on_length_truncation(
                 "completion_tokens_details": {"reasoning_tokens": 300},
             },
         },
+        # Case 4: slow call -> wall-clock timeout fires cleanly
+        "SLEEP_TIMEOUT",
     ]
 
     async def _fake_post(self: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Response:
         del self
         sent_payloads.append(copy.deepcopy(kwargs["json"]))
         body = responses.pop(0)
+        if body == "SLEEP_TIMEOUT":
+            await asyncio.sleep(0.5)
+            return httpx.Response(200, json={}, request=httpx.Request("POST", url))
+        assert isinstance(body, dict)
         return httpx.Response(200, json=body, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx.AsyncClient, "post", _fake_post)
 
-    caller = GatewayStrictJsonCaller(services, state)
-    content1, model1 = await caller.complete_json(
-        call_name="prototype_stage1_r0",
-        schema_name="screen_plan",
-        schema={"type": "object"},
-        system_prompt="sys",
-        user_prompt="usr",
-    )
-    assert model1 == "Qwen4-35B-A3B"
-    assert content1 == '{"title": "Complete"}'
-    assert len(sent_payloads) == 2
-    assert sent_payloads[0]["max_tokens"] == 16384
-    assert "max_tokens" not in sent_payloads[1]
+    caller = GatewayStrictJsonCaller(services, state, wall_timeout_s=0.1)
+    with caplog.at_level(logging.WARNING, logger="ba_agent.prototype_authoring"):
+        content1, model1 = await caller.complete_json(
+            call_name="prototype_stage1_r0",
+            schema_name="screen_plan",
+            schema={"type": "object"},
+            system_prompt="sys",
+            user_prompt="usr",
+        )
+        assert model1 == "Qwen4-35B-A3B"
+        assert content1 == '{"title": "Complete"}'
+        assert sent_payloads[0]["max_tokens"] == INITIAL_MAX_TOKENS
+        assert sent_payloads[1]["max_tokens"] == MAX_RETRY_OUTPUT_TOKENS
 
-    # Second invocation stops cleanly without retrying
-    content2, _ = await caller.complete_json(
-        call_name="prototype_stage1_classify_b1_r0",
-        schema_name="row_classification_batch",
-        schema={"type": "object"},
-        system_prompt="sys",
-        user_prompt="usr",
+        ctx_len["value"] = 32768
+        content2, _ = await caller.complete_json(
+            call_name="prototype_stage2_s1_r0",
+            schema_name="stage2_screen",
+            schema={"type": "object"},
+            system_prompt="sys",
+            user_prompt="usr",
+        )
+        assert content2 == '{"title": "Complete32k"}'
+        assert sent_payloads[2]["max_tokens"] == INITIAL_MAX_TOKENS
+        assert sent_payloads[3]["max_tokens"] == 32768 - 4000 - CONTEXT_SAFETY_MARGIN_TOKENS
+
+        content3, _ = await caller.complete_json(
+            call_name="prototype_stage1_classify_b1_r0",
+            schema_name="row_classification_batch",
+            schema={"type": "object"},
+            system_prompt="sys",
+            user_prompt="usr",
+        )
+        assert content3 == '{"title": "NoRetry"}'
+        assert len(sent_payloads) == 5
+        assert sent_payloads[4]["max_tokens"] == INITIAL_MAX_TOKENS
+
+        with pytest.raises(PrototypeAuthoringError, match="exceeded wall-clock timeout"):
+            await caller.complete_json(
+                call_name="prototype_stage2_slow",
+                schema_name="stage2_screen",
+                schema={"type": "object"},
+                system_prompt="sys",
+                user_prompt="usr",
+            )
+
+    retry_logs = [r.message for r in caplog.records if "hit finish_reason=length" in r.message]
+    timeout_logs = [r.message for r in caplog.records if "timed out after" in r.message]
+    assert len(retry_logs) == 2
+    assert "max_tokens=65536" in retry_logs[0]
+    assert f"max_tokens={32768 - 4000 - CONTEXT_SAFETY_MARGIN_TOKENS}" in retry_logs[1]
+    assert len(timeout_logs) == 1
+
+
+@pytest.mark.asyncio
+async def test_partial_coverage_renders_visible_note_and_full_coverage_omits_it(config: AppConfig) -> None:
+    services = Services.create(config)
+    state = _build_finished_session()
+    state.ledger.append(
+        LedgerItem(
+            id="FR-999",
+            kind="requirement",
+            category=RequirementCategory.FUNCTIONAL,
+            title="Unmapped extra capability",
+            body="Extra synthetic workflow omitted by 12-screen prototype budget.",
+        )
     )
-    assert content2 == '{"title": "NoRetry"}'
-    assert len(sent_payloads) == 3
-    assert sent_payloads[2]["max_tokens"] == 16384
+
+    wire = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+    wire["row_classifications"].append(
+        {"req_id": "FR-999", "disposition": "ui", "reason": "UI feature outside compact 3-screen slice"}
+    )
+    for s in wire["screens"]:
+        if s["id"] == "checkout_form":
+            s["req_refs"] = [*s.get("req_refs", []), "FR-999"]
+    stage1_with_gap = _stage1_payload_from_wire(wire)
+    caller_with_gap = _ScriptedStrictCaller(
+        stage1_replies=[stage1_with_gap],
+        stage2_scripts={
+            s["id"]: [_stage2_payload_for_screen(ORDER_CHECKOUT_WIRE, s["id"])] for s in ORDER_CHECKOUT_WIRE["screens"]
+        },
+    )
+    res_partial = await generate_prototype_for_session(services, state, caller=caller_with_gap, run_chromium=False)
+    html_partial = (config.out_dir(state.session_id) / "prototype.html").read_text(encoding="utf-8")
+    assert res_partial.coverage.gap_count == 2
+    assert 'id="proto-coverage-note"' in html_partial
+    assert "covers 2 of 4 UI-relevant requirements" in html_partial
+    assert res_partial.qa_report.ok
+
+    # Full coverage case omits the partial banner
+    state_full = _build_finished_session(session_id="sess-full-cov-01")
+    wire_full = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+    wire_full["screens"][0]["elements"][0]["req_refs"].append("US-001")
+    caller_full = _ScriptedStrictCaller(
+        stage1_replies=[_stage1_payload_from_wire(wire_full)],
+        stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire_full, s["id"])] for s in wire_full["screens"]},
+    )
+    res_full = await generate_prototype_for_session(services, state_full, caller=caller_full, run_chromium=False)
+    html_full = (config.out_dir(state_full.session_id) / "prototype.html").read_text(encoding="utf-8")
+    assert res_full.coverage.gap_count == 0
+    assert 'id="proto-coverage-note"' not in html_full

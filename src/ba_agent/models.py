@@ -298,7 +298,19 @@ class ModelGateway:
         for item in data:
             model_id = str(item.get("id", ""))
             is_embed = "embed" in model_id.lower()
-            out.append(ModelInfo(id=model_id, type="embeddings" if is_embed else "llm", state="unknown"))
+            meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+            raw_ctx = item.get("max_context_length") or item.get("context_length") or meta.get("n_ctx")
+            max_ctx: int | None = None
+            if isinstance(raw_ctx, int) and raw_ctx > 0:
+                max_ctx = raw_ctx
+            out.append(
+                ModelInfo(
+                    id=model_id,
+                    type="embeddings" if is_embed else "llm",
+                    state="unknown",
+                    max_context_length=max_ctx,
+                )
+            )
         return out
 
     async def health(self) -> dict[str, Any]:

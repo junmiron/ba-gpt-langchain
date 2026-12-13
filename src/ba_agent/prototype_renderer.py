@@ -18,6 +18,7 @@ from .prototype_ir import (
     Element,
     FlowEdge,
     Prototype,
+    PrototypeCoverageReport,
     Screen,
     SkinName,
     canonical_prototype_json,
@@ -136,6 +137,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "toast_default_action": "Action recorded",
         "default_reviewer": "stakeholder",
         "unverified_notice": "Browser note: Firefox interactions and Safari unverified",
+        "partial_coverage_note": (
+            "Partial coverage: covers {covered} of {total} UI-relevant requirements "
+            "({gaps} uncovered in this {screens}-screen view; see prototype_coverage.json)."
+        ),
     },
     # NOTE: "es" UI_STRINGS are draft translations that require native-speaker review
     # and must be reconciled with add-spanish-support's localization (i18n.py) when it merges.
@@ -184,6 +189,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "toast_default_action": "Acción registrada",
         "default_reviewer": "interesado",
         "unverified_notice": "Navegadores: interacciones en Firefox y Safari sin verificar",
+        "partial_coverage_note": (
+            "Cobertura parcial: cubre {covered} de {total} requisitos de interfaz "
+            "({gaps} sin cubrir en esta vista de {screens} pantallas; consulte prototype_coverage.json)."
+        ),
     },
 }
 
@@ -890,6 +899,7 @@ def render_prototype(
     config: AppConfig | None = None,
     lang: str = "en",
     include_overview: bool = True,
+    coverage: PrototypeCoverageReport | None = None,
     vendor_dir: Path = VENDOR_DAISYUI_DIR,
 ) -> tuple[str, dict[str, Any]]:
     """Deterministically render *proto* to a single self-contained HTML string and metadata dict."""
@@ -977,6 +987,23 @@ def render_prototype(
         .replace(">", "\\u003e")
     )
 
+    partial_note_text = ""
+    partial_note_html = ""
+    if coverage is not None:
+        ui_covered = coverage.shown_count + coverage.noted_count
+        ui_total = ui_covered + coverage.gap_count
+        if ui_total > 0 and ui_covered < ui_total:
+            partial_note_text = strings["partial_coverage_note"].format(
+                covered=ui_covered,
+                total=ui_total,
+                gaps=coverage.gap_count,
+                screens=len(proto.screens),
+            )
+            partial_note_html = (
+                '<div id="proto-coverage-note" class="alert alert-warning" role="status">'
+                f"<span>{escape(partial_note_text)}</span></div>"
+            )
+
     doc = (
         f'<!doctype html><html lang="{escape(lang_attr)}" data-theme="{theme_attr}"><head><meta charset="utf-8"/>'
         '<meta name="viewport" content="width=device-width,initial-scale=1"/>'
@@ -1004,7 +1031,7 @@ def render_prototype(
         f'<div class="breadcrumbs text-xs"><ul><li>{escape(strings["sidebar_root"])}</li><li>{escape(strings["sidebar_screens"])}</li></ul></div>'
         f'<ul class="menu menu-sm">{"".join(nav_items)}</ul>'
         "</aside>"
-        f'<main class="proto-main">{"".join(screens_html)}'
+        f'<main class="proto-main">{partial_note_html}{"".join(screens_html)}'
         '<section id="proto-req-box" class="proto-surface-2 proto-req-panel">'
         f'<strong>{escape(strings["req_panel_label"])}</strong> <span id="proto-req-list"></span>'
         "</section>"
@@ -1048,6 +1075,7 @@ def render_prototype(
         "flow_ledger": flow_ledger,
         "unverified_notice": strings["unverified_notice"],
         "unverified_browsers": ["firefox_interactions", "safari"],
+        "partial_coverage_note": partial_note_text or None,
     }
     return doc, meta
 

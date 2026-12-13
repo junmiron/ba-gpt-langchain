@@ -13,7 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from .config import AppConfig
-from .prototype_ir import Prototype, SkinName
+from .prototype_ir import Prototype, PrototypeCoverageReport, SkinName
 from .prototype_renderer import render_gallery, render_prototype
 
 SIZE_WARN_BYTES = 1_000_000
@@ -218,10 +218,11 @@ def qa_determinism(
     skin: SkinName | None = None,
     config: AppConfig | None = None,
     lang: str = "en",
+    coverage: PrototypeCoverageReport | None = None,
 ) -> QAGateResult:
     """Gate 5: Rendering the same IR twice produces byte-identical HTML."""
-    html1, meta1 = render_prototype(proto, skin=skin, config=config, lang=lang)
-    html2, meta2 = render_prototype(proto, skin=skin, config=config, lang=lang)
+    html1, meta1 = render_prototype(proto, skin=skin, config=config, lang=lang, coverage=coverage)
+    html2, meta2 = render_prototype(proto, skin=skin, config=config, lang=lang, coverage=coverage)
     identical = html1 == html2 and meta1["html_sha256"] == meta2["html_sha256"]
     return QAGateResult(
         name="determinism",
@@ -414,13 +415,14 @@ def run_prototype_qa(
     skin: SkinName | None = None,
     config: AppConfig | None = None,
     lang: str = "en",
+    coverage: PrototypeCoverageReport | None = None,
     run_chromium: bool = True,
 ) -> tuple[str, dict[str, Any], PrototypeQAReport]:
     """Run all prototype QA gates (1-7, with Gate 4 axe-core dropped in v1)."""
-    html_text, meta = render_prototype(proto, skin=skin, config=config, lang=lang)
+    html_text, meta = render_prototype(proto, skin=skin, config=config, lang=lang, coverage=coverage)
     gates: list[QAGateResult] = [
         qa_html_structure(html_text),
-        qa_determinism(proto, skin=skin, config=config, lang=lang),
+        qa_determinism(proto, skin=skin, config=config, lang=lang, coverage=coverage),
         qa_size_budget(html_text),
         QAGateResult(
             name="a11y_axe",

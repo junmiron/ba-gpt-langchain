@@ -59,6 +59,10 @@ _SPEC_REF_RE = re.compile(r"\b(?:FR|US|INT|NFR|DAT|KPI)-\d+\b", re.I)
 _UC_LINE_RE = re.compile(r"\b(UC-\d+)\b")
 _NON_ID_CHARS_RE = re.compile(r"[^a-z0-9_]+")
 STAGE1_CLASSIFY_BATCH_SIZE = 60
+INITIAL_MAX_TOKENS = 16384
+FALLBACK_SERVER_CONTEXT_TOKENS = 65536
+MAX_RETRY_OUTPUT_TOKENS = 65536
+CONTEXT_SAFETY_MARGIN_TOKENS = 1024
 _PROTOTYPE_BUNDLE_FILES: tuple[str, ...] = (
     "prototype.html",
     "prototype_ir.json",
@@ -139,10 +143,18 @@ class StrictJsonCaller(Protocol):
 class GatewayStrictJsonCaller:
     """Strict ``json_schema`` caller backed by the configured local OpenAI-compatible endpoint."""
 
-    def __init__(self, services: Services, state: SessionState, *, model_override: str | None = None) -> None:
+    def __init__(
+        self,
+        services: Services,
+        state: SessionState,
+        *,
+        model_override: str | None = None,
+        wall_timeout_s: float | None = None,
+    ) -> None:
         self._services = services
         self._state = state
         self._model_override = model_override
+        self._wall_timeout_s = wall_timeout_s
 
     async def complete_json(
         self,
@@ -162,11 +174,16 @@ class GatewayStrictJsonCaller:
 
         profile = cfg.active_profile
         base_url = profile.base_url.rstrip("/")
-        timeout = httpx.Timeout(profile.request_timeout_s, connect=profile.connect_timeout_s)
+        wall_timeout_s = (
+            float(self._wall_timeout_s)
+            if self._wall_timeout_s is not None
+            else max(float(profile.request_timeout_s), 300.0)
+        )
+        timeout = httpx.Timeout(wall_timeout_s, connect=profile.connect_timeout_s)
         payload: dict[str, Any] = {
             "model": model_id,
             "temperature": 0.2,
-            "max_tokens": 16384,
+            "max_tokens": INITIAL_MAX_TOKENS,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -180,7 +197,21 @@ class GatewayStrictJsonCaller:
 
         async def _post_once(client: httpx.AsyncClient, body: dict[str, Any]) -> tuple[str, str, int, int, int, float]:
             started = time.perf_counter()
-            resp = await client.post(f"{base_url}/chat/completions", json=body, headers=headers)
+            try:
+                resp = await asyncio.wait_for(
+                    client.post(f"{base_url}/chat/completions", json=body, headers=headers),
+                    timeout=wall_timeout_s,
+                )
+            except TimeoutError as exc:
+                logger.warning(
+                    "prototype strict JSON call '%s' timed out after %.1fs wall-clock cap on model '%s'",
+                    call_name,
+                    wall_timeout_s,
+                    model_id,
+                )
+                raise PrototypeAuthoringError(
+                    f"prototype strict JSON call '{call_name}' exceeded wall-clock timeout ({wall_timeout_s:.0f}s)"
+                ) from exc
             elapsed = time.perf_counter() - started
             resp.raise_for_status()
             data = resp.json()
@@ -195,27 +226,54 @@ class GatewayStrictJsonCaller:
             return str(txt), fin, pt_n, ct_n, rt_n, elapsed
 
         with get_eval().llm_call(call_name, model=model_id, prompt_version="prototype-v1") as handle:
-            retried_uncapped = False
+            retried_bounded = False
+            retry_max_tokens: int | None = None
+            server_ctx: int | None = None
             async with gateway._lane(model_id), httpx.AsyncClient(timeout=timeout) as client:
                 content, finish_reason, pt, ct, rt, total_elapsed = await _post_once(client, payload)
                 if finish_reason == "length":
-                    retried_uncapped = True
-                    logger.warning(
-                        "prototype strict JSON call '%s' hit length limit on model '%s' "
-                        "(completion=%d, reasoning=%d); retrying once without max_tokens cap",
-                        call_name,
-                        model_id,
-                        ct,
-                        rt,
-                    )
-                    uncapped_payload = {k: v for k, v in payload.items() if k != "max_tokens"}
-                    content2, finish_reason2, pt2, ct2, rt2, elapsed2 = await _post_once(client, uncapped_payload)
-                    content = content2
-                    finish_reason = finish_reason2
-                    pt += pt2
-                    ct += ct2
-                    rt += rt2
-                    total_elapsed += elapsed2
+                    try:
+                        info = await gateway.model_info(model_id)
+                    except Exception:  # noqa: BLE001
+                        info = None
+                    server_ctx = info.context_length if info and info.context_length else FALLBACK_SERVER_CONTEXT_TOKENS
+                    headroom = server_ctx - pt - CONTEXT_SAFETY_MARGIN_TOKENS
+                    candidate_cap = min(headroom, MAX_RETRY_OUTPUT_TOKENS)
+                    if candidate_cap > INITIAL_MAX_TOKENS:
+                        retried_bounded = True
+                        retry_max_tokens = candidate_cap
+                        logger.warning(
+                            "prototype strict JSON call '%s' hit finish_reason=length on model '%s' "
+                            "(prompt=%d, completion=%d, reasoning=%d, server_ctx=%d); "
+                            "retrying once with bounded max_tokens=%d and wall_timeout_s=%.0f",
+                            call_name,
+                            model_id,
+                            pt,
+                            ct,
+                            rt,
+                            server_ctx,
+                            retry_max_tokens,
+                            wall_timeout_s,
+                        )
+                        retry_payload = {**payload, "max_tokens": retry_max_tokens}
+                        content2, finish_reason2, pt2, ct2, rt2, elapsed2 = await _post_once(client, retry_payload)
+                        content = content2
+                        finish_reason = finish_reason2
+                        pt += pt2
+                        ct += ct2
+                        rt += rt2
+                        total_elapsed += elapsed2
+                    else:
+                        logger.warning(
+                            "prototype strict JSON call '%s' hit finish_reason=length on model '%s' "
+                            "(prompt=%d, server_ctx=%d, headroom=%d <= initial %d); no bounded retry headroom",
+                            call_name,
+                            model_id,
+                            pt,
+                            server_ctx,
+                            headroom,
+                            INITIAL_MAX_TOKENS,
+                        )
             handle.update(
                 latency_s=round(total_elapsed, 3),
                 prompt_tokens=pt,
@@ -223,7 +281,10 @@ class GatewayStrictJsonCaller:
                 reasoning_tokens=rt,
                 output_tokens=max(0, ct - rt),
                 finish_reason=finish_reason or None,
-                retried_uncapped=retried_uncapped,
+                retried_bounded=retried_bounded,
+                retry_max_tokens=retry_max_tokens,
+                server_ctx=server_ctx,
+                wall_timeout_s=wall_timeout_s,
             )
         return str(content), model_id
 
@@ -1001,6 +1062,7 @@ async def generate_prototype_for_session(
                 skin=chosen_skin,
                 config=services.config,
                 lang=spec_input.language,
+                coverage=cov,
                 run_chromium=run_chromium,
             )
         finally:
