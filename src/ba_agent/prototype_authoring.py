@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -693,8 +694,10 @@ async def author_prototype_ir(
 def _write_flat_artifact(directory: Path, name: str, content: str) -> WrittenPrototypeArtifact:
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / name
+    tmp_target = target.with_name(f".{name}.tmp")
     data = content.encode("utf-8")
-    target.write_bytes(data)
+    tmp_target.write_bytes(data)
+    tmp_target.replace(target)
     return WrittenPrototypeArtifact(
         name=name,
         path=str(target),
@@ -739,15 +742,20 @@ async def generate_prototype_for_session(
         cov = compute_prototype_coverage(proto, spec_input.rows)
         _, flow_ledger = plan_to_flow_ir(proto, enforce_budget=True)
 
-        html_path = out_dir / "prototype.html"
-        html_text, render_meta, qa_rep = run_prototype_qa(
-            proto,
-            html_path=html_path,
-            skin=chosen_skin,
-            config=services.config,
-            lang=spec_input.language,
-            run_chromium=run_chromium,
-        )
+        qa_stage_dir = out_dir / "_render"
+        qa_html_path = qa_stage_dir / "prototype.html"
+        try:
+            html_text, render_meta, qa_rep = await asyncio.to_thread(
+                run_prototype_qa,
+                proto,
+                html_path=qa_html_path if run_chromium else None,
+                skin=chosen_skin,
+                config=services.config,
+                lang=spec_input.language,
+                run_chromium=run_chromium,
+            )
+        finally:
+            qa_html_path.unlink(missing_ok=True)
 
         ir_json = json.dumps(json.loads(canonical_prototype_json(proto)), ensure_ascii=False, indent=2) + "\n"
         cov_json = cov.model_dump_json(indent=2) + "\n"

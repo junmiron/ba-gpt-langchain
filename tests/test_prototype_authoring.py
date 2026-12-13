@@ -490,3 +490,135 @@ def test_empty_session_extraction_raises_authoring_error() -> None:
     empty = SessionState(session_id="sess-no-rows", title="Empty", brief="Just prose.")
     with pytest.raises(PrototypeAuthoringError, match="no FR-, US-, or KPI- rows"):
         extract_prototype_spec_input(empty)
+
+
+@pytest.mark.asyncio
+async def test_http_prototype_guard_rejects_concurrent_double_start_busy_session_and_cross_origin(
+    config: AppConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    import httpx as real_httpx
+
+    from ba_agent import prototype_authoring
+    from ba_agent.runtime import SessionRuntime
+
+    app = create_app(config)
+    wire = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+
+    class _SlowStrictCaller(_ScriptedStrictCaller):
+        def __init__(self) -> None:
+            super().__init__(
+                stage1_replies=[_stage1_payload_from_wire(wire)],
+                stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire, s["id"])] for s in wire["screens"]},
+            )
+            self.entered = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def complete_json(
+            self,
+            *,
+            call_name: str,
+            schema_name: str,
+            schema: dict[str, Any],
+            system_prompt: str,
+            user_prompt: str,
+        ) -> tuple[str, str]:
+            if call_name == "prototype_stage1_r0":
+                self.entered.set()
+                await self.release.wait()
+            return await super().complete_json(
+                call_name=call_name,
+                schema_name=schema_name,
+                schema=schema,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+            )
+
+    slow_caller = _SlowStrictCaller()
+    monkeypatch.setattr(prototype_authoring, "GatewayStrictJsonCaller", lambda *_args, **_kwargs: slow_caller)
+
+    async with app.router.lifespan_context(app):
+        services: Services = app.state.services
+        manager = app.state.manager
+        good = _persist_session(services, _build_finished_session())
+
+        transport = real_httpx.ASGITransport(app=app)
+        async with real_httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            # 1. Cross-origin CSRF guard & path hygiene
+            r_csrf = await client.post(
+                f"/api/sessions/{good.session_id}/prototype",
+                headers={"Origin": "http://evil.example"},
+                json={"run_chromium": False},
+            )
+            assert r_csrf.status_code == 403
+
+            r_bad_id = await client.post("/api/sessions/bad..id/prototype", json={"run_chromium": False})
+            assert r_bad_id.status_code == 400
+
+            # 2. Busy workflow runtime guard (409)
+            busy_task = asyncio.create_task(asyncio.sleep(10))
+            manager.runtimes[good.session_id] = SessionRuntime(session_id=good.session_id, state=good, task=busy_task)
+            try:
+                r_busy = await client.post(f"/api/sessions/{good.session_id}/prototype", json={"run_chromium": False})
+                assert r_busy.status_code == 409
+                assert "active workflow step" in r_busy.json()["detail"]
+            finally:
+                busy_task.cancel()
+                manager.runtimes.pop(good.session_id, None)
+
+            # 3. Concurrent double-start returns 409 without clobbering the first run
+            t1 = asyncio.create_task(
+                client.post(f"/api/sessions/{good.session_id}/prototype", json={"run_chromium": False})
+            )
+            await asyncio.wait_for(slow_caller.entered.wait(), timeout=5.0)
+            r_dup = await client.post(f"/api/sessions/{good.session_id}/prototype", json={"run_chromium": False})
+            assert r_dup.status_code == 409
+            assert "already in progress" in r_dup.json()["detail"]
+            slow_caller.release.set()
+            r1 = await t1
+            assert r1.status_code == 200
+            assert r1.json()["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_zip_export_includes_flat_prototype_files_and_does_not_disturb_deliverable_qa(
+    config: AppConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import zipfile
+
+    from ba_agent import prototype_authoring
+    from ba_agent.artifacts.qa import audit_html
+    from ba_agent.export import write_deliverables
+
+    services = Services.create(config)
+    state = _persist_session(services, _build_finished_session())
+    write_deliverables(services, state)
+
+    wire = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+    fake_caller = _ScriptedStrictCaller(
+        stage1_replies=[_stage1_payload_from_wire(wire)],
+        stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire, s["id"])] for s in wire["screens"]},
+    )
+    await generate_prototype_for_session(services, state, caller=fake_caller, run_chromium=False)
+
+    out_dir = config.out_dir(state.session_id)
+    assert audit_html(out_dir / "deliverable.html")["ok"] is True
+
+    app = create_app(config)
+    with TestClient(app) as client:
+        monkeypatch.setattr(prototype_authoring, "GatewayStrictJsonCaller", lambda *_a, **_kw: fake_caller)
+        resp = client.get(f"/api/sessions/{state.session_id}/export")
+        assert resp.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+            names = set(zf.namelist())
+        assert {
+            "functional_specification.md",
+            "deliverable.html",
+            "metadata.json",
+            "prototype.html",
+            "prototype_ir.json",
+            "prototype_coverage.json",
+            "prototype_metadata.json",
+        } <= names

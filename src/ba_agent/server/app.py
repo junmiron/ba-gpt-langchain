@@ -170,6 +170,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         interrupted = manager.mark_interrupted()
         app.state.services = services
         app.state.manager = manager
+        app.state.prototype_in_flight = set()
         # The pinned corpus is neither user content nor optional (design WP1): warm it at start-up so an
         # interview never pays for it mid-session and can never run against an empty knowledge base. Not
         # fatal on failure — `search()` retries once per process, and the reason stays in `status()`.
@@ -657,10 +658,19 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         """Generate an interactive prototype bundle on demand from a persisted session."""
         _require_same_origin(request)
+        if ".." in session_id or "\\" in session_id or "/" in session_id:
+            raise HTTPException(status_code=400, detail="invalid session id")
         manager = mgr(request)
         state = manager.get_state(session_id)
         if state is None:
             raise HTTPException(status_code=404, detail="unknown session")
+        runtime = manager.runtimes.get(session_id)
+        if runtime and runtime.busy:
+            raise HTTPException(status_code=409, detail="session is busy with an active workflow step")
+        in_flight: set[str] = getattr(request.app.state, "prototype_in_flight", set())
+        if session_id in in_flight:
+            raise HTTPException(status_code=409, detail="prototype generation already in progress for this session")
+        in_flight.add(session_id)
         try:
             res = await generate_prototype_for_session(
                 manager.services,
@@ -672,6 +682,8 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             )
         except PrototypeAuthoringError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        finally:
+            in_flight.discard(session_id)
         return {
             "ok": True,
             "session_id": session_id,
