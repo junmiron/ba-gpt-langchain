@@ -64,6 +64,11 @@ Everything lands in `outputs/<session-id>/`:
 | `transcript.txt` | The elicitation transcript the run was seeded from (transcript mode only) |
 | `pdf_qa.json` | What the QA gate actually verified: pages, outline entries, clickable Contents links, missing requirement IDs, Markdown leakage, diagram band cuts |
 | `metadata.json` | Run stats: model calls, wall/model seconds, budgets consumed, open issues, and which PDF engine produced the file |
+| `prototype.html` | *(On-demand)* Single self-contained offline interactive prototype (vendored `daisyui@5.8.3` MIT + inline flow SVG + stakeholder comment mode; zero network requests) |
+| `prototype_ir.json` | *(On-demand)* Validated canonical Prototype IR JSON (`FR-`/`US-`/`KPI-` refs and deterministic hashes) |
+| `prototype_coverage.json` | *(On-demand)* Set-membership coverage breakdown (`shown` / `noted` / `non-ui` audit list / `gap`) |
+| `prototype_metadata.json` | *(On-demand)* Renderer/daisyUI versions, IR/HTML SHA-256 hashes, QA gates, Chrome version, unverified browser list, and T4 status |
+| `prototype_feedback_report.{json,md}` · `prototype_open_questions.md` | *(After `ingest-feedback`)* Stakeholder comments mapped by IR screen, element (`el-{screen}--{el}`), and spec requirement without mutating `SessionState` |
 
 Press **Download all (.zip)** in the **Files** tab to hand the whole bundle to a stakeholder.
 
@@ -142,6 +147,23 @@ it. Model choice can also be changed at runtime in the UI and is persisted.
 | `diagram.authoring` | `mermaid` | `mermaid` (default) or `ir` (JSON `ProcessDiagram` / `C4Diagram` with Graphviz `16.1.0` + `mmdc`) |
 | `diagram.semantic_review` | `false` | Opt-in semantic reviewer loop (known limitation: shares author model `Qwen4-35B-A3B`) |
 | `diagram.validator_url` | `null` | Optional kroki renderer. **Off by default** — it would send your spec to a third party |
+| `prototype.skin` | `wireframe` | `wireframe` \| `plain` (vendored `daisyui@5.8.3` MIT theme) |
+| `prototype.max_screens` | `12` | Cap on Stage 1 planned screens (`<= 20`; never raised implicitly) |
+| `prototype.max_fix_rounds` | `2` | Bounded deterministic IR lint repair rounds (`0..2`) |
+| `prototype.review` | `false` | Opt-in grounded self-review (caveat: shares author model `Qwen4-35B-A3B`) |
+
+## Interactive Prototypes (on-demand)
+
+Prototypes are generated **only on demand** after deliverables finish (never automatically during the elicitation pipeline; default behavior and existing deliverables remain unchanged, and customer enablement stays gated on the T4 human rubric). See [docs/features/prototype-guide.md](docs/features/prototype-guide.md) for the full stakeholder workflow.
+
+- **Generate**: `python -m ba_agent prototype generate <session-id>` or `POST /api/sessions/{id}/prototype` (reads persisted `Phase.DONE` state; never mutates SQLite `SessionState`).
+- **Ingest feedback**: `python -m ba_agent prototype ingest-feedback <session-id> <feedback.json>` (joins stakeholder comments to IR screens/elements and spec rows, warns on `ir_sha256` mismatch, writes flat `prototype_feedback_report.*` & `prototype_open_questions.md`).
+- **Offline safety**: The model emits schema-validated Prototype IR JSON only (never raw HTML/CSS/JS). `prototype.html` inlines vendored `daisyui@5.8.3` CSS (MIT), inline Graphviz flow SVG, closed-vocabulary runtime JS, and CSP (`default-src 'none'`). When `prototype_coverage.json` shows uncovered UI-relevant requirements (`gap_count > 0`) under the 12-screen cap, a visible disclosure banner (`#proto-coverage-note`: *"covers N of M UI-relevant requirements"*) appears automatically.
+- **Scale & caveats**:
+  - Large ledgers (`> 60` coverage rows) automatically batch Stage 1 classification in slices of `<= 60` rows before planning `<= 12` screens (`<= 3` swimlanes). PS2 quality benchmarks (`T1` `11/12`, `T2` `100%`) cover **small synthetic specs only**; large-ledger behaviour (`186`–`273` coverage rows) was verified only on archived real sessions (see [docs/DESIGN.md](docs/DESIGN.md) and [docs/prototype_generator_report.md](docs/prototype_generator_report.md)).
+  - **Minimum browsers**: Chromium/Edge **tested** (`HeadlessChrome/156.0.8078.47`); Firefox layout was checked in spike PS1 only with interactive comment/`localStorage`/export **unverified**; Safari is **unverified**. Keep the built-in **"Copy feedback"** textarea fallback for strict `file://` origins.
+  - **Spanish UI strings**: `UI_STRINGS["es"]` in `prototype_renderer.py` contains draft translations requiring native review and reconciliation with `add-spanish-support` (`i18n.py`) before merging localization.
+  - **Review model**: Optional `prototype.review: true` shares the author's local model (`Qwen4-35B-A3B`), so review findings must be treated as advisory.
 
 Prompts are plain Jinja2 files in [`prompts/`](prompts) (`system` and `user` halves separated by a literal
 `---USER---` line). Edit them and the next step picks the change up — no restart.
@@ -156,6 +178,8 @@ python -m ba_agent doctor   [--json]                           # connectivity, m
 python -m ba_agent index    [--dir data] [--url https://…]     # build the knowledge base
 python -m ba_agent sessions [--limit 20]                       # stored sessions and their phase
 python -m ba_agent export   <session-id>                       # re-assemble deliverables (no model calls)
+python -m ba_agent prototype generate <session-id>               # on-demand offline prototype from Phase.DONE state
+python -m ba_agent prototype ingest-feedback <session-id> <file> # join exported stakeholder comments (read-only)
 ```
 
 ## HTTP API
@@ -170,6 +194,7 @@ python -m ba_agent export   <session-id>                       # re-assemble del
 | `POST /api/knowledge/upload` · `/index` · `/search` · `GET /api/knowledge/status` | knowledge base |
 | `GET /api/artifacts/{session_id}/{name}` | download one deliverable |
 | `GET /api/sessions/{id}/export` | the whole bundle as a zip |
+| `POST /api/sessions/{id}/prototype` | on-demand prototype generation (reads finished session; 409 while busy or double-started) |
 | `PATCH /api/sessions/{id}/ledger/{item_id}` | edit a ledger row; on a finished run this rebuilds the deliverables |
 | `GET/PATCH /api/settings` | budgets, retrieval, diagram and model-lane settings |
 | `POST /api/settings/reset` | discard every override and return to the values the server started with |

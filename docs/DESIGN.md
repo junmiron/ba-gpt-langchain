@@ -282,3 +282,21 @@ clean 46 KB specification with zero placeholders.
 Practical notes for thinking models: each narrative section costs ~5 min of invisible reasoning before any visible
 text; a full run takes several hours. For faster runs, point the writer/use_cases roles at a non-thinking model via
 per-role overrides (⋯ in the UI) — everything else can stay on the big one.
+
+---
+
+## 14. On-demand Prototype Generator & Feedback Ingestion
+
+Interactive prototypes are strictly **on-demand** after deliverables complete (`ba-agent prototype generate <session-id>` or `POST /api/sessions/{id}/prototype`), reading the persisted `Phase.DONE` `SessionState` without mutating SQLite or interrupting elicitation (`WorkflowEngine` stays untouched).
+
+### Authoring, Rendering & Verification Architecture
+1. **Validated IR & Strict JSON Caller (`prototype_ir.py`, `prototype_authoring.py`)**: Models emit list-with-`id` wire JSON under `strict: true` JSON Schema (`ScreenPlanWire` for `<= 60` coverage rows; `RowClassificationBatchWire` batches of `<= 60` + `ScreenPlanOutlineWire` for `> 60` coverage rows). `GatewayStrictJsonCaller` enforces a wall-clock timeout and retries once on `finish_reason="length"` with a bounded higher cap `min(server_ctx - prompt_tokens - 1024, 65536)` (never unbounded).
+2. **Deterministic Lint, Flow & Coverage**: Every `FR-`/`US-`/`KPI-` row is classified (`ui` / `noted` / `non-ui`), covered by set membership (`prototype_coverage.json`), and checked across up to `max_fix_rounds` (`2`) deterministic repair rounds. Active UI screens are consolidated into `<= 3` primary actor swimlanes (with unused declared actors pruned in `plan_to_flow_ir`) so the Graphviz `neato -n` screen-flow overview respects the `737.0 pt` width budget.
+3. **Pure-Python Offline Renderer & QA Gates 1–7 (`prototype_renderer.py`, `prototype_qa.py`)**: Pure Python `html.escape` renders 7 archetypes and 22 elements using CRLF-invariant SHA-256-verified vendored `daisyui@5.8.3` CSS (MIT), inline SVGs, closed-vocabulary JS runtime (no `eval`, no external URLs, CSP `default-src 'none'`), per-screen scoped DOM IDs (`el-{screen}--{el}`), and a deterministic partial-coverage banner (`#proto-coverage-note`: *"covers N of M UI-relevant requirements"*) whenever `gap_count > 0`. Headless Chromium QA checks DOM errors, CSP violations, external requests (`0`), `.stats` wrapping, horizontal overflow, and scrollable wrapper geometry.
+4. **Feedback Ingestion (`prototype_feedback.py`)**: `ba-agent prototype ingest-feedback` validates stakeholder JSON exports, warns on `ir_sha256` mismatch, normalises scoped DOM IDs back to IR elements & spec rows, and emits `prototype_feedback_report.{json,md}` and `prototype_open_questions.md` while keeping `state_json` byte-identical.
+
+### Scope, Caveats & Gating
+* **No auto-enable / T4 gate**: Prototypes ship strictly on-demand (`prototype.*` knobs only; no automatic pipeline hook). Customer enablement awaits owner T4 human rubric scoring (`t4_rubric_status: "open"`).
+* **PS2 scope vs large ledgers**: Spike PS2 thresholds (`T1` `11/12` on held-out specs, `T2` `100%` coverage; `A_html` failed 8/12 runs via one-shot HTML token truncation — we do not claim IR beats a per-screen HTML pipeline) apply to **small synthetic specs only**. Large-ledger behaviour (`186`–`273` coverage rows under `max_screens=12`) is measured only on 4 archived real E2E sessions (`ba-20261213-173600-dedbfe`, `ba-20261212-181942-a570ce`, `ba-20261212-013656-894c11`, `ba-20261209-121438-526c30`). **Future large-spec scoping option (unimplemented)**: add optional `--actor <actor_id>` or `--scope <epic>` filtering to Stage 1 classification/planning when specs contain more than 12 distinct UI screens so `max_screens=12` stays sharp without diluting per-screen detail.
+* **Browser matrix**: Chromium/Edge (`HeadlessChrome/156.0.8078.47`) is **tested**; Firefox static layout was inspected in PS1 only while interactive comment/`localStorage`/export flows remain **unverified**; Safari is **unverified**.
+* **Shared-model review & draft Spanish strings**: Optional `prototype.review` (default `false`) shares the author's local model (`Qwen4-35B-A3B`), making review catch rates optimistic. Draft `"es"` `UI_STRINGS` require native review and reconciliation with `add-spanish-support`.
