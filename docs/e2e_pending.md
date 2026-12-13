@@ -13,8 +13,9 @@ committed before this rule stay as written.
 ## Pending
 
 - 2026-12-12 | `8894a73` | Escape nested/unbalanced Mermaid delimiters in `process_ir._escape_mermaid_label` + quote paren-bearing edge labels in `to_mermaid` + add standalone regression tests for `hard_21`/`hard_22` labels, `normalise_c4_boundaries`, 6 hard cases, and platform/version-gated Graphviz byte-hash golden (`p7-verify-and-docs`) | LOW | Offline targeted `25 passed` twice (`test_process_diagram_ir`, `test_bpmn_c4_kinds`, `test_s2_spike`) + 6/6 `B_ir` hard_21/hard_22 retest `acceptance_ok`, ruff/mypy clean.
+- 2026-12-13 | `a07a7d0` | First-class neutral formal Spanish (es) across prompts, elicitation, spec assembly, diagram IR, HTML/PDF deliverables, QA and web UI; en behavior and baseline prompt hashes unchanged (`add-spanish-support`: `835525f`+`977d59d`+`a07a7d0`) | HIGH | Offline: full suite 1359 passed (test_spanish_support.py 160 tests, contract parity 25, 20-template en byte-identity zero-diff, 62/62 es/en probes), ruff/mypy clean; es full-flow integration test + en control.
 
-**Unverified HIGH entries: 0. Pending entries: 1.** Prior diagram-IR stack entries
+**Unverified HIGH entries: 1. Pending entries: 2.** Prior diagram-IR stack entries
 (`fix-remote-diagram-renderer-lane`: `324e29e..ec2a8de` LOW; `add-process-diagram-ir`:
 `a634500..539c0e9` HIGH; `add-bpmn-c4-diagram-kinds`: `320ce76..6c5b6a9` HIGH; and
 `p7-verify-and-docs`: `c9ad6bb..27cc7ea` MEDIUM + `13fcfe8..a3b8a9c` LOW, rebased from
