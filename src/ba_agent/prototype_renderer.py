@@ -100,6 +100,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "overview_nav": "Screen Flow Overview",
         "overview_heading": "Screen Flow Overview",
         "overview_fallback_note": "Screen transitions captured in IR order (Graphviz binary unavailable in this environment).",
+        "overview_more_screens_one": "+1 more screen",
+        "overview_more_screens_many": "+{count} more screens",
+        "overview_collapsed_heading": "Additional screens not expanded in this diagram ({count}):",
         "req_panel_label": "Spec rows for this screen:",
         "req_none": "none",
         "copy_fallback_summary": "Copy feedback (JSON fallback)",
@@ -155,6 +158,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "overview_nav": "Mapa de flujo",
         "overview_heading": "Mapa de flujo de pantallas",
         "overview_fallback_note": "Transiciones registradas en el IR (Graphviz no disponible en este entorno).",
+        "overview_more_screens_one": "+1 pantalla más",
+        "overview_more_screens_many": "+{count} pantallas más",
+        "overview_collapsed_heading": "Pantallas adicionales no expandidas en este diagrama ({count}):",
         "req_panel_label": "Requisitos vinculados a esta pantalla:",
         "req_none": "ninguno",
         "copy_fallback_summary": "Copiar comentarios (respaldo JSON)",
@@ -243,6 +249,8 @@ body.comment-mode [data-proto-el]:hover { outline: 2px solid var(--color-info); 
 .proto-fb-toast { position: fixed; right: 1rem; bottom: 4rem; z-index: 50; }
 .proto-svg-wrap { background: #fff; border: 1px solid color-mix(in oklab, var(--color-base-content) 15%, transparent); padding: 0.75rem; overflow-x: auto; }
 .proto-svg-wrap svg { max-width: 100%; height: auto; display: block; }
+.proto-overview-collapsed { padding: 0.85rem 1rem; overflow-wrap: anywhere; }
+.proto-overview-collapsed-list { margin: 0.25rem 0 0 1.25rem; padding: 0; font-size: 0.88rem; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 0.25rem; }
 .proto-muted { opacity: 0.72; font-size: 0.9rem; }
 /* Left-align vertical timelines instead of daisyUI's 50%-split centered grid */
 .timeline-vertical { justify-content: start; }
@@ -581,6 +589,21 @@ def _render_screen_flow(proto: Prototype, strings: dict[str, str]) -> tuple[str,
     if not proto.screens:
         return "", "none", []
     proc, ledger = plan_to_flow_ir(proto, enforce_budget=True)
+    collapsed_count = len({eid for entry in ledger if entry.kind == "collapse" for eid in entry.ids})
+    if collapsed_count > 0 and any(n.id.startswith("collapsed_steps") for n in proc.nodes):
+        local_label = (
+            strings["overview_more_screens_one"]
+            if collapsed_count == 1
+            else strings["overview_more_screens_many"].format(count=collapsed_count)
+        )
+        proc = proc.model_copy(
+            update={
+                "nodes": [
+                    n.model_copy(update={"label": local_label}) if n.id.startswith("collapsed_steps") else n
+                    for n in proc.nodes
+                ]
+            }
+        )
     ledger_dicts = [entry.model_dump(mode="json") for entry in ledger]
     try:
         svg = render_process_svg(proc, slug="proto-flow")
@@ -974,10 +997,29 @@ def render_prototype(
 
     if flow_markup:
         screen_reqs["_overview"] = []
+        screens_by_id = {scr.id: scr for scr in proto.screens}
+        collapsed_screen_ids = list(
+            dict.fromkeys(eid for entry in flow_ledger for eid in entry.get("ids", []) if eid in screens_by_id)
+        )
+        collapsed_panel_html = ""
+        if collapsed_screen_ids:
+            collapsed_items_html = "".join(
+                f'<li><a href="#{escape(csid)}" class="link" data-action="goto" data-target="{escape(csid)}">'
+                f"{escape(screens_by_id[csid].title)}</a> "
+                f'<span class="proto-muted">({escape(screens_by_id[csid].actor)})</span></li>'
+                for csid in collapsed_screen_ids
+            )
+            collapsed_heading = strings["overview_collapsed_heading"].format(count=len(collapsed_screen_ids))
+            collapsed_panel_html = (
+                '<div id="proto-overview-collapsed" class="proto-surface-2 proto-stack proto-overview-collapsed">'
+                f"<strong>{escape(collapsed_heading)}</strong>"
+                f'<ul id="proto-overview-collapsed-list" class="proto-overview-collapsed-list">{collapsed_items_html}</ul>'
+                "</div>"
+            )
         screens_html.append(
             '<section id="scr-_overview" class="proto-screen"><div class="proto-state active" data-state-name="default">'
             f'<div class="proto-stack"><h2 class="proto-heading">{escape(strings["overview_heading"])}</h2>'
-            f'<div class="proto-svg-wrap">{flow_markup}</div></div></div></section>'
+            f'<div class="proto-svg-wrap">{flow_markup}</div>{collapsed_panel_html}</div></div></section>'
         )
 
     boot_json = (

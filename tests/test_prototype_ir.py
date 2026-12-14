@@ -393,6 +393,12 @@ def test_adversarial_budgets_screens_elements_depth_columns_rows_bytes_and_flow(
     nat_w, _, _ = measure_process_width(proc_collapsed)
     assert nat_w <= 737.0
     assert ledger and any(e.kind in ("collapse", "truncate") for e in ledger)
+    labels = [n.label for n in proc_collapsed.nodes]
+    assert all("Collapsed " not in lbl and "see ledger" not in lbl and "bundled check" not in lbl for lbl in labels)
+    summary_nodes = [n for n in proc_collapsed.nodes if n.id.startswith("collapsed_steps")]
+    assert summary_nodes and summary_nodes[0].label.startswith("+") and "more screen" in summary_nodes[0].label
+    collapsed_ids = {eid for e in ledger if e.kind == "collapse" for eid in e.ids}
+    assert collapsed_ids and all(eid.startswith("p_") for eid in collapsed_ids)
 
 
 def test_synthetic_data_privacy_warnings() -> None:

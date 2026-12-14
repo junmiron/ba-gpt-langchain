@@ -934,7 +934,42 @@ def plan_to_flow_ir(
         edges=edges,
     )
     if enforce_budget:
-        return enforce_process_width_budget(proc, max_nodes=max_nodes, max_width_pt=max_width_pt)
+        proc, ledger = enforce_process_width_budget(
+            proc,
+            max_nodes=max_nodes,
+            max_width_pt=max_width_pt,
+            summary_label_fmt="+{count} more screens",
+            merged_suffix="",
+        )
+        kept_screens = {n.id for n in proc.nodes} & screen_ids
+        collapsed_screens = [sid for sid, _, _, _ in items if sid not in kept_screens]
+        if collapsed_screens:
+            more_label = "+1 more screen" if len(collapsed_screens) == 1 else f"+{len(collapsed_screens)} more screens"
+            updated_nodes = [
+                n.model_copy(update={"label": more_label}) if n.id.startswith("collapsed_steps") else n
+                for n in proc.nodes
+            ]
+            if any(n.id.startswith("collapsed_steps") for n in updated_nodes):
+                proc = proc.model_copy(update={"nodes": updated_nodes})
+            normalised_ledger: list[FidelityLedgerEntry] = []
+            recorded_collapse = False
+            for entry in ledger:
+                if entry.kind == "collapse":
+                    if not recorded_collapse:
+                        normalised_ledger.append(entry.model_copy(update={"ids": list(collapsed_screens)}))
+                        recorded_collapse = True
+                else:
+                    normalised_ledger.append(entry)
+            if not recorded_collapse:
+                normalised_ledger.append(
+                    FidelityLedgerEntry(
+                        kind="collapse",
+                        ids=list(collapsed_screens),
+                        reason=f"{len(collapsed_screens)} screen(s) omitted to stay within flow budget",
+                    )
+                )
+            ledger = normalised_ledger
+        return proc, ledger
     return proc, []
 
 

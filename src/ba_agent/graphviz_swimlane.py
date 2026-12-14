@@ -338,7 +338,12 @@ def _prune_empty_lanes(ir: ProcessDiagram) -> ProcessDiagram:
     return ir.model_copy(update={"lanes": kept_lanes})
 
 
-def _collapse_widest_cell_pair(ir: ProcessDiagram, *, language: Language = "en") -> tuple[ProcessDiagram, list[str]]:
+def _collapse_widest_cell_pair(
+    ir: ProcessDiagram,
+    *,
+    language: Language = "en",
+    merged_suffix: str | None = None,
+) -> tuple[ProcessDiagram, list[str]]:
     """Merge the rightmost pair of same-lane/same-rank sibling tasks to shave horizontal fanout."""
     _lanes_list, nodes, edges = _normalise_lanes_for_layout(ir, language=language)
     rank, _ = rank_nodes(nodes, edges)
@@ -359,7 +364,11 @@ def _collapse_widest_cell_pair(ir: ProcessDiagram, *, language: Language = "en")
                 (
                     n.model_copy(
                         update={
-                            "label": DIAGRAM_LABELS[language]["swimlane"]["bundled_check"].format(label=n.label)[:80]
+                            "label": (
+                                f"{n.label}{merged_suffix}"[:80]
+                                if merged_suffix is not None
+                                else DIAGRAM_LABELS[language]["swimlane"]["bundled_check"].format(label=n.label)[:80]
+                            )
                         }
                     )
                     if n.id == keep_id
@@ -391,22 +400,26 @@ def enforce_process_width_budget(
     max_nodes: int = MAX_PROCESS_NODES,
     font_file: Path | str | None = DEFAULT_FONT_FILE,
     language: Language = "en",
+    summary_label_fmt: str | None = None,
+    merged_suffix: str | None = None,
 ) -> tuple[ProcessDiagram, list[FidelityLedgerEntry]]:
     """Enforce both hard node cap and calibrated natural-width budget (``>= 7 pt`` effective font)."""
     orig_w, _, orig_eff = measure_process_width(ir, font_file=font_file, language=language)
-    cur, ledger = enforce_node_budget(ir, max_nodes=max_nodes, language=language)
+    cur, ledger = enforce_node_budget(ir, max_nodes=max_nodes, language=language, summary_label_fmt=summary_label_fmt)
     cur = _prune_empty_lanes(cur)
 
     width_dropped: list[str] = []
     cur_w, _, _ = measure_process_width(cur, font_file=font_file, language=language)
     while cur_w > max_width_pt and len(cur.nodes) > 4:
-        stepped, merged = _collapse_widest_cell_pair(cur, language=language)
+        stepped, merged = _collapse_widest_cell_pair(cur, language=language, merged_suffix=merged_suffix)
         if merged:
             width_dropped.extend(merged)
             cur = stepped
         else:
             next_cap = len(cur.nodes) - 1
-            stepped, extra_entries = enforce_node_budget(cur, max_nodes=next_cap, language=language)
+            stepped, extra_entries = enforce_node_budget(
+                cur, max_nodes=next_cap, language=language, summary_label_fmt=summary_label_fmt
+            )
             stepped = _prune_empty_lanes(stepped)
             if not extra_entries or len(stepped.nodes) >= len(cur.nodes):
                 break

@@ -637,3 +637,71 @@ def test_coverage_note_always_visible_lists_non_ui_and_passes_chromium_qa(tmp_pa
             pytest.skip(str(res.get("reason")))
         assert res.get("geometryIssues") == [], f"{label} geometryIssues: {res.get('geometryIssues')}"
         assert gate.ok, f"{label} QA failed: {gate.findings}"
+
+
+def test_overview_collapsed_uses_customer_readable_label_and_lists_screens(tmp_path: Path) -> None:
+    actors = ["applicant", "reviewer", "manager", "auditor", "finance_ops"]
+    screens = [
+        Screen(
+            id=f"scr_{i}",
+            title=f"Workflow Screen Step {i} Overview",
+            actor=actors[i % len(actors)],
+            archetype="blank",
+            slots={"main": [f"txt_{i}"], "actions": [f"btn_{i}"]} if i < 11 else {"main": [f"txt_{i}"]},
+            elements={
+                f"txt_{i}": Element(type="text", props={"text": f"Screen {i} body copy."}),
+                **(
+                    {
+                        f"btn_{i}": Element(
+                            type="button",
+                            props={"label": "Next Screen"},
+                            on={"click": Action(kind="goto", target=f"scr_{i + 1}")},
+                        )
+                    }
+                    if i < 11
+                    else {}
+                ),
+            },
+            req_refs=["FR-001"],
+        )
+        for i in range(12)
+    ]
+    flows = [FlowEdge(src=f"scr_{i}", dst=f"scr_{i + 1}", label=f"Step {i}") for i in range(11)]
+    proto = Prototype(
+        prototype_id="overview-collapse-test",
+        title="Overview Collapse Label Test",
+        actors=actors,
+        start_screen="scr_0",
+        screens=screens,
+        flows=flows,
+    )
+    html1, meta1 = render_prototype(proto)
+    html2, meta2 = render_prototype(proto)
+    assert html1 == html2
+    assert meta1["html_sha256"] == meta2["html_sha256"]
+    assert meta1["flow_ledger"], "Expected non-empty flow_ledger for oversized 5-actor flow"
+
+    overview_slice = html1.split('id="scr-_overview"', 1)[1].split("</section>", 1)[0]
+    assert "Collapsed " not in overview_slice
+    assert "see ledger" not in overview_slice
+    assert "bundled check" not in overview_slice
+    assert 'id="proto-overview-collapsed"' in overview_slice
+    assert 'id="proto-overview-collapsed-list"' in overview_slice
+
+    collapsed_ids = [eid for entry in meta1["flow_ledger"] for eid in entry.get("ids", []) if eid.startswith("scr_")]
+    assert collapsed_ids, f"Expected collapsed screen ids in flow_ledger: {meta1['flow_ledger']}"
+    for csid in collapsed_ids:
+        num = csid.split("_", 1)[1]
+        assert f'data-target="{csid}"' in overview_slice
+        assert f"Workflow Screen Step {num} Overview" in overview_slice
+    if "collapsed_steps" in overview_slice:
+        expected_more = "+1 more screen" if len(collapsed_ids) == 1 else f"+{len(collapsed_ids)} more screens"
+        assert expected_more in overview_slice
+
+    out_html = tmp_path / "overview_collapse.html"
+    out_html.write_text(html1, encoding="utf-8")
+    gate, res = qa_chromium(out_html)
+    if res.get("skipped"):
+        pytest.skip(str(res.get("reason")))
+    assert res.get("geometryIssues") == [], res.get("geometryIssues")
+    assert gate.ok, gate.findings

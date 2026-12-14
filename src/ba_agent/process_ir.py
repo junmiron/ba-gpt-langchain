@@ -212,7 +212,11 @@ def lint_process_diagram(ir: ProcessDiagram, *, max_nodes: int = 24) -> tuple[li
 
 
 def enforce_node_budget(
-    ir: ProcessDiagram, *, max_nodes: int = 24, language: Language = "en"
+    ir: ProcessDiagram,
+    *,
+    max_nodes: int = 24,
+    language: Language = "en",
+    summary_label_fmt: str | None = None,
 ) -> tuple[ProcessDiagram, list[FidelityLedgerEntry]]:
     """Collapse excess tail steps when ``len(ir.nodes) > max_nodes``, recording a ledger entry."""
     if len(ir.nodes) <= max_nodes:
@@ -254,7 +258,12 @@ def enforce_node_budget(
     while summary_id in kept_set:
         summary_id = f"{summary_id}_n"[:40]
     summary_lane = next((nodes_by_id[nid].lane for nid in collapsed_ids if nodes_by_id[nid].lane is not None), None)
-    summary_label = DIAGRAM_LABELS[language]["process_ir"]["collapsed_steps"].format(count=len(collapsed_ids))[:80]
+    summary_tpl = (
+        summary_label_fmt
+        if summary_label_fmt is not None
+        else DIAGRAM_LABELS[language]["process_ir"]["collapsed_steps"]
+    )
+    summary_label = summary_tpl.format(count=len(collapsed_ids))[:80]
     summary_node = Node(id=summary_id, kind="task", label=summary_label, lane=summary_lane, step_ref=None)
 
     kept_nodes = [n.model_copy(deep=True) for n in ir.nodes if n.id in kept_set and n.kind != "end"]
