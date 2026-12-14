@@ -1110,3 +1110,87 @@ def test_route_lint_errors_skips_flow_width_errors_for_stage2() -> None:
         ],
     )
     assert _route_lint_errors_to_screens(plan, proto, rep, []) == {}
+
+
+def test_stage1_rubric_tightens_non_ui_scope_for_roles_transitions_and_user_stories() -> None:
+    from ba_agent.prototype_authoring import build_stage1_classify_system_prompt, build_stage1_system_prompt
+
+    for prompt in (build_stage1_system_prompt(max_screens=12), build_stage1_classify_system_prompt()):
+        low = prompt.lower()
+        assert 'strictly restrict `"non-ui"` only' in low
+        assert "kpi/sla" in low
+        assert "training" in low
+        assert "user roles" in low
+        assert "workflow state rules or transitions" in low
+        assert "user stories" in low
+        assert 'never `"non-ui"`' in low
+
+
+@pytest.mark.asyncio
+async def test_classify_prototype_rows_batched_preserves_order_and_retries_lint() -> None:
+    from ba_agent.prototype_authoring import (
+        STAGE1_CLASSIFY_BATCH_SIZE,
+        PrototypeSpecInput,
+        classify_prototype_rows,
+    )
+
+    total = STAGE1_CLASSIFY_BATCH_SIZE + 3
+    rows = [{"id": f"FR-{i:03d}", "kind": "FR", "text": f"Feature {i} rule"} for i in range(1, total)]
+    rows.append({"id": "KPI-001", "kind": "KPI", "text": "P95 latency under 2 seconds"})
+
+    class _ClassifyCaller:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        async def complete_json(
+            self,
+            *,
+            call_name: str,
+            schema_name: str,
+            schema: dict[str, Any],
+            system_prompt: str,
+            user_prompt: str,
+        ) -> tuple[str, str]:
+            assert schema_name == "row_classification_batch"
+            self.calls.append(call_name)
+            if call_name == "prototype_stage1_classify_b1_r0":
+                # Deliberately omit last item to force 1 fix round
+                items = [{"req_id": f"FR-{i:03d}", "disposition": "ui", "reason": "UI screen"} for i in range(1, 10)]
+                return json.dumps({"row_classifications": items}), "Qwen4-35B-A3B-Test"
+            if call_name == "prototype_stage1_classify_b1_r1":
+                items = [
+                    {"req_id": r["id"], "disposition": "ui", "reason": "User workflow action"}
+                    for r in rows[:STAGE1_CLASSIFY_BATCH_SIZE]
+                ]
+                return json.dumps({"row_classifications": items}), "Qwen4-35B-A3B-Test"
+            items = [
+                {
+                    "req_id": r["id"],
+                    "disposition": "non-ui" if r["id"].startswith("KPI-") else "noted",
+                    "reason": "Metric SLA" if r["id"].startswith("KPI-") else "Visible status rule",
+                }
+                for r in rows[STAGE1_CLASSIFY_BATCH_SIZE:]
+            ]
+            return json.dumps({"row_classifications": items}), "Qwen4-35B-A3B-Test"
+
+    spec_in = PrototypeSpecInput(
+        session_id="sess-cls-batch",
+        title="Batch Classify",
+        domain_summary="Synthetic large spec",
+        actors=["user"],
+        rows=rows,
+    )
+    caller = _ClassifyCaller()
+    classified, model_id, rounds, batch_count = await classify_prototype_rows(spec_in, caller=caller)
+    assert model_id == "Qwen4-35B-A3B-Test"
+    assert rounds == 1
+    assert batch_count == 2
+    assert len(classified) == total
+    assert [c.req_id for c in classified] == [r["id"] for r in rows]
+    assert classified[-1].req_id == "KPI-001"
+    assert classified[-1].disposition == "non-ui"
+    assert caller.calls == [
+        "prototype_stage1_classify_b1_r0",
+        "prototype_stage1_classify_b1_r1",
+        "prototype_stage1_classify_b2_r0",
+    ]
