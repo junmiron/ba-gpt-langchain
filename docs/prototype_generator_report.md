@@ -142,6 +142,30 @@ Now that `_route_lint_errors_to_screens` (`src/ba_agent/prototype_authoring.py:6
 - Chromium comment export + `ba-agent prototype ingest-feedback`: `ir_sha256_match=True`, comment on `el-claim_submission--submission_intro` mapped cleanly to `FR-001`, `FR-013`, `FR-064`, `FR-065`; `prototype_feedback_report.{json,md}` and `prototype_open_questions.md` generated.
 - **SQLite immutability**: `state_json` SHA-256 `2d927600ed3abf672e3d6992767b1dd7a64700bea880d9aad8b394449f52b3f6` identical before & after CLI, HTTP POST, and `ingest-feedback` (same immutability verified across all 3 earlier archived DBs).
 
+### Live CLI Verification of `53fd1a7` + `US-` `forced_noted` Enforcement (`40f2707`, 5/5 Sessions PASS, `tested`)
+
+- **`US-` Enforcement (`40f2707`)**: Added `RowClassification.forced_noted: bool = False`, `RowClassificationWire` (3 fields so LLM strict JSON schemas stay unchanged), and `enforce_user_story_not_non_ui` in `src/ba_agent/prototype_ir.py` / `prototype_authoring.py` + `tests/test_prototype_authoring.py`. Any `US-` row marked `"non-ui"` is deterministically reclassified to `"noted"` with `forced_noted=True` and recorded with its original reason in `non_ui_audit` (while omitted from `#proto-non-ui-details` in `prototype.html`).
+- **Pinned Live CLI Leg (`proto-e2e-40f2707-20261214`, launched SHA `40f27071bff5f4dd381eaa0a1254adef48c5a1d2`, real Typst + `HeadlessChrome/156.0.8078.47` + Graphviz `16.1.3` + `Qwen4-35B-A3B`)**:
+  All 5 archived `Phase.DONE` sessions passed (`exit 0`, `lint_ok=True`, `qa_ok=True`, `0` `US-` remaining `non-ui`, `state_json` unmutated; total wall `24m06s`), closing `53fd1a7` (`HIGH`), `40f2707` (`MEDIUM`), `a44741c` (`LOW`), and `23c7cbc` (`LOW`) in `docs/e2e_pending.md`:
+
+| Session | `ui / noted / non-ui / gap` | `forced_noted` (`US-`) | Screens (`max 12`) | Max El / Screen | Notes (`max`) | Fix (`S1/S2`) | Lint / QA | Raw / Gzip Bytes | Wall (s) | Partial Banner? | Max S2 Out Tokens |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `ba-20261213-173600-dedbfe` | `141 / 6 / 124 / 1` | `8` (`US-004,005,011,021,023,024,026,027`) | `12` | `18` (`claim_tracking_detail`) | `0..5` (**5**, `new_claim_submission`) | `0 / 0` | `True / True` | `728,870` / `59,919` | `309.37 s` | **True** (`gap=1`: `US-004`) | `4,267` (`claims_oversight_dashboard_r0`) |
+| `ba-20261213-154051-8d667f` | `8 / 0 / 1 / 0` | `0` | `7` | `18` (`claim_detail`) | `0..2` (**2**, `claim_detail`) | `0 / 2` | `True / True` | `690,375` / `48,447` | `115.07 s` | `False` | `2,844` (`settlement_dashboard_r0`) |
+| `ba-20261212-181942-a570ce` | `159 / 5 / 109 / 0` | `1` (`US-025`) | `12` | `18` (`new_claim`) | `0..2` (**2**, `brokerage_admin`) | `1 / 1` | `True / True` | `723,639` / `59,330` | `368.38 s` | `False` | `3,713` (`supervisor_oversight_r0`) |
+| `ba-20261212-013656-894c11` | `76 / 2 / 108 / 0` | `0` | `12` | `18` (`new_claim`) | `0..2` (**2**, `claim_documents_upload`) | `0 / 1` | `True / True` | `711,487` / `56,403` | `294.10 s` | `False` | `2,970` (`desk_intake_queue_r0`) |
+| `ba-20261209-121438-526c30` | `140 / 8 / 107 / 0` | `0` | `12` | `18` (`claim_submission_form`) | `0..3` (**3**, `broker_claim_list`) | `1 / 1` | `True / True` | `736,975` / `60,641` | `356.58 s` | `False` | `3,733` (`follow_up_queries_queue_r0`) |
+
+- **Note-count observation**: No screen exceeded `8` notes (`max = 5` on `new_claim_submission` in `dedbfe`), because `MAX_ELEMENTS_PER_SCREEN = 18` kept note density bounded (`0..5` per screen). Should any future screen exceed `8` notes, group excess `note` elements into one collapsible `<details>` block (`"Described but not simulated (N)"`) in `_render_archetype_layout` without altering the IR.
+
+---
+
+### Graphviz Version Drift Audit (`16.1.0` -> `16.1.3`, `tested` / `read-from-source`)
+
+- **When and how it changed**: `C:\Program Files\Graphviz\bin` (`mtime: 2026-12-13 21:41:05`), `Uninstall.exe` (`21:41:05`), and `neato.exe` (`neato - graphviz version 16.1.3 (20261206.1658)`, binary `mtime 2026-12-06 18:10:54`) show Graphviz updated to `16.1.3` on **2026-12-13 at 21:41:05 local** (coinciding with a 21:36–21:41 local Windows package-update batch in the Application Event Log; Graphviz's NSIS updater wrote no MSI event record). Earlier P7 legs (`2026-12-12`) recorded `16.1.0`, while `lib` still carries `2026-04-18` and `include`/`share` carry `2025-10-31`.
+- **Byte-hash golden on `16.1.3` (pin untouched at `16.1.0`)**: Running `render_process_svg(_sample_process_ir(), slug="ba-diagram-1")` against `16.1.3` produced SHA-256 **`6b621b5d7a4238322ec2301cf5387b4abf6c3ac6cf5919340778e1a100c38afa`**, matching `PINNED_PROCESS_SVG_SHA256` with **0 byte difference** (neither cosmetic nor geometric) and `verify_svg_geometry(...)` `ok=True` (`node_count=7`, `edge_count=7`, `0` violations/overlaps/crossings).
+- **Recommendation (awaiting owner decision; pin unchanged)**: **Re-pin `PINNED_GRAPHVIZ_VERSION` to `"16.1.3"`** (or accept `16.1.*` / check `PINNED_GRAPHVIZ_VERSION = "16.1.3"` matching `PINNED_PROCESS_SVG_SHA256`, which stays identical) rather than downgrading the host install, since SVG bytes are identical on `16.1.3` and UniGetUI/WinGet will re-upgrade `16.1.0` unless pinned in WinGet. If strict `16.1.0` reproducibility is preferred over re-pinning, pin/reinstall `Graphviz.Graphviz 16.1.0` in WinGet/UniGetUI instead.
+
 ---
 
 ## 4. PS2 Benchmark Scope & Large-Ledger Scoping Proposal
@@ -199,13 +223,12 @@ Now that `_route_lint_errors_to_screens` (`src/ba_agent/prototype_authoring.py:6
 - Assume the owner moves the 8-commit `add-spanish-support` series currently on `add-prototype-ir` (`835525f..89190c6`) onto `main` and merges it first.
 - **Prepare nothing in `D:\Code\Ba_gpt\Ba_langchain`**, never push or merge uninstructed, and **never merge by the `add-prototype-ir` branch name**. Operate solely from a clean worktree (`prototype-wt` or a dedicated rebase worktree) using tags `prototype-pr1-ir`..`prototype-pr5-q7`.
 
-#### 1. Rebase Strategy Onto Post-Spanish `main`
-- **Case A (Spanish cherry-picked onto `04edf82` without `931af22`)**:
-  Rebase the full 5-slice prototype stack from `931af22^` (`04edf82`) onto the new `main` tip, re-tagging or creating rebased slice refs:
-  `git rebase --onto main 04edf82 prototype-pr5-q7` (or slice-by-slice from `prototype-pr1-ir` through `prototype-pr5-q7`).
-- **Case B (Spanish merged `931af22..89190c6` so `931af22` is already an ancestor of `main`)**:
-  PR1 (`prototype-pr1-ir`, `931af22`) is already in `main`; rebase only PR2–PR5 onto `main`:
-  `git rebase --onto main 931af22 prototype-pr5-q7` (carrying `88ee2f9`, `051fe46`, `b24406f`, and the `q7-verify-and-docs` commits cleanly on top of `89190c6`).
+#### 1. Approved Rebase Strategy Onto Post-Spanish `main` (**Owner Preference: Case A**)
+- **Case A (Approved Preference — Spanish moved onto `main` without `931af22`)**:
+  Rebase the full 5-slice prototype stack from `931af22^` (`04edf82`) onto the new `main` tip:
+  `git rebase --onto main 04edf82 prototype-pr5-q7` (re-anchoring PR1–PR5 cleanly onto `main`).
+- **Case B (Fallback if Spanish merged `931af22..89190c6` so `931af22` is already on `main`)**:
+  PR1 (`prototype-pr1-ir`, `931af22`) is already in `main`; rebase PR2–PR5 via `git rebase --onto main 931af22 prototype-pr5-q7`.
 
 #### 2. Exact Resolution Plan for the 3 Overlapping Files (`read-from-source`)
 Inspection of `git diff 931af22..89190c6` vs `git diff 931af22..HEAD` confirms overlap occurs in **exactly 3 files**:
@@ -215,7 +238,7 @@ Inspection of `git diff 931af22..89190c6` vs `git diff 931af22..HEAD` confirms o
    - **Imports (line ~29)**: Keep **both** `from ..i18n import Language, parse_api_language` AND `from ..prototype_authoring import PrototypeAuthoringError, generate_prototype_for_session` alphabetically, alongside `from typing import Any, Literal` and `field_validator`.
    - **Models & Routes**: Keep all Spanish hunks (`CreateSessionRequest.language` + validator, `create_session(..., language=...)`, `_session_summary` `"language"`, `_summary_markdown` `language=state.language`) **and** all prototype hunks (`PrototypeGenerateRequest`, `app.state.prototype_in_flight = set()`, and `@app.post("/api/sessions/{session_id}/prototype")`). Both share `state.language` seamlessly (`resolve_session_language` reads `state.language`).
 3. **`docs/e2e_pending.md`** *(overlapping `## Pending` and count line)*:
-   - Keep Spanish's `HIGH` entry `a07a7d0` if still pending after Spanish merges; drop `8894a73` (cleared on prototype side by `ba-20261213-173600-dedbfe`); retain prototype's `ba-20261213-173600-dedbfe` row in `## Verified`; update prototype's post-E2E `## Pending` SHAs to match the rebased commits (`a44741c`, `53fd1a7`, `23c7cbc` equivalents); and recompute the exact `Unverified HIGH entries` & `Pending entries` summary counts.
+   - Keep Spanish's `HIGH` entry `a07a7d0` if still pending after Spanish merges; drop `8894a73` (cleared on prototype side by `ba-20261213-173600-dedbfe`); retain prototype's `ba-20261213-173600-dedbfe` and `proto-e2e-40f2707-20261214` rows in `## Verified`; keep `## Pending` clean for the prototype entries cleared at `40f2707` (updating only post-leg docs/commit SHA if any new code/doc entry exists); and recompute the exact `Unverified HIGH entries` & `Pending entries` summary counts.
 
 #### 3. Per-Slice Isolated Tier 2 Checklist (with `typst.exe`)
 After rebasing PR1–PR5 (or PR2–PR5 in Case B) onto post-Spanish `main`, verify **every slice independently** in a clean detached worktree (`git worktree add --detach D:\Code\Tools\scratch\Ba_langchain\verify-slice <sha>`) with `typst.exe` available on `PATH`, `PYTHONPATH=<worktree>\src`, and `BA_CONFIG`/`BA_EVAL_ENABLED`/`BA_EVAL_DIR` unset:
@@ -244,4 +267,5 @@ Once the final prototype slice (`prototype-pr5-q7`) is merged onto `main`:
 ### Decisions Needed from Owner
 1. **T4 Human Rubric & Flip/Enable Gate**: Rate 3 prototypes (incl. `outputs/ba-20261213-154051-8d667f/prototype.html`); confirm prototypes stay strictly on-demand (no default auto-enable).
 2. **Non-UI 25-Row Audit Verdict**: Review the 25 sampled `non-ui` classifications above (notably boundary cases such as `FR-009` read-only role, `US-020`/`US-022` countersignature, `FR-147` workflow transition) to confirm `"non-ui"` scope matches stakeholder expectations.
-3. **Merge Coordination**: Confirm when to execute the Merge Plan above (keeping `D:\Code\Ba_gpt\Ba_langchain` untouched until the Spanish session moves off `add-prototype-ir`).
+3. **Graphviz Pin (`16.1.0` vs `16.1.3`)**: Confirm whether to re-pin `PINNED_GRAPHVIZ_VERSION` to `"16.1.3"` (`PINNED_PROCESS_SVG_SHA256` already matches identically) or downgrade/pin WinGet back to `16.1.0`.
+4. **Merge Coordination**: Confirm when to execute Case A (`git rebase --onto main 04edf82 prototype-pr5-q7`) after Spanish lands on `main` (keeping `D:\Code\Ba_gpt\Ba_langchain` untouched).
