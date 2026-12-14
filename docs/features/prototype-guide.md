@@ -46,6 +46,8 @@ All `non-ui` classifications (`Z`) and the planner's one-line rationale for each
 
 > *Partial coverage: covers N of M UI-relevant requirements (G uncovered in this K-screen view; see prototype_coverage.json).*
 
+When a wide or large screen flow exceeds the flow diagram budget (`737.0 pt` / `24` nodes), the **Screen Flow Overview** deterministically collapses tail/sibling screens into a customer-readable `"+N more screens"` node and renders an on-page clickable **Additional screens not expanded in this diagram** list below the SVG (backed by `prototype_metadata.json["flow_ledger"]`).
+
 ---
 
 ## 2. Sending `prototype.html` to a Stakeholder

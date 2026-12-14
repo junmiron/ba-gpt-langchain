@@ -14,8 +14,10 @@ committed before this rule stay as written.
 
 - 2026-12-13 | `a07a7d0` | First-class neutral formal Spanish (es) across prompts, elicitation, spec assembly, diagram IR, HTML/PDF deliverables, QA and web UI; en behavior and baseline prompt hashes unchanged (`add-spanish-support`: `835525f`+`977d59d`+`a07a7d0`) | HIGH | Offline: full suite 1359 passed (test_spanish_support.py 160 tests, contract parity 25, 20-template en byte-identity zero-diff, 62/62 es/en probes), ruff/mypy clean; es full-flow integration test + en control.
 - `2026-12-13` | `a44741c` | Render always-visible coverage summary + non-UI list in `#proto-req-box` (`prototype_renderer.py`), promote PS2 specs/thresholds/runner to `scripts/eval/ps2/`. | **LOW** | Offline `tests/test_prototype_renderer.py`, `tests/test_prototype_authoring.py`, `tests/test_ps2_promoted.py` + full Tier 2 suite.
+- `2026-12-14` | `53fd1a7` | Tighten Stage 1 `non-ui` classification rubric (`prototype_authoring.py`) so roles, statuses, transitions, and `US-` user-facing controls classify as `ui`/`noted`. | **HIGH** | Offline `tests/test_prototype_authoring.py` (`16 passed`) + Stage 1 re-run (`2` reps) on `5` archived sessions (`Qwen4-35B-A3B`); full pipeline E2E pending.
+- `2026-12-14` | `23c7cbc` | Show customer-readable `"+N more screens"` SVG label and clickable collapsed-screens list from `flow_ledger` in `#scr-_overview` (`process_ir.py`, `graphviz_swimlane.py`, `prototype_ir.py`, `prototype_renderer.py`). | **LOW** | Offline `66 passed, 1 skipped` (Graphviz golden skipped on `16.1.3`) + Chromium geometry QA clean.
 
-**Unverified HIGH entries: 1. Pending entries: 2 (1 HIGH, 1 LOW).** Prior diagram-IR stack entries
+**Unverified HIGH entries: 2. Pending entries: 4 (2 HIGH, 2 LOW).** Prior diagram-IR stack entries
 (`fix-remote-diagram-renderer-lane`: `324e29e..ec2a8de` LOW; `add-process-diagram-ir`:
 `a634500..539c0e9` HIGH; `add-bpmn-c4-diagram-kinds`: `320ce76..6c5b6a9` HIGH; and
 `p7-verify-and-docs`: `c9ad6bb..27cc7ea` MEDIUM + `13fcfe8..a3b8a9c` LOW, rebased from

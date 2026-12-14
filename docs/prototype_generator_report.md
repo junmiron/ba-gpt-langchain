@@ -87,12 +87,44 @@ To allow manual audit of the planner's `"non-ui"` boundary on a large real sessi
 | 24 | `KPI-039` | Browser-compatibility failures reported in the weekly intake report: The system shall report brow... | Browser-compatibility failures reported weekly; reporting metric, no screen. |
 | 25 | `FR-147` | Reopened claim returns to Under assessment: The system shall return a reopened claim to the Under... | Reopen routing back to Under assessment is a workflow transition rule, not a distinct screen. |
 
+### Tightened Stage 1 `non-ui` Rubric & 5-Session Classification Evaluation (`tested`)
+
+Commit `53fd1a7` tightened the Stage 1 `"non-ui"` rule in both `build_stage1_system_prompt()` and `build_stage1_classify_system_prompt()` (`src/ba_agent/prototype_authoring.py`):
+- **`non-ui` ONLY**: KPI/SLA metrics, reporting/analytics obligations, rollout/staffing/training arrangements or milestones, platform/browser boundary constraints, and background/scheduled/batch/retention jobs with **no user-visible interface effect**.
+- **Must be `ui` or `noted`**: Any row changing what a user sees or can do — roles, permissions, read-only entitlements, workflow statuses, workflow transitions/holds/reopens/escalations, approvals/countersignatures, validations, user-visible reminders/alerts, and user stories (`US-`).
+
+#### Before vs After `non-ui` Counts by Prefix (`FR` / `US` / `KPI`) Across All 5 Archived Sessions
+Read-only Stage 1 re-runs against `Qwen4-35B-A3B` (`2` reps per session, saved in `.scratch/changes/q7-verify-and-docs/stage1_rubric_eval/`):
+*(For `a570ce`, `894c11`, and `526c30`, saved E2E artifacts stored only aggregate `non-ui` totals; per-prefix Before counts were measured via a 1-pass baseline Stage 1 probe under the pre-tightening prompt.)*
+
+| Session (Total `FR/US/KPI`) | Before Total & Prefix Breakdown | After Rep 1 `FR / US / KPI` (Total) | After Rep 2 `FR / US / KPI` (Total) | Run-to-Run Variation (`Rep 1` vs `Rep 2`) |
+|---|---|---|---|---|
+| `ba-20261213-173600-dedbfe` (`272`: `155/27/90`) | Saved HTTP `186` (`81/15/90`), CLI `194` (`91/13/90`) | `27 / 5 / 90` (**122**) | `25 / 7 / 90` (**122**) | `0` net delta (`8/272` binary flips vs `14/272` before) |
+| `ba-20261213-154051-8d667f` (`9`: `5/2/2`) | Saved smoke `1` (`0/0/1`) | `0 / 0 / 1` (**1**) | `0 / 0 / 1` (**1**) | `0` delta (`0/9` flips) |
+| `ba-20261212-181942-a570ce` (`273`: `142/44/87`) | Archived `174`; Probe `180` (`71/22/87`) | `22 / 5 / 87` (**114**) | `23 / 5 / 87` (**115**) | `1` net delta (`3/273` binary flips) |
+| `ba-20261212-013656-894c11` (`186`: `94/2/90`) | Archived `125`; Probe `127` (`36/1/90`) | `17 / 0 / 90` (**107**) | `17 / 0 / 90` (**107**) | `0` net delta (`2/186` binary flips) |
+| `ba-20261209-121438-526c30` (`255`: `154/9/92`) | Archived `172`; Probe `173` (`80/2/91`) | `20 / 0 / 92` (**112**) | `17 / 0 / 91` (**108**) | `4` net delta (`8/255` binary flips) |
+
+#### Impact on the 25 Sampled `non-ui` Rows from `ba-20261213-173600-dedbfe` (`seed=20261213`)
+- **10 / 25 rows changed class** cleanly to `ui` or `noted`:
+  - `FR-096` (`non-ui` -> `ui`/`ui`, broker reminder & day-10 escalation)
+  - `FR-120` (`non-ui` -> `noted`/`noted`, 12-month inactivity contact suppression)
+  - `US-022` (`non-ui` -> `ui`/`ui`, Head of IT security countersignature workflow)
+  - `FR-093` (`non-ui` -> `noted`/`ui`, 5-working-day information-request deadline shown to broker)
+  - `FR-079` (`non-ui` -> `ui` in Rep 1, `non-ui` in Rep 2, 15-min refresh updating displayed status)
+  - `US-020` (`non-ui` -> `ui`/`ui`, conditional countersignature governance rule)
+  - `US-010` (`non-ui` -> `noted`/`noted`, firm admin as named portal contact)
+  - `FR-094` (`non-ui` -> `ui`/`ui`, claim held in `awaiting broker` state)
+  - `FR-009` (`non-ui` -> `ui`/`ui`, read-only claim viewer role entitlement)
+  - `FR-147` (`non-ui` -> `ui`/`ui`, reopened claim returns to `Under assessment`)
+- **15 / 25 stayed `non-ui`** (`12` KPI/metrics `KPI-042/043/071/078/063/006/029/008/003/010/021/039`, `FR-020` training deadline, `FR-021` training staffing, `FR-125` browser platform boundary).
+
 ### Flow Overview Width-Budget Behaviour (`read-from-source` & `tested`)
 
 Now that `_route_lint_errors_to_screens` (`src/ba_agent/prototype_authoring.py:674`) skips routing `budget_flow_width` / `budget_flow_nodes` errors to Stage 2 screen re-authoring:
-- During rendering (`_render_screen_flow` in `src/ba_agent/prototype_renderer.py:580-599`), `plan_to_flow_ir(proto, enforce_budget=True)` invokes `enforce_process_width_budget(max_nodes=24, max_width_pt=737.0)` (`src/ba_agent/graphviz_swimlane.py:378-432`).
-- Any overview diagram exceeding `737.0 pt` (`< 7.0 pt` effective font) is **deterministically collapsed** via `_collapse_widest_cell_pair` / `enforce_node_budget` before `render_process_svg` runs, replacing collapsed step nodes with an explicit summary node (`"Collapsed N additional steps (see ledger)"`), or emitting `kind="truncate"` if still above `737.0 pt` at minimum node count.
-- All collapsed IDs and before/after widths are recorded in `FidelityLedgerEntry` entries exposed in `render_meta["flow_ledger"]` and `prototype_metadata.json["flow_ledger"]` (observed live on `dedbfe` prior to actor pruning: `1096.8 pt -> 553.4 pt`, `9` collapsed IDs in `flow_ledger`). *(Note: individual collapsed screen IDs live in `prototype_metadata.json["flow_ledger"]`, while `#scr-_overview` displays only the SVG summary node.)*
+- During rendering (`_render_screen_flow` in `src/ba_agent/prototype_renderer.py`), `plan_to_flow_ir(proto, enforce_budget=True)` invokes `enforce_process_width_budget(max_nodes=24, max_width_pt=737.0)` (`src/ba_agent/graphviz_swimlane.py`).
+- Any overview diagram exceeding `737.0 pt` (`< 7.0 pt` effective font) is **deterministically collapsed** to `<= 737.0 pt` before `render_process_svg` runs, replacing the prototype summary node label with customer-readable wording **`"+N more screens"`** (`"+1 more screen"` / localized `"es"` `"+N pantallas más"`) and dropping internal `"Collapsed ... (see ledger)"` / `" + bundled check"` jargon (while FSD `ProcessDiagram` defaults remain unchanged).
+- All collapsed screen IDs are normalized in `flow_ledger` (`prototype_metadata.json["flow_ledger"]`) **and rendered directly on `#scr-_overview`** in `#proto-overview-collapsed` / `#proto-overview-collapsed-list` as clickable `data-action="goto"` links to each omitted screen (`test_overview_collapsed_uses_customer_readable_label_and_lists_screens` passes Chromium geometry QA `geometryIssues == []`).
 
 ### Real-Session Generation Metrics (`max_screens=12`, `Qwen4-35B-A3B`, Real Typst + Chromium + Graphviz)
 
@@ -161,16 +193,49 @@ Now that `_route_lint_errors_to_screens` (`src/ba_agent/prototype_authoring.py:6
 - **NEVER merge or fast-forward by the branch name `add-prototype-ir` or from `D:\Code\Ba_gpt\Ba_langchain`.** In the shared directory, `add-prototype-ir` currently points to `89190c6` (8 commits of another session's `add-spanish-support` work `835525f..89190c6` plus uncommitted workspace edits).
 - **Inspection of `89190c6` (`read-from-source`)**: Commit `89190c6` (`docs(contracts): correct stale READMEs for add-spanish-support`) modifies `5` directory contracts only (`src/ba_agent/{artifacts,roles,server,tools,web}/README.md`) — **0 files in `89190c6` touch the prototype stack**. Across the full `931af22..89190c6` Spanish series, exactly `3` files overlap with the prototype stack: `docs/e2e_pending.md`, `src/ba_agent/cli.py`, and `src/ba_agent/server/app.py` (plus future reconciliation of `UI_STRINGS["es"]` with `i18n.py`).
 
-### Merge Plan (Branch Order, Rebase, Isolated Per-Slice Tier 2, Post-Merge Archive)
-1. **Rebase onto current `main`**:
-   - Current `origin/main` / `main` (`04edf82`) is already the direct parent of `prototype-pr1-ir` (`931af22`). If the prototype stack merges before `add-spanish-support`, rebase onto `main` is a clean fast-forward (`0` conflicts).
-   - If `add-spanish-support` (`931af22..89190c6`) merges onto `main` first, rebase the 5-slice stack (`931af22..prototype-pr5-q7`) onto the new `main` tip (rebasing `88ee2f9..prototype-pr5-q7`, or starting from `prototype-pr2-renderer` if `931af22` is already shared ancestor) and expect minor merge conflicts only in `docs/e2e_pending.md`, `src/ba_agent/cli.py`, and `src/ba_agent/server/app.py`.
-2. **Per-slice isolated Tier 2 verification (with `typst.exe` present)**:
-   - Check out each slice commit in a clean detached worktree (`git worktree add --detach ...`) with `typst.exe` on `PATH` and `BA_CONFIG`/`BA_EVAL_ENABLED`/`BA_EVAL_DIR` unset, and verify every command exits `0`:
-     `ruff check src tests scripts/eval/ps2`, `ruff format --check src tests scripts/eval/ps2`, `mypy src`, `python scripts/config_audit.py`, `python scripts/check_workspace.py --strict`, `openspec validate --all --strict`, `pytest -rs -q` (`tests/test_units.py:3907` only expected skip when sibling AutoGen repo is absent).
-   - Merge slices consecutively onto `main` in strict order: `prototype-pr1-ir` -> `prototype-pr2-renderer` -> `prototype-pr3-authoring` -> `prototype-pr4-feedback` -> `prototype-pr5-q7`.
-3. **Post-merge OpenSpec archive commit**:
-   - After PR5 lands on `main`, create one single commit archiving all four prototype OpenSpec changes via `openspec-archive-change`: `add-prototype-ir`, `add-prototype-renderer`, `add-prototype-authoring`, and `add-prototype-feedback`, then run `openspec validate --all --strict` to confirm `exit 0`.
+### Merge Plan (Spanish Series Merged onto `main` First)
+
+**Assumptions & Constraints**:
+- Assume the owner moves the 8-commit `add-spanish-support` series currently on `add-prototype-ir` (`835525f..89190c6`) onto `main` and merges it first.
+- **Prepare nothing in `D:\Code\Ba_gpt\Ba_langchain`**, never push or merge uninstructed, and **never merge by the `add-prototype-ir` branch name**. Operate solely from a clean worktree (`prototype-wt` or a dedicated rebase worktree) using tags `prototype-pr1-ir`..`prototype-pr5-q7`.
+
+#### 1. Rebase Strategy Onto Post-Spanish `main`
+- **Case A (Spanish cherry-picked onto `04edf82` without `931af22`)**:
+  Rebase the full 5-slice prototype stack from `931af22^` (`04edf82`) onto the new `main` tip, re-tagging or creating rebased slice refs:
+  `git rebase --onto main 04edf82 prototype-pr5-q7` (or slice-by-slice from `prototype-pr1-ir` through `prototype-pr5-q7`).
+- **Case B (Spanish merged `931af22..89190c6` so `931af22` is already an ancestor of `main`)**:
+  PR1 (`prototype-pr1-ir`, `931af22`) is already in `main`; rebase only PR2–PR5 onto `main`:
+  `git rebase --onto main 931af22 prototype-pr5-q7` (carrying `88ee2f9`, `051fe46`, `b24406f`, and the `q7-verify-and-docs` commits cleanly on top of `89190c6`).
+
+#### 2. Exact Resolution Plan for the 3 Overlapping Files (`read-from-source`)
+Inspection of `git diff 931af22..89190c6` vs `git diff 931af22..HEAD` confirms overlap occurs in **exactly 3 files**:
+1. **`src/ba_agent/cli.py`** *(disjoint hunks; minimal or zero conflict)*:
+   - Keep Spanish's `sessions` listing update (`row['language']` column at lines 126–129) AND keep prototype's module docstring, `from pathlib import Path`, `prototype` subparser (`generate` / `ingest-feedback`), and both command handler blocks.
+2. **`src/ba_agent/server/app.py`** *(adjacent import + independent routes)*:
+   - **Imports (line ~29)**: Keep **both** `from ..i18n import Language, parse_api_language` AND `from ..prototype_authoring import PrototypeAuthoringError, generate_prototype_for_session` alphabetically, alongside `from typing import Any, Literal` and `field_validator`.
+   - **Models & Routes**: Keep all Spanish hunks (`CreateSessionRequest.language` + validator, `create_session(..., language=...)`, `_session_summary` `"language"`, `_summary_markdown` `language=state.language`) **and** all prototype hunks (`PrototypeGenerateRequest`, `app.state.prototype_in_flight = set()`, and `@app.post("/api/sessions/{session_id}/prototype")`). Both share `state.language` seamlessly (`resolve_session_language` reads `state.language`).
+3. **`docs/e2e_pending.md`** *(overlapping `## Pending` and count line)*:
+   - Keep Spanish's `HIGH` entry `a07a7d0` if still pending after Spanish merges; drop `8894a73` (cleared on prototype side by `ba-20261213-173600-dedbfe`); retain prototype's `ba-20261213-173600-dedbfe` row in `## Verified`; update prototype's post-E2E `## Pending` SHAs to match the rebased commits (`a44741c`, `53fd1a7`, `23c7cbc` equivalents); and recompute the exact `Unverified HIGH entries` & `Pending entries` summary counts.
+
+#### 3. Per-Slice Isolated Tier 2 Checklist (with `typst.exe`)
+After rebasing PR1–PR5 (or PR2–PR5 in Case B) onto post-Spanish `main`, verify **every slice independently** in a clean detached worktree (`git worktree add --detach D:\Code\Tools\scratch\Ba_langchain\verify-slice <sha>`) with `typst.exe` available on `PATH`, `PYTHONPATH=<worktree>\src`, and `BA_CONFIG`/`BA_EVAL_ENABLED`/`BA_EVAL_DIR` unset:
+1. `ruff check src tests scripts` (or `scripts/eval/ps2` on PR5) -> `exit 0`
+2. `ruff format --check src tests scripts` -> `exit 0`
+3. `mypy src` -> `exit 0`
+4. `python scripts/config_audit.py` -> `exit 0`
+5. `python scripts/check_workspace.py --strict` -> `exit 0`
+6. `openspec validate --all --strict` -> `exit 0`
+7. `python -m pytest -rs -q` -> `exit 0` (only `tests/test_units.py:3907` expected skip if AutoGen reference repo is absent; note Graphviz byte-hash golden skips off Windows `16.1.0`)
+Clean up with `git worktree remove` after each slice, then merge slices consecutively onto `main` (`--ff-only`).
+
+#### 4. Single Post-Merge OpenSpec Archive Commit
+Once the final prototype slice (`prototype-pr5-q7`) is merged onto `main`:
+- Archive all 4 prototype OpenSpec changes in **one single commit** using `openspec-archive-change`:
+  1. `add-prototype-ir`
+  2. `add-prototype-renderer`
+  3. `add-prototype-authoring`
+  4. `add-prototype-feedback`
+- Re-run `openspec validate --all --strict` (must exit `0`) and full Tier 2 before finishing.
 
 ### Spike Asset Promotion Status (`tested`)
 - **Promoted to `scripts/eval/ps2/`**: `specs.py` (all `10` synthetic specs: `6` original `PS2_CASES` + `4` held-out `PS2_HELDOUT_CASES`), `thresholds.md`, and `runner.py` pointing strictly at shipped `src/ba_agent/` (`B_ir` only, zero `src -> scripts` imports enforced by `tests/test_ps2_promoted.py`).
