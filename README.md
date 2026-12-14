@@ -144,7 +144,7 @@ it. Model choice can also be changed at runtime in the UI and is persisted.
 | `interview.max_summary_rejections` | `2` | "Request changes" at the approval gate, then notes go to drafting |
 | `interview.max_total_questions` | `40` | Absolute ceiling so a run cannot stall |
 | `review.min_functional_requirements` | `5` | Linter gate; below it the agent asks for more capabilities |
-| `diagram.authoring` | `mermaid` | `mermaid` (default) or `ir` (JSON `ProcessDiagram` / `C4Diagram` with Graphviz `16.1.0` + `mmdc`) |
+| `diagram.authoring` | `mermaid` | `mermaid` (default) or `ir` (JSON `ProcessDiagram` / `C4Diagram` with Graphviz `16.1.0`/`16.1.3` + `mmdc`) |
 | `diagram.semantic_review` | `false` | Opt-in semantic reviewer loop (known limitation: shares author model `Qwen4-35B-A3B`) |
 | `diagram.validator_url` | `null` | Optional kroki renderer. **Off by default** — it would send your spec to a third party |
 | `prototype.skin` | `wireframe` | `wireframe` \| `plain` (vendored `daisyui@5.8.3` MIT theme) |
@@ -158,7 +158,7 @@ Prototypes are generated **only on demand** after deliverables finish (never aut
 
 - **Generate**: `python -m ba_agent prototype generate <session-id>` or `POST /api/sessions/{id}/prototype` (reads persisted `Phase.DONE` state; never mutates SQLite `SessionState`).
 - **Ingest feedback**: `python -m ba_agent prototype ingest-feedback <session-id> <feedback.json>` (joins stakeholder comments to IR screens/elements and spec rows, warns on `ir_sha256` mismatch, writes flat `prototype_feedback_report.*` & `prototype_open_questions.md`).
-- **Offline safety**: The model emits schema-validated Prototype IR JSON only (never raw HTML/CSS/JS). `prototype.html` inlines vendored `daisyui@5.8.3` CSS (MIT), inline Graphviz flow SVG, closed-vocabulary runtime JS, and CSP (`default-src 'none'`). When `prototype_coverage.json` shows uncovered UI-relevant requirements (`gap_count > 0`) under the 12-screen cap, a visible disclosure banner (`#proto-coverage-note`: *"covers N of M UI-relevant requirements"*) appears automatically.
+- **Offline safety & coverage**: The model emits schema-validated Prototype IR JSON only (never raw HTML/CSS/JS). `prototype.html` inlines vendored `daisyui@5.8.3` CSS (MIT), inline Graphviz flow SVG (collapsing over-budget diagrams into `"+N more screens"` + an on-page clickable list), closed-vocabulary runtime JS, CSP (`default-src 'none'`), and an always-visible coverage banner (`#proto-coverage-note`: *"Shows X of Y requirements; Z are not shown because they are not interface behaviour"*, listing `non-ui` rows inside `#proto-req-box` and appending the partial-coverage warning if `gap_count > 0`). In `prototype_coverage.json`, `"shown"` means referenced by at least one non-note element's `req_refs` (set membership), **not** that the behaviour is interactively demonstrated or simulated; `US-` rows can never remain `non-ui` (`forced_noted`).
 - **Scale & caveats**:
   - Large ledgers (`> 60` coverage rows) automatically batch Stage 1 classification in slices of `<= 60` rows before planning `<= 12` screens (`<= 3` swimlanes). PS2 quality benchmarks (`T1` `11/12`, `T2` `100%`) cover **small synthetic specs only**; large-ledger behaviour (`186`–`273` coverage rows) was verified only on archived real sessions (see [docs/DESIGN.md](docs/DESIGN.md) and [docs/prototype_generator_report.md](docs/prototype_generator_report.md)).
   - **Minimum browsers**: Chromium/Edge **tested** (`HeadlessChrome/156.0.8078.47`); Firefox layout was checked in spike PS1 only with interactive comment/`localStorage`/export **unverified**; Safari is **unverified**. Keep the built-in **"Copy feedback"** textarea fallback for strict `file://` origins.
@@ -259,7 +259,7 @@ exhaust the role's `max_output_tokens` budget. The gateway retries once without 
 but expect ~5 min per section. For faster runs, assign a non-thinking model to the writer/use_cases roles via ⋯ →
 per-role overrides.
 
-**Diagrams don't render as SVG files** — server-side SVG needs `mermaid-cli` (`npm i -g mermaid-cli`) for Mermaid/C4, or local Graphviz (`neato` `16.1.0`) when `diagram.authoring: ir` is enabled (falling back to `mmdc` if `neato` is missing), or a `diagram.validator_url`. Without a renderer, the `.mmd` source still ships in the bundle and the browser renders it locally from the vendored JS; the PDF simply omits that figure and the QA report says so.
+**Diagrams don't render as SVG files** — server-side SVG needs `mermaid-cli` (`npm i -g mermaid-cli`) for Mermaid/C4, or local Graphviz (`neato` — baseline pin `16.1.0`, validated byte-identical allowlist `16.1.0`/`16.1.3`) when `diagram.authoring: ir` is enabled (falling back to `mmdc` if `neato` is missing), or a `diagram.validator_url`. Without a renderer, the `.mmd` source still ships in the bundle and the browser renders it locally from the vendored JS; the PDF simply omits that figure and the QA report says so.
 
 **Evaluation logging (dev/test-only)** — set `BA_EVAL_ENABLED=1` to write per-run JSONL telemetry under `.scratch/eval/` (or `BA_EVAL_DIR`). Optional localhost Langfuse forwarding via `scripts/eval/docker-compose.yml` requires the `[eval]` extra (`uv sync --extra dev --extra eval`) and stays completely off unless configured.
 

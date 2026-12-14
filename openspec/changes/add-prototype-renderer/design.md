@@ -10,7 +10,8 @@ With `Prototype` IR, linting, coverage, and `plan_to_flow_ir` validated in `add-
   - Support all 7 archetypes with named slots (`list`, `detail`, `form`, `dashboard`, `wizard`, `auth`, `blank`) and all 22 Catalog v1 element types.
   - Keep UI overlay/runtime strings in `UI_STRINGS` keyed by `lang` (default `"en"`), avoiding any coupling to `add-spanish-support`.
   - Fix PS1 visual polish issues (`.proto-overlay-bar` sticky positioning; left-aligned `.timeline-vertical`).
-  - Provide QA Gates 1–7 (with Gate 4 `axe-core` dropped in v1 per G0 #5) using dynamic Puppeteer resolution from `mmdc` (`headless: "shell"`), skipping cleanly when absent and never overclaiming coverage (`firefox_interactions` and `safari` marked `unverified`).
+  - Provide QA Gates 1–7 (with Gate 4 `axe-core` dropped in v1 per G0 #5) using dynamic Puppeteer resolution from `mmdc` (`headless: "shell"`), computed `overflow-x` scrollable-wrapper geometry QA, skipping cleanly when absent and never overclaiming coverage (`firefox_interactions` and `safari` marked `unverified`).
+  - Render an always-visible coverage summary (`#proto-coverage-note`: `"Shows X of Y requirements; Z are not shown because they are not interface behaviour"`, appending partial warning when `gap_count > 0`) plus `#proto-non-ui-details` in `#proto-req-box`, and render customer-readable `"+N more screens"` / `#proto-overview-collapsed` clickable links on `#scr-_overview` when `flow_ledger` collapses screens.
 - **Non-Goals**:
   - No LLM authoring loop (`add-prototype-authoring`) or feedback ingestion CLI (`add-prototype-feedback`).
   - No `prototype.enabled`, `max_screens`, `max_fix_rounds`, or `review` config knobs yet (to keep `config_audit.py` free of dead config fields).

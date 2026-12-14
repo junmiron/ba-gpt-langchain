@@ -158,13 +158,26 @@ Now that `_route_lint_errors_to_screens` (`src/ba_agent/prototype_authoring.py:6
 
 - **Note-count observation**: No screen exceeded `8` notes (`max = 5` on `new_claim_submission` in `dedbfe`), because `MAX_ELEMENTS_PER_SCREEN = 18` kept note density bounded (`0..5` per screen). Should any future screen exceed `8` notes, group excess `note` elements into one collapsible `<details>` block (`"Described but not simulated (N)"`) in `_render_archetype_layout` without altering the IR.
 
+#### `req_refs` Density Distribution & Prompt `18`-Element Cap (`read-from-source` on the 5 Generated Prototypes)
+*(Measured read-only across `55` screens and `828` elements in `proto-e2e-40f2707-20261214/per_session_outputs/*/prototype_ir.json`; `"shown"` means referenced by at least one non-note element's `req_refs`, **not** that the behaviour is demonstrated or simulated.)*
+
+| Session (`screens` / `elements`) | `req_refs` / Element (`max`, `med`, `mean`) | Top Element (`refs`) | `req_refs` / Screen `direct == union` (`min / med / max`) | Top Screen (`refs`) |
+|---|---|---|---|---|
+| `ba-20261213-173600-dedbfe` (`12` / `181`) | `max=13`, `med=2`, `mean=1.96` | `firm_claim_list.firm_claims_table` (`table`, `13`) | `5 / 12.5 / 28` | `claim_tracking_detail` (`28`) |
+| `ba-20261213-154051-8d667f` (`7` / `93`) | `max=2`, `med=1`, `mean=1.06` | `settlement_dashboard.sla_alert` (`alert`, `2`) | `1 / 2 / 2` | `claim_home` (`2`) |
+| `ba-20261212-181942-a570ce` (`12` / `180`) | `max=12`, `med=2.0`, `mean=1.84` | `desk_queue.queue_header` (`heading`, `12`) | `2 / 13.0 / 32` | `new_claim` (`32`) |
+| `ba-20261212-013656-894c11` (`12` / `175`) | `max=6`, `med=1`, `mean=1.47` | `new_claim.policy_status_alert` (`alert`, `6`) | `1 / 5.0 / 20` | `desk_claim_work` (`20`) |
+| `ba-20261209-121438-526c30` (`12` / `199`) | `max=9`, `med=1`, `mean=1.69` | `broker_claim_list.claims_table` (`table`, `9`) | `2 / 11.0 / 33` | `claim_submission_form` (`33`) |
+| **Aggregate (`55` / `828`)** | **`max=13`, `med=1.0`, `mean=1.67`** (`{0:54, 1:425, 2:233, 3:55, 4:32, 5:8, 6:12, 7:2, 8:2, 9:2, 11:1, 12:1, 13:1}`) | `firm_claim_list.firm_claims_table` (`13`) | **`1 / 10 / 33`** | `claim_submission_form` (`33`) |
+
+- **Origin of the `18` elements/screen ceiling**: Intentional **Stage 2 prompt soft cap** (`src/ba_agent/prototype_authoring.py:572`: *"Keep element count `<= 18`"*), whereas deterministic lint's hard cap in `src/ba_agent/prototype_ir.py:132` is `MAX_ELEMENTS_PER_SCREEN = 40`. All 5 live runs obeyed the `18`-element prompt instruction without reaching the `40`-element lint hard cap.
+
 ---
 
-### Graphviz Version Drift Audit (`16.1.0` -> `16.1.3`, `tested` / `read-from-source`)
+### Graphviz Version Drift Audit & Validated Allowlist (`93fe66a`, `16.1.0` + `16.1.3`, `tested` / `read-from-source`)
 
 - **When and how it changed**: `C:\Program Files\Graphviz\bin` (`mtime: 2026-12-13 21:41:05`), `Uninstall.exe` (`21:41:05`), and `neato.exe` (`neato - graphviz version 16.1.3 (20261206.1658)`, binary `mtime 2026-12-06 18:10:54`) show Graphviz updated to `16.1.3` on **2026-12-13 at 21:41:05 local** (coinciding with a 21:36–21:41 local Windows package-update batch in the Application Event Log; Graphviz's NSIS updater wrote no MSI event record). Earlier P7 legs (`2026-12-12`) recorded `16.1.0`, while `lib` still carries `2026-04-18` and `include`/`share` carry `2025-10-31`.
-- **Byte-hash golden on `16.1.3` (pin untouched at `16.1.0`)**: Running `render_process_svg(_sample_process_ir(), slug="ba-diagram-1")` against `16.1.3` produced SHA-256 **`6b621b5d7a4238322ec2301cf5387b4abf6c3ac6cf5919340778e1a100c38afa`**, matching `PINNED_PROCESS_SVG_SHA256` with **0 byte difference** (neither cosmetic nor geometric) and `verify_svg_geometry(...)` `ok=True` (`node_count=7`, `edge_count=7`, `0` violations/overlaps/crossings).
-- **Recommendation (awaiting owner decision; pin unchanged)**: **Re-pin `PINNED_GRAPHVIZ_VERSION` to `"16.1.3"`** (or accept `16.1.*` / check `PINNED_GRAPHVIZ_VERSION = "16.1.3"` matching `PINNED_PROCESS_SVG_SHA256`, which stays identical) rather than downgrading the host install, since SVG bytes are identical on `16.1.3` and UniGetUI/WinGet will re-upgrade `16.1.0` unless pinned in WinGet. If strict `16.1.0` reproducibility is preferred over re-pinning, pin/reinstall `Graphviz.Graphviz 16.1.0` in WinGet/UniGetUI instead.
+- **Byte-hash golden on `16.1.3` & allowlist (`93fe66a`)**: Running `render_process_svg(_sample_process_ir(), slug="ba-diagram-1")` against `16.1.3` produced SHA-256 **`6b621b5d7a4238322ec2301cf5387b4abf6c3ac6cf5919340778e1a100c38afa`**, matching `PINNED_PROCESS_SVG_SHA256` with **0 byte difference** (neither cosmetic nor geometric) and `verify_svg_geometry(...)` `ok=True` (`node_count=7`, `edge_count=7`, `0` violations/overlaps/crossings). Instead of switching the single baseline or modifying the host package manager, `src/ba_agent/graphviz_swimlane.py` + `tests/test_bpmn_c4_kinds.py` (`93fe66a`) validate the byte-hash golden against **`VALIDATED_GRAPHVIZ_VERSIONS = ("16.1.0", "16.1.3")`** on Windows (skipping cleanly on any other version/platform) while keeping `PINNED_GRAPHVIZ_VERSION = "16.1.0"` reference semantics and recording the actual installed version in provenance.
 
 ---
 
@@ -248,7 +261,7 @@ After rebasing PR1–PR5 (or PR2–PR5 in Case B) onto post-Spanish `main`, veri
 4. `python scripts/config_audit.py` -> `exit 0`
 5. `python scripts/check_workspace.py --strict` -> `exit 0`
 6. `openspec validate --all --strict` -> `exit 0`
-7. `python -m pytest -rs -q` -> `exit 0` (only `tests/test_units.py:3907` expected skip if AutoGen reference repo is absent; note Graphviz byte-hash golden skips off Windows `16.1.0`)
+7. `python -m pytest -rs -q` -> `exit 0` (only `tests/test_units.py:3907` expected skip if AutoGen reference repo is absent; Graphviz byte-hash golden runs on Windows `16.1.0`/`16.1.3` and skips on other platforms/versions)
 Clean up with `git worktree remove` after each slice, then merge slices consecutively onto `main` (`--ff-only`).
 
 #### 4. Single Post-Merge OpenSpec Archive Commit
@@ -267,5 +280,4 @@ Once the final prototype slice (`prototype-pr5-q7`) is merged onto `main`:
 ### Decisions Needed from Owner
 1. **T4 Human Rubric & Flip/Enable Gate**: Rate 3 prototypes (incl. `outputs/ba-20261213-154051-8d667f/prototype.html`); confirm prototypes stay strictly on-demand (no default auto-enable).
 2. **Non-UI 25-Row Audit Verdict**: Review the 25 sampled `non-ui` classifications above (notably boundary cases such as `FR-009` read-only role, `US-020`/`US-022` countersignature, `FR-147` workflow transition) to confirm `"non-ui"` scope matches stakeholder expectations.
-3. **Graphviz Pin (`16.1.0` vs `16.1.3`)**: Confirm whether to re-pin `PINNED_GRAPHVIZ_VERSION` to `"16.1.3"` (`PINNED_PROCESS_SVG_SHA256` already matches identically) or downgrade/pin WinGet back to `16.1.0`.
-4. **Merge Coordination**: Confirm when to execute Case A (`git rebase --onto main 04edf82 prototype-pr5-q7`) after Spanish lands on `main` (keeping `D:\Code\Ba_gpt\Ba_langchain` untouched).
+3. **Merge Coordination**: Confirm when to execute Case A (`git rebase --onto main 04edf82 prototype-pr5-q7`) after Spanish lands on `main` (keeping `D:\Code\Ba_gpt\Ba_langchain` untouched). *(Item 3 Graphviz drift resolved via `VALIDATED_GRAPHVIZ_VERSIONS = ("16.1.0", "16.1.3")` in `93fe66a`.)*

@@ -42,7 +42,7 @@ Every generated `prototype.html` displays a deterministic coverage summary banne
 
 > *Shows X of Y requirements; Z are not shown because they are not interface behaviour.*
 
-All `non-ui` classifications (`Z`) and the planner's one-line rationale for each row are listed inside the requirements panel (`#proto-req-box` under **Not shown as interface behaviour (Z)**) and recorded in `prototype_coverage.json`. If the 12-screen cap (`prototype.max_screens: 12`) leaves any `UI`-relevant requirements uncovered (`gap_count > 0`), the banner switches to a yellow warning and appends:
+All `non-ui` classifications (`Z`) and the planner's one-line rationale for each row are listed inside the requirements panel (`#proto-req-box` under **Not shown as interface behaviour (Z)**) and recorded in `prototype_coverage.json`. Note that in `prototype_coverage.json`, **`"shown"` means referenced by at least one non-note element's `req_refs` (set membership) — it does not mean the behaviour itself is interactively demonstrated or simulated**. Any `US-` user story that Stage 1 originally marked `"non-ui"` is reclassified in code to `"noted"` (`forced_noted: true`) with its original rationale preserved in `non_ui_audit`. If the 12-screen cap (`prototype.max_screens: 12`) leaves any `UI`-relevant requirements uncovered (`gap_count > 0`), the banner switches to a yellow warning and appends:
 
 > *Partial coverage: covers N of M UI-relevant requirements (G uncovered in this K-screen view; see prototype_coverage.json).*
 

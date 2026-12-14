@@ -51,9 +51,9 @@ The system SHALL deterministically lint both `ScreenPlan` and `Prototype` IRs fo
 ### Requirement: Requirement coverage audits FR, US, and KPI rows over set membership
 The system SHALL compute deterministic requirement coverage across `FR-`, `US-`, and `KPI-` rows as `shown`, `noted`, `non-ui`, or `gap`, validate `INT-`, `NFR-`, and `DAT-` references, treat `UC-` rows as non-coverage planner context, and flag dangling `req_refs`.
 
-#### Scenario: Coverage distinguishes shown, noted, non-ui, and gap rows
+#### Scenario: Coverage distinguishes shown, noted, non-ui, forced_noted US- rows, and gap rows
 - **WHEN** `compute_prototype_coverage` evaluates spec rows against a `Prototype`
-- **THEN** rows referenced by non-note elements count as `shown`, rows referenced only by `note` elements count as `noted`, rows classified `non-ui` carry their reason in `non_ui_audit`, and uncovered rows count as `gap`
+- **THEN** rows referenced by non-note elements count as `shown` (set membership only, not simulated/demonstrated behaviour), rows referenced only by `note` elements count as `noted`, true `non-ui` rows carry their reason in `non_ui_audit`, any `US-` row originally marked `non-ui` is forcibly reclassified to `noted` with `forced_noted=True` and its original reason preserved in `non_ui_audit` (never remaining `non-ui`), and uncovered UI/noted rows count as `gap`
 
 #### Scenario: Dangling references and UC context rows are handled accurately
 - **WHEN** an element references an unknown id `FR-999` while `UC-001` exists only as planner context

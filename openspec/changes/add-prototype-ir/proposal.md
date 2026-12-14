@@ -5,10 +5,10 @@ Customers struggle to validate abstract specification registers without seeing c
 
 ## What Changes
 - Add Pydantic v2 Prototype IR models (`Prototype`, `Screen`, `Element`, `Action`, `Dataset`, `ScreenPlan`, `RowClassification`, per-type props models for all 22 Catalog v1 elements) in `src/ba_agent/prototype_ir.py`.
-- Add list-with-id wire schemas (`ScreenPlanWire`, `Stage2ScreenOutput`, `PrototypeWire`), deterministic wire-to-internal converters, and `strict_json_schema()` export for local OpenAI-compatible `json_schema` strict decoding.
-- Add deterministic linters (`lint_screen_plan`, `lint_prototype`) enforcing archetypes/slots, props validation, navigation reachability and return paths, empty/error states, active-content/HTML/URL exclusion, synthetic-data heuristics, and element/screen/size/Graphviz width budgets.
-- Add set-membership coverage (`compute_prototype_coverage`) over `FR-`/`US-`/`KPI-` rows (`shown`/`noted`/`non-ui`/`gap`) with `non-ui` audit and `INT-`/`NFR-`/`DAT-` supporting ref validation.
-- Add `plan_to_flow_ir()` converting a `ScreenPlan` or `Prototype` into a budget-enforced `ProcessDiagram` (`<= 24` nodes, `<= 737 pt`) and `canonical_prototype_json()` / `prototype_ir_sha256()`.
+- Add list-with-id wire schemas (`RowClassificationWire`, `ScreenPlanWire`, `RowClassificationBatchWire`, `ScreenPlanOutlineWire`, `Stage2ScreenOutput`, `PrototypeWire`), deterministic wire-to-internal converters (`RowClassification` carrying `forced_noted: bool = False`), and `strict_json_schema()` export for local OpenAI-compatible `json_schema` strict decoding.
+- Add deterministic linters (`lint_screen_plan`, `lint_row_classifications`, `lint_prototype`) enforcing archetypes/slots, props validation, navigation reachability and return paths, empty/error states, active-content/HTML/URL exclusion, synthetic-data heuristics, and element (`<= 40`)/screen/size/Graphviz width budgets.
+- Add set-membership coverage (`compute_prototype_coverage`) over `FR-`/`US-`/`KPI-` rows (`shown`/`noted`/`non-ui`/`gap`) with `non-ui` audit and `INT-`/`NFR-`/`DAT-` supporting ref validation, where **`"shown"` means referenced by at least one non-note element's `req_refs` (not that the behaviour is demonstrated/simulated)** and `enforce_user_story_not_non_ui` prevents any `US-` row from remaining `non-ui` (reclassified to `noted` with `forced_noted=True` and original reason in `non_ui_audit`).
+- Add `plan_to_flow_ir()` converting a `ScreenPlan` or `Prototype` into a budget-enforced `ProcessDiagram` (`<= 24` nodes, `<= 737 pt`) with unused-actor lane pruning, customer-readable `"+N more screens"` (`"+1 more screen"`) summary labels, normalized real screen IDs in `flow_ledger`, and `canonical_prototype_json()` / `prototype_ir_sha256()`.
 
 ## Capabilities
 

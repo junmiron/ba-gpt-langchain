@@ -13,8 +13,9 @@ committed before this rule stay as written.
 ## Pending
 
 - 2026-12-13 | `a07a7d0` | First-class neutral formal Spanish (es) across prompts, elicitation, spec assembly, diagram IR, HTML/PDF deliverables, QA and web UI; en behavior and baseline prompt hashes unchanged (`add-spanish-support`: `835525f`+`977d59d`+`a07a7d0`) | HIGH | Offline: full suite 1359 passed (test_spanish_support.py 160 tests, contract parity 25, 20-template en byte-identity zero-diff, 62/62 es/en probes), ruff/mypy clean; es full-flow integration test + en control.
+- `2026-12-14` | `7674a32` | Expand Windows Graphviz byte-hash golden test allowlist to validated `("16.1.0", "16.1.3")` (`graphviz_swimlane.py`, `tests/test_bpmn_c4_kinds.py`; pre-rebase `93fe66a`); `PINNED_GRAPHVIZ_VERSION` provenance semantics unchanged. | **LOW** | Offline `tests/test_bpmn_c4_kinds.py` + `tests/test_process_diagram_ir.py` (`18 passed, 0 skipped` on Graphviz `16.1.3`).
 
-**Unverified HIGH entries: 1. Pending entries: 1 (1 HIGH).** Prior diagram-IR stack entries
+**Unverified HIGH entries: 1. Pending entries: 2 (1 HIGH, 1 LOW).** Prior diagram-IR stack entries
 (`fix-remote-diagram-renderer-lane`: `324e29e..ec2a8de` LOW; `add-process-diagram-ir`:
 `a634500..539c0e9` HIGH; `add-bpmn-c4-diagram-kinds`: `320ce76..6c5b6a9` HIGH; and
 `p7-verify-and-docs`: `c9ad6bb..27cc7ea` MEDIUM + `13fcfe8..a3b8a9c` LOW, rebased from
