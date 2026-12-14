@@ -27,8 +27,10 @@ from .svg_checks import normalise_svg
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_FONT_FILE = PROJECT_ROOT / "vendor" / "fonts" / "Inter-Regular.ttf"
 
-#: Pinned Graphviz release verified across Windows and Linux spikes (S1).
+#: Pinned baseline Graphviz release recorded for provenance reference.
 PINNED_GRAPHVIZ_VERSION = "16.1.0"
+#: Graphviz releases proven byte-identical on Windows for the normalised process SVG golden.
+VALIDATED_GRAPHVIZ_VERSIONS: tuple[str, ...] = ("16.1.0", "16.1.3")
 MAX_PROCESS_NATURAL_WIDTH_PT = 737.0
 MAX_PROCESS_NODES = 24
 MIN_EFFECTIVE_FONT_PT = 7.0

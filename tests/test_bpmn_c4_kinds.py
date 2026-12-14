@@ -33,6 +33,7 @@ from ba_agent.diagram_renderers import Attempt, RenderResult, build_renderer_cha
 from ba_agent.graphviz_swimlane import (
     MAX_PROCESS_NATURAL_WIDTH_PT,
     PINNED_GRAPHVIZ_VERSION,
+    VALIDATED_GRAPHVIZ_VERSIONS,
     build_dot,
     enforce_process_width_budget,
     find_neato,
@@ -63,11 +64,11 @@ PINNED_PROCESS_SVG_SHA256 = "6b621b5d7a4238322ec2301cf5387b4abf6c3ac6cf591934077
 
 
 def _graphviz_byte_golden_skip_reason(system_name: str, semver: str) -> str | None:
-    """Return skip reason when platform/Graphviz differs from the pinned byte-hash golden environment."""
+    """Return skip reason when platform/Graphviz is outside the validated byte-hash golden allowlist."""
     if system_name != PINNED_GOLDEN_PLATFORM:
-        return f"byte-hash golden pinned to {PINNED_GOLDEN_PLATFORM}, running on {system_name}"
-    if semver != PINNED_GRAPHVIZ_VERSION:
-        return f"byte-hash golden pinned to Graphviz {PINNED_GRAPHVIZ_VERSION}, found {semver}"
+        return f"byte-hash golden validated on {PINNED_GOLDEN_PLATFORM}, running on {system_name}"
+    if semver not in VALIDATED_GRAPHVIZ_VERSIONS:
+        return f"byte-hash golden validated for Graphviz {', '.join(VALIDATED_GRAPHVIZ_VERSIONS)}, found {semver}"
     return None
 
 
@@ -548,14 +549,16 @@ def test_normalise_c4_boundaries_clears_placeholder_and_undeclared_preserving_de
 
 
 def test_graphviz_byte_golden_skip_guard_adversarial() -> None:
-    """Skip guard enforces exact platform + Graphviz version match and rejects any drift."""
-    assert _graphviz_byte_golden_skip_reason("Windows", PINNED_GRAPHVIZ_VERSION) is None
+    """Skip guard allows validated Windows Graphviz releases and rejects any other version/platform."""
+    for ver in VALIDATED_GRAPHVIZ_VERSIONS:
+        assert _graphviz_byte_golden_skip_reason("Windows", ver) is None
     assert _graphviz_byte_golden_skip_reason("Linux", PINNED_GRAPHVIZ_VERSION) is not None
     assert _graphviz_byte_golden_skip_reason("Windows", "2.43.0") is not None
+    assert _graphviz_byte_golden_skip_reason("Windows", "16.1.4") is not None
 
 
 def test_graphviz_process_byte_hash_golden_matches_on_pinned_platform() -> None:
-    """Byte-hash golden matches on Windows + Graphviz 16.1.0 and skips cleanly elsewhere."""
+    """Byte-hash golden matches on Windows + validated Graphviz allowlist (16.1.0, 16.1.3) and skips otherwise."""
     if not _has_neato():
         pytest.skip("Graphviz neato binary not available")
     reason = _graphviz_byte_golden_skip_reason(platform.system(), graphviz_semver())
