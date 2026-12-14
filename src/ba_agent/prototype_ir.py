@@ -359,6 +359,7 @@ class RowClassification(BaseModel):
     req_id: Text
     disposition: RowDisposition
     reason: Text
+    forced_noted: bool = False
 
 
 class ScreenPlanItem(BaseModel):
@@ -402,6 +403,12 @@ class Prototype(BaseModel):
 
 class _StrictWireModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class RowClassificationWire(_StrictWireModel):
+    req_id: Text
+    disposition: RowDisposition
+    reason: Text
 
 
 class EventActionWire(_StrictWireModel):
@@ -628,13 +635,13 @@ class ScreenPlanWire(_StrictWireModel):
     start_screen: ID
     screens: list[ScreenPlanItem]
     flows: list[FlowEdge] = Field(default_factory=list)
-    row_classifications: list[RowClassification] = Field(default_factory=list)
+    row_classifications: list[RowClassificationWire] = Field(default_factory=list)
 
 
 class RowClassificationBatchWire(_StrictWireModel):
     """Schema-constrained batch output for classifying a slice of FR/US/KPI rows."""
 
-    row_classifications: list[RowClassification]
+    row_classifications: list[RowClassificationWire]
 
 
 class ScreenPlanOutlineWire(_StrictWireModel):
@@ -656,7 +663,7 @@ class PrototypeWire(_StrictWireModel):
     screens: list[ScreenWire]
     flows: list[FlowEdge] = Field(default_factory=list)
     datasets: list[DatasetWire] = Field(default_factory=list)
-    row_classifications: list[RowClassification] = Field(default_factory=list)
+    row_classifications: list[RowClassificationWire] = Field(default_factory=list)
 
 
 def wire_to_screen(wire: ScreenWire) -> Screen:
@@ -721,7 +728,10 @@ def wire_to_prototype(wire: PrototypeWire) -> Prototype:
         screens=screens,
         flows=[f.model_copy(deep=True) for f in wire.flows],
         datasets=datasets_map,
-        row_classifications=[rc.model_copy(deep=True) for rc in wire.row_classifications],
+        row_classifications=[
+            RowClassification(req_id=rc.req_id, disposition=rc.disposition, reason=rc.reason)
+            for rc in wire.row_classifications
+        ],
     )
 
 
@@ -776,7 +786,10 @@ def prototype_to_wire(proto: Prototype) -> PrototypeWire:
             DatasetWire(id=did, columns=list(ds.columns), rows=[list(r) for r in ds.rows])
             for did, ds in proto.datasets.items()
         ],
-        row_classifications=[rc.model_copy(deep=True) for rc in proto.row_classifications],
+        row_classifications=[
+            RowClassificationWire(req_id=rc.req_id, disposition=rc.disposition, reason=rc.reason)
+            for rc in proto.row_classifications
+        ],
     )
 
 
@@ -1376,8 +1389,37 @@ def lint_screen_plan(
     return PrototypeLintReport(ok=not errors, errors=errors, warnings=warnings)
 
 
+def enforce_user_story_not_non_ui(
+    classifications: Sequence[RowClassification | RowClassificationWire],
+) -> list[RowClassification]:
+    """Reclassify any ``US-`` row marked ``non-ui`` to ``noted`` with ``forced_noted=True``."""
+    enforced: list[RowClassification] = []
+    for rc in classifications:
+        rid = rc.req_id.strip()
+        is_us = rid.upper().startswith("US-")
+        if is_us and rc.disposition == "non-ui":
+            enforced.append(
+                RowClassification(
+                    req_id=rc.req_id,
+                    disposition="noted",
+                    reason=rc.reason,
+                    forced_noted=True,
+                )
+            )
+        else:
+            enforced.append(
+                RowClassification(
+                    req_id=rc.req_id,
+                    disposition=rc.disposition,
+                    reason=rc.reason,
+                    forced_noted=bool(getattr(rc, "forced_noted", False)),
+                )
+            )
+    return enforced
+
+
 def lint_row_classifications(
-    classifications: Sequence[RowClassification],
+    classifications: Sequence[RowClassification | RowClassificationWire],
     batch_rows: Sequence[dict[str, Any] | str],
     *,
     sensitive_tokens: Sequence[str] = (),
@@ -1430,7 +1472,7 @@ def lint_row_classifications(
                 )
             )
 
-    ordered = [deduped_by_id[rid] for rid in expected_ids if rid in deduped_by_id]
+    ordered = enforce_user_story_not_non_ui([deduped_by_id[rid] for rid in expected_ids if rid in deduped_by_id])
     return ordered, PrototypeLintReport(ok=not errors, errors=errors, warnings=warnings)
 
 
@@ -1995,8 +2037,9 @@ def compute_prototype_coverage(
                     non_note_screens[r].add(scr.id)
                     non_note_elements[r].add(f"{scr.id}.{eid}")
 
-    classifications_by_id = {rc.req_id.strip(): rc for rc in proto.row_classifications}
-    non_ui_audit = [rc for rc in proto.row_classifications if rc.disposition == "non-ui"]
+    effective_classifications = enforce_user_story_not_non_ui(proto.row_classifications)
+    classifications_by_id = {rc.req_id.strip(): rc for rc in effective_classifications}
+    non_ui_audit = [rc for rc in effective_classifications if rc.disposition == "non-ui" or rc.forced_noted]
 
     entries: list[CoverageRowEntry] = []
     shown_n = noted_n = non_ui_n = gap_n = 0

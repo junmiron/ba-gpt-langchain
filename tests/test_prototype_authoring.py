@@ -1043,11 +1043,12 @@ async def test_coverage_note_always_visible_and_partial_adds_gap_warning(config:
     )
     res_partial = await generate_prototype_for_session(services, state, caller=caller_with_gap, run_chromium=False)
     html_partial = (config.out_dir(state.session_id) / "prototype.html").read_text(encoding="utf-8")
-    assert res_partial.coverage.gap_count == 2
+    assert res_partial.coverage.gap_count == 3
+    assert res_partial.coverage.non_ui_count == 1
     assert 'id="proto-coverage-note"' in html_partial
     partial_banner = html_partial.split('id="proto-coverage-note"', 1)[1].split("</div>", 1)[0]
-    assert "Shows 2 of 6 requirements; 2 are not shown because they are not interface behaviour" in partial_banner
-    assert "covers 2 of 4 UI-relevant requirements" in partial_banner
+    assert "Shows 2 of 6 requirements; 1 are not shown because they are not interface behaviour" in partial_banner
+    assert "covers 2 of 5 UI-relevant requirements" in partial_banner
     assert 'id="proto-non-ui-details"' in html_partial
     assert "KPI-001" in html_partial
     assert res_partial.qa_report.ok
@@ -1055,7 +1056,7 @@ async def test_coverage_note_always_visible_and_partial_adds_gap_warning(config:
     # Full coverage case still shows the coverage summary and non-UI list, without the partial-coverage warning
     state_full = _build_finished_session(session_id="sess-full-cov-01")
     wire_full = copy.deepcopy(ORDER_CHECKOUT_WIRE)
-    wire_full["screens"][0]["elements"][0]["req_refs"].append("US-001")
+    wire_full["screens"][0]["elements"][0]["req_refs"].extend(["US-001", "US-002"])
     caller_full = _ScriptedStrictCaller(
         stage1_replies=[_stage1_payload_from_wire(wire_full)],
         stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire_full, s["id"])] for s in wire_full["screens"]},
@@ -1063,9 +1064,10 @@ async def test_coverage_note_always_visible_and_partial_adds_gap_warning(config:
     res_full = await generate_prototype_for_session(services, state_full, caller=caller_full, run_chromium=False)
     html_full = (config.out_dir(state_full.session_id) / "prototype.html").read_text(encoding="utf-8")
     assert res_full.coverage.gap_count == 0
+    assert res_full.coverage.non_ui_count == 1
     assert 'id="proto-coverage-note"' in html_full
     full_banner = html_full.split('id="proto-coverage-note"', 1)[1].split("</div>", 1)[0]
-    assert "Shows 3 of 5 requirements; 2 are not shown because they are not interface behaviour" in full_banner
+    assert "Shows 4 of 5 requirements; 1 are not shown because they are not interface behaviour" in full_banner
     assert "Partial coverage:" not in full_banner
     assert 'id="proto-non-ui-details"' in html_full
     assert "KPI-001" in html_full
@@ -1194,3 +1196,85 @@ async def test_classify_prototype_rows_batched_preserves_order_and_retries_lint(
         "prototype_stage1_classify_b1_r1",
         "prototype_stage1_classify_b2_r0",
     ]
+
+
+@pytest.mark.asyncio
+async def test_us_row_non_ui_reclassified_to_noted_with_forced_noted_audit(config: AppConfig) -> None:
+    import re
+
+    from ba_agent.prototype_authoring import STAGE1_CLASSIFY_BATCH_SIZE, PrototypeSpecInput, classify_prototype_rows
+
+    # 1) Single-call path: scripted caller returns "non-ui" for US-002
+    services = Services.create(config)
+    state = _build_finished_session(session_id="sess-us-forced-noted")
+    wire = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+    caller = _ScriptedStrictCaller(
+        stage1_replies=[_stage1_payload_from_wire(wire)],
+        stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire, s["id"])] for s in wire["screens"]},
+    )
+    res = await generate_prototype_for_session(services, state, caller=caller, run_chromium=False)
+
+    rc_by_id = {rc.req_id: rc for rc in res.prototype.row_classifications}
+    assert rc_by_id["US-002"].disposition == "noted"
+    assert rc_by_id["US-002"].forced_noted is True
+    assert rc_by_id["US-002"].reason == "Backend gateway token response"
+
+    audit_by_id = {rc.req_id: rc for rc in res.coverage.non_ui_audit}
+    assert "US-002" in audit_by_id
+    assert audit_by_id["US-002"].disposition == "noted"
+    assert audit_by_id["US-002"].forced_noted is True
+    assert audit_by_id["US-002"].reason == "Backend gateway token response"
+
+    cov_rows_by_id = {r.req_id: r for r in res.coverage.rows}
+    assert cov_rows_by_id["US-002"].status != "non-ui"
+    assert all(not (r.req_id.startswith("US-") and r.status == "non-ui") for r in res.coverage.rows)
+
+    cov_disk = json.loads((config.out_dir(state.session_id) / "prototype_coverage.json").read_text(encoding="utf-8"))
+    disk_audit = {item["req_id"]: item for item in cov_disk["non_ui_audit"]}
+    assert disk_audit["US-002"]["forced_noted"] is True
+    assert disk_audit["US-002"]["disposition"] == "noted"
+    assert disk_audit["US-002"]["reason"] == "Backend gateway token response"
+
+    # 2) Batched path: scripted caller returns "non-ui" for US-001
+    batch_rows = [
+        {"id": f"FR-{i:03d}", "kind": "FR", "text": f"Feature {i}"} for i in range(1, STAGE1_CLASSIFY_BATCH_SIZE + 1)
+    ]
+    batch_rows.append({"id": "US-001", "kind": "US", "text": "As a broker, I check submission rules."})
+    batch_rows.append({"id": "KPI-001", "kind": "KPI", "text": "99% uptime SLA."})
+
+    class _UsNonUiBatchCaller:
+        async def complete_json(
+            self,
+            *,
+            call_name: str,
+            schema_name: str,
+            schema: dict[str, Any],
+            system_prompt: str,
+            user_prompt: str,
+        ) -> tuple[str, str]:
+            del schema_name, schema, system_prompt
+            batch_ids = re.findall(r"^- ((?:FR|US|KPI)-\d+) \[(?:FR|US|KPI)\]:", user_prompt, re.M)
+            items = []
+            for rid in batch_ids:
+                if rid == "US-001":
+                    items.append({"req_id": rid, "disposition": "non-ui", "reason": "Wrongly marked non-ui by model"})
+                elif rid == "KPI-001":
+                    items.append({"req_id": rid, "disposition": "non-ui", "reason": "Service availability KPI"})
+                else:
+                    items.append({"req_id": rid, "disposition": "ui", "reason": f"UI screen for {call_name}"})
+            return json.dumps({"row_classifications": items}), "Qwen4-35B-A3B-Test"
+
+    spec_in = PrototypeSpecInput(
+        session_id="sess-batch-us-force",
+        title="Batch US Force",
+        domain_summary="Synthetic spec",
+        actors=["broker"],
+        rows=batch_rows,
+    )
+    classified, _, _, _ = await classify_prototype_rows(spec_in, caller=_UsNonUiBatchCaller())
+    by_id = {rc.req_id: rc for rc in classified}
+    assert by_id["US-001"].disposition == "noted"
+    assert by_id["US-001"].forced_noted is True
+    assert by_id["US-001"].reason == "Wrongly marked non-ui by model"
+    assert by_id["KPI-001"].disposition == "non-ui"
+    assert by_id["KPI-001"].forced_noted is False

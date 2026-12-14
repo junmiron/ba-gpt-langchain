@@ -40,6 +40,7 @@ from .prototype_ir import (
     Stage2ScreenOutput,
     canonical_prototype_json,
     compute_prototype_coverage,
+    enforce_user_story_not_non_ui,
     lint_prototype,
     lint_row_classifications,
     lint_screen_plan,
@@ -754,6 +755,9 @@ async def classify_prototype_rows(
                 try:
                     pw = ScreenPlanWire.model_validate_json(s1_raw)
                     cand_plan = ScreenPlan.model_validate(pw.model_dump())
+                    cand_plan = cand_plan.model_copy(
+                        update={"row_classifications": enforce_user_story_not_non_ui(cand_plan.row_classifications)}
+                    )
                     lrep = lint_screen_plan(
                         cand_plan,
                         known_spec_rows=spec_input.rows,
@@ -888,6 +892,9 @@ async def author_prototype_ir(
                 try:
                     pw = ScreenPlanWire.model_validate_json(s1_raw)
                     cand_plan = ScreenPlan.model_validate(pw.model_dump())
+                    cand_plan = cand_plan.model_copy(
+                        update={"row_classifications": enforce_user_story_not_non_ui(cand_plan.row_classifications)}
+                    )
                     lrep = lint_screen_plan(
                         cand_plan,
                         known_spec_rows=spec_input.rows,

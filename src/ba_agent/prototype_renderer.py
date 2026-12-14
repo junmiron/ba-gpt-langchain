@@ -1068,7 +1068,11 @@ def render_prototype(
 
         non_ui_entries: list[tuple[str, str]] = []
         if coverage.non_ui_audit:
-            non_ui_entries = [(item.req_id, item.reason) for item in coverage.non_ui_audit]
+            non_ui_entries = [
+                (item.req_id, item.reason)
+                for item in coverage.non_ui_audit
+                if item.disposition == "non-ui" and not item.forced_noted
+            ]
         elif coverage.rows:
             non_ui_entries = [(r.req_id, r.reason) for r in coverage.rows if r.status == "non-ui"]
         non_ui_label = strings["non_ui_panel_summary"].format(count=coverage.non_ui_count)

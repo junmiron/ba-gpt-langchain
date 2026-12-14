@@ -572,7 +572,13 @@ def test_coverage_note_always_visible_lists_non_ui_and_passes_chromium_qa(tmp_pa
     non_ui_rows = [
         RowClassification(req_id="KPI-001", disposition="non-ui", reason="Backend P95 SLA telemetry metric."),
         RowClassification(req_id="FR-010", disposition="non-ui", reason="Nightly batch audit; <script>bad()</script>."),
-        RowClassification(req_id="US-009", disposition="non-ui", reason="Internal ops SLA rule with no UI."),
+        RowClassification(req_id="FR-011", disposition="non-ui", reason="Internal ops SLA rule with no UI."),
+        RowClassification(
+            req_id="US-009",
+            disposition="noted",
+            reason="Forced out of non-ui because US- rows must be ui or noted.",
+            forced_noted=True,
+        ),
     ]
     partial_cov = PrototypeCoverageReport(
         total_coverage_rows=18,
@@ -601,6 +607,7 @@ def test_coverage_note_always_visible_lists_non_ui_and_passes_chromium_qa(tmp_pa
     assert "Backend P95 SLA telemetry metric." in req_box_slice
     assert "&lt;script&gt;bad()&lt;/script&gt;" in req_box_slice
     assert "<script>bad()</script>" not in html1
+    assert "US-009" not in req_box_slice
 
     # Full coverage (gap_count == 0) still shows the coverage summary and non-ui list, without partial warning
     full_cov = PrototypeCoverageReport(
