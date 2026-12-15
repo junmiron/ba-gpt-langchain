@@ -1,3 +1,7 @@
+## Purpose
+
+The leg-arming preflight resolves the PDF engine the same way the application does and fails the arm when the leg would render on the ReportLab fallback, so every live leg runs the Typst lane the deliverable QA expects.
+
 ## ADDED Requirements
 
 ### Requirement: Leg arming fails fast when the PDF engine would fall back to ReportLab

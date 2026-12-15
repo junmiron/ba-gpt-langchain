@@ -26,5 +26,10 @@ message supplies the approval for the confirmation leg.
 
 ## 2. First use
 
-- [ ] 2.1 The owner-authorized unattended confirmation leg arms with the check green
-  (engine resolves to Typst via `BA_TYPST_BIN`).
+- [x] 2.1 The owner-authorized unattended confirmation leg arms with the check green
+  (engine resolves to Typst via `BA_TYPST_BIN`). Evidence: leg `leg_es_reconfirm_20261216`
+  preflight 9/9 at arming (2026-12-16 00:01 local), check 8 resolved via `BA_TYPST_BIN`
+  to the vendored binary; the leg ran the Typst lane and produced a PDF (160 pages,
+  `pdf_qa` ok=true, 371/371 requirements). The ledger row `fc90a54` was cleared by that
+  leg (session `ba-20261215-230231-ab9737`, launched tree `1b6514e5`) — see
+  `docs/e2e_pending.md` Verified.
