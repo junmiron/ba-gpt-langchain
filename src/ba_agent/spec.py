@@ -1584,10 +1584,14 @@ def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]]
 def _es_text(lang: Language, key: str, **fmt: object) -> str | None:
     """Spanish assembly chrome for ``key`` (``fmt`` fills its ``{name}`` placeholders), or None when not es.
 
-    The English emission sites keep their inline literals and an en session never consults
+    The English emission sites keep their inline literals and en emission never consults
     ``ASSEMBLY_CHROME_ES``, so English assembly output is byte-identical by construction
     (fix-es-spec-language-leak design D1). A site reads
     ``text = _es_text(lang, key, ...) or "<english literal>"`` and renders ``text`` the same way.
+    (D5 correction, fix-es-spec-coverage-gaps task 2.8: the claim is about emission, not about
+    every read — one en-path site consults the dict unconditionally, the lint marker tuple that
+    accepts either spelling when MATCHING the rendered absence note; it feeds matching, never
+    emission, so the en bytes stay untouched.)
     """
     if lang != "es":
         return None
@@ -4261,13 +4265,22 @@ def _kpi_fills(state: SessionState, drafted_core: str = "", *, language: Languag
             silent.append(item.id)
         label = ", ".join(named) if named else _UNSTATED_CADENCE
         groups.setdefault(label, []).append(f"{item.id} — {_cell(item.title or item.body, 90)}")
-    blocks = [f"**{label}**\n\n" + "\n".join(f"- {entry}" for entry in entries) for label, entries in groups.items()]
+    #: The group label is display chrome, not a join key: the all-uncadenced test below compares
+    #: against _UNSTATED_CADENCE, so the key stays and only the rendered label localizes
+    #: (fix-es-spec-coverage-gaps task 2.7 — the es document shipped the raw English label).
+    unstated_label = _es_text(lang, "kpi.cadence_not_stated_label") or _UNSTATED_CADENCE
+    blocks = [
+        f"**{unstated_label if label == _UNSTATED_CADENCE else label}**\n\n"
+        + "\n".join(f"- {entry}" for entry in entries)
+        for label, entries in groups.items()
+    ]
     cadence = "\n\n".join(blocks)
     if list(groups) == [_UNSTATED_CADENCE]:
-        cadence += (
-            f"\n\n_{TBD}: these metrics were captured without a review rhythm — say who looks at them and how "
-            "often, or they will not be looked at._"
+        unstated_note = _es_text(lang, "kpi.unstated_rhythm") or (
+            f"{TBD}: these metrics were captured without a review rhythm — say who looks at them and how "
+            "often, or they will not be looked at."
         )
+        cadence += f"\n\n_{unstated_note}_"
     elif silent:
         silent_note = _es_text(lang, "kpi.silent_rhythm", silent=", ".join(silent)) or (
             f"{TBD}: {', '.join(silent)} have no stated review rhythm — name who looks at them and how often."
@@ -5632,6 +5645,77 @@ def near_duplicate_rows(rows: Sequence[LedgerItem]) -> list[tuple[str, str, floa
     return sorted(scored, key=lambda entry: -entry[2])
 
 
+#: IC3+D6 (fix-es-spec-coverage-gaps task 2.4): the sections whose H3 spine the assembler owns.
+#: A drafted heading that matches no fold needle is relocated beside the canonical set — never
+#: dropped — and before this check it also never reported: an English-looking leftover
+#: ("### Exclusions", the IC3 shape) or an es synonym standing in for a canonical title
+#: ("### Alcance", "### Exclusiones", "### Indicadores", "### Métricas" — the D6 set) shipped
+#: silently beside the Spanish spine. The linter flags them; the document keeps every word.
+_ES_LEFTOVER_SECTIONS: tuple[tuple[int, str], ...] = (
+    (2, "scope"),
+    (4, "non_functional_requirements"),
+    (6, "assumptions_constraints"),
+    (10, "kpis"),
+    (11, "integrations"),
+)
+#: D6's es synonyms: exact folded cores only, never substring matches, so the canonical
+#: "Dentro del Alcance" never trips on "alcance".
+_ES_SYNONYM_LEFTOVER_CORES = frozenset({"alcance", "exclusiones", "indicadores", "metricas"})
+#: The English spine vocabulary a leftover heading is flagged on. Deliberately narrow: system
+#: names ("### Core banking API") and content headings stay unflagged — the finding is about a
+#: section SPINE shipping in the wrong language, not about English words anywhere.
+_ENGLISH_LEFTOVER_RE = re.compile(
+    r"(?i)\b(out of scope|in scope|won't have|wont have|exclusions?|requirements|assumptions|constraints|"
+    r"dependencies|risks|mitigations|objectives|platforms?|systems|cadence|dashboards?|glossary|terms|"
+    r"acceptance criteria|criteria|stories|personas?|narrative|summary|scope|boundary|"
+    r"integrations?|reporting|use cases|user stor)\b"
+)
+
+
+def _es_leftover_heading_findings(doc: str) -> list[LintFinding]:
+    """Flag es documents' leftover spine headings, one finding per section (IC3+D6).
+
+    Reads the assembled document — the leftovers ship numbered there — and strips the ordinal
+    prefix the way the census does, so "### 2.6 Exclusions" and "### Exclusions" are one core.
+    Flagged, never dropped: the document keeps every relocated heading and its content.
+    """
+    by_number: dict[int, list[str]] = {}
+    for chunk in re.split(r"(?m)^(?=## )", doc):
+        match = re.match(r"## (\d+)\. ", chunk)
+        if not match:
+            continue
+        number = int(match.group(1))
+        for heading in re.findall(r"(?m)^### ([^\n]+)$", chunk):
+            core = re.sub(r"^\d+(?:\.\d+)*\.?\s+", "", heading).strip()
+            if not core:
+                continue
+            if fold_accents(core.casefold()) in _ES_SYNONYM_LEFTOVER_CORES or _ENGLISH_LEFTOVER_RE.search(core):
+                by_number.setdefault(number, []).append(core)
+    findings: list[LintFinding] = []
+    for number, section_id in _ES_LEFTOVER_SECTIONS:
+        cores = by_number.get(number)
+        if not cores:
+            continue
+        quoted = ", ".join(f'"{core}"' for core in cores)
+        findings.append(
+            LintFinding(
+                "es_leftover_heading",
+                f"Section {number} ships leftover headings in the es document: {quoted} — the canonical "
+                "spine is Spanish; a drafted heading that matched no fold needle was relocated beside "
+                "it, never dropped.",
+                "warning",
+                "user",
+                section_id=section_id,
+                question_for_user=(
+                    f"La sección {number} contiene encabezados que no pertenecen al conjunto canónico en "
+                    f"español: {quoted} — confirme si son contenido intencional o renómbrelos al conjunto "
+                    "canónico de la sección."
+                ),
+            )
+        )
+    return findings
+
+
 def lint_spec(
     state: SessionState,
     *,
@@ -5695,6 +5779,9 @@ def lint_spec(
         )
 
     doc = document or state.spec_markdown or assemble_spec(state)
+
+    if lang == "es":
+        findings += _es_leftover_heading_findings(doc)
 
     # Traceability is checked against the *narrative* sections of the assembled document.
     # id by construction, so including it would make this check vacuous — what matters is whether the document a

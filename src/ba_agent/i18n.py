@@ -1482,6 +1482,11 @@ ASSEMBLY_CHROME_ES: dict[str, str] = {
     "kpi.cadence_title": "Frecuencia de Reporte",
     "kpi.dashboards_title": "Requisitos de Paneles",
     "kpi.silent_rhythm": "TBD: {silent} no tienen un ritmo de revisión declarado — nombre quién los revisa y con qué frecuencia.",
+    "kpi.cadence_not_stated_label": "Ritmo de revisión no declarado",
+    "kpi.unstated_rhythm": (
+        "TBD: estas métricas se capturaron sin un ritmo de revisión — nombre quién las revisa y con qué "
+        "frecuencia, o nadie las revisará."
+    ),
     "kpi.display_obligations": (
         "Obligaciones de visualización, cada una enunciada una vez. Las filas cuyo id es un KPI o REP son las "
         "mismas métricas que la 10.1 imprime como números, listadas aquí porque su frase dice qué debe mostrar "
@@ -1537,7 +1542,10 @@ ASSEMBLY_CHROME_ES: dict[str, str] = {
     "acceptance.intro": "Se considera completa la construcción de {named} cuando se demuestre lo siguiente:",
     "glossary.group_tbd": "TBD: no se definieron términos en este grupo.",
     "open_questions.none": "No hay preguntas abiertas. Todos los temas elicitados fueron respondidos durante la entrevista.",
-    "traceability.none": "No se capturaron requisitos.",
+    # IC4 (fix-es-spec-coverage-gaps task 2.5): the en literal carries italic emphasis
+    # ("_No requirements captured._"); the es value keeps the markers so the gap note stays
+    # emphasized like every other es chrome note.
+    "traceability.none": "_No se capturaron requisitos._",
     "provenance.standard": " — práctica estándar, no declarada por la parte interesada",
     "provenance.confirmed": " — propuesta por el agente, confirmada por la parte interesada",
     "nfr.topic_tbd": "TBD: no se ha capturado ningún objetivo de {topic} — confirme el umbral medible con el patrocinador.",

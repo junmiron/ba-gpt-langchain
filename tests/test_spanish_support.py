@@ -2130,3 +2130,247 @@ def test_es_matrix_no_actions_note_localized_with_en_twin() -> None:
         "has not been captured and needs sign-off._"
     )
     assert es_note != en_note
+
+
+# ---------------------------------------------------------------------------
+# fix-es-spec-coverage-gaps bundle (tasks 2.1-2.7): es chrome routing pins the
+# assembly census cannot reach — writing-path fallbacks, deep status-model notes,
+# the §10.2 unstated-rhythm chrome, the swimlane surplus branch, the traceability
+# none-note and the leftover-heading lint check. Every test carries its en twin:
+# the English literals stay byte-identical by construction (design D1).
+# ---------------------------------------------------------------------------
+
+
+async def test_writing_fallback_heading_mirrors_language(services) -> None:
+    """Task 2.6 (Z4): the writing-path fallback heading is language-routed at
+    ``roles/writing.py`` — an assembly census never runs the writing lane, so the
+    en/es mirror is pinned here: es ships "### Casos de Uso", en stays "### Use
+    Cases" byte-for-byte, and the drafted body rides under either heading."""
+    from ba_agent.models import TextResult
+    from ba_agent.roles.writing import write_use_cases
+    from ba_agent.schemas import SessionState
+    from conftest import FakeGateway
+
+    class _NoIdsUseCasesGateway(FakeGateway):
+        """The default fake answers the use-case lane with UC- ids; this one answers
+        without them — the only shape that reaches the fallback heading."""
+
+        async def stream_text(self, *, role: str = "", **kwargs: Any) -> TextResult:
+            if role == "use_cases":
+                return TextResult(
+                    text="El broker envía un reclamo y el sistema lo registra.",
+                    model="fake-model",
+                    latency_ms=5,
+                )
+            return await super().stream_text(role=role, **kwargs)
+
+    services.gateway = _NoIdsUseCasesGateway()
+    es_state = SessionState(session_id="mirror-es", brief="Portal de reclamos.", language="es", title="Portal")
+    en_state = SessionState(session_id="mirror-en", brief="Portal de reclamos.", language="en", title="Portal")
+    es_md = await write_use_cases(services, es_state)
+    en_md = await write_use_cases(services, en_state)
+    assert es_md.startswith("### Casos de Uso\n\n")
+    assert en_md.startswith("### Use Cases\n\n")
+    assert "El broker envía un reclamo" in es_md
+    assert "El broker envía un reclamo" in en_md
+
+
+def test_es_status_model_notes_localized_with_en_twin() -> None:
+    """Task 2.6 (Z4): the deep status-model notes the census fixtures cannot reach —
+    the canonical recorded note and the flowchart-proposed flags note — ship es
+    chrome, and the en literals stay byte-identical. Unit level:
+    ``_canonical_status_block`` directly, both languages."""
+    from ba_agent import spec
+    from ba_agent.schemas import LedgerItem, SessionState
+
+    lifecycle_body = "The claim lifecycle has exactly 2 states: Submitted and Closed. Transitions: Submitted -> Closed."
+
+    def _recorded_state(language: str) -> SessionState:
+        state = SessionState(
+            session_id=f"status-recorded-{language}",
+            brief="Portal de reclamos.",
+            language=language,
+            title="Portal",
+        )
+        state.ledger = [
+            LedgerItem(
+                id="FACT-901",
+                kind="fact",
+                title="Modelo de ciclo de vida",
+                body=lifecycle_body,
+                source_channel="human",
+            )
+        ]
+        return state
+
+    es_block = "\n".join(spec._canonical_status_block(_recorded_state("es"), language="es"))
+    en_block = "\n".join(spec._canonical_status_block(_recorded_state("en"), language="en"))
+    assert "### Modelo de estados canónico" in es_block
+    assert (
+        "_2 estados y 1 transiciones citados de filas del registro FACT-901 — el registro que la parte "
+        "interesada respaldó._" in es_block
+    )
+    assert "### Canonical Status Model" in en_block
+    assert (
+        "_2 states and 1 transitions quoted from ledger rows FACT-901 — the record the stakeholder stood "
+        "behind._" in en_block
+    )
+
+    # The flags note: a flowchart gate whose branch text is a condition, not a lifecycle
+    # position — kept out of the status set and reported.
+    flagged = "flowchart TD\n  A[Inicio] --> B{Aprobado pendiente}\n  B --> C[Fin]"
+
+    def _flagged_state(language: str) -> SessionState:
+        state = SessionState(
+            session_id=f"status-flags-{language}",
+            brief="Portal de reclamos.",
+            language=language,
+            title="Portal",
+        )
+        state.diagrams = [{"code": flagged, "title": "Flujo de reclamos"}]
+        return state
+
+    es_flags = "\n".join(spec._canonical_status_block(_flagged_state("es"), language="es"))
+    en_flags = "\n".join(spec._canonical_status_block(_flagged_state("en"), language="en"))
+    assert "### Modelo de estados (propuesto — derivado del diagrama, aún no canónico)" in es_flags
+    assert "### Status Model (proposed — derived from the diagram, not yet canonical)" in en_flags
+    assert "ninguna fila del registro declara el ciclo de vida" in es_flags
+    assert "no ledger row states the lifecycle" in en_flags
+    assert "Marcadores excluidos del conjunto de estados: 'Aprobado pendiente'" in es_flags
+    assert "Flags kept out of the status set: 'Aprobado pendiente'" in en_flags
+
+
+def test_es_kpi_unstated_rhythm_localized_with_en_twin() -> None:
+    """Task 2.7 (probe finding 2026-12-16): the §10.2 cadence block shipped raw English
+    chrome in es documents — the "Cadence not stated" group label and the all-uncadenced
+    note were unrouted. One cadence-less metric fires the branch; the es wording is pinned
+    positively and the en literals stay byte-identical."""
+    from ba_agent import spec
+    from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
+
+    def _kpi_state(language: str) -> SessionState:
+        state = SessionState(
+            session_id=f"kpi-unstated-{language}",
+            brief="Portal de reclamos.",
+            language=language,
+            title="Portal",
+        )
+        state.ledger = [
+            LedgerItem(
+                id="KPI-001",
+                kind="requirement",
+                category=RequirementCategory.REPORTING,
+                title="Tiempo de procesamiento",
+                body="Medir el tiempo de procesamiento de reclamos.",
+            )
+        ]
+        return state
+
+    es_doc = spec.assemble_spec(_kpi_state("es"))
+    en_doc = spec.assemble_spec(_kpi_state("en"))
+    assert "**Ritmo de revisión no declarado**" in es_doc
+    assert "nadie las revisará" in es_doc
+    assert "Cadence not stated" not in es_doc
+    assert "will not be looked at" not in es_doc
+    assert "**Cadence not stated**" in en_doc
+    assert (
+        "_TBD: these metrics were captured without a review rhythm — say who looks at them and how often, "
+        "or they will not be looked at._" in en_doc
+    )
+
+
+def test_swimlane_dropped_ids_surplus_branch_localized_with_en_twin() -> None:
+    """Task 2.1 (IC2): the link footer's >3-dropped-ids branch — the site where the
+    surplus-cut TypeError lived — had no offline test in either language. Four dangling
+    step_refs pin the cut-off: en names three ids and counts the rest; es mirrors
+    through swimlane.more_suffix."""
+    from ba_agent import spec
+    from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
+
+    ir = {
+        "kind": "process",
+        "title": "Flujo de prueba de enlaces",
+        "lanes": [{"id": "l1", "name": "Corredor"}],
+        "nodes": [
+            {"id": "n1", "kind": "start", "label": "Inicio", "lane": "l1", "step_ref": "FR-901"},
+            {"id": "n2", "kind": "task", "label": "Registrar", "lane": "l1", "step_ref": "FR-902"},
+            {"id": "n3", "kind": "task", "label": "Revisar", "lane": "l1", "step_ref": "FR-903"},
+            {"id": "n4", "kind": "task", "label": "Aprobar", "lane": "l1", "step_ref": "FR-904"},
+            {"id": "n5", "kind": "end", "label": "Cerrado", "lane": "l1", "step_ref": "FR-001"},
+        ],
+        "edges": [
+            {"src": "n1", "dst": "n2", "label": ""},
+            {"src": "n2", "dst": "n3", "label": ""},
+            {"src": "n3", "dst": "n4", "label": ""},
+            {"src": "n4", "dst": "n5", "label": ""},
+        ],
+    }
+    code = "flowchart TD\n  A[Inicio] --> B[Cerrado]"
+
+    def _state(language: str) -> SessionState:
+        state = SessionState(
+            session_id=f"swim-dropped-{language}",
+            brief="Portal de reclamos.",
+            language=language,
+            title="Portal",
+        )
+        state.ledger = [
+            LedgerItem(
+                id="FR-001",
+                kind="requirement",
+                category=RequirementCategory.FUNCTIONAL,
+                title="Registrar reclamo",
+                body="El broker registra un reclamo.",
+            )
+        ]
+        state.diagrams = [{"code": code, "title": "Flujo", "ir": ir}]
+        return state
+
+    en_doc = spec.render_swimlane_summary(_state("en"), language="en")
+    es_doc = spec.render_swimlane_summary(_state("es"), language="es")
+    assert "(FR-901, FR-902, FR-903, +1 more)" in en_doc
+    assert "(FR-901, FR-902, FR-903, +1 más)" in es_doc
+    assert "1 step carries a verified ledger link" in en_doc
+    assert "1 paso lleva un enlace verificado al registro" in es_doc
+
+
+def test_es_traceability_none_note_keeps_italic_markers() -> None:
+    """Task 2.5 (IC4): the es traceability none-note shipped without the en literal's
+    italic markers — ``_No requirements captured._`` renders unemphasised in es, breaking
+    the pattern every other es gap note carries. Data-side fix: the es value carries the
+    markers; both twins pinned here."""
+    from ba_agent import spec
+    from ba_agent.schemas import SessionState
+
+    es_state = SessionState(session_id="trace-none-es", language="es")
+    en_state = SessionState(session_id="trace-none-en", language="en")
+    assert spec.render_traceability(es_state, language="es") == "_No se capturaron requisitos._"
+    assert spec.render_traceability(en_state, language="en") == "_No requirements captured._"
+
+
+def test_es_leftover_headings_flagged_never_dropped() -> None:
+    """Task 2.4 (IC3+D6): an es document's relocated leftover headings — English-looking
+    ("### Exclusions") or es synonyms standing in for a canonical title ("### Alcance") —
+    shipped silently beside the Spanish spine: the §2 fold merges only headings a needle
+    claims and relocates the rest without reporting. The lint now flags them per section
+    in the session language; the document keeps every word (relocate-never-drop)."""
+    from ba_agent import spec
+    from ba_agent.schemas import SessionState
+
+    st = SessionState(session_id="leftover-es", brief="Portal de reclamos.", language="es", title="Portal")
+    st.sections["scope"] = "### Exclusions\n- Pagos internacionales.\n\n### Alcance\n- Registro de reclamos.\n"
+    doc = spec.assemble_spec(st)
+    # Never dropped: the drafted content ships beside the canonical spine.
+    assert "Exclusions" in doc
+    assert "Pagos internacionales." in doc
+    findings = spec.lint_spec(st, document=doc, language="es")
+    leftover = [f for f in findings if f.code == "es_leftover_heading"]
+    assert leftover, f"no es_leftover_heading finding among: {[f.code for f in findings]}"
+    scope_finding = next(f for f in leftover if f.section_id == "scope")
+    assert "Exclusions" in scope_finding.question_for_user
+    assert "Alcance" in scope_finding.question_for_user
+    # An en document with the same drafts carries no es-spine finding.
+    en_st = SessionState(session_id="leftover-en", brief="Portal de reclamos.", language="en", title="Portal")
+    en_st.sections["scope"] = st.sections["scope"]
+    en_findings = spec.lint_spec(en_st, document=spec.assemble_spec(en_st), language="en")
+    assert not [f for f in en_findings if f.code == "es_leftover_heading"]

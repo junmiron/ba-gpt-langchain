@@ -8,12 +8,16 @@ the ``### {role} Persona`` heading pattern and the §2 dual-set structural check
 
 Scope notes:
 * Writing-path fallbacks (``roles/writing.py`` ``### Use Cases`` / ``### Casos de Uso``) do
-  not fire in an assembly census — they are routed at ``roles/writing.py:48``/``:152``; a
-  dedicated en/es mirror test does not exist yet (follow-up bundle task, results review
-  2026-12-15 Z4).
+  not fire in an assembly census — they are routed at ``roles/writing.py:48``/``:152``; the
+  dedicated en/es mirror test lives in ``tests/test_spanish_support.py``
+  (``test_writing_fallback_heading_mirrors_language``, change ``fix-es-spec-coverage-gaps``
+  task 2.6, 2026-12-16).
 * Deep status-model notes that these fixtures cannot reach (canonical recorded note, flags
-  note, silent-cadence note) are routed under task 2.1; unit-test coverage for them does
-  not exist yet (follow-up bundle task, results review 2026-12-15 Z4).
+  note) are unit-tested in ``tests/test_spanish_support.py``
+  (``test_es_status_model_notes_localized_with_en_twin``, same task 2.6). The §10.2
+  unstated-rhythm label and note (``kpi.cadence_not_stated_label`` / ``kpi.unstated_rhythm``,
+  task 2.7, probe finding 2026-12-16) are routed chrome — the en literals are inventoried
+  below and the positive es twin is pinned in the same file.
 * The permission-matrix no-actions note (es-reachable; both census fixtures cannot reach
   it) is routed and guarded by ``test_spanish_support.py`` —
   ``test_es_matrix_no_actions_note_localized_with_en_twin`` (change
@@ -29,6 +33,9 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import date
+
+import pytest
 
 from ba_agent import spec
 from ba_agent.schemas import (
@@ -44,6 +51,33 @@ from ba_agent.schemas import (
 #: the byte-identity baseline recorded by the task-1.1 probe run (fixture frozen in this file).
 #: String bytes (UTF-8), not the on-disk file: text-mode writes CRLF-translate on Windows.
 EN_RICH_BASELINE_SHA256 = "9b3bc706b345213d7a97ba06ff501533671dc72216bd538516a906aca4a81a68"
+
+#: sha256 of the en assembly STRING of :func:`_poor_state`("en") — the poor-fixture twin of the
+#: rich pin (task 2.3, D2): the poor path exercises the gap-fill chrome the rich fixture never
+#: reaches, so a routing edit that changes only fallback wording stays visible here. Recorded
+#: 2026-12-16 under :data:`PIN_REFERENCE_DATE`, the same freeze the rich baseline uses.
+EN_POOR_BASELINE_SHA256 = "1602f737ae401fb5e83f3f15b2c7a07baff3d2cf9fc83948111ed268e58ef68b"
+
+#: The reference date the en byte-identity pins were recorded on (2026-12-15, the task-1.1
+#: probe). The title page embeds ``date.today()`` (spec.py ``cover_fields``), so every pin must
+#: freeze the clock or it drifts one cell per calendar day — the 2026-12-16 rollover failed the
+#: rich pin on nothing but the date; under this freeze the baseline reproduces byte-for-byte.
+PIN_REFERENCE_DATE = date(2026, 12, 15)
+
+
+class _FrozenDate:
+    """A ``datetime.date`` stand-in pinned to :data:`PIN_REFERENCE_DATE` for the sha pins."""
+
+    @staticmethod
+    def today() -> date:
+        return PIN_REFERENCE_DATE
+
+
+@pytest.fixture()
+def frozen_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Freeze the assembly clock so the byte-identity pins are calendar-independent (task 2.3)."""
+    monkeypatch.setattr(spec, "date", _FrozenDate)
+
 
 CHROME_LITERALS: tuple[str, ...] = (
     # §2 scope / platforms
@@ -115,6 +149,8 @@ CHROME_LITERALS: tuple[str, ...] = (
     "Display obligations, each stated once",
     "metric(s) were captured but none says what a report or dashboard must show",
     "have no stated review rhythm",
+    "Cadence not stated",
+    "will not be looked at",
     # §11 integrations
     "### Integration Summary",
     "### Integration Dependencies",
@@ -291,8 +327,12 @@ def _poor_state(language: str) -> SessionState:
 
 
 def _chrome_hits(doc: str) -> dict[str, int]:
-    hits = {literal: doc.count(literal) for literal in CHROME_LITERALS}
-    personas = PERSONA_COMPOUND_RE.findall(doc)
+    # D1 (task 2.2): the §2 structural check below strips the ordinal prefix from drafted
+    # headings; the census must strip it too, or a numbered leftover ("### 2.6 Exclusions")
+    # reads as a miss while the inventory's literals are the bare heading cores.
+    normalized = re.sub(r"(?m)^### \d+(?:\.\d+)*\.?\s+", "### ", doc)
+    hits = {literal: normalized.count(literal) for literal in CHROME_LITERALS}
+    personas = PERSONA_COMPOUND_RE.findall(normalized)
     if personas:
         hits["### {role} Persona (compound pattern)"] = len(personas)
     return {literal: count for literal, count in hits.items() if count}
@@ -331,13 +371,28 @@ def test_es_scope_has_a_single_spanish_heading_set() -> None:
     assert len(headings) == 5, f"expected the 5 canonical es §2 subsections, got {len(headings)}: {headings}"
 
 
-def test_en_rich_assembly_is_byte_identical() -> None:
-    """The en twin of the census fixture must not change by one byte (task 2.1 invariant)."""
+def test_en_rich_assembly_is_byte_identical(frozen_clock: None) -> None:
+    """The en twin of the census fixture must not change by one byte (task 2.1 invariant).
+
+    The clock is frozen to :data:`PIN_REFERENCE_DATE` (task 2.3): the title page embeds
+    ``date.today()``, so an unfrozen pin fails on every calendar rollover — the recorded
+    baseline is only meaningful against the date it was taken on.
+    """
     doc = spec.assemble_spec(_rich_state("en"))
     digest = hashlib.sha256(doc.encode("utf-8")).hexdigest()
     assert digest == EN_RICH_BASELINE_SHA256, (
         "en assembly drifted from the pre-fix baseline — routing must not change English output.\n"
         f"  baseline: {EN_RICH_BASELINE_SHA256}\n  actual:   {digest}"
+    )
+
+
+def test_en_poor_assembly_is_byte_identical(frozen_clock: None) -> None:
+    """The en poor-fixture twin must not change by one byte (task 2.3, D2)."""
+    doc = spec.assemble_spec(_poor_state("en"))
+    digest = hashlib.sha256(doc.encode("utf-8")).hexdigest()
+    assert digest == EN_POOR_BASELINE_SHA256, (
+        "en poor assembly drifted from the recorded baseline — routing must not change English output.\n"
+        f"  baseline: {EN_POOR_BASELINE_SHA256}\n  actual:   {digest}"
     )
 
 
@@ -363,6 +418,8 @@ def test_es_gap_fallbacks_appear_localized() -> None:
         "constraints gap note": ("no se han capturado límites", poor),
         "risks gap note": ("no se registraron riesgos", poor),
         "terminal lifecycle marker": ("— (estado terminal)", rich),
+        "unstated-cadence label (§10.2)": ("Ritmo de revisión no declarado", rich),
+        "unstated-rhythm note (§10.2)": ("nadie las revisará", rich),
     }
     for label, (fragment, doc) in expected.items():
         assert fragment in doc, f"es gap fallback absent ({label}): {fragment!r}"
