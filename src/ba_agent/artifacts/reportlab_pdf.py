@@ -8,17 +8,33 @@ real PDF deliverable rather than nothing.
 from __future__ import annotations
 
 import html
+import math
 import re
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from ..i18n import COVER_HEADER_LABELS, RENDERER_STRINGS, Language
 from ..sanitize import strip_title_block
-from .typst import CONTENT_HEIGHT_PT, CONTENT_WIDTH_PT, bundled_font_dir, prepare_diagrams
+from .typst import CONTENT_HEIGHT_PT, CONTENT_WIDTH_PT, _split_cell, bundled_font_dir, prepare_diagrams
 
 _INTER_FONT_LOCK = threading.Lock()
 _INTER_FONTS_READY = False
+
+#: The 'normal' frame SimpleDocTemplate builds carries reportlab's default 6pt
+#: padding on every side (frames.py `Frame.__init__`), so the box a flowable
+#: really gets is the margin-derived content size minus 12pt per axis — the
+#: leg's LayoutError printed exactly this usable box (458.55 x 693.83 for A4
+#: with 22/24mm margins). fix-reportlab-tall-row-reflow budgets against it.
+_FRAME_PADDING_PT = 6.0
+#: TableStyle cell padding defaults (tables.py: left/right 6, top/bottom 3).
+_TABLE_PAD_X_PT = 12.0
+_TABLE_PAD_Y_PT = 6.0
+#: Slack kept under the usable frame height when budgeting a reflowed row: the
+#: repeated header band, grid lines and rounding must never push a piece over
+#: the edge (D1 step 3 of fix-reportlab-tall-row-reflow).
+_ROW_BUDGET_SLACK_PT = 16.0
 
 
 def _register_inter_fonts() -> bool:
@@ -77,6 +93,124 @@ def _split_row(line: str) -> list[str]:
     return [cell.strip() for cell in line.strip().strip("|").split("|")]
 
 
+def _column_widths_pt(rows: list[list[str]], total_w: float, word_width: Callable[[str], float]) -> list[float]:
+    """Proportional column widths in points — the typst.py `_column_widths` analogue.
+
+    D1 step 1 of fix-reportlab-tall-row-reflow: ReportLab cannot measure auto
+    widths before layout, so a table needs explicit colWidths to be reflowed at
+    all. The allocation mirrors the Typst lane — a column never gets less than
+    its longest word plus the cell padding, spare width goes to the columns
+    carrying the most content, percentages clamp to 6-70% and the widest column
+    absorbs the rounding. `word_width` measures a word with ReportLab's own
+    metrics (D2: measure, don't estimate, where the engine allows it).
+    """
+    if not rows:
+        return []
+    columns = list(zip(*rows, strict=False))
+    minimums: list[float] = []
+    weights: list[int] = []
+    for column in columns:
+        words = [word for cell in column for word in cell.split()]
+        longest = max((word_width(word) for word in words), default=0.0)
+        minimums.append(longest + _TABLE_PAD_X_PT)
+        weights.append(sum(len(cell) for cell in column) or 1)
+    total_min = sum(minimums)
+    if total_min >= total_w:
+        fractions = [minimum / total_min * 100 for minimum in minimums]
+    else:
+        spare = total_w - total_min
+        total_weight = sum(weights) or 1
+        fractions = [
+            (minimum + spare * weight / total_weight) / total_w * 100
+            for minimum, weight in zip(minimums, weights, strict=False)
+        ]
+    # The 6% floor cannot exceed what the column count allows, or the widest
+    # column's rounding correction would drive a width negative.
+    floor_pct = min(6.0, 98.0 / max(1, len(fractions)))
+    widths = [max(floor_pct, min(70.0, fraction)) for fraction in fractions]
+    widest = widths.index(max(widths))
+    widths[widest] += 100 - sum(widths)
+    return [width / 100 * total_w for width in widths]
+
+
+def _reflow_tall_rows(
+    rows: list[list[str]],
+    widths: list[float],
+    budget: float,
+    row_height: Callable[[list[str], list[float]], float],
+) -> list[list[str]]:
+    """Rows taller than the frame become consecutive pieces that each fit (D1 step 2).
+
+    Port of typst.py `_reflow_tall_rows` measured with ReportLab's own wrap (D2):
+    the leading id column repeats on every piece, short cells pad to the piece
+    count, splits are word-boundary and span-safe (`_split_cell`), and a piece
+    that still overflows doubles k and re-splits (D1 step 3). A row with no
+    clean boundary left ships as-is — the layout then raises and `render_pdf`
+    keeps its honest {"ok": False} path rather than corrupting text.
+    """
+    out: list[list[str]] = []
+    for row in rows:
+        if row_height(row, widths) <= budget:
+            out.append(row)
+            continue
+        out.extend(_reflow_pieces(row, widths, budget, row_height))
+    return out
+
+
+def _reflow_pieces(
+    row: list[str],
+    widths: list[float],
+    budget: float,
+    row_height: Callable[[list[str], list[float]], float],
+) -> list[list[str]]:
+    """Split one over-tall row, re-measuring the pieces until they fit (D1 step 3)."""
+    height = row_height(row, widths)
+    k = max(2, math.ceil(height / max(budget, 1.0)))
+    previous = -1
+    pieces: list[list[str]] = []
+    for _ in range(6):
+        pieces = _reflow_split_once(row, widths, k, budget, row_height)
+        if max(row_height(piece, widths) for piece in pieces) <= budget:
+            return pieces
+        if len(pieces) == previous:
+            # No clean word boundary left to cut at: the next doubling cannot
+            # help either, so ship what we have and let the honest failure path
+            # (LayoutError -> {"ok": False}) speak.
+            return pieces
+        previous = len(pieces)
+        k *= 2
+    return pieces
+
+
+def _reflow_split_once(
+    row: list[str],
+    widths: list[float],
+    k: int,
+    budget: float,
+    row_height: Callable[[list[str], list[float]], float],
+) -> list[list[str]]:
+    """One reflow attempt: k consecutive pieces, the id column repeated on each."""
+    if row_height([row[0]], widths[:1]) > budget:
+        # F7 (typst.py:477-484): the id column is itself over-tall — repeating
+        # it would duplicate the overflow on every piece; split every column
+        # instead (no id repetition).
+        parts = [_split_cell(cell, k) for cell in row]
+        longest = max(len(part) for part in parts)
+        parts = [part + [""] * (longest - len(part)) for part in parts]
+        return [list(part) for part in zip(*parts, strict=True)]
+    pieces: list[list[str]] = []
+    for index, cell in enumerate(row):
+        if index == 0:
+            pieces.append([cell] * k)  # the id column travels with every piece
+        elif row_height([cell], widths[index : index + 1]) > budget:
+            pieces.append(_split_cell(cell, k))
+        else:
+            pieces.append([cell] + [""] * (k - 1))
+    longest = max(len(part) for part in pieces)
+    pieces = [part + [""] * (longest - len(part)) for part in pieces]
+    return [[part[piece] for part in pieces] for piece in range(longest)]
+
+
 def render_pdf(
     spec_markdown: str,
     pdf_path: Path,
@@ -98,6 +232,7 @@ def render_pdf(
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
+    from reportlab.pdfbase.pdfmetrics import stringWidth
     from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     from reportlab.platypus.tableofcontents import TableOfContents
 
@@ -176,6 +311,24 @@ def render_pdf(
         author="BA agent",
     )
 
+    # The 'normal' frame carries reportlab's default 6pt padding per side, so the
+    # box a flowable really gets is 12pt smaller per axis than the margin-derived
+    # content size — the leg's LayoutError printed exactly this usable box.
+    frame_w = document.width - 2 * _FRAME_PADDING_PT
+    frame_h = document.height - 2 * _FRAME_PADDING_PT
+
+    def word_width(word: str) -> float:
+        return stringWidth(word, body_font, body.fontSize)
+
+    def cell_height(cell: str, col_w: float) -> float:
+        """One cell's laid-out height at its column width — reportlab's own wrap
+        (D2: measure, don't estimate), plus the row padding the table adds."""
+        _, height = Paragraph(_paragraph(cell), body).wrap(max(col_w - _TABLE_PAD_X_PT, 1.0), 1e6)
+        return height + _TABLE_PAD_Y_PT
+
+    def row_height(row: list[str], widths: list[float]) -> float:
+        return max((cell_height(cell, w) for cell, w in zip(row, widths, strict=False)), default=0.0)
+
     toc = TableOfContents()
     toc.levelStyles = [
         ParagraphStyle("toc-1", fontName=bold_font, fontSize=10, leading=13, spaceAfter=3),
@@ -249,11 +402,22 @@ def render_pdf(
                 table_lines.append(lines[index])
                 index += 1
             if len(table_lines) >= 2 and re.match(r"^\s*\|[\s|:-]+\|\s*$", table_lines[1]):
-                data = [
-                    [Paragraph(_paragraph(cell), body) for cell in _split_row(row)]
-                    for row in [table_lines[0], *table_lines[2:]]
-                ]
-                table = Table(data, repeatRows=1, hAlign="LEFT")
+                header = _split_row(table_lines[0])
+                data_rows = [_split_row(row) for row in table_lines[2:]]
+                # Ragged rows shift every later cell into the wrong column and the
+                # reflow's zip semantics need a uniform width (CR-10, the Typst
+                # lane's `_table_to_typst`): normalize to the header's length.
+                data_rows = [row[: len(header)] + [""] * max(0, len(header) - len(row)) for row in data_rows]
+                # Explicit column widths + measured reflow (fix-reportlab-tall-row-
+                # reflow D1/D2): a row taller than the frame used to raise
+                # LayoutError and take the whole deliverable down with it ("no PDF
+                # engine produced a file"). The 1pt keeps the width sum off the
+                # frame's exact available width.
+                col_widths = _column_widths_pt([header, *data_rows], frame_w - 1.0, word_width)
+                budget = frame_h - row_height(header, col_widths) - _ROW_BUDGET_SLACK_PT
+                data_rows = _reflow_tall_rows(data_rows, col_widths, budget, row_height)
+                data = [[Paragraph(_paragraph(cell), body) for cell in row] for row in [header, *data_rows]]
+                table = Table(data, repeatRows=1, colWidths=col_widths, hAlign="LEFT")
                 table.setStyle(
                     TableStyle(
                         [

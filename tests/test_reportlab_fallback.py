@@ -166,3 +166,138 @@ def test_the_audit_names_undrawn_bands_and_stays_quiet_when_they_draw(tmp_path: 
     assert result2["ok"], result2
     report2 = audit_pdf(pdf2, spec, [drawn], engine="reportlab")
     assert not any("fallback engine" in w or "embeds no image" in w for w in report2["warnings"]), report2["warnings"]
+
+
+#: Prose-like word pool for the tall-row fixture: every word measures <= 41.2pt at
+#: the table's 9.5pt Inter (probe archived in the change's evidence/), so the
+#: narrowest column the allocator hands an 8-col register in the 458.6pt usable
+#: frame still fits its longest word. Token-style fixtures with diacritic suffixes
+#: are physically impossible: 'tok3_120áéíóúñ' measures 70pt and eight columns
+#: cannot share the frame at that size — reportlab would force-split the token.
+_EN_POOL = [
+    "reclamos",
+    "portal",
+    "cuenta",
+    "ticket",
+    "informe",
+    "registro",
+    "siniestro",
+    "corredor",
+    "solicitud",
+    "notifica",
+    "detalle",
+    "archivo",
+    "reporte",
+    "usuario",
+    "sistema",
+]
+_ES_POOL = [
+    "reclamos",
+    "gestión",
+    "portal",
+    "cuenta",
+    "ticket",
+    "informe",
+    "registro",
+    "auditoría",
+    "siniestro",
+    "corredor",
+    "solicitud",
+    "notifica",
+    "detalle",
+    "archivo",
+    "reporte",
+    "usuario",
+    "sistema",
+    "sesión",
+    "página",
+    "número",
+    "revisión",
+    "decisión",
+    "métrica",
+    "política",
+    "garantía",
+]
+#: Positions inside each cell carrying a unique diacritic-bearing marker (ñ/á/ó by
+#: position) — the es fixture's survival assertions target these exact tokens.
+_MARKER_POSITIONS = (0, 60, 119)
+_MARKER_DIACRITICS = ("ñ", "á", "ó")
+
+
+def _tall_register_spec(*, cell_words: int = 120, diacritics: bool = False) -> str:
+    """An 8-column register like the leg's §10 KPI table: one row whose cells each
+    run past a page, plus a short row that must stay whole.
+
+    The leg `leg_es_confirm_20261215` shipped a 53-row x 8-col table whose tallest
+    row (KPI-010, a 448-char cell) laid out 756.0pt in a 693.8pt frame — ReportLab
+    splits tables between rows only, so the row raised LayoutError and the
+    deliverable gate reported "no PDF engine produced a file".
+
+    The es fixture uses prose-like words (the leg's real defect cells were Spanish
+    prose) plus unique diacritic markers at known positions. With 120 words per
+    cell the over-frame row lands at ~1200-1400pt — the same reflow shape the
+    leg's 756pt row needed (k=2-3 consecutive pieces).
+    """
+    cells = []
+    for j in range(7):
+        words = []
+        for i in range(cell_words):
+            if diacritics and i in _MARKER_POSITIONS:
+                dia = _MARKER_DIACRITICS[_MARKER_POSITIONS.index(i)]
+                words.append(f"{dia}{j}_{i}")  # unique: diacritic + column + position
+            elif diacritics:
+                words.append(_ES_POOL[(i * 3 + j) % len(_ES_POOL)])
+            else:
+                words.append(f"tok{j}_{i}")
+        cells.append(" ".join(words))
+    header = "| ID | " + " | ".join(f"Col{j}" for j in range(7)) + " |"
+    sep = "|" + "---|" * 8
+    row_tall = "| KPI-010 | " + " | ".join(cells) + " |"
+    row_short = "| KPI-011 | " + " | ".join("Corta" for _ in range(7)) + " |"
+    return "# Claims Portal\n\n## Register\n\n" + "\n".join([header, sep, row_tall, row_short]) + "\n"
+
+
+def test_a_tall_table_row_reflows_into_pieces_instead_of_failing_the_pdf(tmp_path: Path):
+    """Task 1.1 (fix-reportlab-tall-row-reflow): the over-frame row must reflow, not fail.
+
+    RED before the fix: LayoutError -> {"ok": False} (the row laid out ~3100pt in
+    a 693.8pt frame). After: the row splits at word boundaries into consecutive
+    pieces that each fit the frame, the id column repeats on every piece, and
+    every cell's full content survives in the text layer.
+    """
+    spec = _tall_register_spec()
+    pdf = tmp_path / "spec.pdf"
+    result = render_pdf(spec, pdf, title="Claims Portal", working_dir=tmp_path)
+
+    assert result["ok"], result
+    assert pdf.exists()
+    text = _extract_text(pdf)
+    # Every long cell's full content survives (word-boundary pieces keep every word).
+    for j in range(7):
+        for i in (0, 60, 119):
+            assert f"tok{j}_{i}" in text, f"column {j} lost word {i}"
+    # The id column repeats across the pieces; the short row stays whole and single.
+    assert text.count("KPI-010") >= 2, "the id column must repeat on every piece"
+    assert text.count("KPI-011") == 1, "a row that fits must not be split"
+    assert "Col3" in text, "the header row still renders"
+
+
+def test_the_reflow_is_language_neutral_with_an_es_fixture(tmp_path: Path):
+    """Task 1.3: the reflow carries no chrome strings — an es fixture with
+    diacritic-bearing prose and unique markers renders and extracts identically.
+    No i18n keys involved."""
+    spec = _tall_register_spec(diacritics=True)
+    pdf = tmp_path / "spec_es.pdf"
+    result = render_pdf(spec, pdf, title="Claims Portal", working_dir=tmp_path, language="es")
+
+    assert result["ok"], result
+    text = _extract_text(pdf)
+    # Diacritics survive the reflow and the text layer (the vendored Inter face):
+    # the ñ/á/ó markers at known positions in every column.
+    for j in range(7):
+        assert f"ñ{j}_0" in text, f"column {j} lost its ñ marker"
+        assert f"á{j}_60" in text, f"column {j} lost its á marker"
+        assert f"ó{j}_119" in text, f"column {j} lost its ó marker"
+    assert text.count("KPI-010") >= 2
+    assert text.count("KPI-011") == 1
+    assert "Col3" in text
