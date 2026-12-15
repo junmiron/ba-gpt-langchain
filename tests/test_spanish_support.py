@@ -2104,3 +2104,29 @@ async def test_es_drafting_prompt_carries_the_spanish_spec_and_en_keeps_the_temp
     assert scope.title in en_prompt
     assert es_guidance not in en_prompt
     assert es_title not in en_prompt
+
+
+def test_es_matrix_no_actions_note_localized_with_en_twin() -> None:
+    """fix-es-spec-coverage-gaps task 1 (results review 2026-12-15, IC1): the
+    permission matrix's no-actions branch was a raw English f-string — es-reachable
+    chrome (a live session with no recorded capability/permission evidence hits it;
+    neither census fixture does) with no i18n routing. The es note localizes (italic
+    markers and the `TBD:` prefix per the established es chrome pattern; "aprobación"
+    is the established sign-off translation); the en note stays byte-identical to the
+    pre-routing literal via the `or` idiom (fix-es-spec-language-leak Decision 1)."""
+    from ba_agent import spec
+    from ba_agent.schemas import SessionState
+
+    es_state = SessionState(session_id="matrix-no-actions-es", language="es")
+    en_state = SessionState(session_id="matrix-no-actions-en", language="en")
+    es_note = spec._role_permission_matrix(es_state, ["Solicitante"], language="es")
+    en_note = spec._role_permission_matrix(en_state, ["Solicitante"], language="en")
+
+    assert es_note.startswith("_TBD:")
+    assert "ningún rol" in es_note
+    assert "necesita aprobación" in es_note
+    assert en_note == (
+        "_TBD: no role has a recorded capability or permission — the access model for this product "
+        "has not been captured and needs sign-off._"
+    )
+    assert es_note != en_note

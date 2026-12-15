@@ -1348,6 +1348,10 @@ ASSEMBLY_CHROME_ES: dict[str, str] = {
     "roles.evidence_note": "*Evidencia* — cada marcador cita la(s) fila(s) del registro que respaldan la acción:",
     "roles.summary_heading": "Tabla resumen de roles",
     "roles.matrix_heading": "Matriz de permisos",
+    "roles.matrix_no_actions": (
+        "_TBD: ningún rol tiene una capacidad o un permiso registrado — el modelo de acceso de este producto "
+        "no se ha capturado y necesita aprobación._"
+    ),
     "roles.actions_recorded": "Acciones registradas: {n} · cobertura por rol — {coverage}",
     "roles.no_recorded_action": "{roles} no {verb} ninguna acción registrada — el registro no prueba el acceso de este rol.",
     "roles.dash_note": (

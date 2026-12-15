@@ -1118,7 +1118,7 @@ def _role_permission_matrix(state: SessionState, roles: Sequence[str], *, langua
                     note_ids[key].append(register_id)
         per_role[role] = owned
     if not actions:
-        return (
+        return _es_text(lang, "roles.matrix_no_actions") or (
             f"_{TBD}: no role has a recorded capability or permission — the access model for this product "
             "has not been captured and needs sign-off._"
         )
