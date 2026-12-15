@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .config import AppConfig
 from .eval_harness import get_eval
+from .i18n import fold_accents
 from .process_ir import FidelityLedgerEntry
 from .prototype_ir import (
     ARCHETYPE_SLOTS,
@@ -326,7 +327,7 @@ def resolve_session_language(state: SessionState, override: str | None = None) -
 
 
 def _to_actor_id(raw: str) -> str:
-    cleaned = _NON_ID_CHARS_RE.sub("_", raw.strip().lower()).strip("_")
+    cleaned = _NON_ID_CHARS_RE.sub("_", fold_accents(raw.strip().lower(), mode="before")).strip("_")
     if not cleaned:
         return ""
     if not cleaned[0].isalpha():
