@@ -15,10 +15,12 @@
   below; Stages 7–8 audit v2; `results-review-brief-v3-amendments.md` carries the
   Stage-7 corrections keyed by section — v2 + addendum together are the final
   brief record; no third full copy per skill rule).
-- Tree: main @ d94413d, frozen; commits local, not pushed.
-- Status 2026-12-15 ~20:00: REVIEW COMPLETE — Stages 5–8 and consolidation done;
-  close-out hygiene done (see close-out record). Awaiting owner decisions: live
-  leg, archive, cluster disposition.
+- Tree: main @ d94413d at review time, frozen; commits local, not pushed.
+- Status 2026-12-15 ~20:20: REVIEW COMPLETE (Stages 5–8 + consolidation).
+  POST-REVIEW: S1 retracted at the gate run (see below); owner decisions
+  answered; follow-up change `fix-es-spec-coverage-gaps` created; IC1 landed
+  with evidence; Z1/Z4/D4 docs corrections applied; archive step next; leg
+  launch pending the owner's session-confirmation answer.
 
 ## Roster and durability
 
@@ -29,7 +31,7 @@
 | 6 | comprehension | completed | goldfish/comprehension_report.md — 11,259 B / 171 lines | goldfish/comprehension_payload.json | PASS — 8 nits |
 | 7 | design_critic | completed | goldfish/design_critic_raw.md — 108 lines | goldfish/design_critic_payload.json — 9,323 B | no blocker — 1 major, 5 nits, 2 observations |
 | 7 | structural | completed | goldfish/structural_raw.md — 60 lines | goldfish/structural_payload.json — 605 B | PASS — 0 findings |
-| 7 | style | completed | goldfish/style_raw.md — 193 lines | goldfish/style_payload.json — 9,213 B | PASS — 1 major, 8 nits |
+| 7 | style | completed | goldfish/style_raw.md — 193 lines | goldfish/style_payload.json — 9,213 B | PASS — 1 major, 8 nits (S1 retracted post-review — see below) |
 | 8 | zoom_out (intermediate) | completed | goldfish/intermediate_zoom_out_report.md — 178 lines | goldfish/stage8_payload.json | PASS — 0 new findings (follow-ups sufficient; big picture sound) |
 | — | synthesizer (consolidation) | completed | goldfish/consolidated_review_report.md — 195 lines | goldfish/consolidated_payload.json | PASS — 0 blockers; tallies parent-verified |
 
@@ -40,7 +42,9 @@ Dispatched 19:53:09 (unit deleg_43f49b87, consolidation), returned ~19:57 (4m18s
 Report files verified on disk BEFORE payload persistence and before every
 downstream step: existence, byte size / line count, head/tail spot-check
 confirming each report ends with its claimed verdict. Payload JSONs written
-verbatim beside each report (compaction durability rule).
+verbatim beside each report (compaction durability rule). consolidated_review_
+report.md and this log were copied 2026-12-15 into the follow-up change's
+tracked `evidence/` directory (provenance header there; .scratch prunes).
 
 ## v1 → v2 divergence (brief-text corrections only; no code/artifact changes)
 
@@ -65,49 +69,54 @@ v1 lines re-anchor by text. All other v1 lines are stable in v2.
 
 ## v2 → v3 amendments (Stage 7 corrections; see results-review-brief-v3-amendments.md)
 
-- S1 (major, factual) + S2 (nit, factual sync) + D5 (nit, factual reword): treated
-  as APPLIED TEXT in the Stage 8 dispatch brief; replacement text keyed by section in
-  the amendments addendum.
-- S3–S9 (nits, presentation): QUEUED in the amendments addendum; the addendum is the
-  operative correction set for the final record (no third full copy; v2 stays the
-  audited text).
-- A9's sibling miss: the artifact-map probe parenthetical was not synced when C3 was
-  corrected (style lens S2 caught it — fresh evidence, recorded here so the
+- S1 (major, "factual"): SUPERSEDED BY RETRACTION at the post-review gate run —
+  the actual check_workspace.py run reports 18,559, the brief's ORIGINAL figure.
+  No brief-text change; C8 stands as written. See the S1 cluster entry and the
+  gate-run record below.
+- S2 (nit, factual sync) + D5 (nit, factual reword): treated as APPLIED TEXT in
+  the Stage 8 dispatch brief; replacement text keyed by section in the
+  amendments addendum. Both stand.
+- S3–S9 (nits, presentation): QUEUED in the amendments addendum; the addendum is
+  the operative correction set for the final record (no third full copy; v2
+  stays the audited text).
+- A9's sibling miss: the artifact-map probe parenthetical was not synced when C3
+  was corrected (style lens S2 caught it — fresh evidence, recorded here so the
   divergence trail is complete).
 
-## Cluster dispositions (vocabulary: applied / already-satisfied / declined / open)
+## Cluster dispositions (vocabulary: applied / already-satisfied / declined / open / retracted)
 
 ### Stage 5–6 clusters
 
 - **Z1** — design.md's inventory-drift guardrail claim overstates the census
   (Decision 5 / Risks say the census catches literals added later; it counts only
-  its pinned list) [major] — **OPEN**: owner decision (Stage 8 default: archive-time
-  wording fix; Stage 8 also notes the delta specs merging into openspec/specs/ are
-  already honest, so Z1 narrows to design.md wording). Related to D1
-  (pinned-but-dead) and IC1 (unpinned/later-added): the three form one "census
-  coverage honesty" family.
+  its pinned list) [major] — **OPEN → resolved at archive prep**: the owner
+  ordered the design.md wording fix as an archive-time edit; applied 2026-12-15
+  as superseded notes in place (both claim sites) in the Z1/Z4/D4 docs commit.
+  Related to D1 (pinned-but-dead) and IC1 (unpinned/later-added): the three form
+  one "census coverage honesty" family.
 - **IC1** — es-side guarantee is inventory-driven, not structure-driven: 26 routed
   en-fallback literals lack census coverage; the `_role_permission_matrix`
   no-actions note (spec.py:1120-1124) is unrouted es-reachable English chrome
-  [major] — **OPEN**: Stage 8 default: the one-line matrix-note routing bundles
-  into the follow-up change; the full AST allowlist/guard framework is YAGNI until
-  a second leak class appears.
+  [major] — **OPEN → IC1 matrix-note routing IMPLEMENTED 2026-12-15** as the
+  first commit of `fix-es-spec-coverage-gaps` (owner decision: land before the
+  leg). The 26 blind-spot literals stay open inside the bundle change (AST
+  guard framework deferred YAGNI per owner).
 - **IC2** — the swimlane >3-dropped-ids branch (where the C7 TypeError occurred;
   fixed with `or ""`) has no offline test pinning it, in either language [major] —
-  **OPEN**: Stage 8 default: bundle into the follow-up change (en + es unit tests
-  with ≥4 drops).
+  **OPEN**: bundle task 2.1 (after the leg, main checkout only).
 - **IC3** — an English §2 leftover heading matching no needle still ships in es
   documents (e.g. "### Exclusions"); same shape in §4/§6/§11 leftovers [major] —
-  **OPEN**, extended by D6; Stage 8 default: bundle into the follow-up change
-  (flag, never drop — relocate-never-drop is a product feature).
+  **OPEN**, extended by D6: bundle task 2.4 (flag, never drop —
+  relocate-never-drop is a product feature).
 - **IC4** — traceability none-note: the es dict value drops the italic markers the
-  en literal carries (presentation asymmetry, not wording) [nit] — **OPEN**: Stage
-  8 default: bundle into the follow-up change (data-side fix + positive es
-  assertion).
+  en literal carries (presentation asymmetry, not wording) [nit] — **OPEN**:
+  bundle task 2.5 (data-side fix + positive es assertion).
 - **Z4** — census docstring claims test coverage that does not exist (deep
   status-model notes; writing-path fallback mirror test for "### Casos de Uso")
-  [nit] — **OPEN**: Stage 8 default: docstring correction as an archive-time edit;
-  the promised small tests bundle into the follow-up change.
+  [nit] — **OPEN → docstring half resolved at archive prep**: the docstring
+  corrected 2026-12-15 (Z1/Z4/D4 docs commit) to state what exists; the promised
+  small tests stay open as bundle task 2.6. Parent verification confirmed both
+  claims were false (no "Casos de Uso" test, no status-note test in tests/).
 - **Z2, IC5, C1–C8** (nits: call-site count, probe-line attribution, §2
   attribution, R5 citation, review.py path, tree-clean nuance, C8 hook scope,
   §E/ledger/oracle glosses) — **APPLIED in v2** (A1–A13).
@@ -119,44 +128,47 @@ v1 lines re-anchor by text. All other v1 lines are stable in v2.
   literals never substring-match `_chrome_hits` (census :286-291); regression
   detection for the live-inventoried H3 classes (§6, §7-status, §10, §11, §14) is
   nil, and the pre-fix RED count (31 classes) never included them [major] —
-  **OPEN**: Stage 8 default: bundle into the follow-up change (test-only:
-  numbering-tolerant matching — strip the ordinal prefix as census :321-322 already
-  does — or prefix-less heading-core literals). Parent spot-check confirmed the
-  mechanism (see verification record).
+  **OPEN**: bundle task 2.2 (numbering-tolerant matching or prefix-less
+  heading-core literals). Parent spot-check confirmed the mechanism.
 - **D2** — en byte-identity pin covers the rich fixture only; the poor
-  (gap-fallback-heavy) en twin is unpinned [nit] — **OPEN**: Stage 8 default:
-  bundle into the follow-up change (add an en-poor sha256 twin).
+  (gap-fallback-heavy) en twin is unpinned [nit] — **OPEN**: bundle task 2.3.
 - **D3** — the drafting knowledge-retrieval query (roles/writing.py:64) is built
-  from the English section.title in every session, including es [nit] — **OPEN**:
-  Stage 8 default: separate future change (behavior change, different risk class;
+  from the English section.title in every session, including es [nit] —
+  **OPEN**: separate future change per owner (behavior, different risk class;
   not prompts/).
 - **D4** — es-only §2 fold absorbs the second drafted block's HEADING TEXT while en
   relocates the same block keeping its heading (undeclared cross-language shape
   asymmetry; answers R2: content never lost, heading text lost in es only) [nit] —
-  **OPEN**: Stage 8 default: archive-time note in design.md/brief.
+  **OPEN → resolved at archive prep**: declared as a shape note in design.md
+  2026-12-15 (Z1/Z4/D4 docs commit). No behavior change planned.
 - **D5** — construction claim "an en session never consults the dict" overstated by
   one unconditional reference (lint marker tuple, spec.py:6105 — feeds matching,
   not emission; en byte-identity holds) [nit] — **APPLIED in v3 amendments**
   (brief-text reword); the helper docstring (spec.py:1587-1588) carries the same
-  overstatement — code text frozen → follow-up note.
+  overstatement — code text was frozen during the review → noted for the bundle
+  change.
 - **D6** — es-synonym leftover headings ("### Alcance", "### Exclusiones",
   "### Indicadores", "### Métricas") match no needle and ship beside the canonical
   es spine; IC3's flag-English-direction remediation would not catch them [nit] —
-  **OPEN** folded into IC3 (Stage 8 default: bundle; broaden es needles and/or
-  assert the canonical heading count for es §2/§10).
+  **OPEN** folded into IC3 (bundle task 2.4).
 - **D-obs1** — review-loop messages stay English in es sessions (stakeholder-facing
   LintFinding strings are language-invariant; the dual-marker fix keeps the lint
-  FIRING, which was the goal) [observation] — **OPEN**: Stage 8 default: record
-  only (owner triage; beyond the change's declared assembly-chrome scope; not
-  prompts/).
+  FIRING, which was the goal) [observation] — **OPEN**: record only per owner
+  (beyond the change's declared assembly-chrome scope; not prompts/).
 - **D-obs2** — en documents can ship es leftover headings (declared first-wins
   behavior, frozen by the sha256 pin; census checks es documents only) —
   **DECLINED as a defect** (context only; declared behavior).
-- **S1** — C8's AGENTS.md figure (18,559 chars) fails its own hook's re-derivation
-  (checker reports 18,944) [major] — **APPLIED in v3 amendments** (factual; parent
-  verification below). The qualitative claim (one agents-md-size WARN) holds.
+- **S1** — C8's AGENTS.md figure (18,559 chars) allegedly fails its own hook's
+  re-derivation [major] — **RETRACTED 2026-12-15** at the post-review gate run:
+  the actual check_workspace.py run reports **18,559** — the brief's original
+  figure IS the tool's output. The lens inferred "checker reports 18,944" from
+  `wc -m` arithmetic (18,944 − 385 lines = 18,559) without running the checker;
+  `read_text()` universal newlines on the CRLF file explain the exact 385-char
+  gap. The v3 amendment for S1 was itself wrong and is retracted in the
+  addendum; C8 stands as written. Lesson: run the gate tool itself before
+  correcting a figure attributed to it.
 - **S2** — artifact-map probe parenthetical contradicts corrected C3 [nit] —
-  **APPLIED in v3 amendments** (factual sync).
+  **APPLIED in v3 amendments** (factual sync). Stands.
 - **S3–S9** (nits: §2 gloss, path convention, directive scope, bullet split, hook
   commands, split command line, first-wins gloss) — **QUEUED in v3 amendments**
   (operative correction set for the final record).
@@ -165,81 +177,113 @@ v1 lines re-anchor by text. All other v1 lines are stable in v2.
 
 - Report: goldfish/consolidated_review_report.md (195 lines; parent-verified:
   header, tail verdict, status table, tallies). Payload persisted verbatim
-  (goldfish/consolidated_payload.json).
+  (goldfish/consolidated_payload.json). Both copied into the follow-up change's
+  tracked `evidence/` on 2026-12-15.
 - Parent independent recount: `grep -o '"severity"'` occurrences per payload =
   zoom_out 4, inventive_catalyst 5, comprehension 8, design_critic 6, structural 0,
   style 9, stage8 0 → **32 raw findings (6 major + 26 nit)** — matches the
   synthesizer's raw_total and per-lens tallies; every lens payload_match true.
 - Consolidated: **10 open items (5 major: Z1, IC1, IC2, IC3+D6, D1; 5 nit: IC4,
-  Z4, D2, D3, D4) + 1 open observation (D-obs1)**; 14 raw findings applied
-  (v2 A1–A13 covering 11 raw nits / 10 distinct issues; v3 S1/S2/D5); 7 queued
+  Z4, D2, D3, D4) + 1 open observation (D-obs1)**; 14 raw findings dispositioned
+  via v2/v3 (v2 A1–A13 covering 11 raw nits / 10 distinct issues; v3 S2/D5
+  stand; **v3 S1 retracted post-review** — see cluster entry); 7 queued
   presentation nits (S3–S9); 1 declined (D-obs2).
 - Phrasing correction carried: open items = **10 + 1 observation** (this log's
   earlier "11 items plus 1 observation" double-counted the folded IC3+D6).
-- mechanical_fixes: [] — the tree is frozen; every open item is an owner decision
-  or a follow-up-change candidate.
+- mechanical_fixes: [] at consolidation; the tree was frozen during the review.
+  Post-review, the owner authorized the IC1-first sequence (below).
 
 ## Parent verification record (measurements beat lens self-reports)
 
-- Census `CHROME_LITERALS` = **68** (importlib count, parent, this session) —
-  confirms zoom_out's "68 pinned"; comprehension's verified_clean "66" conflated
-  the probe's diagnostic list (`probe_es_census.py` prints "0 / 66"). Reconciled in
-  A9; no other action.
+- Census `CHROME_LITERALS` = **68** (importlib count, parent) — confirms
+  zoom_out's "68 pinned"; comprehension's verified_clean "66" conflated the
+  probe's diagnostic list. Reconciled in A9.
 - `src/ba_agent/review.py` does NOT exist; `src/ba_agent/roles/review.py:104`
-  confirmed (ls + grep) — comprehension correct; A10 applied.
-- `grep -c "_es_text(" src/ba_agent/spec.py` = **120** lines (parent, this
-  session); lenses' AST derivation = 118 calls (def + docstring example excluded);
-  sed anchors confirmed: :1584 = `def _es_text(...)`, :1590 = docstring example.
-- SECTION_ES consumer inventory re-grepped (parent): consistency.py:37/95/110/117,
+  confirmed — comprehension correct; A10 applied.
+- `grep -c "_es_text(" src/ba_agent/spec.py` = **120** lines; lenses' AST
+  derivation = 118 calls (def + docstring example excluded); anchors confirmed:
+  :1584 = `def _es_text(...)`, :1590 = docstring example.
+- SECTION_ES consumer inventory re-grepped: consistency.py:37/95/110/117,
   context.py:13/217, roles/review.py:8/104, roles/writing.py:22/48, spec.py:39/254/
-  258/268/286/294 — R3's audit list in v2 matches disk. design_critic's R3 audit
-  (all consumers legitimate, tests/ delta +392/−0, no test weakened) stands.
-- **S1 measurement (parent)**: `wc -m AGENTS.md` = **18,944** under both C.UTF-8
-  and en_GB.UTF-8; `wc -l` = **385**; checker semantics confirmed
-  (scripts/check_workspace.py:246 `len(path.read_text(encoding="utf-8"))` counts
-  newlines; WARN 18,000 / LIMIT 20,000 at :125-126). 18,944 − 385 = 18,559 exactly
-  — the previously recorded figure was the newline-excluded character count, not
-  the tool's output. Style lens correct; v3 amendment carries the correction.
-- **D1 spot-check (parent)**: `sed -n '41,122p'` census block | `grep -c '"### '`
-  = **20 lines** carry the `### ` prefix (lens counted 19 unique literals; ±1 from
-  block boundary / multiple entries per line — immaterial to disposition).
-  Mechanism confirmed: number_subsections called at spec.py:3770 (def :3887);
-  shipped headings are numbered (probe_es_doc_POSTFIX.md:161-169 "### 6.1 Supuestos"
-  …); `_chrome_hits` is a plain substring count.
-- Stage 7 report files verified on disk: design_critic_raw.md 108 lines,
-  structural_raw.md 60 lines, style_raw.md 193 lines; tails confirm claimed
-  verdicts. Stage 8 report verified: intermediate_zoom_out_report.md 178 lines,
-  tail verdict matches payload.
+  258/268/286/294 — R3's audit list matches disk.
+- **S1 (SUPERSEDED — see retraction)**: `wc -m AGENTS.md` = 18,944 (both
+  locales); `wc -l` = 385 — the wc measurements stand. The INFERENCE drawn from
+  them ("the checker reports 18,944; the recorded 18,559 is not the tool's
+  output") was WRONG: the actual check_workspace.py run (2026-12-15 gate
+  battery) reports 18,559 — `read_text()` universal newlines strip the 385 `\r`
+  characters from the CRLF file. The lens's own arithmetic proved the CRLF
+  hypothesis; nobody ran the tool until the gate battery did. S1 retracted;
+  C8's original figure stands.
+- **D1 spot-check**: census block :41-122 contains 20 lines with the `### `
+  prefix (lens counted 19 unique literals; ±1 immaterial). Mechanism confirmed:
+  number_subsections called at spec.py:3770 (def :3887); shipped headings are
+  numbered (probe_es_doc_POSTFIX.md:161-169); `_chrome_hits` is a plain
+  substring count.
+- Stage 7/8 report files verified on disk (line counts + tail verdicts match
+  payloads).
 - `uv.lock`: lens and parent `uv run`s rewrote the lock during the review —
-  known pre-existing quirk (committed lock predates pyproject's `eval` extra);
-  **reverted at close-out** (`git checkout -- uv.lock`).
+  known pre-existing quirk; reverted at each commit boundary.
 
-## Close-out record (2026-12-15 ~20:00)
+## Post-review gate run (2026-12-15 ~20:10, IC1 battery)
 
-- Hygiene: uv.lock reverted; tracked tree porcelain CLEAN at d94413d;
-  `.scratch/tmp/` emptied (0 entries); probe docs (PREFIX/POSTFIX) and
-  verify_results_claims.py copies preserved under
-  `.scratch/changes/fix-es-spec-language-leak/`; no stray `*_report.md` /
-  `*_DRIFT_REPORT.md` at the repo root; `docs/` untouched by the review (all
-  review artifacts live under `.scratch/`); `git status --ignored` shows only
-  pre-existing entries (.scratch/, .venv/, __pycache__/, egg-info, state/).
-- Artifact index: results-review-brief.md (v1, frozen) ·
-  results-review-brief-v2.md (S7/S8 audited text) ·
-  results-review-brief-v3-amendments.md (operative corrections: S1/S2/D5 applied
-  text + S3–S9 queued) · goldfish/ (7 raw reports, 8 payload JSONs,
-  resolution-log.md, consolidated_review_report.md, consolidated_payload.json) ·
-  probes + verify_results_claims.py (change dir).
-- Awaiting owner decisions (chat; no defaults): (1) live es leg — hold / launch /
-  no leg; (2) archive fix-es-spec-language-leak — now / keep open; (3) cluster
-  disposition — Stage 8 default proposal recorded above (one follow-up change
-  bundling the test-side items + the IC1 matrix-note routing; archive-time edits
-  for Z1/Z4-docstring/D4; D3 separate; D-obs1 record-only; AST framework YAGNI).
+Commands and results (all after the IC1 edits; §8 Tier 2):
+- Targeted: `uv run pytest "tests/test_spanish_support.py::test_es_matrix_no_actions_note_localized_with_en_twin" tests/test_es_chrome_census.py -q`
+  → **6 passed** (new IC1 test + census 5), 0.37 s.
+- Full offline suite: `uv run pytest -q` → **1435 passed / 0 failed / 1
+  deselected**, 398.63 s (1434 at 8506e72 + the new IC1 test).
+- `ruff check .` → all checks passed. `mypy src` → 57 files, no issues.
+- `ruff format --check .` → 1 file would be reformatted:
+  `openspec/changes/archive/2026-12-12-fix-remote-diagram-renderer-lane/design.md`
+  — PRE-EXISTING (last touched by 04edf82; empty working-tree diff; archive is
+  edit-frozen per AGENTS §1.3). All edited files clean (495/496 formatted).
+  Not disabled, not fixed — reported.
+- `openspec validate --all --strict` → **19/19 passed** (includes the new
+  change + the docs-corrected old change).
+- `check_workspace.py` (git-spawn form) → **0 errors / 1 warning**
+  (agents-md-size 18,559 — see S1 retraction).
+- Lesson recorded: run the gate tool itself before correcting a figure
+  attributed to it; on CRLF files `wc -m` and Python `read_text()` disagree by
+  exactly the line count.
 
-## Open owner decisions (awaiting answer — do not default)
+## Owner decisions (answered 2026-12-15, chat)
 
-1. Live es confirmation leg — hold / launch / no leg (NOT authorized yet).
-   Ledger status: 2 unverified HIGH entries; oldest a07a7d0 (2026-12-13, 2 days).
-2. Archive `fix-es-spec-language-leak` — now / keep open.
-3. Disposition of the 10 open clusters + 1 observation (Z1, IC1, IC2, IC3+D6,
-   IC4, Z4, D1, D2, D3, D4, D-obs1) — Stage 8 default proposal recorded in the
-   consolidation section.
+1. **Live es leg: LAUNCH after IC1.** IC1 matrix-note routing + offline test
+   lands first as the first commit of `fix-es-spec-coverage-gaps`; then pin a
+   worktree at that HEAD. Named question: "Does a full live es run ship zero
+   fixed-English H3 headings/chrome literals and exactly one Spanish §2 heading
+   set?" Plus one observable: the number of headings outside the es set (the
+   IC3+D6 case). One run, no re-run, ~30 min expected, deadline 90 min. Run from
+   a pinned worktree; leg root/config/outputs/logs in the MAIN checkout under
+   `.scratch/reports/e2e/<run-id>/`. Run the preflight. No hygiene or cleanup in
+   `D:\Code\Tools\scratch\Ba_langchain\` until the leg ends; ask the owner to
+   confirm no other session is running first.
+2. **Archive `fix-es-spec-language-leak`: NOW.** First apply the Z1 wording
+   fix, the Z4 docstring correction and the D4 note as one LOW docs commit.
+3. **Clusters: Stage 8's default, except IC1 goes first.** The rest of the
+   bundle (IC2, D1, D2, IC3+D6, IC4, Z4-tests) waits until after the leg and is
+   done only in the main checkout. D3 separate future change; D-obs1
+   record-only; AST guard framework YAGNI.
+- Report afterwards: run id, launched SHA, a verdict per entry, the unverified
+  HIGH count and age.
+
+## Close-out record (2026-12-15)
+
+- Review hygiene: uv.lock reverted at commit boundaries; tracked tree clean at
+  d94413d pre-commit; `.scratch/tmp/` emptied; probe docs (PREFIX/POSTFIX) and
+  verify_results_claims.py preserved under `.scratch/changes/fix-es-spec-language-leak/`;
+  no strays at the repo root; `docs/` untouched by the review.
+- Follow-up change `fix-es-spec-coverage-gaps` created (proposal, delta spec
+  `localization` ADDED requirement, tasks with IC1 ticked + evidence, tracked
+  `evidence/` with provenance header; design.md deliberately skipped as the
+  conditional artifact — decisions live in the proposal + review artifacts).
+- Old-change docs corrections (Z1 superseded notes ×2, D4 shape note, Z4
+  docstring) applied as one LOW docs commit ahead of the archive move.
+- IC1 implementation: `roles.matrix_no_actions` key + `_role_permission_matrix`
+  routing (spec.py:1120) + `test_es_matrix_no_actions_note_localized_with_en_twin`
+  — suite 1435 passed.
+- Ledger: no new `docs/e2e_pending.md` row for IC1 alone — the IC1 commit rides
+  inside `fix-es-spec-coverage-gaps`, whose ledger entry comes with the change
+  (task 3.1); the launched leg tree contains the IC1 SHA, so a PASS confirms
+  `a07a7d0` + `8506e72` per the per-tree semantics (IC1's own live coverage:
+  the matrix note fires only when no role has recorded evidence — observable 1
+  covers it if the session reaches that branch; otherwise "not covered").
