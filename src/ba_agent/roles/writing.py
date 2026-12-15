@@ -19,7 +19,7 @@ from ..context import (
     risks_lines,
 )
 from ..events import Emitter, EventType, null_emitter
-from ..i18n import SECTION_ES
+from ..i18n import ASSEMBLY_CHROME_ES, SECTION_ES
 from ..prompts import render
 from ..schemas import SessionState, clean_markdown
 from ..services import Services, session_model
@@ -42,8 +42,10 @@ async def write_section(
     emit: Emitter = null_emitter,
 ) -> str:
     # An `es` session writes Spanish display headings, so the model sees the Spanish section spec and the
-    # heading strip below recognises both spellings (design add-spanish-support §5).
-    es_title, es_guidance = SECTION_ES.get(section.id, ("", ""))
+    # heading strip below recognises both spellings (design add-spanish-support §5, D5: state-derived
+    # language). An `en` session keeps the template's English spec byte-identically — the es override must
+    # never reach an English drafting prompt (fix-es-spec-language-leak task 4.1).
+    es_title, es_guidance = SECTION_ES.get(section.id, ("", "")) if state.language == "es" else ("", "")
     system, user = render(
         "section",
         section={
@@ -145,7 +147,10 @@ async def write_use_cases(services: Services, state: SessionState, *, emit: Emit
     )
     markdown = clean_markdown(result.text)
     if "UC-" not in markdown and markdown:
-        markdown = "### Use Cases\n\n" + markdown
+        # The es fallback heading lives in ASSEMBLY_CHROME_ES (fix-es-spec-language-leak); an es session
+        # without UC ids gets the Spanish heading, every other session the English one byte-identically.
+        fallback_heading = ASSEMBLY_CHROME_ES["uc.fallback_heading"] if state.language == "es" else "### Use Cases"
+        markdown = f"{fallback_heading}\n\n" + markdown
     return markdown
 
 

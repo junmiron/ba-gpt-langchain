@@ -2073,3 +2073,34 @@ def test_nfr_category_census_spanish_judges_es_ledger_text():
     # The English path on the same rows: no English needle matches Spanish prose, so nothing is touched.
     en_touched, _ = spec.nfr_category_census(state, checklist=["Availability", "Backup"], needles={}, language="en")
     assert en_touched == []
+
+
+async def test_es_drafting_prompt_carries_the_spanish_spec_and_en_keeps_the_template(services):
+    """Task 4.1 (fix-es-spec-language-leak): an es session drafts against the SECTION_ES spec — its
+    guidance names the Spanish headings the assembler emits — while an en session keeps the template's
+    English title and guidance byte-identically; the es override never reaches an English drafting
+    prompt (design add-spanish-support D5: state-derived language)."""
+    from ba_agent.roles.writing import write_section
+    from ba_agent.schemas import SessionState
+    from ba_agent.spec import SPEC_TEMPLATE
+
+    scope = next(section for section in SPEC_TEMPLATE if section.id == "scope")
+    es_title, es_guidance = SECTION_ES["scope"]
+    assert "Dentro del Alcance" in es_guidance, "es scope guidance must name the Spanish headings"
+    assert es_title and es_title != scope.title
+
+    es_state = SessionState(session_id="guidance-es", title="Alcance", language="es")
+    await write_section(services, es_state, scope)
+    _, _, es_system, es_user = services.gateway.prompts[-1]
+    es_prompt = es_system + "\n" + es_user
+    assert es_guidance in es_prompt
+    assert es_title in es_prompt
+
+    en_state = SessionState(session_id="guidance-en", title="Scope", language="en")
+    await write_section(services, en_state, scope)
+    _, _, en_system, en_user = services.gateway.prompts[-1]
+    en_prompt = en_system + "\n" + en_user
+    assert scope.guidance in en_prompt
+    assert scope.title in en_prompt
+    assert es_guidance not in en_prompt
+    assert es_title not in en_prompt

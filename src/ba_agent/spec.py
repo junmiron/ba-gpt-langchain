@@ -23,6 +23,7 @@ import yaml
 
 from .c4_ir import C4Diagram, element_link_verdicts
 from .i18n import (
+    ASSEMBLY_CHROME_ES,
     ASSEMBLY_STRINGS,
     CATEGORY_LABELS,
     COVER_AUTHORS,
@@ -590,11 +591,10 @@ def render_open_questions(state: SessionState) -> str:
         unique.append(text)
     block = _generated_story_block(state)
     if not unique:
-        return block + (
-            "\nNo open questions. All elicited subjects were answered during the interview."
-            if block
-            else "No open questions. All elicited subjects were answered during the interview."
+        none_note = _es_text(_session_language(state), "open_questions.none") or (
+            "No open questions. All elicited subjects were answered during the interview."
         )
+        return block + ("\n" + none_note if block else none_note)
     return block + "\n".join(f"{index}. {text}" for index, text in enumerate(unique, start=1))
 
 
@@ -602,7 +602,7 @@ def render_traceability(state: SessionState, *, language: Language | None = None
     lang = _session_language(state, language)
     requirements = state.requirements()
     if not requirements:
-        return "_No requirements captured._"
+        return _es_text(lang, "traceability.none") or "_No requirements captured._"
     header = (
         # design-pinned: add-spanish-support design.md L135 (Appendix A header)
         "| ID | Requisito | Categoría | Prioridad | Criterios de aceptación | Pregunta de origen |"
@@ -611,12 +611,16 @@ def render_traceability(state: SessionState, *, language: Language | None = None
     )
     rows = [header, "|---|---|---|---|---|---|"]
     for item in requirements:
-        acceptance = "; ".join(item.acceptance) if item.acceptance else MISSING_ACCEPTANCE
+        acceptance = (
+            "; ".join(item.acceptance)
+            if item.acceptance
+            else (_es_text(lang, "tables.missing_acceptance") or MISSING_ACCEPTANCE)
+        )
         source = f"Q{item.source_q}" if item.source_q else "—"
         #: Task 5.1: the row a stakeholder never said has to say so in the table the sponsor signs. The constraints
         #  table has labelled provenance since phase 1; the requirement register — where almost every commitment
         #  actually lives — printed `Q7` for a standard practice and for the stakeholder's own words alike.
-        source += _provenance_suffix(item)
+        source += _provenance_suffix(item, language=lang)
         category = item.category.value if item.category else "—"
         priority = item.priority.value if item.priority else "—"
         if lang == "es":
@@ -664,12 +668,13 @@ def _cell(text: str, limit: int | None = 160) -> str:
 # --------------------------------------------------------------------------- deterministic subsections
 
 
-def render_platforms(state: SessionState) -> str:
+def render_platforms(state: SessionState, *, language: Language | None = None) -> str:
     """The ``Platforms and Systems`` subsection of Scope: every system the ledger already names.
 
     Deterministic because these are exactly the integration/data requirements the interview captured — a model
     restating them tends to invent products the stakeholder never mentioned.
     """
+    lang = _session_language(state, language)
     named: list[str] = []
     for item in state.ledger:
         category = item.category.value if item.category else ""
@@ -678,12 +683,14 @@ def render_platforms(state: SessionState) -> str:
             if label and label not in named:
                 named.append(label)
     if not named:
-        return (
+        return _es_text(lang, "platforms.tbd") or (
             "TBD — no platforms or external systems were named during the interview. Confirm the applications, "
             "devices and channels this product touches; they drive section 11."
         )
     bullets = [name if name.endswith((".", ":", ";")) else f"{name}." for name in named]
-    return "The solution includes:\n\n" + "\n".join(f"- {bullet}" for bullet in bullets)
+    return f"{_es_text(lang, 'solution.includes') or 'The solution includes:'}\n\n" + "\n".join(
+        f"- {bullet}" for bullet in bullets
+    )
 
 
 #: Section 2's subsection spine, in the reference document's order.
@@ -697,14 +704,33 @@ _SECTION2_SUBSECTIONS: tuple[tuple[str, str], ...] = (
 
 #: Words identifying a drafted section-2 subsection. ``out_of_scope`` is tested before ``in_scope`` because
 #: "in scope" is a substring of "out of scope" — the order decides which heading a drafted block lands under.
+#: The es spellings join each bucket (fix-es-spec-language-leak task 3.1) so a drafted es heading merges into
+#: the ledger-driven Spanish set instead of shipping beside it as a leftover. Accented and plain spellings
+#: both appear because heading text arrives un-folded.
 _SECTION2_MATCH: dict[str, tuple[str, ...]] = {
-    "out_of_scope": ("out of scope", "out-of-scope", "not in scope", "excluded", "non-goal", "non goal"),
+    "out_of_scope": (
+        "out of scope",
+        "out-of-scope",
+        "not in scope",
+        "excluded",
+        "non-goal",
+        "non goal",
+        "fuera del alcance",
+    ),
     # Matched before `in_scope` on purpose: a Won't-Have heading also contains "not", and the MoSCoW label
     # is the narrower claim. `_scope_key` returns the first bucket whose words hit, so order is the rule.
-    "wont_have": ("won't have", "wont have", "out of the question", "explicitly not", "will not build"),
-    "in_scope": ("in scope", "in-scope", "included", "scope"),
-    "platforms": ("platform", "system", "channel"),
-    "objectives": ("objective", "goal", "outcome", "business case"),
+    "wont_have": (
+        "won't have",
+        "wont have",
+        "out of the question",
+        "explicitly not",
+        "will not build",
+        "no tendrá",
+        "no tendra",
+    ),
+    "in_scope": ("in scope", "in-scope", "included", "scope", "dentro del alcance"),
+    "platforms": ("platform", "system", "channel", "plataforma", "sistemas"),
+    "objectives": ("objective", "goal", "outcome", "business case", "objetivo"),
 }
 
 
@@ -737,7 +763,7 @@ def _wont_have_table(state: SessionState, *, language: Language | None = None) -
     for item in rows:
         reason = item.impact or (item.acceptance[0] if item.acceptance else "")
         lines.append(
-            f"| {item.id} | {_cell(item.title or item.body, 60)} | {_cell(reason or 'no reason was recorded', 70)} |"
+            f"| {item.id} | {_cell(item.title or item.body, 60)} | {_cell(reason or (_es_text(lang, 'wont.no_reason') or 'no reason was recorded'), 70)} |"
         )
     return "\n".join(lines)
 
@@ -747,13 +773,14 @@ def _bullets(lines: Iterable[str]) -> str:
     return "\n".join(f"- {line}" for line in cleaned)
 
 
-def _scope_fills(state: SessionState) -> dict[str, str]:
+def _scope_fills(state: SessionState, *, language: Language | None = None) -> dict[str, str]:
     """Each section-2 subsection's content when the writer did not supply it.
 
     The approved summary is the evidence here — it is the stakeholder's own in/out/objective list, already agreed
     in the summary gate — so filling from it adds no invention. With nothing to fill from, the subsection states
     the gap rather than disappearing.
     """
+    lang = _session_language(state, language)
     summary = state.summary
     plan = state.plan
 
@@ -766,20 +793,24 @@ def _scope_fills(state: SessionState) -> dict[str, str]:
     if not objectives and plan and (plan.objective or "").strip():
         objectives = [plan.objective]
 
+    in_tbd = (
+        _es_text(lang, "scope.in_tbd")
+        or f"{TBD}: no in-scope items were confirmed — state what this project takes on before sign-off."
+    )
+    out_tbd = _es_text(lang, "scope.out_tbd") or (
+        f"{TBD}: nothing has been declared out of scope — name the adjacent systems and capabilities this "
+        "project will not take on."
+    )
+    objectives_tbd = _es_text(lang, "scope.objectives_tbd") or (
+        f"{TBD}: no business objectives were confirmed — the sponsor must state the outcome this "
+        "specification is measured against."
+    )
     return {
-        "in_scope": _bullets(scope_in)
-        if scope_in
-        else f"_{TBD}: no in-scope items were confirmed — state what this project takes on before sign-off._",
-        "out_of_scope": _bullets(scope_out)
-        if scope_out
-        else f"_{TBD}: nothing has been declared out of scope — name the adjacent systems and capabilities this "
-        "project will not take on._",
-        "platforms": render_platforms(state),
-        "wont_have": _wont_have_table(state),
-        "objectives": _bullets(objectives)
-        if objectives
-        else f"_{TBD}: no business objectives were confirmed — the sponsor must state the outcome this "
-        "specification is measured against._",
+        "in_scope": _bullets(scope_in) if scope_in else f"_{in_tbd}_",
+        "out_of_scope": _bullets(scope_out) if scope_out else f"_{out_tbd}_",
+        "platforms": render_platforms(state, language=lang),
+        "wont_have": _wont_have_table(state, language=lang),
+        "objectives": _bullets(objectives) if objectives else f"_{objectives_tbd}_",
     }
 
 
@@ -805,19 +836,26 @@ def ensure_scope_subsections(body: str, state: SessionState) -> str:
     "Out of Scope" must still show that nothing was excluded, in words, rather than omit the heading.
     """
     intro, blocks = _split_h3_blocks(body)
-    fill = _scope_fills(state)
+    lang = _session_language(state)
+    fill = _scope_fills(state, language=lang)
     by_key: dict[str, str] = {}
     leftovers: list[tuple[str, str]] = []
     for heading, text in blocks:
         key = _scope_key(heading)
         if key and key not in by_key and text.strip():
             by_key[key] = text
+        elif key and lang == "es" and text.strip():
+            # An es session folds a second drafted block that claims a canonical bucket (fix-es-spec-language-
+            # leak task 3.1): the ledger-driven Spanish set ships once; the extra content joins it instead of
+            # shipping beside it as a duplicate heading. En keeps the first-wins leftover behaviour byte-for-byte.
+            by_key[key] = f"{by_key[key]}\n\n{text}"
         else:
             leftovers.append((heading, text))
 
     out: list[str] = [intro, ""] if intro else []
     for title, key in _SECTION2_SUBSECTIONS:
-        out += [f"### {title}", "", by_key.get(key) or fill[key], ""]
+        title_es = _es_text(lang, f"scope.{key}") or title
+        out += [f"### {title_es}", "", by_key.get(key) or fill[key], ""]
     for heading, text in leftovers:  # written content is relocated, never dropped
         out += [f"### {heading}", "", text, ""]
     return "\n".join(out).strip()
@@ -1094,24 +1132,36 @@ def _role_permission_matrix(state: SessionState, roles: Sequence[str], *, langua
         cells = [cell_may if action in per_role.get(role, set()) else "—" for role in roles]
         lines_out.append(f"| {_compact_action(labels[action])} [{index}] | " + " | ".join(cells) + " |")
     lines_out.append("")
-    lines_out.append("*Evidence* — each marker cites the register row(s) behind the action:")
+    lines_out.append(
+        _es_text(lang, "roles.evidence_note") or "*Evidence* — each marker cites the register row(s) behind the action:"
+    )
     for index, action in enumerate(actions, start=1):
         ids = ", ".join(note_ids[action]) if note_ids[action] else "(ledger text)"
         lines_out.append(f"- [{index}] {ids} — {labels[action]}")
     lines_out.append("")
     covered = {role: sum(1 for action in per_role.get(role, set()) if action in actions) for role in roles}
     coverage = " · ".join(f"{role} {covered[role]}/{len(actions)}" for role in roles)
-    lines_out.append(f"_Actions recorded: {len(actions)} · role coverage — {coverage}_")
+    actions_note = _es_text(lang, "roles.actions_recorded", n=len(actions), coverage=coverage) or (
+        f"Actions recorded: {len(actions)} · role coverage — {coverage}"
+    )
+    lines_out.append(f"_{actions_note}_")
     uncovered = [role for role in roles if not covered[role]]
     if uncovered:
-        lines_out.append(
-            f"_{', '.join(uncovered)} {'has' if len(uncovered) == 1 else 'have'} no recorded action — "
-            "the register does not prove this role's access._"
+        uncovered_note = _es_text(
+            lang,
+            "roles.no_recorded_action",
+            roles=", ".join(uncovered),
+            verb="tiene" if len(uncovered) == 1 else "tienen",
+        ) or (
+            f"{', '.join(uncovered)} {'has' if len(uncovered) == 1 else 'have'} no recorded action — "
+            "the register does not prove this role's access."
         )
-    lines_out.append(
-        "_A dash means the ledger records no permission for that pairing — it is missing evidence, not a "
-        "prohibition. A role the matrix leaves unproven is an open question for the sponsor, not a denial._"
+        lines_out.append(f"_{uncovered_note}_")
+    dash_note = _es_text(lang, "roles.dash_note") or (
+        "A dash means the ledger records no permission for that pairing — it is missing evidence, not a "
+        "prohibition. A role the matrix leaves unproven is an open question for the sponsor, not a denial."
     )
+    lines_out.append(f"_{dash_note}_")
     return "\n".join(lines_out)
 
 
@@ -1152,6 +1202,7 @@ def ensure_role_personas(body: str, state: SessionState) -> str:
     sections cannot disagree about who the users are. Each persona keeps whatever the writer drafted for that role;
     the rest are filled from the ledger, and a role with no evidence says so rather than going quiet.
     """
+    lang = _session_language(state)
     roles = _stakeholder_roles(state) or _story_roles(state)
     if not roles:
         return body
@@ -1168,7 +1219,7 @@ def ensure_role_personas(body: str, state: SessionState) -> str:
             ),
             None,
         )
-        out += [f"### {role} Persona", ""]
+        out += [f"### {role} {_es_text(lang, 'roles.heading_suffix') or 'Persona'}", ""]
         if match_index is not None:
             used.add(match_index)
             out += [blocks[match_index][1], ""]
@@ -1179,41 +1230,54 @@ def ensure_role_personas(body: str, state: SessionState) -> str:
         persona = [
             f"**Persona:** {need}"
             if need
-            else f"**Persona:** _{TBD}: the summary records no need for the {role} role._",
+            else _es_text(lang, "roles.no_need", role=role)
+            or f"**Persona:** _{TBD}: the summary records no need for the {role} role._",
             "",
         ]
-        persona += ["**Capabilities:**"]
+        persona += [_es_text(lang, "roles.capabilities_label") or "**Capabilities:**"]
         persona += [f"- {line}" for line in capabilities] or [
-            f"_{TBD}: no capability was captured for the {role} role — confirm what this role does in the system._"
+            _es_text(lang, "roles.no_capability", role=role)
+            or f"_{TBD}: no capability was captured for the {role} role — confirm what this role does in the system._"
         ]
-        persona += ["", "**Permissions:**"]
+        persona += ["", _es_text(lang, "roles.permissions_label") or "**Permissions:**"]
         if permissions:
             persona += [f"- {line}" for line in permissions[:_PERSONA_PERMISSION_PREVIEW]]
             if len(permissions) > _PERSONA_PERMISSION_PREVIEW:
-                persona.append(
-                    f"- …{len(permissions) - _PERSONA_PERMISSION_PREVIEW} more permission(s) the ledger "
-                    f"records for this role — see the {_PERMISSION_MATRIX_HEADING} below, which states them as "
-                    "an action-by-role grid rather than a list."
+                rest = len(permissions) - _PERSONA_PERMISSION_PREVIEW
+                matrix_heading = _es_text(lang, "roles.matrix_heading") or _PERMISSION_MATRIX_HEADING
+                more = _es_text(lang, "roles.more_permissions", n=rest, matrix=matrix_heading) or (
+                    f"…{rest} more permission(s) the ledger records for this role — see the {matrix_heading} "
+                    "below, which states them as an action-by-role grid rather than a list."
                 )
+                persona.append(f"- {more}")
         else:
             persona.append(
-                f"_{TBD}: no permission boundary was confirmed for the {role} role — what it may and may "
+                _es_text(lang, "roles.no_permission_boundary", role=role)
+                or f"_{TBD}: no permission boundary was confirmed for the {role} role — what it may and may "
                 "not change needs sign-off._"
             )
         out += ["\n".join(persona), ""]
+    folded_headings = {
+        _normalize_title(_ROLE_SUMMARY_HEADING),
+        _normalize_title(_PERMISSION_MATRIX_HEADING),
+    }
+    if lang == "es":
+        folded_headings |= {
+            _normalize_title(ASSEMBLY_CHROME_ES["roles.summary_heading"]),
+            _normalize_title(ASSEMBLY_CHROME_ES["roles.matrix_heading"]),
+        }
     for index, (heading, text) in enumerate(blocks):  # drafted content is relocated, never dropped
         # except the role summary table: the assembler writes that one from the approved role list below, and a
         # drafted copy beside it printed two "Role Summary Table" subsections in the live run's section 5.
-        if index in used or _normalize_title(heading) in {
-            _normalize_title(_ROLE_SUMMARY_HEADING),
-            _normalize_title(_PERMISSION_MATRIX_HEADING),
-        }:
+        if index in used or _normalize_title(heading) in folded_headings:
             # The assembler writes both from the approved role list and the ledger rows; a drafted copy beside
             # them printed the subsection twice in the live run's section 5.
             continue
         out += [f"### {heading}", "", text, ""]
-    out += [f"### {_PERMISSION_MATRIX_HEADING}", "", _role_permission_matrix(state, roles), ""]
-    out += [f"### {_ROLE_SUMMARY_HEADING}", "", _role_summary_table(state, roles), ""]
+    matrix_heading = _es_text(lang, "roles.matrix_heading") or _PERMISSION_MATRIX_HEADING
+    summary_heading = _es_text(lang, "roles.summary_heading") or _ROLE_SUMMARY_HEADING
+    out += [f"### {matrix_heading}", "", _role_permission_matrix(state, roles, language=lang), ""]
+    out += [f"### {summary_heading}", "", _role_summary_table(state, roles, language=lang), ""]
     return "\n".join(out).strip()
 
 
@@ -1517,6 +1581,20 @@ def _swimlane_rows(state: SessionState) -> tuple[list[tuple[str, str, str, str]]
     return rows, derived["unattributed"], derived["sources"]
 
 
+def _es_text(lang: Language, key: str, **fmt: object) -> str | None:
+    """Spanish assembly chrome for ``key`` (``fmt`` fills its ``{name}`` placeholders), or None when not es.
+
+    The English emission sites keep their inline literals and an en session never consults
+    ``ASSEMBLY_CHROME_ES``, so English assembly output is byte-identical by construction
+    (fix-es-spec-language-leak design D1). A site reads
+    ``text = _es_text(lang, key, ...) or "<english literal>"`` and renders ``text`` the same way.
+    """
+    if lang != "es":
+        return None
+    template = ASSEMBLY_CHROME_ES[key]
+    return template.format(**fmt) if fmt else template
+
+
 def _pl(n: int, singular: str, plural: str | None = None) -> str:
     return f"{n} {singular}" if n == 1 else f"{n} {plural or singular + 's'}"
 
@@ -1613,15 +1691,25 @@ def render_swimlane_summary(state: SessionState, *, language: Language | None = 
     diagrams = [d for d in (state.diagrams or []) if isinstance(d, dict) and (d.get("code") or "").strip()]
     if not diagrams:
         return (
-            f"_{TBD}: no process diagram was produced for this run, so the lanes cannot be read from one. "
-            "Confirm the steps from trigger to outcome and who owns each._"
+            "_"
+            + (
+                _es_text(lang, "swimlane.no_diagram_note")
+                or f"{TBD}: no process diagram was produced for this run, so the lanes cannot be read from one. "
+                "Confirm the steps from trigger to outcome and who owns each."
+            )
+            + "_"
         )
 
     rows, unattributed, sources = _swimlane_rows(state)
     if not rows:
         return (
-            f"_{TBD}: the process diagram for this run could not be read as steps — it names no labelled nodes and "
-            "edges, so there are no lanes to summarise._"
+            "_"
+            + (
+                _es_text(lang, "swimlane.unreadable_note")
+                or f"{TBD}: the process diagram for this run could not be read as steps — it names no labelled nodes "
+                "and edges, so there are no lanes to summarise."
+            )
+            + "_"
         )
     # design-pinned: add-spanish-support design.md L135 (§7.3 swimlane table header)
     header = (
@@ -1642,21 +1730,38 @@ def render_swimlane_summary(state: SessionState, *, language: Language | None = 
         lines.append(f"| … | | | {swimlane_truncation_note(len(rows), language=lang)} |")
     table = "\n".join(lines)
     if unattributed:
-        table += (
-            f"\n\n_{unattributed} step(s) sit in the `{_UNATTRIBUTED_LANE}` lane: the diagram does not name who performs "
-            "them. Each one needs a lane owner before delivery._"
+        lane_shown = "Sin atribuir" if lang == "es" else _UNATTRIBUTED_LANE
+        unattributed_note = _es_text(
+            lang,
+            "swimlane.unattributed_note",
+            n=unattributed,
+            paso="paso" if unattributed == 1 else "pasos",
+            pron="lo" if unattributed == 1 else "los",
+            lane=lane_shown,
+        ) or (
+            f"{unattributed} step(s) sit in the `{lane_shown}` lane: the diagram does not name who performs "
+            "them. Each one needs a lane owner before delivery."
         )
+        table += f"\n\n_{unattributed_note}_"
     if sources["linked_row"] or sources["linked_row_target"] or sources["lane_word"]:
         # Named actors are not all equally known: a captured role or system written into the step's own wording
         # is direct evidence and needs no caveat (a lane where every actor is of that kind prints nothing here —
         # that is how notes stop being ignored). The weaker kinds — an actor inherited from the linked register
         # row, or a leading phrase matched to a captured name — are what this sentence is for.
-        table += (
-            f"\n\n_{sources['label']} of {len(rows)} actor(s) name the actor in the step's own wording; "
-            f"{sources['linked_row'] + sources['linked_row_target']} are named by the register row a verified link "
-            f"ties to the step; {sources['lane_word']} rest on a leading phrase that matches a captured name, "
-            "which is weaker evidence and worth a glance._"
+        provenance_note = _es_text(
+            lang,
+            "swimlane.provenance_note",
+            label=sources["label"],
+            total=len(rows),
+            linked=sources["linked_row"] + sources["linked_row_target"],
+            lane_word=sources["lane_word"],
+        ) or (
+            f"{sources['label']} of {len(rows)} actor(s) name the actor in the step's own wording; "
+            f"{sources['linked_row'] + sources['linked_row_target']} are named by the register row a verified "
+            f"link ties to the step; {sources['lane_word']} rest on a leading phrase that matches a captured "
+            "name, which is weaker evidence and worth a glance."
         )
+        table += f"\n\n_{provenance_note}_"
     link_stats = _step_link_verdicts(state)
     if link_stats["verified"] or link_stats["unverified"]:
         # The ledger-link claim is only as good as its verification, and this footer says exactly what the
@@ -1676,13 +1781,32 @@ def render_swimlane_summary(state: SessionState, *, language: Language | None = 
             if dropped_ids
             else ""
         )
-        verified_verb = "carries" if verified == 1 else "carry"
-        unlinked_verb = "falls" if unlinked == 1 else "fall"
-        table += (
-            f"\n\n_{_pl(verified, 'step')} {verified_verb} a verified ledger link; "
-            f"{_pl(unlinked, 'step')} {unlinked_verb} back to inference; "
-            f"{_pl(dropped, 'link')} dropped{listed}._"
-        )
+        more = (_es_text(lang, "swimlane.more_suffix", n=len(dropped_ids) - 3) or "") if len(dropped_ids) > 3 else ""
+        listed_es = (" (" + ", ".join(dropped_ids[:3]) + more + ")") if dropped_ids else ""
+        if lang == "es":
+            note = _es_text(
+                lang,
+                "swimlane.link_stats_note",
+                verified=verified,
+                v_paso="paso" if verified == 1 else "pasos",
+                v_verb="lleva" if verified == 1 else "llevan",
+                unlinked=unlinked,
+                u_paso="paso" if unlinked == 1 else "pasos",
+                u_verb="vuelve" if unlinked == 1 else "vuelven",
+                dropped=dropped,
+                d_enlace="enlace" if dropped == 1 else "enlaces",
+                d_adj="descartado" if dropped == 1 else "descartados",
+                listed=listed_es,
+            )
+            table += f"\n\n_{note}_"
+        else:
+            verified_verb = "carries" if verified == 1 else "carry"
+            unlinked_verb = "falls" if unlinked == 1 else "fall"
+            table += (
+                f"\n\n_{_pl(verified, 'step')} {verified_verb} a verified ledger link; "
+                f"{_pl(unlinked, 'step')} {unlinked_verb} back to inference; "
+                f"{_pl(dropped, 'link')} dropped{listed}._"
+            )
     return table
 
 
@@ -1801,11 +1925,12 @@ def _canonical_status_block(state: SessionState, *, language: Language | None = 
     recorded = _recorded_status_model(state)
     rows, flags = status_model_rows(state)
     if recorded:
-        heading = (
-            "### Canonical Status Model"
-            if recorded["canonical"]
-            else "### Status Model (recorded — awaiting human confirmation)"
-        )
+        if recorded["canonical"]:
+            heading = f"### {_es_text(lang, 'status.canonical_heading') or 'Canonical Status Model'}"
+        else:
+            heading = "### " + (
+                _es_text(lang, "status.recorded_heading") or "Status Model (recorded — awaiting human confirmation)"
+            )
         # design-pinned: add-spanish-support design.md L135 (§7.4 status-model table header)
         status_header = (
             "| Estado | Ingresa desde | Sale hacia |" if lang == "es" else "| Status | Entered from | Exits to |"
@@ -1817,98 +1942,119 @@ def _canonical_status_block(state: SessionState, *, language: Language | None = 
             status_header,
             "|---|---|---|",
         ]
+        entry_marker = _es_text(lang, "status.entry_marker") or "— (entry point)"
+        terminal_marker = _es_text(lang, "status.terminal_marker") or "— (terminal)"
         for status in recorded["states"]:
             froms = dict.fromkeys(recorded["enters"].get(status, []))
             tos = dict.fromkeys(recorded["exits"].get(status, []))
             lines.append(
-                f"| {_cell(status)} | {_cell(', '.join(froms) or '— (entry point)')} "
-                f"| {_cell(', '.join(tos) or '— (terminal)')} |"
+                f"| {_cell(status)} | {_cell(', '.join(froms) or entry_marker)} "
+                f"| {_cell(', '.join(tos) or terminal_marker)} |"
             )
         table = "\n".join(lines)
         ids = ", ".join(recorded["cited"])
         transitions = recorded["transitions"]
         if recorded["canonical"]:
-            table += (
-                f"\n\n_{len(recorded['states'])} states and {transitions} transitions quoted from ledger rows "
-                f"{ids} — the record the stakeholder stood behind._"
+            note = _es_text(
+                lang,
+                "status.recorded_note",
+                n=len(recorded["states"]),
+                t=transitions,
+                ids=ids,
+            ) or (
+                f"{len(recorded['states'])} states and {transitions} transitions quoted from ledger rows "
+                f"{ids} — the record the stakeholder stood behind."
             )
+            table += f"\n\n_{note}_"
         else:
-            table += (
-                f"\n\n_{len(recorded['states'])} states and {transitions} transitions quoted from ledger rows "
+            note = _es_text(
+                lang,
+                "status.recorded_unconfirmed_note",
+                n=len(recorded["states"]),
+                t=transitions,
+                ids=ids,
+                channels="/".join(recorded["channels"]),
+            ) or (
+                f"{len(recorded['states'])} states and {transitions} transitions quoted from ledger rows "
                 f"{ids}, recorded through the {'/'.join(recorded['channels'])} channel: the run holds the model, "
-                "but no stakeholder has confirmed it — confirm or replace these rows to make the model canonical._"
+                "but no stakeholder has confirmed it — confirm or replace these rows to make the model canonical."
             )
+            table += f"\n\n_{note}_"
         if rows:
             implied = {status for status, _e, _x in rows}
             never_reached = [s for s in recorded["states"] if s not in implied]
             unnamed = sorted(implied - set(recorded["states"]))
             parts = []
+            never_reached_label = _es_text(lang, "status.never_reaches") or "recorded states the figure never reaches: "
+            unnamed_label = _es_text(lang, "status.not_named") or "figure states the record does not name: "
             if never_reached:
                 parts.append(
-                    "recorded states the figure never reaches: "
+                    never_reached_label
                     + ", ".join(map(repr, never_reached[:6]))
                     + (" …" if len(never_reached) > 6 else "")
                 )
             if unnamed:
-                parts.append(
-                    "figure states the record does not name: "
-                    + ", ".join(map(repr, unnamed[:6]))
-                    + (" …" if len(unnamed) > 6 else "")
-                )
+                parts.append(unnamed_label + ", ".join(map(repr, unnamed[:6])) + (" …" if len(unnamed) > 6 else ""))
             if parts:
-                table += (
-                    "\n\n_The run's figure disagrees with the recorded model — "
-                    + "; ".join(parts)
-                    + " — a finding for the diagram's author, not a second status model._"
+                disagrees = _es_text(lang, "status.disagrees", parts="; ".join(parts)) or (
+                    f"The run's figure disagrees with the recorded model — {'; '.join(parts)} — a finding for "
+                    "the diagram's author, not a second status model."
                 )
+                table += f"\n\n_{disagrees}_"
         return [table, ""]
 
     if not rows:
-        return [
-            "",
-            "### Canonical Status Model",
-            "",
-            f"_{TBD}: no status set could be read from this run's diagram, so no lifecycle can be declared. "
-            "Name the states the object passes through, from intake to its final disposition._",
-        ]
+        canonical_heading = _es_text(lang, "status.canonical_heading") or "Canonical Status Model"
+        no_set_note = _es_text(lang, "status.no_set_note") or (
+            f"{TBD}: no status set could be read from this run's diagram, so no lifecycle can be declared. "
+            "Name the states the object passes through, from intake to its final disposition."
+        )
+        return ["", f"### {canonical_heading}", "", f"_{no_set_note}_"]
 
     is_state_diagram = any(
         "stateDiagram" in (d.get("code") or "") for d in (state.diagrams or []) if isinstance(d, dict)
     )
+    if is_state_diagram:
+        heading_text = f"### {_es_text(lang, 'status.canonical_heading') or 'Canonical Status Model'}"
+    else:
+        heading_text = "### " + (
+            _es_text(lang, "status.proposed_heading")
+            or "Status Model (proposed — derived from the diagram, not yet canonical)"
+        )
     lines = [
         "",
         # A real stateDiagram is the shape a human-delivered model takes: it keeps the canonical heading.
         # A flowchart's adjacency does not: it is a proposal until the ledger records states, and the section
         # says so instead of presenting an inferred table as fact.
-        "### Canonical Status Model"
-        if is_state_diagram
-        else "### Status Model (proposed — derived from the diagram, not yet canonical)",
+        heading_text,
         "",
     ]
     if not is_state_diagram:
-        lines += [
-            f"_{TBD}: no ledger row states the lifecycle, so the set below is derived from the run's figure and "
-            "is a proposal — accept or replace it._",
-            "",
-        ]
+        proposal_note = _es_text(lang, "status.no_lifecycle_note") or (
+            f"{TBD}: no ledger row states the lifecycle, so the set below is derived from the run's figure and "
+            "is a proposal — accept or replace it."
+        )
+        lines += [f"_{proposal_note}_", ""]
     # design-pinned: add-spanish-support design.md L135 (§7.4 status-model table header)
     lines += [
         "| Estado | Ingresa desde | Sale hacia |" if lang == "es" else "| Status | Entered from | Exits to |",
         "|---|---|---|",
     ]
+    entry_marker = _es_text(lang, "status.entry_marker") or "— (entry point)"
+    terminal_marker = _es_text(lang, "status.terminal_marker") or "— (terminal)"
     for status, sources, targets in rows:
         lines.append(
-            f"| {_cell(status)} | {_cell(', '.join(dict.fromkeys(sources)) or '— (entry point)')} "
-            f"| {_cell(', '.join(dict.fromkeys(targets)) or '— (terminal)')} |"
+            f"| {_cell(status)} | {_cell(', '.join(dict.fromkeys(sources)) or entry_marker)} "
+            f"| {_cell(', '.join(dict.fromkeys(targets)) or terminal_marker)} |"
         )
     table = "\n".join(lines)
     if flags:
-        table += (
-            f"\n\n_Flags kept out of the status set: "
-            f"{', '.join(repr(flag) for flag in flags)}. Each one is a condition recorded on a step, not a "
-            "position in the lifecycle: a set that mixes the two stops being single-path and stops being "
-            "auditable._"
+        flags_note = _es_text(lang, "status.flags_note", flags=", ".join(repr(flag) for flag in flags)) or (
+            f"Flags kept out of the status set: {', '.join(repr(flag) for flag in flags)}. Each one is a "
+            "condition recorded on a step, not a position in the lifecycle: a set that mixes the two stops "
+            "being single-path and stops being auditable."
         )
+        table += f"\n\n_{flags_note}_"
     return [table, ""]
 
 
@@ -1921,23 +2067,25 @@ def render_process_flow(state: SessionState, *, language: Language | None = None
     lang = _session_language(state, language)
     diagrams = [d for d in (state.diagrams or []) if isinstance(d, dict)]
 
-    blocks: list[str] = ["### Process Flow Narrative", ""]
+    blocks: list[str] = [f"### {_es_text(lang, 'flow.narrative_heading') or 'Process Flow Narrative'}", ""]
     if diagrams:
         for diagram in diagrams:
-            title = " ".join((diagram.get("title") or "Process flow").split())
+            default_title = _es_text(lang, "flow.default_title") or "Process flow"
+            title = " ".join((diagram.get("title") or default_title).split())
             notes = " ".join((diagram.get("notes") or "").split())
             if notes:
                 blocks.append(f"**{title}.** {notes}\n")
             else:
-                blocks.append(
-                    f"**{title}.** Read the diagram below in order: each edge is a hand-off between the roles "
-                    "listed in section 5.\n"
+                order_note = _es_text(lang, "flow.diagram_order") or (
+                    "Read the diagram below in order: each edge is a hand-off between the roles listed in section 5."
                 )
+                blocks.append(f"**{title}.** {order_note}\n")
     else:
-        blocks.append(
+        no_flow_note = _es_text(lang, "flow.no_flow_note") or (
             "_No end-to-end flow was captured for this run. Confirm the steps from trigger to outcome so the "
-            "process diagram can be drawn._\n"
+            "process diagram can be drawn._"
         )
+        blocks.append(f"{no_flow_note}\n")
 
     # design-pinned: add-spanish-support design.md L134 (§7.2 heading)
     blocks += ["### Diagrama de Proceso" if lang == "es" else "### Process Diagram", ""]
@@ -1950,14 +2098,23 @@ def render_process_flow(state: SessionState, *, language: Language | None = None
             code = (diagram.get("code") or "").strip()
             if code.startswith("```"):
                 code = code.strip("`").strip()  # the writer fenced its own fence
-            title = " ".join((diagram.get("title") or "Process flow").split())
-            blocks += [f"_Mermaid source — {title}._", "", "```mermaid", code, "```", ""]
+            title = " ".join((diagram.get("title") or (_es_text(lang, "flow.default_title") or "Process flow")).split())
+            mermaid_note = _es_text(lang, "flow.mermaid_source", title=title) or f"Mermaid source — {title}."
+            blocks += [f"_{mermaid_note}_", "", "```mermaid", code, "```", ""]
     elif diagrams:
-        blocks.append("The diagram is typeset from the Mermaid source in the deliverable bundle.")
+        blocks.append(
+            _es_text(lang, "flow.typeset_note")
+            or "The diagram is typeset from the Mermaid source in the deliverable bundle."
+        )
     else:
-        blocks.append("_No process diagram was produced for this run._")
+        blocks.append(f"_{_es_text(lang, 'flow.no_diagram_note') or 'No process diagram was produced for this run.'}_")
 
-    blocks += ["", "### Swimlane Summary", "", render_swimlane_summary(state, language=lang)]
+    blocks += [
+        "",
+        f"### {_es_text(lang, 'flow.swimlane_heading') or 'Swimlane Summary'}",
+        "",
+        render_swimlane_summary(state, language=lang),
+    ]
     # The status model closes §7: it is read from the same source as the lanes above it, so the two cannot
     # disagree, and it stays numbered 7.4 rather than renumbering the subsections the reference document pins.
     blocks += _canonical_status_block(state, language=lang)
@@ -2092,7 +2249,14 @@ def render_user_stories_by_role(state: SessionState, *, language: Language | Non
             extras.append({**entry, "role": role_label})
 
     if not order and not extras:
-        return "_No standalone user stories were captured; they are listed with the use cases above._"
+        return (
+            "_"
+            + (
+                _es_text(lang, "stories.no_standalone")
+                or "No standalone user stories were captured; they are listed with the use cases above."
+            )
+            + "_"
+        )
 
     blocks: list[str] = []
 
@@ -2110,18 +2274,38 @@ def render_user_stories_by_role(state: SessionState, *, language: Language | Non
         if decision == "confirmed":
             source = _by_id(state).get(entry.get("source_fr", ""))
             quoted = "; ".join(c.strip() for c in (source.acceptance if source else []) if c and c.strip())
-            acceptance = quoted or f"_no acceptance captured for {entry['source_fr']}_"
-            story_cell = f"{_cell(entry['story'], None)} _(source: {entry['source_fr']})_"
+            no_acc = _es_text(lang, "stories.no_acceptance_for", fr=entry["source_fr"]) or (
+                f"no acceptance captured for {entry['source_fr']}"
+            )
+            acceptance = quoted or f"_{no_acc}_"
+            source_chunk = (
+                "_"
+                + (_es_text(lang, "stories.source_suffix", fr=entry["source_fr"]) or f"(source: {entry['source_fr']})")
+                + "_"
+            )
+            story_cell = f"{_cell(entry['story'], None)} {source_chunk}"
             role_cell = f"| {_cell(entry.get('role', ''))} " if with_role else ""
             return f"| {entry['id']} {role_cell}| {story_cell} | {acceptance} |"
-        story_cell = f"{_cell(entry['story'], None)} _(derived — not sponsor-captured; {entry['source_fr']})_"
+        derived_chunk = (
+            "_"
+            + (
+                _es_text(lang, "stories.derived_suffix", fr=entry["source_fr"])
+                or f"(derived — not sponsor-captured; {entry['source_fr']})"
+            )
+            + "_"
+        )
+        story_cell = f"{_cell(entry['story'], None)} {derived_chunk}"
         role_cell = f"| {_cell(entry.get('role', ''))} " if with_role else ""
-        return f"| {entry['id']} {role_cell}| {story_cell} | derived — no acceptance criteria captured |"
+        derived_cell = _es_text(lang, "stories.derived_cell") or "derived — no acceptance criteria captured"
+        return f"| {entry['id']} {role_cell}| {story_cell} | {derived_cell} |"
 
     for role in order:
         blocks += [f"### {role}", ""]
         if not roles[role]:
-            blocks += [f"_{TBD}: no user story has been captured for the {role} role yet._", ""]
+            no_story_note = _es_text(lang, "stories.no_story_for_role", role=role) or (
+                f"{TBD}: no user story has been captured for the {role} role yet."
+            )
+            blocks += [f"_{no_story_note}_", ""]
             continue
         # design-pinned: add-spanish-support design.md L135 (§9 story table header)
         story_header = (
@@ -2137,7 +2321,8 @@ def render_user_stories_by_role(state: SessionState, *, language: Language | Non
                     blocks.append(row)
             else:
                 blocks.append(
-                    f"| {entry['id']} | {_cell(entry['story'], None)} | {_cell(entry['acceptance'], None) or MISSING_ACCEPTANCE} |"
+                    f"| {entry['id']} | {_cell(entry['story'], None)} | "
+                    f"{_cell(entry['acceptance'], None) or (_es_text(lang, 'tables.missing_acceptance') or MISSING_ACCEPTANCE)} |"
                 )
         blocks.append("")
 
@@ -2147,7 +2332,7 @@ def render_user_stories_by_role(state: SessionState, *, language: Language | Non
         blocks += [
             f"### {unassigned_heading}",
             "",
-            "| ID | Role as stated | User story | Acceptance criteria |",
+            _es_text(lang, "stories.extras_header") or "| ID | Role as stated | User story | Acceptance criteria |",
             "|---|---|---|---|",
         ]
         for entry in extras:
@@ -2160,13 +2345,14 @@ def render_user_stories_by_role(state: SessionState, *, language: Language | Non
                 stated_role = "Sin asignar" if lang == "es" and entry["role"] == _OTHER_ROLES else entry["role"]
                 blocks.append(
                     f"| {entry['id']} | {_cell(stated_role)} | {_cell(entry['story'], None)} "
-                    f"| {_cell(entry['acceptance'], None) or MISSING_ACCEPTANCE} |"
+                    f"| {_cell(entry['acceptance'], None) or (_es_text(lang, 'tables.missing_acceptance') or MISSING_ACCEPTANCE)} |"
                 )
         claims = ", ".join(dict.fromkeys(entry["role"] for entry in extras))
-        blocks.append(
-            f"\n_{TBD}: {claims} appear in these stories but not in the role personas — confirm whether they are "
-            "roles this project serves._"
+        claims_note = _es_text(lang, "stories.extras_note", claims=claims) or (
+            f"{TBD}: {claims} appear in these stories but not in the role personas — confirm whether they are "
+            "roles this project serves."
         )
+        blocks.append(f"\n_{claims_note}_")
         blocks.append("")
     return "\n".join(blocks).strip()
 
@@ -2362,57 +2548,91 @@ def _generated_story_block(state: SessionState) -> str:
     no_role = _no_story_requirements(state)
     if not generated and not no_role:
         return ""
+    lang = _session_language(state)
     decisions = state.story_decisions or {}
     lines: list[str] = []
     if generated:
+        n_gen = len(generated)
+        historia = "historia" if n_gen == 1 else "historias"
+        adj = "derivada" if n_gen == 1 else "derivadas"
+        gen_heading = "### " + (
+            _es_text(lang, "stories.generated_heading") or "Generated stories (derived — not sponsor-captured)"
+        )
         if decisions:
             confirmed = [s for s in generated if decisions.get(s.id) == "confirmed"]
             discarded = [s for s in generated if decisions.get(s.id) == "discarded"]
-            lines = [
-                "### Generated stories (derived — not sponsor-captured)",
-                "",
+            counts = _es_text(
+                lang,
+                "stories.generated_counts",
+                n=n_gen,
+                historia=historia,
+                adj=adj,
+                confirmed=len(confirmed),
+                discarded=len(discarded),
+            ) or (
                 f"{len(generated)} {'story' if len(generated) == 1 else 'stories'} derived from the register "
                 f"— never sponsor-captured; {len(confirmed)} confirmed, {len(discarded)} discarded at the "
-                "final gate.",
-                "",
-            ]
+                "final gate."
+            )
+            lines = [gen_heading, "", counts, ""]
             for story in generated:
                 if decisions.get(story.id) == "discarded":
                     continue
                 lines.append(
-                    f"- {story.id} — {story.role}: {story.story} (source: {story.source_fr}) — confirmed at the "
+                    _es_text(
+                        lang,
+                        "stories.confirmed_line",
+                        id=story.id,
+                        role=story.role,
+                        story=story.story,
+                        fr=story.source_fr,
+                    )
+                    or f"- {story.id} — {story.role}: {story.story} (source: {story.source_fr}) — confirmed at the "
                     "final gate"
                 )
             if discarded:
-                lines += ["", "### Discarded at the final gate (named gaps)", ""]
+                disc_heading = _es_text(lang, "stories.discarded_heading") or "Discarded at the final gate (named gaps)"
+                lines += ["", f"### {disc_heading}", ""]
                 lines += [
-                    f"- {story.id} (source: {story.source_fr}) — story discarded by sponsor at the final gate"
+                    _es_text(lang, "stories.discarded_line", id=story.id, fr=story.source_fr)
+                    or f"- {story.id} (source: {story.source_fr}) — story discarded by sponsor at the final gate"
                     for story in discarded
                 ]
                 lines += [""]
         else:
-            lines = [
-                "### Generated stories (derived — not sponsor-captured)",
-                "",
+            counts_short = _es_text(lang, "stories.generated_counts_short", n=n_gen, historia=historia, adj=adj) or (
                 f"{len(generated)} {'story' if len(generated) == 1 else 'stories'} derived from the register "
-                "— never sponsor-captured.",
+                "— never sponsor-captured."
+            )
+            lines = [
+                gen_heading,
                 "",
-                *[f"- {s.id} — {s.role}: {s.story} (source: {s.source_fr})" for s in generated],
+                counts_short,
+                "",
+                *[
+                    _es_text(lang, "stories.generated_line", id=s.id, role=s.role, story=s.story, fr=s.source_fr)
+                    or f"- {s.id} — {s.role}: {s.story} (source: {s.source_fr})"
+                    for s in generated
+                ],
                 "",
             ]
     if no_role:
+        no_role_heading = _es_text(lang, "stories.no_role_heading") or "No story captured for"
+        no_role_line = _es_text(lang, "stories.no_role_line") or "no role evidence in the ledger"
         lines += [
-            "### No story captured for",
+            f"### {no_role_heading}",
             "",
-            *[f"- {fid} — no role evidence in the ledger" for fid in no_role],
+            *[f"- {fid} — {no_role_line}" for fid in no_role],
             "",
         ]
     return "\n".join(lines)
 
 
-def render_acceptance_summary(state: SessionState) -> str:
+def render_acceptance_summary(state: SessionState, *, language: Language | None = None) -> str:
     """The Acceptance Criteria Summary: the demonstrable outcomes, straight from the ledger."""
-    named = (state.plan.project_name if state.plan and state.plan.project_name else state.title) or "the solution"
+    lang = _session_language(state, language)
+    solution_fallback = _es_text(lang, "acceptance.solution_fallback") or "the solution"
+    named = (state.plan.project_name if state.plan and state.plan.project_name else state.title) or solution_fallback
     items: list[str] = []
     for item in state.requirements():
         criteria = [c.strip() for c in (item.acceptance or []) if c.strip()]
@@ -2422,10 +2642,21 @@ def render_acceptance_summary(state: SessionState) -> str:
         if criteria:
             items.append(f"{item.id} — {title}: {'; '.join(criteria)}")
         else:
-            items.append(f"{item.id} — {title} (acceptance criteria still TBD)")
+            tbd_suffix = _es_text(lang, "acceptance.tbd_suffix") or "(acceptance criteria still TBD)"
+            items.append(f"{item.id} — {title} {tbd_suffix}")
     if not items:
-        return "_No acceptance criteria were captured — every requirement still needs a demonstrable outcome._"
-    lines = [f"The {named} build is considered complete when the following are demonstrated:", ""]
+        return (
+            "_"
+            + (
+                _es_text(lang, "acceptance.none_note")
+                or "No acceptance criteria were captured — every requirement still needs a demonstrable outcome."
+            )
+            + "_"
+        )
+    intro = _es_text(lang, "acceptance.intro", named=named) or (
+        f"The {named} build is considered complete when the following are demonstrated:"
+    )
+    lines = [intro, ""]
     lines += [f"{index}. {text}" for index, text in enumerate(items, start=1)]
     return "\n".join(lines)
 
@@ -2546,7 +2777,10 @@ def _nfr_block_for_topic(state: SessionState, topic: str, *, language: Language 
     rows = _nfr_rows_for_topic(state, topic)
     if not rows:
         spaced = topic.replace("_", " ")
-        return f"_{TBD}: no {spaced} target has been captured — confirm the measurable threshold with the sponsor._"
+        topic_note = _es_text(lang, "nfr.topic_tbd", topic=spaced) or (
+            f"{TBD}: no {spaced} target has been captured — confirm the measurable threshold with the sponsor."
+        )
+        return f"_{topic_note}_"
     return _nfr_table(rows, language=lang)
 
 
@@ -2716,12 +2950,18 @@ def ensure_functional_tables(body: str, state: SessionState, *, language: Langua
 
     parts: list[str] = [intro.strip(), ""] if intro.strip() else []
     for name, items in groups.items():
-        parts += [f"### {name}", ""]
+        shown_name = name
+        if name == _UNGROUPED_CAPABILITY:
+            shown_name = _es_text(lang, "functional.ungrouped_heading") or name
+        parts += [f"### {shown_name}", ""]
         if items:
             parts += [_requirement_table(items, language=lang), ""]
         if name == _UNGROUPED_CAPABILITY:
+            relocated_tail = _es_text(lang, "functional.relocated_tail") or (
+                "relocated from the section-3 draft (not a capability)"
+            )
             for heading, text in orphans:
-                parts += [f"**{heading}** — relocated from the section-3 draft (not a capability)", "", text, ""]
+                parts += [f"**{heading}** — {relocated_tail}", "", text, ""]
     return "\n".join(parts).strip()
 
 
@@ -2733,12 +2973,14 @@ _SECTION6_SUBSECTIONS: tuple[tuple[str, str], ...] = (
     ("Risks and Mitigations", "risks"),
 )
 
-#: Heading words that identify a drafted section-6 subsection.
+#: Heading words that identify a drafted section-6 subsection. The es spellings join each bucket so a drafted
+#: es heading merges into the ledger-driven Spanish set (fix-es-spec-language-leak task 3.1); "depend"
+#: already matches "Dependencias", so dependencies needs no es addition.
 _SECTION6_MATCH = {
-    "assumptions": ("assumption",),
-    "constraints": ("constraint",),
+    "assumptions": ("assumption", "supuesto"),
+    "constraints": ("constraint", "restriccion", "restricción"),
     "dependencies": ("depend",),
-    "risks": ("risk",),
+    "risks": ("risk", "riesgo"),
 }
 
 
@@ -2746,18 +2988,18 @@ def _ledger_bullets(items: list[LedgerItem]) -> str:
     return "\n".join(f"- {item.body or item.title}" for item in items)
 
 
-def _provenance_suffix(item: LedgerItem) -> str:
+def _provenance_suffix(item: LedgerItem, *, language: Language | None = None) -> str:
     """The words that say whose commitment a row is. Two tables print them, so they live in one place."""
     if item.provenance == "standard":
-        return " — standard practice, not stakeholder-stated"
+        return _es_text(language or "en", "provenance.standard") or " — standard practice, not stakeholder-stated"
     if item.provenance == "confirmed":
-        return " — agent-proposed, stakeholder confirmed"
+        return _es_text(language or "en", "provenance.confirmed") or " — agent-proposed, stakeholder confirmed"
     return ""
 
 
-def _source_label(item: LedgerItem) -> str:
+def _source_label(item: LedgerItem, *, language: Language | None = None) -> str:
     base = f"Q{item.source_q}" if item.source_q else ("brief" if item.subject == "brief" else TBD)
-    return f"{base}{_provenance_suffix(item)}"
+    return f"{base}{_provenance_suffix(item, language=language)}"
 
 
 def _constraints_block(state: SessionState, *, language: Language | None = None) -> str:
@@ -2765,14 +3007,21 @@ def _constraints_block(state: SessionState, *, language: Language | None = None)
     lang = _session_language(state, language)
     items = [item for item in state.ledger if item.kind == "constraint"]
     if not items:
-        return f"_{TBD}: no boundaries (budget, deadline, mandate, technology) have been captured yet._"
+        return (
+            "_"
+            + (
+                _es_text(lang, "boundary.constraints_tbd")
+                or f"{TBD}: no boundaries (budget, deadline, mandate, technology) have been captured yet."
+            )
+            + "_"
+        )
     # design-pinned: add-spanish-support design.md L135 (§6 constraints table header)
     header = "| Restricción | Tipo | Impacto | Fuente |" if lang == "es" else "| Constraint | Type | Impact | Source |"
     lines = [header, "|---|---|---|---|"]
     for item in items:
         lines.append(
             f"| {_cell(item.body or item.title, None)} | {_cell(item.constraint_type or TBD)} "
-            f"| {_cell(item.impact or TBD, None)} | {_source_label(item)} |"
+            f"| {_cell(item.impact or TBD, None)} | {_source_label(item, language=lang)} |"
         )
     return "\n".join(lines)
 
@@ -2782,7 +3031,14 @@ def _risks_block(state: SessionState, *, language: Language | None = None) -> st
     lang = _session_language(state, language)
     items = [item for item in state.ledger if item.kind == "risk"]
     if not items:
-        return f"_{TBD}: no risks have been recorded — name the failure modes the delivery team must manage._"
+        return (
+            "_"
+            + (
+                _es_text(lang, "boundary.risks_tbd")
+                or f"{TBD}: no risks have been recorded — name the failure modes the delivery team must manage."
+            )
+            + "_"
+        )
     # design-pinned: add-spanish-support design.md L132 (Severity labels) + L135 (§6 risk table header)
     header = "| ID | Riesgo | Impacto | Severidad |" if lang == "es" else "| ID | Risk | Impact | Severity |"
     lines = [header, "|---|---|---|---|"]
@@ -2808,21 +3064,24 @@ def ensure_boundary_blocks(body: str, state: SessionState, *, language: Language
     integrations = [
         item for item in state.requirements() if item.category and item.category.value in {"integration", "data"}
     ]
+    assumptions_tbd = _es_text(lang, "boundary.assumptions_tbd") or (
+        f"{TBD}: no assumptions recorded — state what this plan rests on."
+    )
+    dependencies_tbd = _es_text(lang, "boundary.dependencies_tbd") or (
+        f"{TBD}: no external systems or accounts the delivery depends on have been captured."
+    )
     fill = {
-        "assumptions": _ledger_bullets(assumptions)
-        if assumptions
-        else f"_{TBD}: no assumptions recorded — state what this plan rests on._",
+        "assumptions": _ledger_bullets(assumptions) if assumptions else f"_{assumptions_tbd}_",
         "constraints": _constraints_block(state, language=lang),
-        "dependencies": _ledger_bullets(integrations)
-        if integrations
-        else f"_{TBD}: no external systems or accounts the delivery depends on have been captured._",
+        "dependencies": _ledger_bullets(integrations) if integrations else f"_{dependencies_tbd}_",
         "risks": _risks_block(state, language=lang),
     }
 
     for title, key in _SECTION6_SUBSECTIONS:
         needle = _SECTION6_MATCH.get(key, (title.lower().split()[0],))
         match = next((block for block in unused if any(word in block[0].lower() for word in needle)), None)
-        out.append(f"### {title}")
+        title_es = _es_text(lang, f"boundary.{key}") or title
+        out.append(f"### {title_es}")
         out.append("")
         if match is not None:
             unused.remove(match)
@@ -3231,6 +3490,7 @@ def ensure_use_case_acceptance(body: str, state: SessionState) -> str:
     if not headings:
         return body
 
+    lang = _session_language(state)
     requirements = state.requirements()
     parts: list[str] = []
     cursor = 0
@@ -3248,9 +3508,11 @@ def ensure_use_case_acceptance(body: str, state: SessionState) -> str:
                 if item.id in block and item.acceptance
                 for criterion in item.acceptance[:2]
             )
+            or _es_text(lang, "uc.missing")
             or _UC_ACCEPTANCE_MISSING
         )
-        parts.append(f"\n**Acceptance criteria:** {criteria}\n")
+        acceptance_label = _es_text(lang, "uc.acceptance_label") or "**Acceptance criteria:**"
+        parts.append(f"\n{acceptance_label} {criteria}\n")
     return "".join(parts).rstrip() + "\n"
 
 
@@ -3318,7 +3580,8 @@ def glossary_to_table(markdown: str, *, language: Language = "en") -> str:
         if heading == "(intro)":
             out += [rendered or text.strip(), ""]
         else:
-            out += [f"### {heading}", "", rendered or f"_{TBD}: no terms defined in this group._", ""]
+            group_tbd = _es_text(language, "glossary.group_tbd") or f"{TBD}: no terms defined in this group."
+            out += [f"### {heading}", "", rendered or f"_{group_tbd}_", ""]
     return "\n".join(out).strip()
 
 
@@ -3668,8 +3931,9 @@ _SECTION10_SUBSECTIONS: tuple[tuple[str, str], ...] = (
 #: Heading words that identify a drafted section-10 subsection. ``dashboards`` is tested before ``cadence``
 #: because a dashboard heading routinely promises reporting as well, and the first match wins.
 _SECTION10_MATCH: dict[str, tuple[str, ...]] = {
-    "dashboards": ("dashboard", "report requirement", "analytics", "export", "visual", "admin portal"),
-    "cadence": ("cadence", "frequency", "review", "reporting", "how often"),
+    # es spellings join each bucket (fix-es-spec-language-leak task 3.1); "kpi" already matches es headings.
+    "dashboards": ("dashboard", "report requirement", "analytics", "export", "visual", "admin portal", "panel"),
+    "cadence": ("cadence", "frequency", "review", "reporting", "how often", "frecuencia", "reporte"),
     "core_kpis": ("kpi", "metric", "measure", "success", "target"),
 }
 
@@ -3962,26 +4226,30 @@ def _kpi_fills(state: SessionState, drafted_core: str = "", *, language: Languag
         # Inventing ``KPI-001…KPI-009`` here did two things wrong: it consumed numbers from the reporting
         # register that no captured row owned, and it presented a model's wish list in the same shape as a
         # stakeholder commitment. The row stays visible with its gap named, which is what the reviewer chases.
+        drafted_only = _es_text(lang, "kpi.drafted_only_marker") or "(drafted only)"
+        unnamed_metric = _es_text(lang, "kpi.unnamed_metric") or "(unnamed metric)"
         for row in rest:
-            row["ID"] = "(drafted only)"
+            row["ID"] = drafted_only
             if not (row.get("Traces to") or "").strip():
                 row["Traces to"] = _metric_trace_for(state, row.get("Metric", ""))
-            uncaptured.append(row.get("Metric", "") or "(unnamed metric)")
+            uncaptured.append(row.get("Metric", "") or unnamed_metric)
             merged.append(row)
 
     if not merged:
-        core = (
-            f"_{TBD}: no success metric (KPI-) was captured — the sponsor must name how this product is judged to "
-            "be working and what the v1 target is._"
+        success_tbd = _es_text(lang, "kpi.success_tbd") or (
+            f"{TBD}: no success metric (KPI-) was captured — the sponsor must name how this product is judged to "
+            "be working and what the v1 target is."
         )
+        core = f"_{success_tbd}_"
     else:
         core = _kpi_table(merged, language=lang)
         if uncaptured:
-            core += (
-                f"\n\n_{TBD}: {', '.join(uncaptured)} appear only in the section-10 draft — no interview answer "
+            draft_note = _es_text(lang, "kpi.draft_only_note", metrics=", ".join(uncaptured)) or (
+                f"{TBD}: {', '.join(uncaptured)} appear only in the section-10 draft — no interview answer "
                 "captured them, so each must become a metrics-register row before sign-off. They are listed "
-                "without identifiers on purpose._"
+                "without identifiers on purpose."
             )
+            core += f"\n\n_{draft_note}_"
 
     groups: dict[str, list[str]] = {}
     silent: list[str] = []
@@ -4001,9 +4269,10 @@ def _kpi_fills(state: SessionState, drafted_core: str = "", *, language: Languag
             "often, or they will not be looked at._"
         )
     elif silent:
-        cadence += (
-            f"\n\n_{TBD}: {', '.join(silent)} have no stated review rhythm — name who looks at them and how often._"
+        silent_note = _es_text(lang, "kpi.silent_rhythm", silent=", ".join(silent)) or (
+            f"{TBD}: {', '.join(silent)} have no stated review rhythm — name who looks at them and how often."
         )
+        cadence += f"\n\n_{silent_note}_"
 
     #: 10.3 is one register: every requirement, from any register family, whose sentence states what a screen
     #: or report has to show or produce. It used to ship as a two-row non-metric table plus a prose
@@ -4015,16 +4284,17 @@ def _kpi_fills(state: SessionState, drafted_core: str = "", *, language: Languag
         key=lambda item: item.id,
     )
     if obligations:
-        dashboards = (
-            "_Display obligations, each stated once. Rows whose id is a KPI or REP are the same metrics 10.1 "
-            "prints as numbers, listed here because their sentence says what a screen or report must show._\n\n"
-            + _dashboard_table(obligations, language=lang)
+        obligations_note = _es_text(lang, "kpi.display_obligations") or (
+            "Display obligations, each stated once. Rows whose id is a KPI or REP are the same metrics 10.1 "
+            "prints as numbers, listed here because their sentence says what a screen or report must show."
         )
+        dashboards = f"_{obligations_note}_\n\n" + _dashboard_table(obligations, language=lang)
     else:
-        dashboards = (
-            f"_{TBD}: {len(items)} metric(s) were captured but none says what a report or dashboard must show — "
-            "confirm what the reporting interface has to display._"
+        no_metrics_note = _es_text(lang, "kpi.no_metrics_note", n=len(items)) or (
+            f"{TBD}: {len(items)} metric(s) were captured but none says what a report or dashboard must show — "
+            "confirm what the reporting interface has to display."
         )
+        dashboards = f"_{no_metrics_note}_"
     return {"core_kpis": core, "cadence": cadence, "dashboards": dashboards}
 
 
@@ -4054,6 +4324,7 @@ def ensure_kpi_subsections(body: str, state: SessionState) -> str:
     merge keeps every drafted row's content and gives each one a metric id of its own.
     """
     intro, blocks = _split_h3_blocks(body)
+    lang = _session_language(state)
     by_key: dict[str, str] = {}
     leftovers: list[tuple[str, str]] = []
     for heading, text in blocks:
@@ -4067,10 +4338,17 @@ def ensure_kpi_subsections(body: str, state: SessionState) -> str:
         by_key[key] = f"{by_key[key]}\n\n{text}" if key in by_key else text
     fill = _kpi_fills(state, by_key.get("core_kpis", ""))
 
+    #: es spine titles (fix-es-spec-language-leak): the dict keys differ from the fill keys on purpose.
+    kpi_title_keys = {
+        "core_kpis": "kpi.core_title",
+        "cadence": "kpi.cadence_title",
+        "dashboards": "kpi.dashboards_title",
+    }
     out: list[str] = [intro, ""] if intro else []
     for title, key in _SECTION10_SUBSECTIONS:
         body_text = fill[key] if key == "core_kpis" else by_key.get(key) or fill[key]
-        out += [f"### {title}", "", body_text, ""]
+        title_es = _es_text(lang, kpi_title_keys[key]) or title
+        out += [f"### {title_es}", "", body_text, ""]
     for heading, text in leftovers:  # written content is relocated, never dropped
         out += [f"### {heading}", "", text, ""]
     return "\n".join(out).strip()
@@ -4557,22 +4835,33 @@ def _used_for(read: _GroupRead) -> str:
 def _integration_block(group: _SystemGroup, *, language: Language = "en") -> str:
     """One system's subsection: the reference's fields, filled only from what the ledger says about it."""
     read = _group_read(group, language=language)
-    lines = [f"- Purpose: {_cell(read['purpose'])}"]
+    purpose_label = _es_text(language, "integrations.purpose_label") or "Purpose"
+    used_for_label = _es_text(language, "integrations.used_for_label") or "Used for"
+    behaviour_label = _es_text(language, "integrations.behaviour_label") or "Behaviour"
+    failure_label = _es_text(language, "integrations.failure_label") or "Failure handling"
+    credential_label = _es_text(language, "integrations.credential_label") or "Credential lifecycle"
+    also_recorded_label = _es_text(language, "integrations.also_recorded_label") or "Also recorded"
+    lines = [f"- {purpose_label}: {_cell(read['purpose'])}"]
     if len(read["uses"]) > 1:
-        lines.append(f"- Used for: {_cell(_used_for(read))}")
+        lines.append(f"- {used_for_label}: {_cell(_used_for(read))}")
     for behaviour in read["behaviours"]:
-        lines.append(f"- Behaviour: {_cell(behaviour)}")
-    for field, sentence in (("Failure handling", read["failure"]), ("Credential lifecycle", read["credential"])):
+        lines.append(f"- {behaviour_label}: {_cell(behaviour)}")
+    for field, sentence in ((failure_label, read["failure"]), (credential_label, read["credential"])):
         if sentence:
             lines.append(f"- {field}: {_cell(sentence)}")
     for sentence in read["extras"]:
-        lines.append(f"- Also recorded: {_cell(sentence)}")
+        lines.append(f"- {also_recorded_label}: {_cell(sentence)}")
     if read["gaps"]:
-        lines += [
-            "",
-            f"_{TBD}: not confirmed for {group['name']} — {_and_join(read['gaps'], language=language)}. "
-            "Each one changes the delivery plan._",
-        ]
+        gap_note = _es_text(
+            language,
+            "integrations.gap_note",
+            system=group["name"],
+            gaps=_and_join(read["gaps"], language=language),
+        ) or (
+            f"{TBD}: not confirmed for {group['name']} — {_and_join(read['gaps'], language=language)}. "
+            "Each one changes the delivery plan."
+        )
+        lines += ["", f"_{gap_note}_"]
     return "\n".join(lines)
 
 
@@ -4664,7 +4953,7 @@ def _integration_dependencies(groups: list[_SystemGroup], *, language: Language 
         refs = ", ".join(str(item.id) for item in group["items"] if item.id)
         lines.append(f"- **{group['name']}** ({refs or TBD}): {_and_join(read['gaps'], language=language)}.")
     if not lines:
-        return (
+        return _es_text(language, "integrations.no_dependencies") or (
             "Every system listed above has its purpose, behaviour, failure handling and credential lifecycle "
             "confirmed — no integration dependency is outstanding."
         )
@@ -4675,8 +4964,13 @@ def _integration_dependencies(groups: list[_SystemGroup], *, language: Language 
 #: into these rather than left as a second summary in the middle of the system list.
 _INTEGRATION_SUMMARY_HEADING = "### Integration Summary"
 _INTEGRATION_DEPENDENCIES_HEADING = "### Integration Dependencies"
-_INTEGRATION_SUMMARY_HEADING_RE = re.compile(r"^\s*(?:\d+(?:\.\d+)*[.\)]?\s+)?integration summary\s*$", re.I)
-_INTEGRATION_DEPENDENCIES_HEADING_RE = re.compile(r"^\s*(?:\d+(?:\.\d+)*[.\)]?\s+)?integration dependencies\s*$", re.I)
+_INTEGRATION_SUMMARY_HEADING_RE = re.compile(
+    r"^\s*(?:\d+(?:\.\d+)*[.\)]?\s+)?(?:integration summary|resumen de integraciones)\s*$", re.I
+)
+_INTEGRATION_DEPENDENCIES_HEADING_RE = re.compile(
+    r"^\s*(?:\d+(?:\.\d+)*[.\)]?\s+)?(?:integration dependencies|dependencias de integracion|dependencias de integración)\s*$",
+    re.I,
+)
 
 
 def ensure_integration_subsections(body: str, state: SessionState, *, language: Language | None = None) -> str:
@@ -4719,17 +5013,25 @@ def ensure_integration_subsections(body: str, state: SessionState, *, language: 
     if not groups:
         for heading, text in relocated:
             out += ["", f"### {heading}", "", text]
+        summary_heading = _es_text(lang, "integrations.summary_heading") or _INTEGRATION_SUMMARY_HEADING
+        dependencies_heading = _es_text(lang, "integrations.dependencies_heading") or _INTEGRATION_DEPENDENCIES_HEADING
+        no_system_note = _es_text(lang, "integrations.no_system_note") or (
+            f"{TBD}: no external system was named during the interview — section 2.3 has nothing to list and this "
+            "table has no rows. Name every system this product touches (APIs, payment rails, messengers, batch "
+            "files, identity providers); each one changes the delivery plan."
+        )
+        no_system_named_note = _es_text(lang, "integrations.no_system_named_note") or (
+            f"{TBD}: with no system named, no interface, credential or failure behaviour has been confirmed."
+        )
         out += [
             "",
-            _INTEGRATION_SUMMARY_HEADING,
+            summary_heading,
             "",
-            f"_{TBD}: no external system was named during the interview — section 2.3 has nothing to list and this "
-            "table has no rows. Name every system this product touches (APIs, payment rails, messengers, batch "
-            "files, identity providers); each one changes the delivery plan._",
+            f"_{no_system_note}_",
             "",
-            _INTEGRATION_DEPENDENCIES_HEADING,
+            dependencies_heading,
             "",
-            f"_{TBD}: with no system named, no interface, credential or failure behaviour has been confirmed._",
+            f"_{no_system_named_note}_",
         ]
         return "\n".join(out).strip()
 
@@ -4741,16 +5043,18 @@ def ensure_integration_subsections(body: str, state: SessionState, *, language: 
     for heading, text in relocated:
         out += [f"### {heading}", "", text, ""]
 
-    extra_blocks, extra_rows = _drafted_integration_notes(drafted_summary, groups, relocated)
+    extra_blocks, extra_rows = _drafted_integration_notes(drafted_summary, groups, relocated, language=lang)
     for heading, text in extra_blocks:
         out += [f"### {heading}", "", text, ""]
 
     summary = _integration_summary(groups, language=lang)
     if extra_rows:
         summary += "\n" + "\n".join(extra_rows)
-    out += [_INTEGRATION_SUMMARY_HEADING, "", summary, ""]
+    summary_heading = _es_text(lang, "integrations.summary_heading") or _INTEGRATION_SUMMARY_HEADING
+    dependencies_heading = _es_text(lang, "integrations.dependencies_heading") or _INTEGRATION_DEPENDENCIES_HEADING
+    out += [summary_heading, "", summary, ""]
     out += [
-        _INTEGRATION_DEPENDENCIES_HEADING,
+        dependencies_heading,
         "",
         _merge_dependency_lines(_integration_dependencies(groups, language=lang), drafted_dependencies),
     ]
@@ -4761,6 +5065,8 @@ def _drafted_integration_notes(
     drafted_summary: list[str],
     groups: list[_SystemGroup],
     relocated: list[tuple[str, str]],
+    *,
+    language: Language | None = None,
 ) -> tuple[list[tuple[str, str]], list[str]]:
     """What a writer-drafted summary says about systems the ledger never recorded.
 
@@ -4784,18 +5090,22 @@ def _drafted_integration_notes(
             purpose = columns[1].strip() if len(columns) > 1 else ""
             behaviour = columns[2].strip() if len(columns) > 2 else ""
             priority = columns[3].strip() if len(columns) > 3 else TBD
-            lines = [f"- Purpose: {_cell(purpose or name)}"]
+            purpose_label = _es_text(language or "en", "integrations.purpose_label") or "Purpose"
+            behaviour_label = _es_text(language or "en", "integrations.behaviour_label") or "Behaviour"
+            lines = [f"- {purpose_label}: {_cell(purpose or name)}"]
             if behaviour:
-                lines.append(f"- Behaviour: {_cell(behaviour)}")
+                lines.append(f"- {behaviour_label}: {_cell(behaviour)}")
             lines.append("")
-            lines.append(
-                f"_{TBD}: named only in this section's draft — no interview row records it, so what happens "
-                "when it is unavailable and how its credentials are issued are unconfirmed._"
+            draft_tbd = _es_text(language or "en", "integrations.draft_tbd") or (
+                f"{TBD}: named only in this section's draft — no interview row records it, so what happens "
+                "when it is unavailable and how its credentials are issued are unconfirmed."
             )
+            lines.append(f"_{draft_tbd}_")
             blocks.append((name, "\n".join(lines)))
+            no_ledger_row = _es_text(language or "en", "integrations.no_ledger_row") or (f"_{TBD}: no ledger row_")
             rows.append(
                 f"| {_cell(name)} | {_cell(purpose or name, 70)} | {_cell(behaviour or TBD)} | "
-                f"{_cell(priority)} | _{TBD}: no ledger row_ |"
+                f"{_cell(priority)} | {no_ledger_row} |"
             )
     return blocks, rows
 
@@ -5790,10 +6100,13 @@ def lint_spec(
     # the renderer that writes it, and it reads the assembled document because assembly is what injects it.
     doc_titles = re.findall(r"(?m)^###\s+(UC-[A-Za-z0-9-]+[^\n]*)$", doc)
     doc_blocks = re.split(r"(?m)^###\s+UC-[A-Za-z0-9-]+[^\n]*$", doc)
+    #: The es renderer writes the localized absence note (fix-es-spec-language-leak), so the check accepts
+    #: either spelling — the marker must keep firing in an es document, not silently pass.
+    missing_markers = (_UC_ACCEPTANCE_MISSING, ASSEMBLY_CHROME_ES["uc.missing"])
     uncaptured = [
         title.strip()
         for title, block in zip(doc_titles, doc_blocks[1:], strict=False)
-        if _UC_ACCEPTANCE_MISSING in block
+        if any(marker in block for marker in missing_markers)
     ]
     if uncaptured:
         findings.append(

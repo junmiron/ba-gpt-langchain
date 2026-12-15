@@ -1308,3 +1308,233 @@ ROLE_STRINGS: dict[Language, dict[str, str]] = {
         "functional_requirement_line": "Requisito funcional {id}: {body}",
     },
 }
+
+# --------------------------------------------------------------------------- assembly chrome (es)
+
+#: Spanish chrome for the fixed-English literals of the assembly path (spec.py fillers and generated
+#: sections), inventoried by fix-es-spec-language-leak. The English literals stay inline at each
+#: emission site and an en session never consults this dict, so English assembly output is
+#: byte-identical by construction; Spanish sites read it through ``ba_agent.spec._es_text``
+#: (``{name}`` placeholders are filled at the call site). Parity is pinned by
+#: ``tests/test_es_chrome_census.py``. Vocabulary follows the es guidance tuples in SECTION_ES
+#: (patrocinador, Dentro del Alcance, Supuestos, Resumen de Integraciones) and the design-pinned
+#: table headers of add-spanish-support (Sin atribuir, Etapa).
+ASSEMBLY_CHROME_ES: dict[str, str] = {
+    # §2 scope / platforms
+    "platforms.tbd": (
+        "TBD — no se nombró plataformas ni sistemas externos durante la entrevista. "
+        "Confirme las aplicaciones, dispositivos y canales que este producto toca; ellos gobiernan la sección 11."
+    ),
+    "solution.includes": "La solución incluye:",
+    "scope.in_scope": "Dentro del Alcance",
+    "scope.out_of_scope": "Fuera del Alcance",
+    "scope.wont_have": "No tendrá",
+    "scope.platforms": "Plataformas y Sistemas",
+    "scope.objectives": "Objetivos Clave de Negocio",
+    "scope.in_tbd": (
+        "TBD: no se confirmó ningún elemento dentro del alcance — indique lo que este proyecto asume antes de la aprobación."
+    ),
+    "scope.out_tbd": (
+        "TBD: no se declaró nada fuera del alcance — nombre los sistemas y capacidades adyacentes que este proyecto no asumirá."
+    ),
+    "scope.objectives_tbd": (
+        "TBD: no se confirmaron objetivos de negocio — el patrocinador debe enunciar el resultado contra el cual se mide esta especificación."
+    ),
+    "wont.no_reason": "no se registró ningún motivo",
+    # §5 roles / personas / matrix
+    "roles.heading_suffix": "— Persona",
+    "roles.capabilities_label": "**Capacidades:**",
+    "roles.permissions_label": "**Permisos:**",
+    "roles.evidence_note": "*Evidencia* — cada marcador cita la(s) fila(s) del registro que respaldan la acción:",
+    "roles.summary_heading": "Tabla resumen de roles",
+    "roles.matrix_heading": "Matriz de permisos",
+    "roles.actions_recorded": "Acciones registradas: {n} · cobertura por rol — {coverage}",
+    "roles.no_recorded_action": "{roles} no {verb} ninguna acción registrada — el registro no prueba el acceso de este rol.",
+    "roles.dash_note": (
+        "La raya (—) significa que el registro no registra permiso para ese par — es evidencia faltante, no una "
+        "prohibición. Un rol que la matriz deja sin probar es una pregunta abierta para el patrocinador, no una denegación."
+    ),
+    "roles.no_need": "**Persona:** _TBD: el resumen no registra necesidad del rol {role}._",
+    "roles.no_capability": "TBD: no se capturó ninguna capacidad para el rol {role} — confirme qué hace este rol en el sistema.",
+    "roles.more_permissions": (
+        "…{n} permiso(s) más que el registro registra para este rol — véase la {matrix} abajo, "
+        "que los enuncia como una cuadrícula de acción por rol en lugar de una lista."
+    ),
+    "roles.no_permission_boundary": (
+        "TBD: no se confirmó un límite de permisos para el rol {role} — lo que puede y no puede cambiar necesita aprobación."
+    ),
+    # §7 status model
+    "status.canonical_heading": "Modelo de estados canónico",
+    "status.recorded_heading": "Modelo de estados (registrado — pendiente de confirmación humana)",
+    "status.proposed_heading": "Modelo de estados (propuesto — derivado del diagrama, aún no canónico)",
+    "status.entry_marker": "— (punto de entrada)",
+    "status.terminal_marker": "— (estado terminal)",
+    "status.recorded_note": (
+        "{n} estados y {t} transiciones citados de filas del registro {ids} — el registro que la parte interesada respaldó."
+    ),
+    "status.recorded_unconfirmed_note": (
+        "{n} estados y {t} transiciones citados de filas del registro {ids}, registrados a través del canal "
+        "{channels}: la ejecución sostiene el modelo, pero ninguna parte interesada lo ha confirmado — confirme "
+        "o reemplace estas filas para hacer el modelo canónico."
+    ),
+    "status.never_reaches": "estados registrados que la figura nunca alcanza: ",
+    "status.not_named": "estados de la figura que el registro no nombra: ",
+    "status.disagrees": (
+        "La figura de la ejecución no coincide con el modelo registrado — {parts} — un hallazgo para el autor "
+        "del diagrama, no un segundo modelo de estados."
+    ),
+    "status.no_set_note": (
+        "TBD: no se pudo leer ningún conjunto de estados del diagrama de esta ejecución, así que no se puede "
+        "declarar ningún ciclo de vida. Nombre los estados que atraviesa el objeto, desde la recepción hasta su disposición final."
+    ),
+    "status.no_lifecycle_note": (
+        "TBD: ninguna fila del registro declara el ciclo de vida, así que el conjunto abajo se deriva de la figura "
+        "de la ejecución y es una propuesta — acéptela o reemplácela."
+    ),
+    "status.flags_note": (
+        "Marcadores excluidos del conjunto de estados: {flags}. Cada uno es una condición registrada en un paso, "
+        "no una posición del ciclo de vida: un conjunto que mezcla los dos deja de ser de ruta única y deja de ser auditable."
+    ),
+    # §7 process flow + swimlane
+    "flow.narrative_heading": "Narrativa del flujo de proceso",
+    "flow.swimlane_heading": "Resumen de etapas",
+    "flow.default_title": "Flujo de proceso",
+    "flow.no_flow_note": (
+        "No se capturó un flujo de extremo a extremo en esta ejecución. Confirme los pasos desde el disparador "
+        "hasta el resultado para poder dibujar el diagrama de proceso."
+    ),
+    "flow.diagram_order": (
+        "Lea el diagrama abajo en orden: cada arista es un traspaso entre los roles listados en la sección 5."
+    ),
+    "flow.mermaid_source": "Fuente Mermaid — {title}.",
+    "flow.typeset_note": "El diagrama se compone a partir del código fuente Mermaid del paquete de entregables.",
+    "flow.no_diagram_note": "No se produjo ningún diagrama de proceso en esta ejecución.",
+    "swimlane.no_diagram_note": (
+        "TBD: no se produjo ningún diagrama de proceso en esta ejecución, así que las etapas no pueden leerse a "
+        "partir de uno. Confirme los pasos desde el disparador hasta el resultado y quién es responsable de cada uno."
+    ),
+    "swimlane.unreadable_note": (
+        "TBD: el diagrama de proceso de esta ejecución no pudo leerse como pasos — no nombra nodos ni aristas "
+        "etiquetados, así que no hay etapas que resumir."
+    ),
+    "swimlane.unattributed_note": (
+        "{n} {paso} se ubican en el carril `{lane}`: el diagrama no nombra quién {pron} realiza. "
+        "Cada uno necesita un responsable de carril antes de la entrega."
+    ),
+    "swimlane.provenance_note": (
+        "{label} de {total} actor(es) nombran al actor en la redacción del propio paso; {linked} son nombrados por "
+        "la fila del registro que un enlace verificado asocia al paso; {lane_word} se apoyan en una frase inicial "
+        "que coincide con un nombre capturado, lo cual es evidencia más débil y conviene revisarla."
+    ),
+    "swimlane.link_stats_note": (
+        "{verified} {v_paso} {v_verb} un enlace verificado al registro; {unlinked} {u_paso} {u_verb} por inferencia; "
+        "{dropped} {d_enlace} {d_adj}{listed}."
+    ),
+    "swimlane.more_suffix": ", +{n} más",
+    # §9 stories
+    "stories.no_standalone": "No se capturaron historias de usuario independientes; se listan con los casos de uso arriba.",
+    "stories.no_acceptance_for": "sin criterios de aceptación capturados para {fr}",
+    "stories.source_suffix": "(fuente: {fr})",
+    "stories.derived_suffix": "derivado — no capturado por el patrocinador; {fr}",
+    "stories.derived_cell": "derivado — sin criterios de aceptación capturados",
+    "stories.no_story_for_role": "TBD: aún no se ha capturado ninguna historia de usuario para el rol {role}.",
+    "stories.extras_header": "| ID | Rol declarado | Historia de usuario | Criterios de aceptación |",
+    "stories.extras_note": (
+        "TBD: {claims} aparecen en estas historias pero no en las personas de rol — confirme si son roles a los "
+        "que este proyecto sirve."
+    ),
+    "stories.generated_heading": "Historias generadas (derivadas — no capturadas por el patrocinador)",
+    "stories.generated_counts": (
+        "{n} {historia} {adj} del registro — nunca capturadas por el patrocinador; {confirmed} confirmadas, "
+        "{discarded} descartadas en la puerta final."
+    ),
+    "stories.confirmed_line": "- {id} — {role}: {story} (fuente: {fr}) — confirmada en la puerta final",
+    "stories.discarded_heading": "Descartadas en la puerta final (brechas nombradas)",
+    "stories.discarded_line": "- {id} (fuente: {fr}) — historia descartada por el patrocinador en la puerta final",
+    "stories.generated_line": "- {id} — {role}: {story} (fuente: {fr})",
+    "stories.generated_counts_short": "{n} {historia} {adj} del registro — nunca capturadas por el patrocinador.",
+    "stories.no_role_heading": "Sin historia capturada para",
+    "stories.no_role_line": "sin evidencia de rol en el registro",
+    # §3 functional / §6 boundary
+    "functional.relocated_tail": "reubicado desde el borrador de la sección 3 (no es una capacidad)",
+    "functional.ungrouped_heading": "Requisitos",
+    "boundary.assumptions": "Supuestos",
+    "boundary.constraints": "Restricciones",
+    "boundary.dependencies": "Dependencias",
+    "boundary.risks": "Riesgos y Mitigaciones",
+    "boundary.assumptions_tbd": "TBD: no se registraron supuestos — indique en qué se apoya este plan.",
+    "boundary.dependencies_tbd": "TBD: no se capturaron sistemas externos ni cuentas de las que depende la entrega.",
+    "boundary.constraints_tbd": "TBD: aún no se han capturado límites (presupuesto, plazo, mandato, tecnología).",
+    "boundary.risks_tbd": "TBD: no se registraron riesgos — nombre los modos de falla que el equipo de entrega debe gestionar.",
+    # §8 use cases
+    "uc.fallback_heading": "### Casos de Uso",
+    "uc.acceptance_label": "**Criterios de aceptación:**",
+    "uc.missing": (
+        "_No se capturó — ninguna fila del registro que este caso de uso referencia declara criterios de "
+        "aceptación; las condiciones que prueban su funcionamiento necesitan la aprobación del patrocinador_"
+    ),
+    # §10 kpis
+    "kpi.core_title": "KPIs principales",
+    "kpi.cadence_title": "Frecuencia de Reporte",
+    "kpi.dashboards_title": "Requisitos de Paneles",
+    "kpi.silent_rhythm": "TBD: {silent} no tienen un ritmo de revisión declarado — nombre quién los revisa y con qué frecuencia.",
+    "kpi.display_obligations": (
+        "Obligaciones de visualización, cada una enunciada una vez. Las filas cuyo id es un KPI o REP son las "
+        "mismas métricas que la 10.1 imprime como números, listadas aquí porque su frase dice qué debe mostrar "
+        "una pantalla o un reporte."
+    ),
+    "kpi.no_metrics_note": (
+        "TBD: se capturaron {n} métrica(s) pero ninguna dice qué debe mostrar un reporte o panel — confirme qué "
+        "debe visualizar la interfaz de reportes."
+    ),
+    "kpi.success_tbd": (
+        "TBD: no se capturó ninguna métrica de éxito (KPI-) — el patrocinador debe nombrar cómo se juzga que este "
+        "producto funciona y cuál es la meta de v1."
+    ),
+    "kpi.draft_only_note": (
+        "TBD: {metrics} aparecen solo en el borrador de la sección 10 — ninguna respuesta de entrevista los "
+        "capturó, así que cada uno debe convertirse en una fila del registro de métricas antes de la aprobación. "
+        "Se listan sin identificadores a propósito."
+    ),
+    "kpi.drafted_only_marker": "(solo borrador)",
+    "kpi.unnamed_metric": "(métrica sin nombre)",
+    # §11 integrations
+    "integrations.summary_heading": "### Resumen de Integraciones",
+    "integrations.dependencies_heading": "### Dependencias de Integración",
+    "integrations.no_dependencies": (
+        "Cada sistema listado arriba tiene su propósito, comportamiento, manejo de fallas y ciclo de vida de "
+        "credenciales confirmados — no queda ninguna dependencia de integración pendiente."
+    ),
+    "integrations.no_system_note": (
+        "TBD: no se nombró ningún sistema externo durante la entrevista — la sección 2.3 no tiene nada que "
+        "listar y esta tabla no tiene filas. Nombre todo sistema que este producto toca (APIs, vías de pago, "
+        "mensajería, archivos por lotes, proveedores de identidad); cada uno cambia el plan de entrega."
+    ),
+    "integrations.no_system_named_note": (
+        "TBD: sin ningún sistema nombrado, no se ha confirmado ninguna interfaz, credencial ni comportamiento de falla."
+    ),
+    "integrations.purpose_label": "Propósito",
+    "integrations.behaviour_label": "Comportamiento",
+    "integrations.draft_tbd": (
+        "TBD: nombrado solo en el borrador de esta sección — ninguna fila de entrevista lo registra, así que qué "
+        "sucede cuando no está disponible y cómo se emiten sus credenciales quedan sin confirmar."
+    ),
+    "integrations.no_ledger_row": "_TBD: sin fila en el registro_",
+    "integrations.used_for_label": "Usado para",
+    "integrations.failure_label": "Manejo de fallas",
+    "integrations.credential_label": "Ciclo de vida de credenciales",
+    "integrations.also_recorded_label": "También registrado",
+    "integrations.gap_note": "TBD: no confirmado para {system} — {gaps}. Cada uno cambia el plan de entrega.",
+    "tables.missing_acceptance": "TBD — sin criterios de aceptación capturados para esta fila",
+    # §12 acceptance summary / §13 glossary / §14 open questions / appendix / provenance / §4 topics
+    "acceptance.solution_fallback": "la solución",
+    "acceptance.tbd_suffix": "(criterios de aceptación aún TBD)",
+    "acceptance.none_note": "No se capturaron criterios de aceptación — cada requisito aún necesita un resultado demostrable.",
+    "acceptance.intro": "Se considera completa la construcción de {named} cuando se demuestre lo siguiente:",
+    "glossary.group_tbd": "TBD: no se definieron términos en este grupo.",
+    "open_questions.none": "No hay preguntas abiertas. Todos los temas elicitados fueron respondidos durante la entrevista.",
+    "traceability.none": "No se capturaron requisitos.",
+    "provenance.standard": " — práctica estándar, no declarada por la parte interesada",
+    "provenance.confirmed": " — propuesta por el agente, confirmada por la parte interesada",
+    "nfr.topic_tbd": "TBD: no se ha capturado ningún objetivo de {topic} — confirme el umbral medible con el patrocinador.",
+}
