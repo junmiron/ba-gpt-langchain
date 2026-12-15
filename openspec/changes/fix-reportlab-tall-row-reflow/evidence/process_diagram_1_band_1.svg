@@ -1,0 +1,242 @@
+<svg id="ba-diagram-1" width="667.76" height="803.28"
+ viewBox="-4.0 -3.2799999999999727 667.76 803.28" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="ba-diagram-1-graph" class="graph" transform="scale(1 1) rotate(0) translate(4 1595.72)">
+<g id="ba-diagram-1-l-corredor"><rect x="0.0" y="-1591.0" width="197.8" height="30.0" fill="#eef2f6" stroke="#888888"/><line x1="0.0" y1="-1561.0" x2="0.0" y2="0.0" stroke="#cbd5e1"/><line x1="197.8" y1="-1561.0" x2="197.8" y2="0.0" stroke="#cbd5e1"/><text text-anchor="middle" x="98.9" y="-1571.0" font-family="Inter" font-size="14.00">Corredor</text></g>
+<g id="ba-diagram-1-l-portal"><rect x="197.8" y="-1591.0" width="200.8" height="30.0" fill="#eef2f6" stroke="#888888"/><line x1="197.8" y1="-1561.0" x2="197.8" y2="0.0" stroke="#cbd5e1"/><line x1="398.6" y1="-1561.0" x2="398.6" y2="0.0" stroke="#cbd5e1"/><text text-anchor="middle" x="298.2" y="-1571.0" font-family="Inter" font-size="14.00">Portal de Siniestros</text></g>
+<g id="ba-diagram-1-l-sistema_polizas"><rect x="398.6" y="-1591.0" width="188.7" height="30.0" fill="#eef2f6" stroke="#888888"/><line x1="398.6" y1="-1561.0" x2="398.6" y2="0.0" stroke="#cbd5e1"/><line x1="587.4" y1="-1561.0" x2="587.4" y2="0.0" stroke="#cbd5e1"/><text text-anchor="middle" x="493.0" y="-1571.0" font-family="Inter" font-size="14.00">Sistema de pólizas</text></g>
+
+<g id="ba-diagram-1-e-0" class="edge">
+<path fill="none" stroke="black" d="M99.26,-1510.36C99.26,-1510.36 99.26,-1471.36 99.26,-1471.36"/>
+<polygon fill="black" stroke="black" points="101.71,-1472.87 99.26,-1465.87 96.81,-1472.87 101.71,-1472.87"/>
+</g>
+<g id="ba-diagram-1-e-2" class="edge">
+<path fill="none" stroke="black" d="M99.26,-1399.36C99.26,-1399.36 99.26,-1360.36 99.26,-1360.36"/>
+<polygon fill="black" stroke="black" points="101.71,-1361.87 99.26,-1354.87 96.81,-1361.87 101.71,-1361.87"/>
+</g>
+<g id="ba-diagram-1-e-1" class="edge">
+<path fill="none" stroke="black" d="M169.06,-1415.56C169.06,-1415.56 208.16,-1415.56 208.16,-1415.56 208.16,-1415.56 208.16,-1085.16 208.16,-1085.16 208.16,-1085.16 211.16,-1085.16 211.16,-1085.16"/>
+<polygon fill="black" stroke="black" points="209.65,-1087.61 216.65,-1085.16 209.65,-1082.71 209.65,-1087.61"/>
+</g>
+<g id="ba-diagram-1-e-3" class="edge">
+<path fill="none" stroke="black" d="M177.16,-1293.36C177.16,-1293.36 260.96,-1293.36 260.96,-1293.36 260.96,-1293.36 260.86,-1234.36 260.86,-1234.36"/>
+<polygon fill="black" stroke="black" points="263.31,-1235.87 260.86,-1228.87 258.41,-1235.87 263.31,-1235.87"/>
+</g>
+<g id="ba-diagram-1-e-20" class="edge">
+<path fill="none" stroke="black" d="M21.36,-1293.36C21.36,-1293.36 5.56,-1293.36 5.56,-1293.36 5.56,-1293.36 5.56,-565.86 5.56,-565.86 5.56,-565.86 60.86,-565.86 60.86,-565.86 60.86,-565.86 60.96,-307.36 60.96,-307.36"/>
+<polygon fill="black" stroke="black" points="63.41,-308.87 60.96,-301.87 58.51,-308.87 63.41,-308.87"/>
+</g>
+<g id="ba-diagram-1-e-4" class="edge">
+<path fill="none" stroke="black" d="M298.56,-1147.36C298.56,-1147.36 298.56,-1108.36 298.56,-1108.36"/>
+<polygon fill="black" stroke="black" points="301.01,-1109.87 298.56,-1102.87 296.11,-1109.87 301.01,-1109.87"/>
+</g>
+<g id="ba-diagram-1-e-21" class="edge">
+<path fill="none" stroke="black" d="M223.26,-1167.36C223.26,-1167.36 99.26,-1167.36 99.26,-1167.36 99.26,-1167.36 99.26,-907.36 99.26,-907.36"/>
+<polygon fill="black" stroke="black" points="101.71,-908.87 99.26,-901.87 96.81,-908.87 101.71,-908.87"/>
+</g>
+<g id="ba-diagram-1-e-5" class="edge">
+<path fill="none" stroke="black" d="M298.56,-1036.36C298.56,-1036.36 298.56,-997.36 298.56,-997.36"/>
+<polygon fill="black" stroke="black" points="301.01,-998.87 298.56,-991.87 296.11,-998.87 301.01,-998.87"/>
+</g>
+<g id="ba-diagram-1-e-7" class="edge">
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M276.56,-968.36C276.56,-968.36 138.46,-968.36 138.46,-968.36 138.46,-968.36 138.46,-907.36 138.46,-907.36"/>
+<polygon fill="black" stroke="black" points="140.91,-908.87 138.46,-901.87 136.01,-908.87 140.91,-908.87"/>
+<text xml:space="preserve" text-anchor="middle" x="207.56" y="-973.24" font-family="Inter" font-size="10.00">Incompleta</text>
+</g>
+<g id="ba-diagram-1-e-6" class="edge">
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M298.56,-946.36C298.56,-946.36 298.56,-876.56 298.56,-876.56 298.56,-876.56 411.96,-876.56 411.96,-876.56"/>
+<polygon fill="black" stroke="black" points="410.45,-879.01 417.45,-876.56 410.45,-874.11 410.45,-879.01"/>
+<text xml:space="preserve" text-anchor="middle" x="382.86" y="-881.44" font-family="Inter" font-size="10.00">Completa</text>
+</g>
+<g id="ba-diagram-1-e-8" class="edge">
+<path fill="none" stroke="black" d="M177.76,-880.36C177.76,-880.36 258.36,-880.36 258.36,-880.36 258.36,-880.36 258.36,-1029.36 258.36,-1029.36"/>
+<polygon fill="black" stroke="black" points="255.91,-1027.85 258.36,-1034.85 260.81,-1027.85 255.91,-1027.85"/>
+</g>
+<g id="ba-diagram-1-e-9" class="edge">
+<path fill="none" stroke="black" d="M177.76,-840.36C177.76,-840.36 260.66,-840.36 260.66,-840.36 260.66,-840.36 260.66,-773.86 260.66,-773.86"/>
+<polygon fill="black" stroke="black" points="263.11,-775.37 260.66,-768.37 258.21,-775.37 263.11,-775.37"/>
+</g>
+<g id="ba-diagram-1-e-22" class="edge">
+<path fill="none" stroke="black" d="M99.26,-820.36C99.26,-820.36 99.26,-781.36 99.26,-781.36"/>
+<polygon fill="black" stroke="black" points="101.71,-782.87 99.26,-775.87 96.81,-782.87 101.71,-782.87"/>
+</g>
+<g id="ba-diagram-1-e-10" class="edge">
+<path fill="none" stroke="black" d="M336.46,-766.86C336.46,-766.86 336.46,-1029.36 336.46,-1029.36"/>
+<polygon fill="black" stroke="black" points="334.01,-1027.85 336.46,-1034.85 338.91,-1027.85 334.01,-1027.85"/>
+</g>
+<g id="ba-diagram-1-e-11" class="edge">
+<path fill="none" stroke="black" d="M493.36,-827.86C493.36,-827.86 493.36,-773.86 493.36,-773.86"/>
+<polygon fill="black" stroke="black" points="495.81,-775.37 493.36,-768.37 490.91,-775.37 495.81,-775.37"/>
+</g>
+<g id="ba-diagram-1-e-12" class="edge">
+<path fill="none" stroke="black" d="M493.36,-701.86C493.36,-701.86 493.36,-655.36 493.36,-655.36"/>
+<polygon fill="black" stroke="black" points="495.81,-656.87 493.36,-649.87 490.91,-656.87 495.81,-656.87"/>
+</g>
+<g id="ba-diagram-1-e-13" class="edge">
+<path fill="none" stroke="black" d="M493.36,-568.36C493.36,-568.36 493.36,-529.36 493.36,-529.36"/>
+<polygon fill="black" stroke="black" points="495.81,-530.87 493.36,-523.87 490.91,-530.87 495.81,-530.87"/>
+</g>
+<g id="ba-diagram-1-e-14" class="edge">
+<path fill="none" stroke="black" d="M456.46,-457.36C456.46,-457.36 456.46,-395.16 456.46,-395.16 456.46,-395.16 380.86,-395.16 380.86,-395.16"/>
+<polygon fill="black" stroke="black" points="382.37,-392.71 375.37,-395.16 382.37,-397.61 382.37,-392.71"/>
+</g>
+<g id="ba-diagram-1-e-15" class="edge">
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M419.56,-473.56C419.56,-473.56 336.26,-473.56 336.26,-473.56 336.26,-473.56 336.26,-418.36 336.26,-418.36"/>
+<polygon fill="black" stroke="black" points="338.71,-419.87 336.26,-412.87 333.81,-419.87 338.71,-419.87"/>
+<text xml:space="preserve" text-anchor="middle" x="377.86" y="-478.44" font-family="Inter" font-size="10.00">Sin respuesta</text>
+</g>
+<g id="ba-diagram-1-e-27" class="edge">
+<path fill="none" stroke="black" d="M137.66,-220.36C137.66,-220.36 137.56,-158.16 137.56,-158.16 137.56,-158.16 214.46,-158.16 214.46,-158.16"/>
+<polygon fill="black" stroke="black" points="212.95,-160.61 219.95,-158.16 212.95,-155.71 212.95,-160.61"/>
+</g>
+<g id="ba-diagram-1-e-28" class="edge">
+<path fill="none" stroke="black" d="M221.46,-125.56C221.46,-125.56 99.26,-125.56 99.26,-125.56 99.26,-125.56 99.26,-70.36 99.26,-70.36"/>
+<polygon fill="black" stroke="black" points="101.71,-71.87 99.26,-64.87 96.81,-71.87 101.71,-71.87"/>
+</g>
+<g id="ba-diagram-1-e-23" class="edge">
+<path fill="none" stroke="black" d="M99.26,-694.36C99.26,-694.36 99.26,-647.86 99.26,-647.86"/>
+<polygon fill="black" stroke="black" points="101.71,-649.37 99.26,-642.37 96.81,-649.37 101.71,-649.37"/>
+</g>
+<g id="ba-diagram-1-e-25" class="edge">
+<path fill="none" stroke="black" d="M173.36,-714.36C173.36,-714.36 215.06,-714.36 215.06,-714.36 215.06,-714.36 215.06,-628.36 215.06,-628.36 215.06,-628.36 218.06,-628.36 218.06,-628.36"/>
+<polygon fill="black" stroke="black" points="216.55,-630.81 223.55,-628.36 216.55,-625.91 216.55,-630.81"/>
+</g>
+<g id="ba-diagram-1-e-24" class="edge">
+<path fill="none" stroke="black" d="M20.36,-592.16C20.36,-592.16 10.36,-592.16 10.36,-592.16 10.36,-592.16 10.36,-52.36 10.36,-52.36 10.36,-52.36 81.26,-52.36 81.26,-52.36"/>
+<polygon fill="black" stroke="black" points="79.75,-54.81 86.75,-52.36 79.75,-49.91 79.75,-54.81"/>
+</g>
+<g id="ba-diagram-1-e-26" class="edge">
+<path fill="none" stroke="black" d="M298.56,-568.36C298.56,-568.36 298.56,-418.36 298.56,-418.36"/>
+<polygon fill="black" stroke="black" points="301.01,-419.87 298.56,-412.87 296.11,-419.87 301.01,-419.87"/>
+</g>
+<g id="ba-diagram-1-e-16" class="edge">
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M373.86,-378.86C373.86,-378.86 493.36,-378.86 493.36,-378.86 493.36,-378.86 493.36,-450.36 493.36,-450.36"/>
+<polygon fill="black" stroke="black" points="490.91,-448.85 493.36,-455.85 495.81,-448.85 490.91,-448.85"/>
+<text xml:space="preserve" text-anchor="middle" x="409.76" y="-367.74" font-family="Inter" font-size="10.00">Reintento</text>
+</g>
+<g id="ba-diagram-1-e-19" class="edge">
+<path fill="none" stroke="black" d="M223.26,-362.56C223.26,-362.56 137.56,-362.56 137.56,-362.56 137.56,-362.56 137.66,-307.36 137.66,-307.36"/>
+<polygon fill="black" stroke="black" points="140.11,-308.87 137.66,-301.87 135.21,-308.87 140.11,-308.87"/>
+</g>
+<g id="ba-diagram-1-e-18" class="edge">
+<path fill="none" stroke="black" d="M298.56,-346.36C298.56,-346.36 298.56,-181.36 298.56,-181.36"/>
+<polygon fill="black" stroke="black" points="301.01,-182.87 298.56,-175.87 296.11,-182.87 301.01,-182.87"/>
+</g>
+<g id="ba-diagram-1-e-17" class="edge">
+<path fill="none" stroke="black" d="M223.26,-378.86C223.26,-378.86 183.36,-378.86 183.36,-378.86 183.36,-378.86 183.36,-52.36 183.36,-52.36 183.36,-52.36 117.26,-52.36 117.26,-52.36"/>
+<polygon fill="black" stroke="black" points="118.77,-49.91 111.77,-52.36 118.77,-54.81 118.77,-49.91"/>
+</g>
+<g id="ba-diagram-1-n-n_inicio" class="node">
+<ellipse fill="none" stroke="black" cx="99.26" cy="-1521.36" rx="11.02" ry="11.02"/>
+</g>
+<g id="ba-diagram-1-n-n_acuse" class="node">
+<path fill="none" stroke="black" d="M157.1,-1464.37C157.1,-1464.37 41.42,-1464.37 41.42,-1464.37 35.42,-1464.37 29.42,-1458.37 29.42,-1452.37 29.42,-1452.37 29.42,-1411.35 29.42,-1411.35 29.42,-1405.35 35.42,-1399.35 41.42,-1399.35 41.42,-1399.35 157.1,-1399.35 157.1,-1399.35 163.1,-1399.35 169.1,-1405.35 169.1,-1411.35 169.1,-1411.35 169.1,-1452.37 169.1,-1452.37 169.1,-1458.37 163.1,-1464.37 157.1,-1464.37"/>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-1442.78" font-family="Inter" font-size="11.00">El portal muestra al</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-1428.53" font-family="Inter" font-size="11.00">corredor un acuse de</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-1414.28" font-family="Inter" font-size="11.00">recibido inmediato</text>
+</g>
+<g id="ba-diagram-1-n-n_ventana_edicion" class="node">
+<path fill="none" stroke="black" d="M165.2,-1353.36C165.2,-1353.36 33.32,-1353.36 33.32,-1353.36 27.32,-1353.36 21.32,-1347.36 21.32,-1341.36 21.32,-1341.36 21.32,-1285.36 21.32,-1285.36 21.32,-1279.36 27.32,-1273.36 33.32,-1273.36 33.32,-1273.36 165.2,-1273.36 165.2,-1273.36 171.2,-1273.36 177.2,-1279.36 177.2,-1285.36 177.2,-1285.36 177.2,-1341.36 177.2,-1341.36 177.2,-1347.36 171.2,-1353.36 165.2,-1353.36"/>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-1331.41" font-family="Inter" font-size="11.00">Permitir al corredor</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-1317.16" font-family="Inter" font-size="11.00">corregir datos y adjuntar</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-1302.91" font-family="Inter" font-size="11.00">o reemplazar anexos</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-1288.66" font-family="Inter" font-size="11.00">durante 48hor</text>
+</g>
+<g id="ba-diagram-1-n-n_estado_recibido" class="node">
+<path fill="none" stroke="black" d="M361.87,-1227.36C361.87,-1227.36 235.25,-1227.36 235.25,-1227.36 229.25,-1227.36 223.25,-1221.36 223.25,-1215.36 223.25,-1215.36 223.25,-1159.36 223.25,-1159.36 223.25,-1153.36 229.25,-1147.36 235.25,-1147.36 235.25,-1147.36 361.87,-1147.36 361.87,-1147.36 367.87,-1147.36 373.87,-1153.36 373.87,-1159.36 373.87,-1159.36 373.87,-1215.36 373.87,-1215.36 373.87,-1221.36 367.87,-1227.36 361.87,-1227.36"/>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-1205.41" font-family="Inter" font-size="11.00">Mantener el expediente</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-1191.16" font-family="Inter" font-size="11.00">en «Recibido» sin</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-1176.91" font-family="Inter" font-size="11.00">ajustador asignado y</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-1162.66" font-family="Inter" font-size="11.00">dentro de la vent</text>
+</g>
+<g id="ba-diagram-1-n-n_validar" class="node">
+<path fill="none" stroke="black" d="M366.98,-1101.37C366.98,-1101.37 230.14,-1101.37 230.14,-1101.37 224.14,-1101.37 218.14,-1095.37 218.14,-1089.37 218.14,-1089.37 218.14,-1048.35 218.14,-1048.35 218.14,-1042.35 224.14,-1036.35 230.14,-1036.35 230.14,-1036.35 366.98,-1036.35 366.98,-1036.35 372.98,-1036.35 378.98,-1042.35 378.98,-1048.35 378.98,-1048.35 378.98,-1089.37 378.98,-1089.37 378.98,-1095.37 372.98,-1101.37 366.98,-1101.37"/>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-1079.79" font-family="Inter" font-size="11.00">Validar número de póliza,</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-1065.54" font-family="Inter" font-size="11.00">fecha del evento y</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-1051.29" font-family="Inter" font-size="11.00">descripción del daño</text>
+</g>
+<g id="ba-diagram-1-n-x_completa" class="node">
+<polygon fill="none" stroke="black" points="298.56,-990.36 276.56,-968.36 298.56,-946.36 320.56,-968.36 298.56,-990.36"/>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-965.04" font-family="Inter" font-size="11.00">X</text>
+</g>
+<g id="ba-diagram-1-n-n_corrige" class="node">
+<path fill="none" stroke="black" d="M165.74,-900.36C165.74,-900.36 32.78,-900.36 32.78,-900.36 26.78,-900.36 20.78,-894.36 20.78,-888.36 20.78,-888.36 20.78,-832.36 20.78,-832.36 20.78,-826.36 26.78,-820.36 32.78,-820.36 32.78,-820.36 165.74,-820.36 165.74,-820.36 171.74,-820.36 177.74,-826.36 177.74,-832.36 177.74,-832.36 177.74,-888.36 177.74,-888.36 177.74,-894.36 171.74,-900.36 165.74,-900.36"/>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-878.41" font-family="Inter" font-size="11.00">Corredor corrige los</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-864.16" font-family="Inter" font-size="11.00">datos y carga los anexos</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-849.91" font-family="Inter" font-size="11.00">obligatorios +</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-835.66" font-family="Inter" font-size="11.00">verificación agrupa</text>
+</g>
+<g id="ba-diagram-1-n-n_anexos_10mb" class="node">
+<path fill="none" stroke="black" d="M362.3,-766.87C362.3,-766.87 234.82,-766.87 234.82,-766.87 228.82,-766.87 222.82,-760.87 222.82,-754.87 222.82,-754.87 222.82,-713.85 222.82,-713.85 222.82,-707.85 228.82,-701.85 234.82,-701.85 234.82,-701.85 362.3,-701.85 362.3,-701.85 368.3,-701.85 374.3,-707.85 374.3,-713.85 374.3,-713.85 374.3,-754.87 374.3,-754.87 374.3,-760.87 368.3,-766.87 362.3,-766.87"/>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-745.29" font-family="Inter" font-size="11.00">Permitir la carga de</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-731.04" font-family="Inter" font-size="11.00">anexos con archivos de</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-716.79" font-family="Inter" font-size="11.00">hasta 10 MB por pieza</text>
+</g>
+<g id="ba-diagram-1-n-n_endpoint_polizas_area" class="node">
+<path fill="none" stroke="black" d="M555.74,-892.87C555.74,-892.87 430.98,-892.87 430.98,-892.87 424.98,-892.87 418.98,-886.87 418.98,-880.87 418.98,-880.87 418.98,-839.85 418.98,-839.85 418.98,-833.85 424.98,-827.85 430.98,-827.85 430.98,-827.85 555.74,-827.85 555.74,-827.85 561.74,-827.85 567.74,-833.85 567.74,-839.85 567.74,-839.85 567.74,-880.87 567.74,-880.87 567.74,-886.87 561.74,-892.87 555.74,-892.87"/>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-871.29" font-family="Inter" font-size="11.00">Habilitar el endpoint de</text>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-857.04" font-family="Inter" font-size="11.00">consulta desde el área</text>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-842.79" font-family="Inter" font-size="11.00">de sistemas de pólizas</text>
+</g>
+<g id="ba-diagram-1-n-n_endpoint_polizas" class="node">
+<path fill="none" stroke="black" d="M555.74,-766.87C555.74,-766.87 430.98,-766.87 430.98,-766.87 424.98,-766.87 418.98,-760.87 418.98,-754.87 418.98,-754.87 418.98,-713.85 418.98,-713.85 418.98,-707.85 424.98,-701.85 430.98,-701.85 430.98,-701.85 555.74,-701.85 555.74,-701.85 561.74,-701.85 567.74,-707.85 567.74,-713.85 567.74,-713.85 567.74,-754.87 567.74,-754.87 567.74,-760.87 561.74,-766.87 555.74,-766.87"/>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-745.29" font-family="Inter" font-size="11.00">Habilitar el endpoint de</text>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-731.04" font-family="Inter" font-size="11.00">consulta de vigencia,</text>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-716.79" font-family="Inter" font-size="11.00">coberturas y deducible</text>
+</g>
+<g id="ba-diagram-1-n-n_servicio_rest" class="node">
+<path fill="none" stroke="black" d="M554.33,-648.36C554.33,-648.36 432.39,-648.36 432.39,-648.36 426.39,-648.36 420.39,-642.36 420.39,-636.36 420.39,-636.36 420.39,-580.36 420.39,-580.36 420.39,-574.36 426.39,-568.36 432.39,-568.36 432.39,-568.36 554.33,-568.36 554.33,-568.36 560.33,-568.36 566.33,-574.36 566.33,-580.36 566.33,-580.36 566.33,-636.36 566.33,-636.36 566.33,-642.36 560.33,-648.36 554.33,-648.36"/>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-626.41" font-family="Inter" font-size="11.00">Atender por el servicio</text>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-612.16" font-family="Inter" font-size="11.00">REST las consultas de</text>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-597.91" font-family="Inter" font-size="11.00">vigencia, coberturas y</text>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-583.66" font-family="Inter" font-size="11.00">deducible</text>
+</g>
+<g id="ba-diagram-1-n-n_consulta_vigencia" class="node">
+<path fill="none" stroke="black" d="M555.16,-522.37C555.16,-522.37 431.56,-522.37 431.56,-522.37 425.56,-522.37 419.56,-516.37 419.56,-510.37 419.56,-510.37 419.56,-469.35 419.56,-469.35 419.56,-463.35 425.56,-457.35 431.56,-457.35 431.56,-457.35 555.16,-457.35 555.16,-457.35 561.16,-457.35 567.16,-463.35 567.16,-469.35 567.16,-469.35 567.16,-510.37 567.16,-510.37 567.16,-516.37 561.16,-522.37 555.16,-522.37"/>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-500.78" font-family="Inter" font-size="11.00">Confirmar la vigencia y</text>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-486.53" font-family="Inter" font-size="11.00">las coberturas de la</text>
+<text xml:space="preserve" text-anchor="middle" x="493.36" y="-472.28" font-family="Inter" font-size="11.00">póliza del corredor</text>
+</g>
+<g id="ba-diagram-1-n-n_estado_en_linea" class="node">
+<path fill="none" stroke="black" d="M163.98,-300.36C163.98,-300.36 34.54,-300.36 34.54,-300.36 28.54,-300.36 22.54,-294.36 22.54,-288.36 22.54,-288.36 22.54,-232.36 22.54,-232.36 22.54,-226.36 28.54,-220.36 34.54,-220.36 34.54,-220.36 163.98,-220.36 163.98,-220.36 169.98,-220.36 175.98,-226.36 175.98,-232.36 175.98,-232.36 175.98,-288.36 175.98,-288.36 175.98,-294.36 169.98,-300.36 163.98,-300.36"/>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-278.41" font-family="Inter" font-size="11.00">Mostrar al corredor en</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-264.16" font-family="Inter" font-size="11.00">línea el estado actual de</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-249.91" font-family="Inter" font-size="11.00">su expediente de</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-235.66" font-family="Inter" font-size="11.00">siniestro</text>
+</g>
+<g id="ba-diagram-1-n-n_notificacion_cierre" class="node">
+<path fill="none" stroke="black" d="M363.67,-174.37C363.67,-174.37 233.45,-174.37 233.45,-174.37 227.45,-174.37 221.45,-168.37 221.45,-162.37 221.45,-162.37 221.45,-121.35 221.45,-121.35 221.45,-115.35 227.45,-109.35 233.45,-109.35 233.45,-109.35 363.67,-109.35 363.67,-109.35 369.67,-109.35 375.67,-115.35 375.67,-121.35 375.67,-121.35 375.67,-162.37 375.67,-162.37 375.67,-168.37 369.67,-174.37 363.67,-174.37"/>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-152.78" font-family="Inter" font-size="11.00">Notificar al corredor el</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-138.53" font-family="Inter" font-size="11.00">cierre del expediente de</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-124.28" font-family="Inter" font-size="11.00">siniestro</text>
+</g>
+<g id="ba-diagram-1-n-n_reflejo_poliza_corredor" class="node">
+<path fill="none" stroke="black" d="M161.35,-774.36C161.35,-774.36 37.17,-774.36 37.17,-774.36 31.17,-774.36 25.17,-768.36 25.17,-762.36 25.17,-762.36 25.17,-706.36 25.17,-706.36 25.17,-700.36 31.17,-694.36 37.17,-694.36 37.17,-694.36 161.35,-694.36 161.35,-694.36 167.35,-694.36 173.35,-700.36 173.35,-706.36 173.35,-706.36 173.35,-762.36 173.35,-762.36 173.35,-768.36 167.35,-774.36 161.35,-774.36"/>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-752.41" font-family="Inter" font-size="11.00">Mostrar al corredor el</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-738.16" font-family="Inter" font-size="11.00">reflejo de vigencia,</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-723.91" font-family="Inter" font-size="11.00">coberturas y deducible</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-709.66" font-family="Inter" font-size="11.00">del siniestro</text>
+</g>
+<g id="ba-diagram-1-n-n_cierre_motivo_retiro" class="node">
+<path fill="none" stroke="black" d="M166.17,-640.87C166.17,-640.87 32.35,-640.87 32.35,-640.87 26.35,-640.87 20.35,-634.87 20.35,-628.87 20.35,-628.87 20.35,-587.85 20.35,-587.85 20.35,-581.85 26.35,-575.85 32.35,-575.85 32.35,-575.85 166.17,-575.85 166.17,-575.85 172.17,-575.85 178.17,-581.85 178.17,-587.85 178.17,-587.85 178.17,-628.87 178.17,-628.87 178.17,-634.87 172.17,-640.87 166.17,-640.87"/>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-619.29" font-family="Inter" font-size="11.00">Cerrar el expediente con</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-605.04" font-family="Inter" font-size="11.00">el motivo «retirado por el</text>
+<text xml:space="preserve" text-anchor="middle" x="99.26" y="-590.79" font-family="Inter" font-size="11.00">corredor»</text>
+</g>
+<g id="ba-diagram-1-n-n_roles" class="node">
+<path fill="none" stroke="black" d="M360.11,-648.36C360.11,-648.36 237.01,-648.36 237.01,-648.36 231.01,-648.36 225.01,-642.36 225.01,-636.36 225.01,-636.36 225.01,-580.36 225.01,-580.36 225.01,-574.36 231.01,-568.36 237.01,-568.36 237.01,-568.36 360.11,-568.36 360.11,-568.36 366.11,-568.36 372.11,-574.36 372.11,-580.36 372.11,-580.36 372.11,-636.36 372.11,-636.36 372.11,-642.36 366.11,-648.36 360.11,-648.36"/>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-626.41" font-family="Inter" font-size="11.00">Distinguir los roles de</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-612.16" font-family="Inter" font-size="11.00">corredor, analista de</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-597.91" font-family="Inter" font-size="11.00">mesa, líder de la mesa,</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-583.66" font-family="Inter" font-size="11.00">ajustador</text>
+</g>
+<g id="ba-diagram-1-n-collapsed_steps" class="node">
+<path fill="none" stroke="black" d="M361.87,-411.37C361.87,-411.37 235.25,-411.37 235.25,-411.37 229.25,-411.37 223.25,-405.37 223.25,-399.37 223.25,-399.37 223.25,-358.35 223.25,-358.35 223.25,-352.35 229.25,-346.35 235.25,-346.35 235.25,-346.35 361.87,-346.35 361.87,-346.35 367.87,-346.35 373.87,-352.35 373.87,-358.35 373.87,-358.35 373.87,-399.37 373.87,-399.37 373.87,-405.37 367.87,-411.37 361.87,-411.37"/>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-389.79" font-family="Inter" font-size="11.00">Se colapsaron 2 pasos</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-375.54" font-family="Inter" font-size="11.00">adicionales (consulte el</text>
+<text xml:space="preserve" text-anchor="middle" x="298.56" y="-361.29" font-family="Inter" font-size="11.00">registro)</text>
+</g>
+<g id="ba-diagram-1-n-n_fin" class="node">
+<ellipse fill="none" stroke="black" stroke-width="3" cx="99.26" cy="-52.36" rx="11.02" ry="11.02"/>
+</g>
+</g>
+</svg>
