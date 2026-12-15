@@ -7,6 +7,12 @@ decisions 2026-12-15: IC1 first (pre-leg); bundle after the leg; main checkout
 only. Class of the IC1 commit: MEDIUM (es chrome routing, offline-covered; live
 reachability observable in the authorized leg).
 
+Additions 2026-12-16 (probe finding, owner asleep + "use defaults"): task 2.7
+(§10.2 unstated-rhythm chrome routing) and task 2.8 (D5 docstring correction).
+The bundle was implemented in the main checkout during the running
+confirmation leg `leg_es_reconfirm_20261216` — offline work during a run is
+allowed by the runbook; the leg tree stayed untouched.
+
 ## 1. IC1 — permission-matrix no-actions note routing (FIRST commit, pre-leg)
 
 - [x] 1.1 Add `roles.matrix_no_actions` to `ASSEMBLY_CHROME_ES` (es value keeps
@@ -27,24 +33,60 @@ reachability observable in the authorized leg).
   19/19; check_workspace 0 errors / 1 warning (agents-md-size 18,559 — the
   brief's original C8 figure; S1 retracted, see the review's v3 addendum).
 
-## 2. Bundle (AFTER the live leg, main checkout only)
+## 2. Bundle (main checkout only; implemented 2026-12-16 during the confirmation leg)
 
-- [ ] 2.1 IC2 — swimlane >3-dropped-ids branch test (en + es, ≥4 dropped ids).
-- [ ] 2.2 D1 — numbering-tolerant census heading matching (strip the ordinal
-  prefix as census :321-322 does) or prefix-less heading-core literals for the
-  19 `### ` entries.
-- [ ] 2.3 D2 — en-poor-fixture sha256 twin beside the rich pin.
-- [ ] 2.4 IC3+D6 — flag English-looking and es-synonym leftover headings in es
+- [x] 2.1 IC2 — swimlane >3-dropped-ids branch test (en + es, ≥4 dropped ids).
+  Evidence: `test_swimlane_dropped_ids_surplus_branch_localized_with_en_twin` —
+  4 dangling step_refs; en "(FR-901, FR-902, FR-903, +1 more)", es mirrors
+  through `swimlane.more_suffix` ("+1 más"); the verified-link footer sentence
+  pinned in both languages.
+- [x] 2.2 D1 — numbering-tolerant census heading matching. Evidence:
+  `_chrome_hits` now strips the ordinal prefix (`^### \d+(\.\d+)*\.?\s+` →
+  `### `) exactly like the §2 structural check, so numbered leftovers cannot
+  read as misses.
+- [x] 2.3 D2 — en-poor-fixture sha256 twin beside the rich pin. Evidence:
+  `EN_POOR_BASELINE_SHA256 = 1602f737…` (recorded 2026-12-16 under the freeze)
+  + `test_en_poor_assembly_is_byte_identical`. The freeze (`PIN_REFERENCE_DATE`
+  = 2026-12-15, `frozen_clock` fixture) also fixed the rich pin's calendar
+  drift: the 2026-12-16 rollover failed it on nothing but the title-page date.
+- [x] 2.4 IC3+D6 — flag English-looking and es-synonym leftover headings in es
   documents (§2/§4/§6/§10/§11); never drop.
   Live evidence (leg `leg_es_confirm_20261215`, 2026-12-15): the model-drafted
   role name "Repositorio corporativo de datos y table" shipped in the es
   document as §5.12 plus its role-persona twin — an English leftover inside a
   drafted name while the census inventory itself stayed at 0 hits. Flags,
   never drops.
-- [ ] 2.5 IC4 — italic markers in the traceability es values (data-side fix +
-  positive es assertion).
-- [ ] 2.6 Z4-tests — writing-path fallback mirror test + deep status-model note
-  unit tests (the coverage the census docstring once claimed).
+  Evidence: `_es_leftover_heading_findings` (spec.py) — es-only, one warning
+  finding per section, ordinal-stripped cores, exact-fold es synonyms
+  (alcance/exclusiones/indicadores/metricas) + a narrow English spine
+  vocabulary; `question_for_user` in Spanish. Test:
+  `test_es_leftover_headings_flagged_never_dropped` (content ships, finding
+  names both headings, en twin raises nothing).
+- [x] 2.5 IC4 — italic markers in the traceability es values (data-side fix +
+  positive es assertion). Evidence: `traceability.none` →
+  "_No se capturaron requisitos._";
+  `test_es_traceability_none_note_keeps_italic_markers` pins both twins.
+- [x] 2.6 Z4-tests — writing-path fallback mirror test + deep status-model note
+  unit tests (the coverage the census docstring once claimed). Evidence:
+  `test_writing_fallback_heading_mirrors_language` (es "### Casos de Uso" /
+  en "### Use Cases", drafted body under either) +
+  `test_es_status_model_notes_localized_with_en_twin` (canonical recorded note
+  + flowchart-proposed flags note, both languages). Census docstring updated
+  to point at the new tests.
+- [x] 2.7 (added 2026-12-16) §10.2 unstated-rhythm chrome routing. Probe
+  finding: the es document shipped the raw English "Cadence not stated" group
+  label and the all-uncadenced note ("…without a review rhythm… will not be
+  looked at") — both unrouted, and the census inventories neither, so its
+  es-rich test passed over the leak. Evidence: `kpi.cadence_not_stated_label`
+  + `kpi.unstated_rhythm` in `ASSEMBLY_CHROME_ES`; the group label renders
+  through the en-literal-fallback idiom (the `_UNSTATED_CADENCE` key stays as
+  the join key); census literals + gap fragments +
+  `test_es_kpi_unstated_rhythm_localized_with_en_twin` (es positive, en
+  byte-identical). RED confirmed pre-routing (census 2 failed / 4 passed),
+  GREEN post-routing (6/6).
+- [x] 2.8 (added 2026-12-16) D5 — `_es_text` docstring correction: the
+  byte-identity claim is about emission, not every read (the lint marker tuple
+  consults the dict unconditionally to feed MATCHING; it never emits).
 
 ## 3. Verification & close
 
