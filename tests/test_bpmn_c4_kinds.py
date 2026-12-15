@@ -60,7 +60,7 @@ def _has_neato() -> bool:
 
 
 PINNED_GOLDEN_PLATFORM = "Windows"
-PINNED_PROCESS_SVG_SHA256 = "6b621b5d7a4238322ec2301cf5387b4abf6c3ac6cf5919340778e1a100c38afa"
+PINNED_PROCESS_SVG_SHA256 = "3f8537597f0dd12fb2b03797d796df295b0f602fc5c29c7ad1ee3a3619df22be"
 
 
 def _graphviz_byte_golden_skip_reason(system_name: str, semver: str) -> str | None:

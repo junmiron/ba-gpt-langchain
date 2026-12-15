@@ -1,4 +1,4 @@
-"""Own-grid vertical swimlane layout, Graphviz neato -n rendering, and geometry QA."""
+"""Own-grid vertical swimlane layout, Graphviz neato -n2 rendering, and geometry QA."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from .process_ir import (
     enforce_node_budget,
 )
 from .svg_checks import normalise_svg
+from .swimlane_router import LabelSpot, Point, RouteEdge, place_labels, route_edges
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_FONT_FILE = PROJECT_ROOT / "vendor" / "fonts" / "Inter-Regular.ttf"
@@ -38,9 +39,11 @@ CONTENT_WIDTH_PT = 469.0
 NODE_PT = 11
 EDGE_PT = 10
 LANE_PT = 14
-ROW_GAP = 36
+ROW_GAP = 46
 PAD_TOP = 36
 PAD_BOTTOM = 18
+HEADER_H = 30.0
+ARROW_PT = 7.0  # arrowhead length at arrowsize=0.7
 WRAP_CHARS = 22
 MAX_SVG_BYTES = 5 * 1024 * 1024
 
@@ -158,33 +161,16 @@ def rank_nodes(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> tupl
     return rank, back
 
 
-def _choose_ports(
-    src: dict[str, Any],
-    dst: dict[str, Any],
-    lane_idx: dict[str, int],
-    rank: dict[str, int],
-    is_back: bool,
-    out_edges_of_src: list[dict[str, Any]],
-    edge_idx_in_src: int,
-) -> tuple[str, str]:
-    """Select clean compass ports (:n/:s/:e/:w) so edges leave mid-sides."""
-    sl, dl = lane_idx[src["lane"]], lane_idx[dst["lane"]]
-    sr, dr = rank[src["id"]], rank[dst["id"]]
-    if is_back:
-        if dl > sl:
-            return ":e", ":w"
-        if dl < sl:
-            return ":w", ":e"
-        return ":w", ":w"
-    if sr == dr:
-        return (":e", ":w") if dl >= sl else (":w", ":e")
-    if dl == sl:
-        if len(out_edges_of_src) > 1 and src["kind"] in ("xor", "and") and edge_idx_in_src > 0:
-            return ":e", ":e"
-        return ":s", ":n"
-    if dl > sl:
-        return (":e", ":n") if src["kind"] in ("xor", "and") or len(out_edges_of_src) > 1 else (":s", ":n")
-    return (":w", ":n") if src["kind"] in ("xor", "and") or len(out_edges_of_src) > 1 else (":s", ":n")
+def _edge_pos(route: list[Point]) -> str:
+    """Encode a polyline as a DOT ``pos`` spline ending in an arrowhead."""
+    (ax, ay), (tx, ty) = route[-2], route[-1]
+    length = max(abs(tx - ax) + abs(ty - ay), 0.01)
+    base = (tx - (tx - ax) / length * ARROW_PT, ty - (ty - ay) / length * ARROW_PT)
+    points = [*route[:-1], base]
+    spline = [points[0]]
+    for a, b in itertools.pairwise(points):
+        spline.extend((a, b, b))
+    return f"e,{tx:.1f},{ty:.1f} " + " ".join(f"{x:.1f},{y:.1f}" for x, y in spline)
 
 
 def _text_width_measurer(font_file: Path | str | None) -> Any:
@@ -203,15 +189,17 @@ def build_dot(
     font_name: str = "Inter",
     font_file: Path | str | None = DEFAULT_FONT_FILE,
     language: Language = "en",
+    route: bool = True,
 ) -> tuple[str, float, float, dict[str, tuple[float, float, str]]]:
-    """Compute pinned own-grid swimlane coordinates and emit DOT source."""
+    """Compute pinned own-grid swimlane coordinates and emit DOT source.
+
+    ``route=False`` skips edge routing when only the canvas size is needed.
+    """
     width_fn = _text_width_measurer(font_file)
     lanes_list, nodes, edges = _normalise_lanes_for_layout(ir, language=language)
     rank, back = rank_nodes(nodes, edges)
     lane_ids = [ln["id"] for ln in lanes_list]
-    lane_idx = {lid: i for i, lid in enumerate(lane_ids)}
     lane_name = {ln["id"]: ln["name"] for ln in lanes_list}
-    nodes_by_id = {n["id"]: n for n in nodes}
 
     cell: dict[tuple[str, int], list[str]] = defaultdict(list)
     for node in nodes:
@@ -269,10 +257,7 @@ def build_dot(
         rank_y[r] = cur_y - row_h[r] / 2.0
         cur_y -= row_h[r]
 
-    out_edges: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for edge in edges:
-        out_edges[edge["src"]].append(edge)
-
+    boxes: dict[str, tuple[float, float, float, float]] = {}
     lines_out = [
         "digraph G {",
         f'graph [id="{slug}-graph",splines={splines},fontname="{font_name}",outputorder=edgesfirst];',
@@ -290,26 +275,45 @@ def build_dot(
         left = xs[node["lane"]] - row_w / 2.0 + sum(geo[i][0] + 12.0 for i in ids[: ids.index(nid)])
         x, y = left + w / 2.0, rank_y[rank[nid]]
         shape = {"start": "circle", "end": "circle", "task": "box", "xor": "diamond", "and": "diamond"}[node["kind"]]
+        boxes[nid] = (x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0)
         extra = ",style=rounded" if node["kind"] == "task" else (",penwidth=3" if node["kind"] == "end" else "")
         lines_out.append(
             f'{nid} [shape={shape},label="{label}",width={w / 72.0:.3f},height={h / 72.0:.3f},'
             f'pos="{x:.1f},{y:.1f}!",id="{slug}-n-{nid}"{extra}];'
         )
 
-    for idx, edge in enumerate(edges):
-        src_node = nodes_by_id[edge["src"]]
-        dst_node = nodes_by_id[edge["dst"]]
-        is_back = (edge["src"], edge["dst"]) in back
-        src_list = out_edges[edge["src"]]
-        s_port, d_port = _choose_ports(src_node, dst_node, lane_idx, rank, is_back, src_list, src_list.index(edge))
+    bounds = (4.0, 4.0, total_w - 4.0, total_h - HEADER_H - 2.0)
+    routes: list[list[Point] | None] = [None] * len(edges)
+    spots: list[LabelSpot | None] = [None] * len(edges)
+    if route:
+        routes = route_edges(
+            boxes,
+            [RouteEdge(e["src"], e["dst"], back=(e["src"], e["dst"]) in back) for e in edges],
+            bounds=bounds,
+            rules=[xs[lid] + lane_w[lid] / 2.0 for lid in lane_ids[:-1]],
+            cardinal_only=frozenset(n["id"] for n in nodes if n["kind"] != "task"),
+        )
+        spots = place_labels(
+            [str(e.get("label") or "") for e in edges],
+            routes,
+            boxes,
+            bounds=bounds,
+            measure=lambda text: width_fn(text, EDGE_PT),
+            line_height=EDGE_PT * 1.2,
+        )
+
+    for idx, (edge, path, spot) in enumerate(zip(edges, routes, spots, strict=True)):
         attrs = f'id="{slug}-e-{idx}"'
-        if edge.get("label"):
+        if path:
+            attrs += f',pos="{_edge_pos(path)}"'
+        if spot:
+            text = "\\n".join(_esc_dot(line) for line in spot.lines)
+            attrs += f',label="{text}",lp="{spot.x:.1f},{spot.y:.1f}"'
+        elif edge.get("label"):
             attrs += f',xlabel="{_esc_dot(str(edge["label"]))}"'
         if edge.get("conditional"):
             attrs += ",style=dashed"
-        if is_back:
-            attrs += ",constraint=false"
-        lines_out.append(f"{edge['src']}{s_port} -> {edge['dst']}{d_port} [{attrs}];")
+        lines_out.append(f"{edge['src']} -> {edge['dst']} [{attrs}];")
 
     lines_out.append("}")
     bands = {lid: (xs[lid] - lane_w[lid] / 2.0, lane_w[lid], lane_name[lid]) for lid in lane_ids}
@@ -323,7 +327,7 @@ def measure_process_width(
     language: Language = "en",
 ) -> tuple[float, float, float]:
     """Return ``(natural_width_pt, natural_height_pt, effective_node_font_pt)`` without invoking Graphviz."""
-    _, total_w, total_h, _ = build_dot(ir, font_file=font_file, language=language)
+    _, total_w, total_h, _ = build_dot(ir, font_file=font_file, language=language, route=False)
     eff_node_pt = float(NODE_PT) * (CONTENT_WIDTH_PT / total_w) if total_w > 0 else float(NODE_PT)
     return round(total_w, 2), round(total_h, 2), round(eff_node_pt, 2)
 
@@ -469,7 +473,7 @@ def render_process_svg(
     timeout: float = 30.0,
     language: Language = "en",
 ) -> str:
-    """Render *ir* via ``neato -n -Tsvg`` (no shell, stdin, timeout, output cap) and normalise."""
+    """Render *ir* via ``neato -n2 -Tsvg`` (no shell, stdin, timeout, output cap) and normalise."""
     dot, _total_w, total_h, bands = build_dot(
         ir,
         slug=slug,
@@ -480,7 +484,7 @@ def render_process_svg(
     )
     exe = neato_bin or find_neato()
     proc = subprocess.run(
-        [exe, "-n", "-Tsvg"],
+        [exe, "-n2", "-Tsvg"],
         input=dot,
         capture_output=True,
         text=True,
@@ -510,7 +514,7 @@ def render_process_svg(
                 f'font-family="{font_name}" font-size="{LANE_PT}.00">{html.escape(name)}</text></g>\n'
             )
     else:
-        header_h = 30.0
+        header_h = HEADER_H
         for lane_id, (x0, w, name) in bands.items():
             layers += (
                 f'<g id="{slug}-l-{lane_id}">'
@@ -639,7 +643,7 @@ def _seg_intersects_box(
 
 
 def verify_svg_geometry(svg_text: str, ir: ProcessDiagram | dict[str, Any], *, slug: str) -> GeometryReport:
-    """Verify lane containment, non-overlapping nodes, and edge routing around unrelated nodes."""
+    """Verify lane containment, non-overlapping nodes, and that no edge runs through a node."""
     ir_dict = ir.model_dump(mode="json") if isinstance(ir, ProcessDiagram) else ir
     root = ET.fromstring(svg_text)
     lanes: dict[str, tuple[float, float]] = {}
@@ -701,10 +705,7 @@ def verify_svg_geometry(svg_text: str, ir: ProcessDiagram | dict[str, Any], *, s
         edge_pts = edges.get(idx)
         if not edge_pts or len(edge_pts) < 2:
             continue
-        endpoints = {edge["src"], edge["dst"]}
         for nid, box in nodes.items():
-            if nid in endpoints:
-                continue
             for p1, p2 in itertools.pairwise(edge_pts):
                 if _seg_intersects_box(p1, p2, box, pad=2.0):
                     edge_crossings.append(f"edge {idx} ({edge['src']}->{edge['dst']}) crosses node {nid}")

@@ -1,0 +1,9 @@
+# Tasks
+
+- [x] Apply the swimlane-routing patch: `git apply --check` clean, then applied (4 files: `graphviz_swimlane.py`, `swimlane_router.py` (new), `prototype_authoring.py`, `tests/test_swimlane_router.py` (new)). Evidence: 2026-12-15, applied on `main` at `9c89c13`.
+- [x] Add offline router/authoring tests (`tests/test_swimlane_router.py`: skip/back edges outside every node, self-loop visibility, rendered multi-screen flow with no line through any node via `verify_svg_geometry`, accented role name → readable actor id). Evidence: 4 passed on Graphviz 16.1.3, no model calls.
+- [x] Run the affected suites on the pinned Graphviz 16.1.3 and visually review the screen-flow map old vs new. Evidence: targeted run 218 passed / 1 failed (golden digest — expected, owner-gated); vision review: new renders have no lines through boxes and no label collisions; es flow map 753×618 → 703×698 pt.
+- [ ] Update `PINNED_PROCESS_SVG_SHA256` in `tests/test_bpmn_c4_kinds.py` to the post-patch digest `3f8537597f0dd12fb2b03797d796df295b0f602fc5c29c7ad1ee3a3619df22be` — **gated on owner approval** (task rule: show old and new SVGs and wait for OK before changing any golden file or hash). Pre-patch reproduction of the old pin verified on Windows + Graphviz 16.1.3 (design.md).
+- [ ] Commit LOW (router/renderer: `graphviz_swimlane.py`, `swimlane_router.py`, `tests/test_swimlane_router.py`, golden digest update) separately from MEDIUM (`prototype_authoring.py` actor-id accent folding — changes ids the model sees).
+- [ ] Add one `docs/e2e_pending.md` entry per commit (wording shown to the owner before writing; each row cites its own commit SHA).
+- [ ] After the golden update: full offline suite (`BA_CONFIG` unset) + `ruff check` + `ruff format --check` + `mypy src`; report failures and tell new ones apart from existing ones.
