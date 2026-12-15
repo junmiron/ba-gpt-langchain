@@ -236,9 +236,18 @@ code alone.
 ## 9. Cleanup
 
 Before finishing a task, MUST empty `.scratch/tmp/` and
-`<tools>/scratch/<project>/`, remove abandoned experiments, and check
-`git status --ignored` (nothing outside section 2, no EGM output in the root).
-MUST NOT commit `.scratch/` or force-add ignored files.
+`<tools>/scratch/<project>/` except entries protected by 9a, remove abandoned
+experiments, and check `git status --ignored` (nothing outside section 2, no EGM
+output in the root). MUST NOT commit `.scratch/` or force-add ignored files.
+
+9a. **Protected E2E worktrees.** Cleanup MUST NOT delete, unlock or empty a
+pinned leg worktree under `<tools>/scratch/<project>/e2e/<sha>/` that is
+`git worktree lock`ed or named by a running leg's `launch_record.txt` —
+including a blanket "empty `<tools>/scratch/<project>/`" pass. Only its owning
+session removes it post-run (unlock, then `git worktree remove`). A cleanup
+session lists that `e2e/` dir, skips locked entries, and reports every skip. A
+directory containing a `.git` file is never an "abandoned experiment" unless its
+owning session says so.
 
 ## 10. Source of truth
 
