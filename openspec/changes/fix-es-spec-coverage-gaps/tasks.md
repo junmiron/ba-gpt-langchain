@@ -112,5 +112,14 @@ of the leak — 24 "TBD — see evidence: ambiguous" trace cells in §10.1.
 
 ## 3. Verification & close
 
-- [ ] 3.1 Tier 2 after the last edit (lint, types, full suite, guardrails,
+- [x] 3.1 Tier 2 after the last edit (lint, types, full suite, guardrails,
   `openspec validate`) + the `docs/e2e_pending.md` ledger entry for this change.
+  Evidence (2026-12-16): full offline suite **1448 passed / 0 failed / 1
+  deselected (live)** at `0bd748c` (368 s; 1435 at `311eeb0` + 13 new tests:
+  5 preflight-gate + 6 bundle twins + 1 census pin + 1 trace twin); ruff check
+  + ruff format --check + mypy src clean (57 files); `openspec validate --all
+  --strict` 20/20; `scripts/check_workspace.py` 0 errors / 1 warning
+  (agents-md-size). Ledger: bundle row `3e8c70c`+`2ce4af5` MEDIUM added to
+  `docs/e2e_pending.md` (live confirmation waits for a §13-triggered leg; the
+  2.9 trace-cell leak was found live by `leg_es_reconfirm_20261216` and fixed
+  post-leg).
