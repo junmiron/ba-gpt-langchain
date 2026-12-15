@@ -7,10 +7,17 @@ fallbacks and gap/marker strings in ``ba_agent.spec`` (fillers and generated sec
 the ``### {role} Persona`` heading pattern and the §2 dual-set structural check.
 
 Scope notes:
-* Writing-path fallbacks (``roles/writing.py`` ``### Use Cases``) do not fire in an assembly
-  census — they are routed and guarded by the en/es mirror tests instead.
+* Writing-path fallbacks (``roles/writing.py`` ``### Use Cases`` / ``### Casos de Uso``) do
+  not fire in an assembly census — they are routed at ``roles/writing.py:48``/``:152``; a
+  dedicated en/es mirror test does not exist yet (follow-up bundle task, results review
+  2026-12-15 Z4).
 * Deep status-model notes that these fixtures cannot reach (canonical recorded note, flags
-  note, silent-cadence note) are routed under task 2.1 and covered by unit tests, not here.
+  note, silent-cadence note) are routed under task 2.1; unit-test coverage for them does
+  not exist yet (follow-up bundle task, results review 2026-12-15 Z4).
+* The permission-matrix no-actions note (es-reachable; both census fixtures cannot reach
+  it) is routed and guarded by ``test_spanish_support.py`` —
+  ``test_es_matrix_no_actions_note_localized_with_en_twin`` (change
+  ``fix-es-spec-coverage-gaps`` task 1, 2026-12-15).
 * The es persona heading fix keeps the established ``Persona`` vocabulary (the H2 already
   reads "Roles de Usuario y Personas") and only breaks the English-style bare compound:
   the pattern below matches ``### X Persona`` but not the em-dash apposition ``### X — Persona``.

@@ -61,7 +61,17 @@ themselves are correct (findings §B — no i18n data bug).
    zero fixed-English literals from the inventory (both legs' lists as fixture
    source), plus the §2 single-set test, the en byte-identity guard, and the
    existing 160-test es suite green. A census catches literals added later even if
-   they are not on today's list.
+   they are not on today's list. *(Superseded 2026-12-15, results review Z1: the
+   census counts only its pinned inventory — 68 literals plus the persona pattern —
+   over the two frozen fixtures; a literal added later is not caught automatically.
+   The structure-driven AST guard is deferred as YAGNI until a second leak class
+   appears, per owner decision.)*
+
+> **Shape note (D4 — results review 2026-12-15, declared asymmetry):** the es §2 fold
+> absorbs the heading text of a second drafted block into the canonical Spanish set,
+> while the en path relocates the same block under its own English heading. Content is
+> preserved in both languages (bullets re-homed, deduped); only the heading text is
+> absorbed, es-only. Intentional shape difference — no behavior change planned.
 
 ## Risks / Trade-offs
 
@@ -74,6 +84,10 @@ themselves are correct (findings §B — no i18n data bug).
   in i18n es entries by Decision 1.
 - [Inventory drift — new fixed-English literals added later] → the census test
   fails on any fixed English literal in es output, not only on today's list.
+  *(Superseded 2026-12-15, results review Z1: the census fails only on literals in
+  its pinned inventory; a literal added later ships until review or a structure-driven
+  AST guard catches it — the guard is deferred as YAGNI until a second leak class
+  appears, per owner decision.)*
 
 ## Migration Plan
 
