@@ -4049,9 +4049,15 @@ def _metric_trace_for(state: SessionState, metric_text: str) -> str:
       * a tie at the top score is ambiguity — every tied row is named in the evidence, none is asserted;
       * a non-match is still an *evidence-bearing* TBD, never a bare one.
     """
+    lang = _session_language(state)
+    #: The trace cells are display chrome (task 2.9): the es document shipped the raw English
+    #: "TBD — see evidence: …" cells — live evidence, leg leg_es_reconfirm_20261216, 24 ambiguous
+    #: cells in the shipped §10.1. The en literals stay byte-identical via the or-idiom.
     metric_words = _significant_words(metric_text)
     if not metric_words:
-        return "TBD — see evidence: the metric carries no significant words to match against"
+        return _es_text(lang, "kpi.trace_no_words") or (
+            "TBD — see evidence: the metric carries no significant words to match against"
+        )
     scored: list[tuple[int, str, list[str]]] = []
     for candidate in state.requirements():
         category = candidate.category and candidate.category.value
@@ -4061,12 +4067,22 @@ def _metric_trace_for(state: SessionState, metric_text: str) -> str:
         if len(shared) >= 2:
             scored.append((len(shared), candidate.id, sorted(shared)))
     if not scored:
-        return "TBD — see evidence: no ledger row shares two significant words with this metric"
+        return _es_text(lang, "kpi.trace_no_match") or (
+            "TBD — see evidence: no ledger row shares two significant words with this metric"
+        )
     scored.sort(key=lambda entry: (-entry[0], entry[1]))
     top_count, top_id, top_shared = scored[0]
     ties = [entry[1] for entry in scored if entry[0] == top_count]
     if len(ties) > 1:
-        return (
+        return _es_text(
+            lang,
+            "kpi.trace_ambiguous",
+            ids="/".join(ties[:3]),
+            n=top_count,
+            word="palabra" if top_count == 1 else "palabras",
+            adj="" if top_count == 1 else "s",
+            shared=", ".join(top_shared),
+        ) or (
             f"TBD — see evidence: ambiguous — {'/'.join(ties[:3])} each share {top_count} significant word"
             f"{'s' if top_count != 1 else ''} ({', '.join(top_shared)})"
         )
@@ -5663,11 +5679,13 @@ _ES_LEFTOVER_SECTIONS: tuple[tuple[int, str], ...] = (
 _ES_SYNONYM_LEFTOVER_CORES = frozenset({"alcance", "exclusiones", "indicadores", "metricas"})
 #: The English spine vocabulary a leftover heading is flagged on. Deliberately narrow: system
 #: names ("### Core banking API") and content headings stay unflagged — the finding is about a
-#: section SPINE shipping in the wrong language, not about English words anywhere.
+#: section SPINE shipping in the wrong language, not about English words anywhere. (`personas?`
+#: was dropped 2026-12-16: Spanish «Persona(s)» is a legitimate heading component — the es
+#: canonical persona heading is «### <Rol> — Persona» — the token false-positived on es docs.)
 _ENGLISH_LEFTOVER_RE = re.compile(
     r"(?i)\b(out of scope|in scope|won't have|wont have|exclusions?|requirements|assumptions|constraints|"
     r"dependencies|risks|mitigations|objectives|platforms?|systems|cadence|dashboards?|glossary|terms|"
-    r"acceptance criteria|criteria|stories|personas?|narrative|summary|scope|boundary|"
+    r"acceptance criteria|criteria|stories|narrative|summary|scope|boundary|"
     r"integrations?|reporting|use cases|user stor)\b"
 )
 

@@ -2279,6 +2279,66 @@ def test_es_kpi_unstated_rhythm_localized_with_en_twin() -> None:
     )
 
 
+def test_es_kpi_trace_cells_localized_with_en_twin() -> None:
+    """Task 2.9 (live evidence, leg leg_es_reconfirm_20261216): the §10.1 trace cells shipped
+    raw English chrome in es documents — the shipped spec carried 24 "TBD — see evidence:
+    ambiguous" cells. All three evidence-bearing branches are pinned here in es/en twins; the
+    resolved branch returns a ledger id and is language-neutral by construction."""
+    from ba_agent import spec
+    from ba_agent.schemas import LedgerItem, RequirementCategory, SessionState
+
+    def _trace_state(language: str) -> SessionState:
+        state = SessionState(
+            session_id=f"trace-{language}",
+            brief="Portal de reclamos.",
+            language=language,
+            title="Portal",
+        )
+        state.ledger = [
+            LedgerItem(
+                id="FR-001",
+                kind="requirement",
+                category=RequirementCategory.FUNCTIONAL,
+                title="Portal de reclamos",
+                body="El corredor presenta reclamos por correo.",
+            ),
+            LedgerItem(
+                id="FR-002",
+                kind="requirement",
+                category=RequirementCategory.FUNCTIONAL,
+                title="Portal de cuentas",
+                body="Integración REST con el portal de cuentas.",
+            ),
+        ]
+        return state
+
+    es_state, en_state = _trace_state("es"), _trace_state("en")
+    # No significant words to match against.
+    assert spec._metric_trace_for(es_state, "") == (
+        "TBD — evidencia: la métrica no lleva palabras significativas con qué contrastarla"
+    )
+    assert spec._metric_trace_for(en_state, "") == (
+        "TBD — see evidence: the metric carries no significant words to match against"
+    )
+    # No ledger row shares two significant words.
+    assert spec._metric_trace_for(es_state, "Tiempo de procesamiento") == (
+        "TBD — evidencia: ninguna fila del registro comparte dos palabras significativas con esta métrica"
+    )
+    assert spec._metric_trace_for(en_state, "Tiempo de procesamiento") == (
+        "TBD — see evidence: no ledger row shares two significant words with this metric"
+    )
+    # Ambiguous tie: FR-001 and FR-002 each share two significant words with the metric.
+    assert spec._metric_trace_for(es_state, "Portal de reclamos y cuentas") == (
+        "TBD — evidencia: ambiguo — FR-001/FR-002 comparten 2 palabras significativas (portal, reclamos)"
+    )
+    assert spec._metric_trace_for(en_state, "Portal de reclamos y cuentas") == (
+        "TBD — see evidence: ambiguous — FR-001/FR-002 each share 2 significant words (portal, reclamos)"
+    )
+    # Resolved: one row clears the threshold alone — a ledger id, language-neutral.
+    assert spec._metric_trace_for(es_state, "Correo del corredor") == "FR-001"
+    assert spec._metric_trace_for(en_state, "Correo del corredor") == "FR-001"
+
+
 def test_swimlane_dropped_ids_surplus_branch_localized_with_en_twin() -> None:
     """Task 2.1 (IC2): the link footer's >3-dropped-ids branch — the site where the
     surplus-cut TypeError lived — had no offline test in either language. Four dangling
@@ -2359,16 +2419,22 @@ def test_es_leftover_headings_flagged_never_dropped() -> None:
 
     st = SessionState(session_id="leftover-es", brief="Portal de reclamos.", language="es", title="Portal")
     st.sections["scope"] = "### Exclusions\n- Pagos internacionales.\n\n### Alcance\n- Registro de reclamos.\n"
+    # Spanish «Personas» is a legitimate heading component, not an English leftover: the es-shaped
+    # draft in §4 ships and raises no finding (the `personas?` token was dropped for exactly this
+    # false positive — task 2.4 correction, 2026-12-16, live persona headings «<Rol> — Persona»).
+    st.sections["non_functional_requirements"] = "### Personas involucradas\n- El área de siniestros.\n"
     doc = spec.assemble_spec(st)
     # Never dropped: the drafted content ships beside the canonical spine.
     assert "Exclusions" in doc
     assert "Pagos internacionales." in doc
+    assert "Personas involucradas" in doc
     findings = spec.lint_spec(st, document=doc, language="es")
     leftover = [f for f in findings if f.code == "es_leftover_heading"]
     assert leftover, f"no es_leftover_heading finding among: {[f.code for f in findings]}"
     scope_finding = next(f for f in leftover if f.section_id == "scope")
     assert "Exclusions" in scope_finding.question_for_user
     assert "Alcance" in scope_finding.question_for_user
+    assert not [f for f in leftover if f.section_id == "non_functional_requirements"]
     # An en document with the same drafts carries no es-spine finding.
     en_st = SessionState(session_id="leftover-en", brief="Portal de reclamos.", language="en", title="Portal")
     en_st.sections["scope"] = st.sections["scope"]

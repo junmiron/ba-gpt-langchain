@@ -1487,6 +1487,11 @@ ASSEMBLY_CHROME_ES: dict[str, str] = {
         "TBD: estas métricas se capturaron sin un ritmo de revisión — nombre quién las revisa y con qué "
         "frecuencia, o nadie las revisará."
     ),
+    # Task 2.9 (live evidence, leg leg_es_reconfirm_20261216): the §10.1 trace cells shipped
+    # raw English in es documents — 24 "TBD — see evidence: ambiguous" cells in the shipped spec.
+    "kpi.trace_no_words": "TBD — evidencia: la métrica no lleva palabras significativas con qué contrastarla",
+    "kpi.trace_no_match": "TBD — evidencia: ninguna fila del registro comparte dos palabras significativas con esta métrica",
+    "kpi.trace_ambiguous": "TBD — evidencia: ambiguo — {ids} comparten {n} {word} significativa{adj} ({shared})",
     "kpi.display_obligations": (
         "Obligaciones de visualización, cada una enunciada una vez. Las filas cuyo id es un KPI o REP son las "
         "mismas métricas que la 10.1 imprime como números, listadas aquí porque su frase dice qué debe mostrar "

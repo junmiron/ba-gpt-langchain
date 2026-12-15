@@ -151,6 +151,7 @@ CHROME_LITERALS: tuple[str, ...] = (
     "have no stated review rhythm",
     "Cadence not stated",
     "will not be looked at",
+    "TBD — see evidence",
     # §11 integrations
     "### Integration Summary",
     "### Integration Dependencies",
@@ -420,6 +421,7 @@ def test_es_gap_fallbacks_appear_localized() -> None:
         "terminal lifecycle marker": ("— (estado terminal)", rich),
         "unstated-cadence label (§10.2)": ("Ritmo de revisión no declarado", rich),
         "unstated-rhythm note (§10.2)": ("nadie las revisará", rich),
+        "metric trace no-match cell (§10.1)": ("TBD — evidencia: ninguna fila del registro", rich),
     }
     for label, (fragment, doc) in expected.items():
         assert fragment in doc, f"es gap fallback absent ({label}): {fragment!r}"
