@@ -36,6 +36,11 @@ reachability observable in the authorized leg).
 - [ ] 2.3 D2 — en-poor-fixture sha256 twin beside the rich pin.
 - [ ] 2.4 IC3+D6 — flag English-looking and es-synonym leftover headings in es
   documents (§2/§4/§6/§10/§11); never drop.
+  Live evidence (leg `leg_es_confirm_20261215`, 2026-12-15): the model-drafted
+  role name "Repositorio corporativo de datos y table" shipped in the es
+  document as §5.12 plus its role-persona twin — an English leftover inside a
+  drafted name while the census inventory itself stayed at 0 hits. Flags,
+  never drops.
 - [ ] 2.5 IC4 — italic markers in the traceability es values (data-side fix +
   positive es assertion).
 - [ ] 2.6 Z4-tests — writing-path fallback mirror test + deep status-model note

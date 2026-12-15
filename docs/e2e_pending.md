@@ -14,7 +14,7 @@ committed before this rule stay as written.
 
 - 2026-12-13 | `a07a7d0` | First-class neutral formal Spanish (es) across prompts, elicitation, spec assembly, diagram IR, HTML/PDF deliverables, QA and web UI; en behavior and baseline prompt hashes unchanged (`add-spanish-support`: `835525f`+`977d59d`+`a07a7d0`) | HIGH | Offline: full suite 1359 passed (test_spanish_support.py 160 tests, contract parity 25, 20-template en byte-identity zero-diff, 62/62 es/en probes), ruff/mypy clean; es full-flow integration test + en control.
 - 2026-12-15 | `8506e72` | fix-es-spec-language-leak (fixes the a07a7d0 leak class): es chrome via ASSEMBLY_CHROME_ES (~50 sites), §2/§6/§10 es heading merge, drafting-guidance language gate; en byte-identical | HIGH | Offline: census 5/5 (es 0 hits, en twin 9b3bc706, §2 single set, 9 gap fallbacks), suite 1434 passed, statics clean.
-- 2026-12-15 | `cb70bdc` | fix-es-spec-coverage-gaps task 1 (IC1): permission-matrix no-actions note localized (roles.matrix_no_actions via _es_text); en twin byte-identical; census fixtures cannot reach the branch — direct unit test added | MEDIUM | Offline: targeted IC1+census 6 passed; full suite 1435 passed at 311eeb0 (src identical to cb70bdc); statics clean. Live confirmation in flight: leg_es_confirm_20261215 (launched tree = this SHA).
+- 2026-12-15 | `cb70bdc` | fix-es-spec-coverage-gaps task 1 (IC1): permission-matrix no-actions note localized (roles.matrix_no_actions via _es_text); en twin byte-identical; census fixtures cannot reach the branch — direct unit test added | MEDIUM | Offline: targeted IC1+census 6 passed; full suite 1435 passed at 311eeb0 (src identical to cb70bdc); statics clean. Leg leg_es_confirm_20261215 completed (FAIL on the unrelated pdf lane); IC1 branch not covered live as predicted (role evidence captured); offline test deterministic; stays Pending (owner 2026-12-15).
 
 **Unverified HIGH entries: 2. Pending entries: 3 (2 HIGH, 1 MEDIUM).** Prior diagram-IR stack entries
 (`fix-remote-diagram-renderer-lane`: `324e29e..ec2a8de` LOW; `add-process-diagram-ir`:
@@ -47,6 +47,18 @@ documented es leak class fully reproduced (33 English H3 headings incl. 2 varian
 beyond the inventory + body literals; see the leg's `launch_record.txt` RESULT);
 stays Pending; fix implemented offline in `8506e72` (change `fix-es-spec-language-leak`), live confirmation pending a §13-triggered leg.
 Any subsequent leg needs a fresh trigger.
+
+Scoping note (owner decision 2026-12-15, leg `leg_es_confirm_20261215` — FAIL on the
+unrelated pdf lane, md/html clean): `a07a7d0` and `8506e72` stay Pending with this
+scope — md/html layer confirmed live (census 68-literal inventory 0 hits in
+functional_specification.md and deliverable.html; exactly one Spanish §2 heading
+set); PDF layer NOT covered by a PASS (the leg shipped no PDF: the worktree lacks
+the gitignored vendored Typst binary and the ReportLab fallback hit a tall-row
+LayoutError — defect tracked in `fix-reportlab-tall-row-reflow`; engine gate in
+`add-preflight-pdf-engine-gate`). Unverified HIGH stays 2. Owner authorized one
+unattended confirmation leg (endpoint http://127.0.0.1:8080/v1, Qwen4-35B-A3B,
+overnight 2026-12-15) once the engine gate lands; a PASS moves exactly the entries
+whose SHAs the launched tree contains.
 
 ## Verified
 
