@@ -8,19 +8,21 @@ message supplies the approval for the confirmation leg.
 
 ## 1. Implementation
 
-- [ ] 1.1 `resolve_pdf_engine(repo_root, env, which)` in `scripts/e2e_preflight.py`
+- [x] 1.1 `resolve_pdf_engine(repo_root, env, which)` in `scripts/e2e_preflight.py`
   mirroring `find_typst`'s order (BA_TYPST_BIN -> PATH -> vendor/typst/), returning
-  engine + detail; wired as a new check after "clean tree"; module-docstring checklist
-  item added.
-- [ ] 1.2 Offline test `tests/test_e2e_preflight_pdf_engine.py`: importlib-loads the
+  engine + detail; wired as check 8 after "clean tree"; module-docstring checklist
+  item added. Evidence: commit `fc90a54` (2026-12-16).
+- [x] 1.2 Offline test `tests/test_e2e_preflight_pdf_engine.py`: importlib-loads the
   script; cases — override to an existing file passes; override to a missing file falls
   through (and the detail names it); PATH typst passes; vendored binary under a fake
-  root passes; nothing resolvable fails with the arming instruction.
-- [ ] 1.3 Runbook: arm-checklist bullet (set `BA_TYPST_BIN` to the main checkout's
-  vendored binary; preflight fails otherwise) + Environment note.
-- [ ] 1.4 Gates: ruff + ruff format --check + targeted tests + `openspec validate
-  --all --strict` + `python scripts/check_workspace.py`; §13 ledger row for the
-  implementation commit.
+  root passes; nothing resolvable fails with the arming instruction. Evidence: 5 passed
+  (pytest -q, 1.03 s) at `fc90a54`.
+- [x] 1.3 Runbook: arm-checklist bullet (set `BA_TYPST_BIN` to the main checkout's
+  vendored binary; preflight fails otherwise) + Environment note. Evidence: commit
+  `fc90a54`.
+- [x] 1.4 Gates: ruff check ✓, ruff format --check ✓ (both files), targeted pytest 5
+  passed ✓, `openspec validate --all --strict` 20/20 ✓, `check_workspace.py` 0 errors /
+  1 known warning (AGENTS.md size) ✓, mypy src ✓ (57 files) — all at `fc90a54`.
 
 ## 2. First use
 
