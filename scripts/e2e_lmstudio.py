@@ -15,6 +15,7 @@ Works with whichever provider `config.yaml` (or `BA_PROVIDER`) selects — LM St
     python scripts/e2e_lmstudio.py --simulate-approval      # the engine's sponsor lane signs the summary (see below)
     python scripts/e2e_lmstudio.py --simulate-all           # both: the brief is the only scripted input
     python scripts/e2e_lmstudio.py --brief-index 2          # rotate to another brief (see BRIEFS below)
+    python scripts/e2e_lmstudio.py --language es --brief "<spanish brief>"  # a Spanish session (default en)
 
 ``--simulate-stakeholder`` replaces this harness's scripted stakeholder with the engine's own. The default driver
 answers every question from ``ANSWER_RULES``/``DEFAULT_ANSWER`` below, which is a nine-rule keyword table: it bounds
@@ -55,6 +56,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -183,6 +185,78 @@ def log(msg: str) -> None:
             pass  # a log file must never sink the leg it is logging
 
 
+def get_json_or_fail(
+    client: httpx.Client, url: str, *, params: dict[str, Any] | None = None, what: str
+) -> tuple[Any, str | None]:
+    """GET ``url`` and decode JSON; return ``(payload, None)`` or ``(None, FAIL line)``.
+
+    For the one-shot read sites after the run: a dead server, an error status or a non-JSON
+    body must never surface as a traceback. The 2026-12-14 es leg's driver polled a session
+    whose server died mid-run and exited on a raw ``httpx.ConnectError`` with no FAIL line,
+    so the run left no verdict in the log. The poll loop is the only site that retries a busy
+    server (a ``TimeoutException`` there is a dropped tick, not a failure), so every other
+    transport error — including every timeout flavour — is a failure line here.
+    """
+    try:
+        response = client.get(url, params=params)
+    except httpx.HTTPError as exc:
+        return None, f"FAIL: {what}: the server did not answer ({type(exc).__name__}: {exc})"
+    if response.status_code != 200:
+        return None, f"FAIL: {what}: server answered {response.status_code} {response.text[:200]}"
+    try:
+        return response.json(), None
+    except ValueError:
+        return None, f"FAIL: {what}: the response was not JSON: {response.text[:200]}"
+
+
+def read_session_state(response: httpx.Response) -> tuple[dict[str, Any] | None, str | None]:
+    """Decode a session-detail response into ``(state, None)``, or ``(None, FAIL line)``.
+
+    The poll loop's contract: only a 200 whose body is a JSON object carrying the fields the
+    driver branches on (``phase``/``status``/``awaiting``) is usable. The pre-fix code fed
+    ``state["phase"]`` off an unchecked ``.json()`` body, so any error object reaching it
+    exited the run as a raw KeyError with no verdict line (the 2026-12-14 es leg shape).
+    """
+    if response.status_code != 200:
+        return None, f"FAIL: session read -> {response.status_code} {response.text[:300]}"
+    try:
+        state = response.json()
+    except ValueError:
+        return None, f"FAIL: session read returned a non-JSON body: {response.text[:300]}"
+    if not isinstance(state, dict) or not {"phase", "status", "awaiting"} <= state.keys():
+        return None, f"FAIL: session read returned an unusable body: {str(state)[:300]}"
+    return state, None
+
+
+def build_session_payload(brief: str, title: str, language: str, model_overrides: dict[str, str]) -> dict[str, Any]:
+    """The ``POST /api/sessions`` body. ``language`` rides here: the API defaults to "en", so a
+    Spanish leg that forgot the flag would silently run in English — the metadata check at the
+    end of the run is the backstop, this is the send site.
+    """
+    return {
+        "brief": brief,
+        "title": title,
+        "language": language,
+        "model_overrides": model_overrides,
+    }
+
+
+def language_mismatch(meta: dict[str, Any] | None, requested: str) -> str | None:
+    """Problem text when the delivered bundle's ``metadata.json`` language disagrees with the
+    run's ``--language``; ``None`` when it matches, or when metadata is missing (that has its
+    own failure line — the language check must not pile a second one on top).
+    """
+    if meta is None:
+        return None
+    delivered = meta.get("language")
+    if delivered == requested:
+        return None
+    return (
+        f"language: metadata.json records {delivered!r} but the run requested {requested!r} — "
+        f"the bundle did not ship in the requested language"
+    )
+
+
 def main() -> int:
     configure_console()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -193,6 +267,16 @@ def main() -> int:
         help="override config.yaml's provider for this run",
     )
     parser.add_argument("--model", default=None, help="chat model id (default: first served chat model)")
+    parser.add_argument(
+        "--language",
+        choices=("en", "es"),
+        default="en",
+        help=(
+            "session language sent when creating the session (default en); with --resume, the language of "
+            "the session being resumed. The run FAILs when the delivered bundle's metadata.json records a "
+            "different language."
+        ),
+    )
     parser.add_argument("--rag", action="store_true", help="index a sample document and verify retrieval")
     parser.add_argument(
         "--resume", metavar="SESSION_ID", help="drive an existing session instead of creating a new one"
@@ -405,18 +489,15 @@ def main() -> int:
                 overrides["approver"] = model_id
             response = client.post(
                 "/api/sessions",
-                json={
-                    "brief": brief,
-                    "title": f"E2E {time.strftime('%Y-%m-%d %H:%M')}",
-                    "model_overrides": overrides,
-                },
+                json=build_session_payload(brief, f"E2E {time.strftime('%Y-%m-%d %H:%M')}", args.language, overrides),
             )
             if response.status_code != 200:
                 log(f"FAIL: create session -> {response.status_code} {response.text}")
                 return 1
             sid = response.json()["session"]["id"]
             lanes = "+".join(sorted(k for k in overrides if k != "default")) or "none"
-            log(f"session {sid} created; brief-index={args.brief_index}; model lanes: {lanes}")
+            log(f"session {sid} created; language={args.language}; model lanes: {lanes}")
+            log(f"brief-index={args.brief_index}")
             log(f"brief: {brief}")
 
         answered: set[int] = set()
@@ -427,7 +508,7 @@ def main() -> int:
         # -- drive the run ---------------------------------------------------------
         while time.time() < deadline:
             try:
-                state = client.get(f"/api/sessions/{sid}", timeout=120.0).json()
+                response = client.get(f"/api/sessions/{sid}", timeout=120.0)
             except httpx.TimeoutException:
                 # A detailed session summary reads the whole spec (assemble/lint over ~100 KB) on the
                 # server's event loop, so during a long pass it can outlast the client's default 30 s read
@@ -436,6 +517,16 @@ def main() -> int:
                 log("session read timed out — server busy, retrying this tick")
                 time.sleep(2.0)
                 continue
+            except httpx.HTTPError as exc:
+                # The 2026-12-14 es leg: its server died mid-run (the pinned worktree was removed
+                # from under it) and the driver exited on a raw ConnectError traceback with no
+                # verdict line. A lost server is a failed run: say so, and exit 1.
+                log(f"FAIL: lost the server while polling session {sid} ({type(exc).__name__}: {exc})")
+                return 1
+            state, read_fail = read_session_state(response)
+            if state is None:
+                log(read_fail or "FAIL: session read returned no state")
+                return 1
             phase, status, awaiting = state["phase"], state["status"], state["awaiting"]
             if (phase, status) != last_phase:
                 log(f"phase={phase} status={status} awaiting={awaiting}")
@@ -526,12 +617,26 @@ def main() -> int:
             log(f"FAIL: deadline ({args.deadline_minutes} min) reached; last phase={last_phase}")
             return 1
         log(f"run finished -> {outcome}")
+        if not str(outcome).startswith("done"):
+            #: Verdict first: a session that ended in error/cancel must leave a FAIL line even
+            #: when the server is too far gone to answer the sign-off read (the 2026-12-14 es
+            #: leg exited without one).
+            log(f"FAIL: session {sid} ended with outcome '{outcome}'")
 
         # Who signed the document? The APPROVAL event carries `source` — "human" for a posted /approve, "simulated"
         # for the sponsor lane — which is the difference between "the model finished the run" and "the harness clicked
         # approve" (§5.7). Log it on every leg, pass or fail.
         signoffs: list[dict] = []
-        for event in client.get(f"/api/sessions/{sid}/events", params={"limit": 500}).json():
+        signoff_events, signoff_fail = get_json_or_fail(
+            client, f"/api/sessions/{sid}/events", params={"limit": 500}, what="sign-off event read"
+        )
+        if signoff_fail:
+            log(signoff_fail)
+            return 1
+        if not isinstance(signoff_events, list):
+            log(f"FAIL: sign-off event read returned a non-list body: {str(signoff_events)[:200]}")
+            return 1
+        for event in signoff_events:
             if event.get("type") != "approval":
                 continue
             payload = event.get("payload")
@@ -548,14 +653,27 @@ def main() -> int:
             log("sign-off: no APPROVAL decision event recorded")
 
         if not str(outcome).startswith("done"):
-            events = client.get(f"/api/sessions/{sid}/events", params={"limit": 200}).json()
-            for event in events[-15:]:
-                log(f"  last event {event.get('type')}: {str(event.get('payload'))[:200]}")
+            events, events_fail = get_json_or_fail(
+                client, f"/api/sessions/{sid}/events", params={"limit": 200}, what="failure event dump"
+            )
+            if events_fail:
+                #: Best-effort forensics: the FAIL line above is the verdict; a server too far
+                #: gone to answer the dump must not turn it into a traceback.
+                log(f"  (event dump unavailable: {events_fail})")
+            elif isinstance(events, list):
+                for event in events[-15:]:
+                    log(f"  last event {event.get('type')}: {str(event.get('payload'))[:200]}")
             return 1
 
         # -- verify artifacts through the API --------------------------------------
-        detailed = client.get(f"/api/sessions/{sid}").json()
-        artifacts = detailed["artifacts"]
+        detailed, detailed_fail = get_json_or_fail(client, f"/api/sessions/{sid}", what="session detail read")
+        if detailed_fail:
+            log(detailed_fail)
+            return 1
+        artifacts = detailed.get("artifacts") if isinstance(detailed, dict) else None
+        if not isinstance(artifacts, list):
+            log("FAIL: session detail carried no artifact list")
+            return 1
         log(f"artifacts registered: {[a['name'] for a in artifacts]}")
         failures = []
         for artifact in artifacts:
@@ -566,7 +684,15 @@ def main() -> int:
                 failures.append(artifact["name"])
 
         # -- event summary (ladder behaviour, warnings) -----------------------------
-        events = client.get(f"/api/sessions/{sid}/events", params={"limit": 2000}).json()
+        events, events_fail = get_json_or_fail(
+            client, f"/api/sessions/{sid}/events", params={"limit": 2000}, what="event summary read"
+        )
+        if events_fail:
+            log(events_fail)
+            return 1
+        if not isinstance(events, list):
+            log(f"FAIL: event summary read returned a non-list body: {str(events)[:200]}")
+            return 1
         by_type: dict[str, int] = {}
         for event in events:
             by_type[event["type"]] = by_type.get(event["type"], 0) + 1
@@ -590,7 +716,10 @@ def main() -> int:
             if response.status_code != 200:
                 log(f"FAIL: knowledge upload -> {response.status_code} {response.text}")
                 return 1
-            status = client.get("/api/knowledge/status").json()
+            status, status_fail = get_json_or_fail(client, "/api/knowledge/status", what="knowledge status read")
+            if status_fail:
+                log(status_fail)
+                return 1
             log(
                 f"knowledge: {status['document_count']} doc(s), {status['chunks']} chunk(s), "
                 f"bm25={status['bm25']} vector={status['vector_search']} ({status['vector_search_reason']})"
@@ -650,6 +779,14 @@ def main() -> int:
         if metadata_path.exists():
             meta = json.loads(metadata_path.read_text(encoding="utf-8"))
             log(f"metadata: {json.dumps(meta, ensure_ascii=False)[:400]}")
+            #: Language backstop: the create call now sends `language`, but a resumed session or
+            #: a server-side default must not pass silently — metadata.json is the delivery-side
+            #: proof of which language the bundle actually shipped in.
+            mismatch = language_mismatch(meta, args.language)
+            if mismatch:
+                failures.append(mismatch)
+            else:
+                log(f"language: metadata.json matches the requested {args.language!r}")
         if persona_hash:
             (out_dir / "persona_hash.txt").write_text(
                 f"{persona_hash}\t{Path(args.persona_file).name}\n", encoding="utf-8"
