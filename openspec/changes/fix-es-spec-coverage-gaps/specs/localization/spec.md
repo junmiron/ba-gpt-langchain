@@ -45,3 +45,14 @@ A Spanish session whose assembled document carries leftover H3 headings — Engl
 #### Scenario: canonical es document ships no leftover finding
 - **WHEN** an es session's document carries only the canonical spine headings in sections 2, 4, 6, 10 and 11
 - **THEN** no leftover-heading finding is raised
+
+### Requirement: Metric trace cells localize in Spanish sessions
+A Spanish session's §10.1 KPI table SHALL render the evidence-bearing trace cells — no-significant-words, no-ledger-match and ambiguous-tie — in neutral formal Spanish; the English cells remain byte-identical. The cells stay evidence-bearing TBDs (they name what the ledger does and does not support), never silently resolved; the resolved branch returns a ledger identifier and is language-neutral by construction.
+
+#### Scenario: es session with an unmatched metric ships the Spanish cell
+- **WHEN** an es session's KPI register has a metric whose words share fewer than two significant words with every ledger row
+- **THEN** the Traces-to cell renders the Spanish evidence-bearing TBD and the gap stays visible
+
+#### Scenario: English trace cells are byte-identical
+- **WHEN** an en session reaches any of the three evidence-bearing branches
+- **THEN** the cell is byte-identical to the pre-routing English literal

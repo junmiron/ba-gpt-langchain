@@ -11,7 +11,9 @@ Additions 2026-12-16 (probe finding, owner asleep + "use defaults"): task 2.7
 (§10.2 unstated-rhythm chrome routing) and task 2.8 (D5 docstring correction).
 The bundle was implemented in the main checkout during the running
 confirmation leg `leg_es_reconfirm_20261216` — offline work during a run is
-allowed by the runbook; the leg tree stayed untouched.
+allowed by the runbook; the leg tree stayed untouched. Task 2.9 was added
+after that leg PASSED (2026-12-16): its shipped es spec carried live evidence
+of the leak — 24 "TBD — see evidence: ambiguous" trace cells in §10.1.
 
 ## 1. IC1 — permission-matrix no-actions note routing (FIRST commit, pre-leg)
 
@@ -62,6 +64,12 @@ allowed by the runbook; the leg tree stayed untouched.
   vocabulary; `question_for_user` in Spanish. Test:
   `test_es_leftover_headings_flagged_never_dropped` (content ships, finding
   names both headings, en twin raises nothing).
+  Correction 2026-12-16 (leg `leg_es_reconfirm_20261216` post-run forensics):
+  the `personas?` token was dropped from `_ENGLISH_LEFTOVER_RE` — Spanish
+  «Persona(s)» is a legitimate heading component (the es canonical persona
+  heading is «### <Rol> — Persona»); the leg's shipped spec carried 11 such
+  headings and the token false-positived on them. Guard added to the test
+  (es-shaped «Personas involucradas» in §4 ships, raises nothing).
 - [x] 2.5 IC4 — italic markers in the traceability es values (data-side fix +
   positive es assertion). Evidence: `traceability.none` →
   "_No se capturaron requisitos._";
@@ -87,6 +95,20 @@ allowed by the runbook; the leg tree stayed untouched.
 - [x] 2.8 (added 2026-12-16) D5 — `_es_text` docstring correction: the
   byte-identity claim is about emission, not every read (the lint marker tuple
   consults the dict unconditionally to feed MATCHING; it never emits).
+- [x] 2.9 (added 2026-12-16, post-leg) §10.1 metric-trace cell routing.
+  Live evidence (leg `leg_es_reconfirm_20261216`, PASS, 2026-12-16): the
+  shipped es spec carried 24 "TBD — see evidence: ambiguous — …" cells —
+  `_metric_trace_for` returned raw English chrome for all three
+  evidence-bearing branches (no-words, no-match, ambiguous); the "Traces to"
+  header was already es-routed, the cell bodies were not. Evidence:
+  `kpi.trace_no_words` / `kpi.trace_no_match` / `kpi.trace_ambiguous` in
+  `ASSEMBLY_CHROME_ES`; all three returns routed through the en-literal
+  fallback idiom (the resolved branch returns a ledger id — language-neutral
+  by construction). Census: "TBD — see evidence" literal added (the rich
+  fixture reaches the no-match branch — RED confirmed pre-routing: census 2
+  failed / 4 passed) + gap fragment. Test:
+  `test_es_kpi_trace_cells_localized_with_en_twin` (all four branches, es/en
+  twins; GREEN post-routing: census 6/6 + 175 targeted passed).
 
 ## 3. Verification & close
 
