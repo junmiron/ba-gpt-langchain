@@ -22,6 +22,9 @@ fails here instead of mid-leg:
 6. `.scratch/reports/e2e/` exists (created if missing); any existing driver log carries the
    PID suffix the harness opens at launch (`e2e_driver_<ts>_<pid>.log`).
 7. The working tree is clean at the leg's git toplevel (or a pinned worktree).
+8. The leg's PDF engine resolves to Typst — `BA_TYPST_BIN` (an existing file) →
+   `typst` on PATH → the tree's `vendor/typst/`; the arm fails when the engine would
+   resolve to ReportLab (owner rule 2026-12-15; add-preflight-pdf-engine-gate).
 
 Usage (git-bash, from the repo root):
 
@@ -43,9 +46,11 @@ import argparse
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import httpx
@@ -69,6 +74,50 @@ def sha256_file(path: Path) -> str:
 
 def file_map(root: Path) -> dict[str, str]:
     return {p.relative_to(root).as_posix(): sha256_file(p) for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def resolve_pdf_engine(
+    repo_root: Path,
+    env: Mapping[str, str] | None = None,
+    which: Callable[[str], str | None] | None = None,
+) -> tuple[str | None, str]:
+    """Resolve the leg's PDF engine exactly the way `ba_agent.artifacts.typst.find_typst` does.
+
+    The script never imports the app (standalone by design — see the module docstring),
+    so the resolution order is mirrored here: `BA_TYPST_BIN` when it names an existing
+    file, then `typst` on `PATH`, then a binary under `<repo_root>/vendor/typst/`.
+    Returns `("typst", detail)` or `(None, detail)`. Owner rule 2026-12-15
+    (add-preflight-pdf-engine-gate): legs must run Typst, so a ReportLab resolution
+    fails the arm instead of launching.
+    """
+    env = os.environ if env is None else env
+    which = shutil.which if which is None else which
+    notes: list[str] = []
+    override = (env.get("BA_TYPST_BIN") or "").strip()
+    if override:
+        if Path(override).is_file():
+            return "typst", f"BA_TYPST_BIN -> {override}"
+        notes.append(f"BA_TYPST_BIN set but not a file: {override}")
+    on_path = which("typst")
+    if on_path:
+        detail = f"typst on PATH -> {on_path}"
+        return "typst", f"{notes[0]} (skipped); {detail}" if notes else detail
+    vendor = repo_root / "vendor" / "typst"
+    if vendor.is_dir():
+        for pattern in ("typst*.exe", "typst"):
+            for candidate in sorted(vendor.rglob(pattern)):
+                if candidate.is_file():
+                    detail = f"vendored binary -> {candidate}"
+                    return "typst", f"{notes[0]} (skipped); {detail}" if notes else detail
+    return None, "; ".join(
+        [
+            *notes,
+            "no Typst binary resolves: BA_TYPST_BIN unset or not a file, `typst` not on"
+            " PATH, nothing under vendor/typst/ — set BA_TYPST_BIN to the main checkout's"
+            " vendored binary (vendor/typst/<platform>/typst.exe) at arm time"
+            " (owner rule 2026-12-15: legs run Typst)",
+        ]
+    )
 
 
 def report(results: Results) -> int:
@@ -244,6 +293,11 @@ def main(argv: list[str] | None = None) -> int:
         lines = [line for line in porcelain.splitlines() if line.strip()]
         where = str(tree_cwd) + ("" if tree_cwd == REPO_ROOT else " (pinned worktree)")
         record("clean tree", not lines, f"{len(lines)} change(s) at {where}" if lines else f"clean at {where}")
+
+    # 8 -- the leg's PDF engine resolves to Typst (owner rule 2026-12-15: legs run
+    # Typst; BA_TYPST_BIN is set to the main checkout's vendored binary at arm time).
+    engine, engine_detail = resolve_pdf_engine(REPO_ROOT)
+    record("pdf engine (must be Typst)", engine == "typst", engine_detail)
 
     return report(results)
 

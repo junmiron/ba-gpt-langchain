@@ -13,11 +13,16 @@ Canonical policy: `docs/e2e_policy_20261205.md`.
   tree git SHA, trigger, pending entries cited.
 - Driver log opened with PID suffix.
 - Leg root staged under `.scratch/reports/e2e/<run-id>/` (created if missing).
+- PDF engine resolves to Typst — set `BA_TYPST_BIN` (Windows path) at arm time to the
+  main checkout's vendored binary (`vendor/typst/<platform>/typst.exe`); the preflight
+  fails when the engine would resolve to ReportLab (owner rule 2026-12-15).
 - Working tree clean (or leg running from a pinned worktree).
 
 ## Environment (Windows)
 - Legs run with persist_on_release.
 - Export BA_CONFIG as a Windows path (cygpath -w).
+- Export BA_TYPST_BIN as a Windows path to the main checkout's vendored Typst binary —
+  `find_typst` reads it first; legs must run Typst (owner rule 2026-12-15).
 - Unset BA_CONFIG before offline pytest (env persists). A conftest guard
   should fail offline pytest if BA_CONFIG is set.
 

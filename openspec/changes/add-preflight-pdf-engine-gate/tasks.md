@@ -1,0 +1,28 @@
+# Tasks: add-preflight-pdf-engine-gate
+
+Class: LOW (§13 — harness-script plumbing). Implemented the same night (owner decision
+2026-12-15 + unattended authorization, verbatim): "Add a preflight check that fails if
+the PDF engine would be ReportLab, with an offline test (LOW). No re-leg until that
+lands and I approve one." — the owner's unattended-leg authorization in the same
+message supplies the approval for the confirmation leg.
+
+## 1. Implementation
+
+- [ ] 1.1 `resolve_pdf_engine(repo_root, env, which)` in `scripts/e2e_preflight.py`
+  mirroring `find_typst`'s order (BA_TYPST_BIN -> PATH -> vendor/typst/), returning
+  engine + detail; wired as a new check after "clean tree"; module-docstring checklist
+  item added.
+- [ ] 1.2 Offline test `tests/test_e2e_preflight_pdf_engine.py`: importlib-loads the
+  script; cases — override to an existing file passes; override to a missing file falls
+  through (and the detail names it); PATH typst passes; vendored binary under a fake
+  root passes; nothing resolvable fails with the arming instruction.
+- [ ] 1.3 Runbook: arm-checklist bullet (set `BA_TYPST_BIN` to the main checkout's
+  vendored binary; preflight fails otherwise) + Environment note.
+- [ ] 1.4 Gates: ruff + ruff format --check + targeted tests + `openspec validate
+  --all --strict` + `python scripts/check_workspace.py`; §13 ledger row for the
+  implementation commit.
+
+## 2. First use
+
+- [ ] 2.1 The owner-authorized unattended confirmation leg arms with the check green
+  (engine resolves to Typst via `BA_TYPST_BIN`).
