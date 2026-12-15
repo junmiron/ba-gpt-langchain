@@ -426,7 +426,7 @@ When `diagram.authoring` is `"ir"` and the specification brief warrants system o
 - **THEN** `enforce_c4_element_budget` retains at most `9` elements and records omitted elements in `FidelityLedgerEntry` rows
 
 ### Requirement: Spanish Functional Specification assembly and static sections
-In Spanish sessions, FSD assembly and static section generators SHALL emit localized section titles, cover fields, status labels, requirements summary, tables, acceptance prose, notation rows, and open questions, while parsing Spanish user stories, use-case acceptance criteria, register table headers, and glossary headers.
+In Spanish sessions, FSD assembly and static-section generators SHALL emit localized section/subsection headings, cover fields, status labels, summary, tables, acceptance prose, notation rows, open questions, fixed chrome, and cell fallbacks, while parsing Spanish stories, acceptance criteria, register and glossary headers. Spanish sessions ship one canonical section-2 set (model-drafted English headings normalized onto the Spanish i18n keys) and receive guidance naming headings in Spanish.
 
 #### Scenario: Spanish FSD renders localized headings, cover fields, status, and summary
 - **WHEN** a Spanish session builds its requirements summary and assembles its functional specification
@@ -443,6 +443,18 @@ In Spanish sessions, FSD assembly and static section generators SHALL emit local
 #### Scenario: Spanish glossary skips localized header row and injects Spanish notation
 - **WHEN** a Spanish glossary table uses `| Término | Definición |`
 - **THEN** the header row is not counted or emitted as a glossary term and the notation subsection uses Spanish `Notación` and RFC-2119 Spanish definitions
+
+#### Scenario: An assembled Spanish FSD carries no fixed English chrome
+- **WHEN** a Spanish session assembles its functional specification
+- **THEN** no inventoried fixed English subsection heading, assembler chrome literal, or table-cell fallback appears in the markdown, and the English assembly output remains byte-identical to its pre-fix behaviour
+
+#### Scenario: Section 2 ships a single canonical set
+- **WHEN** a Spanish session's model-drafted scope headings arrive in English
+- **THEN** they normalize onto the Spanish i18n keys and merge into the ledger-driven set: one heading set ships, no English/Spanish duplication, and the model's bullets survive under the Spanish headings
+
+#### Scenario: Spanish drafting guidance names Spanish headings
+- **WHEN** drafting guidance is presented for a Spanish session
+- **THEN** the heading names it instructs the model to write come from the Spanish i18n entries, and the English guidance text remains unchanged
 
 ### Requirement: Bilingual deterministic linting, title-block stripping, and consistency normalization
 The deterministic spec linter, title-block stripper, and consistency diff engine SHALL recognize both English and Spanish headings, table headers, placeholder tokens, and cover fields so Spanish FSDs pass linting without false-positive English defects and diff cleanly across rebuilds.
