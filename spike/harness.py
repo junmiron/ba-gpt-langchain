@@ -227,12 +227,17 @@ def build_config(run_dir: Path, prompts_dir: Path) -> tuple[Any, list[str], Any]
     return cfg, injected, config_mod.PROJECT_ROOT
 
 
-def stage_prompts(run_dir: Path) -> Path:
-    """Copy the repo prompt set into the run dir; overwrite human.md.j2 with the persona."""
+def stage_prompts(run_dir: Path, persona_text: str) -> Path:
+    """Copy the repo prompt set into the run dir, then overwrite human.md.j2 with the idea persona.
+
+    The run dir is disposable, so the 2026-12-03 swap-incident snapshot/restore dance does not
+    apply — the repo prompts/ is never touched.
+    """
     dest = run_dir / "prompts"
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(PROMPTS_SRC, dest)
+    (dest / "human.md.j2").write_text(persona_text, encoding="utf-8")
     return dest
 
 
@@ -273,7 +278,8 @@ def preflight(args: argparse.Namespace) -> dict[str, Any]:
     run_dir = Path(args.run_root) / f"{args.idea}-r{args.rep}"
     if (run_dir / "run.json").exists() and not args.force:
         raise SystemExit(f"preflight: {run_dir}/run.json exists — use --force to overwrite")
-    return {"idea": idea, "persona_path": persona_path, "run_dir": run_dir, "model_id": model_id, "base_url": base_url}
+    return {"idea": idea, "persona_path": persona_path, "persona_text": persona_text,
+            "run_dir": run_dir, "model_id": model_id, "base_url": base_url}
 
 
 # --- engine run ------------------------------------------------------------------
@@ -469,14 +475,30 @@ def compute_metrics(snapshot: dict, idea: dict, run_info: dict, judge_log: list[
              "shared": best_shared, "verdict": verdict, "source": source}
         )
 
-    # -- leak check (owner D5-4): facts visible before elicitation --
-    ctx = " ".join([brief] + known + assumptions + subjects + [snapshot.get("seed") or ""])
-    ctx_toks = toks(ctx)
+    # -- leak check (owner D5-4): facts visible before elicitation.
+    # Each match is attributed to its context field. The brief IS the idea statement — the only
+    # ground-truth-free input — so a brief-only match is public overlap, not a leak. Matches in
+    # engine-built pre-elicitation fields (known_facts/assumptions/subjects/seed) are the real
+    # signal; wiring cleanliness is additionally guaranteed by construction (create_session
+    # receives only idea["brief"], the persona file goes to the human lane only).
+    leak_fields = {
+        "brief": brief,
+        "known_facts": " ".join(known),
+        "assumptions": " ".join(assumptions),
+        "subjects": " ".join(subjects),
+        "seed": str(snapshot.get("seed") or ""),
+    }
     leaks = []
     for row in fact_results:
-        cont, shared = overlap(fact_toks[row["fact"]], ctx_toks)
-        if cont >= LEAK_CONTAINMENT and shared >= 3:
-            leaks.append({"fact": row["fact"], "containment": round(cont, 3), "shared": shared})
+        ft = fact_toks[row["fact"]]
+        fields: dict[str, dict[str, Any]] = {}
+        for name, text in leak_fields.items():
+            cont, shared = overlap(ft, toks(text))
+            if cont >= LEAK_CONTAINMENT and shared >= 3:
+                fields[name] = {"containment": round(cont, 3), "shared": shared}
+        if fields:
+            leaks.append({"fact": row["fact"], "fields": fields,
+                          "engine_side": any(k != "brief" for k in fields)})
 
     # -- turns --
     answered = [q for q in questions if q.get("answer")]
@@ -663,7 +685,8 @@ def summarize(ctx: dict[str, Any]) -> dict[str, Any]:
             round(100.0 * invented / pc["substantive"], 1) if pc["substantive"] else 0.0
         ),
         "system_invented": sc["fabricated"],
-        "leaks": len(ctx["leaks"]),
+        "leaks": sum(1 for leak in ctx["leaks"] if leak["engine_side"]),
+        "leaks_brief_overlap": sum(1 for leak in ctx["leaks"] if not leak["engine_side"]),
     }
 
 
@@ -743,9 +766,11 @@ def write_report(run_dir: Path, args: argparse.Namespace, idea: dict, summary: d
     lines += ["", "## Leak detail", ""]
     if ctx["leaks"]:
         for leak in ctx["leaks"]:
-            lines.append(f"- LEAK: {leak['fact']} ({leak['containment']}/{leak['shared']})")
+            mark = "LEAK (engine-side)" if leak["engine_side"] else "brief-overlap (public by design)"
+            detail = ", ".join(f"{k} {v['containment']}/{v['shared']}" for k, v in leak["fields"].items())
+            lines.append(f"- {mark}: {leak['fact']} ({detail})")
     else:
-        lines.append("- (0 leaks — hidden ground truth never appears in brief/known_facts/assumptions/subjects/seed)")
+        lines.append("- (0 leaks — no hidden fact appears in known_facts/assumptions/subjects/seed)")
     lines += ["", f"Judge calls: {len(run_meta['judge_calls'])} (full log: judge_calls.jsonl).", ""]
     (run_dir / "match_report.md").write_text("\n".join(lines), encoding="utf-8")
 
@@ -757,7 +782,7 @@ async def main_async(args: argparse.Namespace) -> int:
     run_dir.mkdir(parents=True, exist_ok=True)
     print(f"[harness] run dir {run_dir} | idea {idea['id']} ({idea['level']}) rep {args.rep} | model {model_id}", flush=True)
 
-    prompts_dir = stage_prompts(run_dir)
+    prompts_dir = stage_prompts(run_dir, pre["persona_text"])
     cfg, dotenv_keys, repo_root = build_config(run_dir, prompts_dir)
 
     # persona template must satisfy the prompt contract and be the file in force
@@ -773,6 +798,12 @@ async def main_async(args: argparse.Namespace) -> int:
         language="en",
     )
     identity = template_identity("human")
+    staged_text = Path(identity["path"]).read_text(encoding="utf-8")
+    if staged_text != pre["persona_text"]:
+        raise SystemExit(
+            "preflight: persona not in force — staged human.md.j2 differs from the idea persona; "
+            "refusing to run with the shipped template"
+        )
     print(f"[harness] persona template renders ok; in force: {identity['path']} sha {identity['sha256']}", flush=True)
 
     run_meta_base = {
