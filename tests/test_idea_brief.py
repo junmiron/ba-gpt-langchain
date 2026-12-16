@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "golden"))
+from idea_briefs import GOLDEN_IDEA_BRIEF_CASES, load_golden_idea_brief
+
 from ba_agent.idea_brief import (
+    FIELD_TO_KIND,
     Alternative,
     Claim,
     ClaimWire,
@@ -444,3 +450,83 @@ def test_default_stamp_is_human() -> None:
     rows = map_brief_to_rows(brief)
     assert rows
     assert all(r.source_channel == "human" for r in rows)
+
+
+# --- Task 4.1: golden briefs load, lint clean, readiness shape, D1 mapping ---
+
+
+def test_golden_briefs_load_and_lint_clean() -> None:
+    for name in sorted(GOLDEN_IDEA_BRIEF_CASES):
+        brief = load_golden_idea_brief(name)
+        assert lint_idea_brief(brief) == [], f"{name} did not lint clean"
+
+
+def test_clear_brief_is_ready() -> None:
+    brief = load_golden_idea_brief("clear_01")
+    assert readiness(brief) == {"missing": [], "ready": True}
+
+
+def test_faint_brief_is_not_ready() -> None:
+    brief = load_golden_idea_brief("faint_03")
+    result = readiness(brief)
+    assert result["ready"] is False
+    assert result["missing"]  # non-empty: faint carries no confirmed required field
+
+
+def test_vague_brief_readiness_is_fixture_pinned() -> None:
+    # Pinned against the vague fixture's own claims: only `problem` is confirmed, so
+    # actors/desired_outcome/scope_in are missing plus the compound measure-or-constraint.
+    brief = load_golden_idea_brief("vague_02")
+    assert readiness(brief) == {
+        "missing": ["actors", "desired_outcome", "scope_in", "success_measures|constraints"],
+        "ready": False,
+    }
+
+
+def test_golden_brief_mapping_mints_d1_kinds_and_carries_text() -> None:
+    for name in sorted(GOLDEN_IDEA_BRIEF_CASES):
+        brief = load_golden_idea_brief(name)
+        rows = map_brief_to_rows(brief)
+        # every confirmed claim with a mintable field yields a row of its D1 kind with its text
+        for claim in brief.claims:
+            if claim.status == "confirmed" and claim.field in FIELD_TO_KIND:
+                matches = [r for r in rows if r.kind == FIELD_TO_KIND[claim.field] and r.body == claim.text]
+                assert matches, f"{name}: no {FIELD_TO_KIND[claim.field]} row for confirmed {claim.field}"
+        # open_question drafts name exactly the readiness-missing fields
+        assert {r.body for r in rows if r.kind == "open_question"} == set(readiness(brief)["missing"])
+
+
+def test_clear_brief_mapping_kind_counts() -> None:
+    # clear: problem/actors/current_process -> fact, constraints -> constraint, risks -> risk,
+    # assumptions -> assumption; seed fields mint nothing; no open_question (all required ready).
+    rows = map_brief_to_rows(load_golden_idea_brief("clear_01"))
+    assert sorted(r.kind for r in rows) == ["assumption", "constraint", "fact", "fact", "fact", "risk"]
+
+
+# --- Task 4.2: determinism (double conversion / readiness / mapping) + language round-trip ---
+
+
+def _mapping_dump(rows: list) -> list[dict[str, Any]]:
+    # created_at is a wall-clock stamp (LedgerItem default), not a mapping decision; exclude it.
+    return [r.model_dump(exclude={"created_at"}) for r in rows]
+
+
+def test_golden_briefs_are_deterministic() -> None:
+    for name in sorted(GOLDEN_IDEA_BRIEF_CASES):
+        wire1 = IdeaBriefWire.model_validate(GOLDEN_IDEA_BRIEF_CASES[name])
+        brief1 = wire_to_brief(wire1)
+        wire2 = brief_to_wire(brief1)
+        brief2 = wire_to_brief(wire2)
+        assert wire2.model_dump() == wire1.model_dump(), f"{name}: wire round-trip drifted"
+        assert brief2 == brief1, f"{name}: internal round-trip drifted"
+        assert readiness(brief1) == readiness(brief2), f"{name}: readiness drifted"
+        dumped1 = _mapping_dump(map_brief_to_rows(brief1))
+        dumped2 = _mapping_dump(map_brief_to_rows(brief2))
+        assert dumped1 == dumped2, f"{name}: mapping drifted"
+
+
+def test_language_round_trip_carries_language() -> None:
+    brief = IdeaBrief(title="T", language="es", claims=[_confirmed_claim("c1", "problem", 1)])
+    wire = brief_to_wire(brief)
+    assert wire.language == "es"
+    assert wire_to_brief(wire).language == "es"
