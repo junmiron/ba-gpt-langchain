@@ -11,10 +11,13 @@ from ba_agent.idea_brief import (
     Alternative,
     Claim,
     ClaimWire,
+    FieldName,
     IdeaBrief,
     IdeaBriefWire,
     Objection,
     brief_to_wire,
+    lint_idea_brief,
+    readiness,
     strict_json_schema,
     wire_to_brief,
 )
@@ -191,3 +194,112 @@ def test_wire_to_brief_enforces_confirmed_validator() -> None:
     )
     with pytest.raises(ValidationError):
         wire_to_brief(wire)
+
+
+# --- Task 2.1: deterministic readiness (spec scenarios) ---
+
+
+def _confirmed_claim(claim_id: str, field: FieldName, turn: int) -> Claim:
+    return Claim(id=claim_id, field=field, text=f"{field} claim", status="confirmed", source_turns=[turn])
+
+
+def test_ready_brief_reports_empty_missing() -> None:
+    brief = IdeaBrief(
+        title="Ready brief",
+        claims=[
+            _confirmed_claim("c1", "problem", 1),
+            _confirmed_claim("c2", "actors", 2),
+            _confirmed_claim("c3", "desired_outcome", 3),
+            _confirmed_claim("c4", "scope_in", 4),
+            _confirmed_claim("c5", "success_measures", 5),
+        ],
+    )
+    assert readiness(brief) == {"missing": [], "ready": True}
+
+
+def test_constraints_alone_satisfies_the_compound_entry() -> None:
+    brief = IdeaBrief(
+        title="Ready via constraints",
+        claims=[
+            _confirmed_claim("c1", "problem", 1),
+            _confirmed_claim("c2", "actors", 2),
+            _confirmed_claim("c3", "desired_outcome", 3),
+            _confirmed_claim("c4", "scope_in", 4),
+            _confirmed_claim("c5", "constraints", 5),
+        ],
+    )
+    assert readiness(brief)["ready"] is True
+
+
+def test_inferred_claims_do_not_make_a_field_ready() -> None:
+    brief = IdeaBrief(
+        title="Inferred problem only",
+        claims=[
+            Claim(id="c1", field="problem", text="guessed", status="inferred"),
+            _confirmed_claim("c2", "actors", 2),
+            _confirmed_claim("c3", "desired_outcome", 3),
+            _confirmed_claim("c4", "scope_in", 4),
+            _confirmed_claim("c5", "success_measures", 5),
+        ],
+    )
+    result = readiness(brief)
+    assert result["ready"] is False
+    assert "problem" in result["missing"]
+
+
+def test_compound_measure_or_constraint_entry() -> None:
+    brief = IdeaBrief(
+        title="No measure or constraint",
+        claims=[
+            _confirmed_claim("c1", "problem", 1),
+            _confirmed_claim("c2", "actors", 2),
+            _confirmed_claim("c3", "desired_outcome", 3),
+            _confirmed_claim("c4", "scope_in", 4),
+        ],
+    )
+    result = readiness(brief)
+    assert result["ready"] is False
+    assert result["missing"] == ["success_measures|constraints"]
+
+
+# --- Task 2.2: cross-record lint (spec scenarios) ---
+
+
+def test_lint_clean_for_valid_brief() -> None:
+    assert lint_idea_brief(_sample_brief()) == []
+
+
+def test_dangling_objection_citation() -> None:
+    brief = IdeaBrief(
+        title="Dangling citation",
+        claims=[_confirmed_claim("c1", "problem", 1)],
+        objections=[
+            Objection(
+                lens="scope",
+                claim_ids=["c1", "c99"],
+                objection="one cart may not cover the rush",
+                counter_argument="a single cart is the cheapest test",
+                question_for_user="one cart or two?",
+                severity="minor",
+            )
+        ],
+    )
+    findings = lint_idea_brief(brief)
+    dangling = [f for f in findings if f.code == "dangling_objection_citation"]
+    assert len(dangling) == 1
+    assert "c99" in dangling[0].message
+    assert "objection 0" in dangling[0].message
+
+
+def test_duplicate_claim_ids() -> None:
+    brief = IdeaBrief(
+        title="Duplicate ids",
+        claims=[
+            _confirmed_claim("c1", "problem", 1),
+            _confirmed_claim("c1", "actors", 2),
+        ],
+    )
+    findings = lint_idea_brief(brief)
+    dupes = [f for f in findings if f.code == "duplicate_claim_id"]
+    assert len(dupes) == 1
+    assert "c1" in dupes[0].message

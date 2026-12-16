@@ -198,3 +198,69 @@ def brief_to_wire(brief: IdeaBrief) -> IdeaBriefWire:
             for a in brief.alternatives
         ],
     )
+
+
+# --------------------------------------------------------------------------- Readiness (design source §5; design Decision 6)
+
+REQUIRED_FIELDS = ("problem", "actors", "desired_outcome", "scope_in")
+COMPOUND_MEASURE_OR_CONSTRAINT = "success_measures|constraints"
+
+
+def readiness(brief: IdeaBrief) -> dict:
+    """Deterministic readiness gate — no model call (design source §5, Decision 6).
+
+    A field counts as ready only when it carries at least one ``confirmed`` claim;
+    ``inferred`` and ``unknown`` never count. ``success_measures`` and ``constraints``
+    form one compound entry, ready when either carries a confirmed claim. Returns
+    ``{"missing": [...], "ready": bool}``; the compound missing entry is the literal
+    string ``"success_measures|constraints"``.
+    """
+    confirmed = {c.field for c in brief.claims if c.status == "confirmed"}
+    missing = [f for f in REQUIRED_FIELDS if f not in confirmed]
+    if not ({"success_measures", "constraints"} & confirmed):
+        missing.append(COMPOUND_MEASURE_OR_CONSTRAINT)
+    return {"missing": missing, "ready": not missing}
+
+
+# --------------------------------------------------------------------------- Cross-record lint (design Decision 3)
+
+
+class LintFinding(BaseModel):
+    code: str
+    message: str
+    severity: Literal["error", "warning"] = "error"
+
+
+def lint_idea_brief(brief: IdeaBrief) -> list[LintFinding]:
+    """Deterministic cross-record lint that single-record validators cannot see.
+
+    Two rules (design source §5 "Rules enforced in code", Decision 3): claim ids are
+    unique within the brief, and every objection cites only claim ids that exist in
+    the brief (a critic cannot invent a target). An empty list means lint-clean.
+    """
+    findings: list[LintFinding] = []
+    counts: dict[str, int] = {}
+    for claim in brief.claims:
+        counts[claim.id] = counts.get(claim.id, 0) + 1
+    for claim_id, count in counts.items():
+        if count > 1:
+            findings.append(
+                LintFinding(
+                    code="duplicate_claim_id",
+                    message=(f"claim id {claim_id!r} appears {count} times; claim ids must be unique within the brief"),
+                )
+            )
+    known_ids = set(counts)
+    for idx, objection in enumerate(brief.objections):
+        for cited in objection.claim_ids:
+            if cited not in known_ids:
+                findings.append(
+                    LintFinding(
+                        code="dangling_objection_citation",
+                        message=(
+                            f"objection {idx} (lens {objection.lens!r}) cites claim id "
+                            f"{cited!r} which does not exist in the brief"
+                        ),
+                    )
+                )
+    return findings
