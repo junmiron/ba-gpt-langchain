@@ -6,7 +6,9 @@ set -u
 
 RS1="/d/Code/Tools/scratch/Ba_langchain/spikes"
 PY="D:/Code/Ba_gpt/Ba_langchain/.venv/Scripts/python.exe"
-HARNESS="$RS1/rs1/spike/harness.py"
+# Windows-style path: native python.exe does NOT get MSYS path conversion (args pass through
+# raw), so an /d/... script path makes python exit 2 with "can't open file".
+HARNESS="D:/Code/Tools/scratch/Ba_langchain/spikes/rs1/spike/harness.py"
 RUNS="$RS1/rs1-runs"
 
 cd /d/Code/Ba_gpt/Ba_langchain || exit 1
