@@ -33,11 +33,13 @@ offline suite gate meanwhile).
   with an es fixture (diacritics + long cell) — no i18n keys added.
   es fixture renders + extracts identically (ñ/á/ó markers survive in every column);
   no i18n keys added; `language="es"` path unchanged.
-- [ ] 1.4 Regression: full fallback test group + es census suite + full offline suite +
+- [x] 1.4 Regression: full fallback test group + es census suite + full offline suite +
   statics (ruff, ruff format --check, mypy src); append the §13 ledger row for the
   implementation commit.
-  Fallback group 9/9, es census 6/6, ruff/format/mypy clean (57 files) — 2026-12-16.
-  Full offline suite + ledger row pending.
+  Fallback group 9/9, es census 6/6, ruff/format/mypy clean (57 files); full offline
+  suite 1450 passed / 1 deselected / 2 warnings, exit 0, 367.85s at 186f638 (= 1448 at
+  0bd748c + 2 new reflow tests; the deselection is the single live-marked test, addopts
+  `-m 'not live'`). §13 ledger row appended for 186f638 (MEDIUM).
 
 ## 2. Verification
 
