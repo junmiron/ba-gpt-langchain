@@ -34,7 +34,12 @@ Drive the real workflow engine and/or web server. The offline variants run on `F
   checklist, automated).
 - `e2e_offline.py` — offline end-to-end acceptance run: no model, no VRAM, no network.
 - `e2e_preflight.py` — preflight gate for live E2E legs: the arm checklist, enforced instead
-  of prose.
+  of prose. Check 8 (added 2026-12-16, `add-preflight-pdf-engine-gate` / fc90a54) fails the
+  arm when the leg's PDF engine would resolve to ReportLab: it must resolve to Typst via
+  `BA_TYPST_BIN` (an existing file) → `typst` on PATH → the tree's `vendor/typst/`. The
+  module-level helper `resolve_pdf_engine()` (`e2e_preflight.py:resolve_pdf_engine`) mirrors
+  `ba_agent.artifacts.typst.find_typst` without importing `ba_agent`, keeping the script
+  standalone; exercised by `tests/test_e2e_preflight_pdf_engine.py` (5 tests).
 
 ### Workspace, config and docs hygiene
 
@@ -107,6 +112,10 @@ probe needs that bundle restored.
 - The offline measurement probes read stored sessions or run bundles and make no model calls.
 - The acceptance/E2E scripts drive the real engine: the offline variants use `FakeGateway`,
   the live variants call a real model backend or server.
+- `e2e_preflight.py` fails the arm unless the leg's PDF engine resolves to Typst (check 8,
+  added 2026-12-16, `add-preflight-pdf-engine-gate`): a ReportLab resolution means DO NOT
+  LAUNCH. Its `resolve_pdf_engine()` helper mirrors `ba_agent.artifacts.typst.find_typst`
+  without importing `ba_agent`, so the gate stays standalone.
 
 ## Side Effects
 

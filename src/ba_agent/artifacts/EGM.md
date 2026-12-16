@@ -49,6 +49,14 @@ restating them.
   cover line, part captions and undrawn notice come from `RENDERER_STRINGS[language]`, and
   extra cover rows are filtered through `COVER_HEADER_LABELS` (both languages' Version/Date/
   Status spellings).
+- Table reflow (added by `fix-reportlab-tall-row-reflow`, 2026-12-16): `render_pdf`'s table
+  branch normalizes ragged rows to the header's length, allocates explicit `colWidths` via
+  `_column_widths_pt` (the `typst.py` `_column_widths` analogue, measured with reportlab's
+  `stringWidth`), budgets each row against the usable frame (`_FRAME_PADDING_PT`,
+  `_TABLE_PAD_X_PT`, `_TABLE_PAD_Y_PT`, `_ROW_BUDGET_SLACK_PT` — ReportLab-layout constants,
+  not shared page geometry) and reflows over-frame rows into consecutive pieces with
+  `_reflow_tall_rows` / `_reflow_pieces` / `_reflow_split_once`: word-boundary splits via
+  `typst.py`'s `_split_cell`, the leading id column repeated on every piece.
 - `_register_inter_fonts() -> bool` — registers the vendored `vendor/fonts` Inter faces
   (`Inter-Regular.ttf`, `Inter-Bold.ttf`) with ReportLab once under `_INTER_FONT_LOCK`;
   `False` when the fonts are absent, and the styles then fall back to Helvetica.
@@ -112,6 +120,11 @@ restating them.
 - The ReportLab fallback registers the vendored Inter faces once per process under
   `_INTER_FONT_LOCK` (thread-safe and idempotent) so Spanish accents render in the same face as
   the Typst lane; a font problem degrades to Helvetica instead of failing the deliverable.
+- A table row taller than the ReportLab frame no longer takes the whole deliverable down
+  (added by `fix-reportlab-tall-row-reflow`, 2026-12-16): `_reflow_tall_rows` splits it into
+  consecutive word-boundary pieces that each fit the measured budget, the id column repeats on
+  every piece, and a row with no clean boundary left ships as-is so `render_pdf` keeps its
+  honest `{"ok": False}` path instead of corrupting text.
 - HTML heading slugs fold accents first (NFD + strip combining marks, `_slug` in html.py), so a
   Spanish heading "Integración" slugs to `integracion`, not `integraci-n`; the diagram-heading
   regexes (`_FIGURE_HEADING_RE` in html.py, `_PROCESS_DIAGRAM_HEADING_RE` in typst.py) match both
@@ -141,3 +154,8 @@ restating them.
   — pins `build_typst_source`/`cover_rows_typst` locale substitution, `_register_inter_fonts`
   idempotence, a real Spanish ReportLab PDF, `build_html` Spanish chrome, and the
   `_qa_regexes`/`_continuation_mismatches`/`audit_html` needles for both languages.
+- ReportLab tall-row reflow coverage (added by `fix-reportlab-tall-row-reflow`, 2026-12-16):
+  `tests/test_reportlab_fallback.py` — `test_a_tall_table_row_reflows_into_pieces_instead_of_failing_the_pdf`
+  and `test_the_reflow_is_language_neutral_with_an_es_fixture` pin that an over-frame row
+  reflows into pieces with the id column repeated instead of failing the PDF, and that the
+  reflow is language-neutral (es fixture, diacritic markers survive).
