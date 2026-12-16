@@ -62,7 +62,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends libgvplugin-neato-layout8
           # Functional check, not just -V: render a graph through the neato engine so a
           # missing plugin fails here instead of four test legs deep in the suite.
-          printf 'digraph G { a -> b; }' | neato -n2 -Tsvg > /dev/null
+          # (No -n: that flag demands input positions; a plain render exercises the
+          # plugin load - run 49772801587 proved -n2 fails even with the plugin in.)
+          printf 'digraph G { a -> b; }' | neato -Tsvg > /dev/null
           neato -V
 
       - name: Lint
