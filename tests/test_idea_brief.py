@@ -17,6 +17,7 @@ from ba_agent.idea_brief import (
     Objection,
     brief_to_wire,
     lint_idea_brief,
+    map_brief_to_rows,
     readiness,
     strict_json_schema,
     wire_to_brief,
@@ -303,3 +304,143 @@ def test_duplicate_claim_ids() -> None:
     dupes = [f for f in findings if f.code == "duplicate_claim_id"]
     assert len(dupes) == 1
     assert "c1" in dupes[0].message
+
+
+# --- Task 3.1: ledger mapping (spec scenarios) ---
+
+
+def test_fact_fields_mint_fact_drafts() -> None:
+    brief = IdeaBrief(
+        title="Mapping",
+        claims=[
+            _confirmed_claim("c1", "problem", 1),
+            _confirmed_claim("c2", "actors", 2),
+            _confirmed_claim("c3", "current_process", 3),
+        ],
+    )
+    rows = map_brief_to_rows(brief)
+    fact_bodies = {r.body for r in rows if r.kind == "fact"}
+    assert fact_bodies == {"problem claim", "actors claim", "current_process claim"}
+
+
+def test_constraint_risk_assumption_fields_mint_their_kinds() -> None:
+    brief = IdeaBrief(
+        title="Mapping",
+        claims=[
+            _confirmed_claim("c1", "constraints", 1),
+            _confirmed_claim("c2", "risks", 2),
+            _confirmed_claim("c3", "assumptions", 3),
+        ],
+    )
+    rows = map_brief_to_rows(brief)
+    kinds = {r.kind: r.body for r in rows if r.kind in ("constraint", "risk", "assumption")}
+    assert kinds == {"constraint": "constraints claim", "risk": "risks claim", "assumption": "assumptions claim"}
+
+
+def test_inferred_claims_never_mint() -> None:
+    brief = IdeaBrief(
+        title="Mapping",
+        claims=[
+            Claim(id="c1", field="problem", text="guessed", status="inferred"),
+            Claim(id="c2", field="constraints", text="guessed", status="inferred"),
+        ],
+    )
+    rows = map_brief_to_rows(brief)
+    assert not [r for r in rows if r.kind in ("fact", "constraint", "risk", "assumption")]
+    assert rows and all(r.kind == "open_question" for r in rows)
+
+
+def test_unknown_required_fields_mint_open_question_drafts() -> None:
+    brief = IdeaBrief(title="Mapping", claims=[_confirmed_claim("c1", "problem", 1)])
+    rows = map_brief_to_rows(brief)
+    bodies = {r.body for r in rows if r.kind == "open_question"}
+    assert "problem" not in bodies
+    assert {"actors", "desired_outcome", "scope_in", "success_measures|constraints"} <= bodies
+
+
+def test_compound_missing_mints_exactly_one_draft_naming_both() -> None:
+    brief = IdeaBrief(
+        title="Mapping",
+        claims=[
+            _confirmed_claim("c1", "problem", 1),
+            _confirmed_claim("c2", "actors", 2),
+            _confirmed_claim("c3", "desired_outcome", 3),
+            _confirmed_claim("c4", "scope_in", 4),
+        ],
+    )
+    rows = map_brief_to_rows(brief)
+    compound = [
+        r for r in rows if r.kind == "open_question" and "success_measures" in r.body and "constraints" in r.body
+    ]
+    assert len(compound) == 1
+    assert compound[0].body == "success_measures|constraints"
+
+
+def test_requirement_shaped_fields_stay_seeds() -> None:
+    brief = IdeaBrief(
+        title="Mapping",
+        claims=[
+            _confirmed_claim("c1", "desired_outcome", 1),
+            _confirmed_claim("c2", "success_measures", 2),
+            _confirmed_claim("c3", "scope_in", 3),
+            _confirmed_claim("c4", "scope_out", 4),
+        ],
+    )
+    rows = map_brief_to_rows(brief)
+    bodies = {r.body for r in rows}
+    for text in ("desired_outcome claim", "success_measures claim", "scope_in claim", "scope_out claim"):
+        assert text not in bodies
+
+
+def test_drafts_carry_no_ledger_id() -> None:
+    brief = IdeaBrief(title="Mapping", claims=[_confirmed_claim("c1", "problem", 1)])
+    rows = map_brief_to_rows(brief)
+    assert rows
+    assert all(r.id == "" for r in rows)
+
+
+# --- Task 3.2: provenance and source-channel stamps (spec scenarios) ---
+
+
+def test_user_proposed_claim_maps_to_said() -> None:
+    brief = IdeaBrief(title="Mapping", claims=[_confirmed_claim("c1", "problem", 1)])  # proposed_by defaults to user
+    fact = [r for r in map_brief_to_rows(brief) if r.kind == "fact"]
+    assert len(fact) == 1
+    assert fact[0].provenance == "said"
+
+
+def test_model_proposed_approved_claim_maps_to_confirmed() -> None:
+    brief = IdeaBrief(
+        title="Mapping",
+        claims=[Claim(id="c1", field="problem", text="p", status="confirmed", proposed_by="model", source_turns=[1])],
+    )
+    fact = [r for r in map_brief_to_rows(brief) if r.kind == "fact"]
+    assert len(fact) == 1
+    assert fact[0].provenance == "confirmed"
+
+
+def test_standard_provenance_is_never_minted() -> None:
+    brief = IdeaBrief(
+        title="Mapping",
+        claims=[
+            _confirmed_claim("c1", "problem", 1),
+            Claim(id="c2", field="constraints", text="c", status="confirmed", proposed_by="model", source_turns=[2]),
+        ],
+    )
+    rows = map_brief_to_rows(brief)
+    assert rows
+    assert all(r.provenance != "standard" for r in rows)
+
+
+def test_evaluation_runs_stamp_simulated() -> None:
+    brief = IdeaBrief(title="Mapping", claims=[_confirmed_claim("c1", "problem", 1)])
+    rows = map_brief_to_rows(brief, source_channel="simulated")
+    assert rows
+    assert all(r.source_channel == "simulated" for r in rows)
+
+
+def test_default_stamp_is_human() -> None:
+    brief = IdeaBrief(title="Mapping", claims=[_confirmed_claim("c1", "problem", 1)])
+    rows = map_brief_to_rows(brief)
+    assert rows
+    assert all(r.source_channel == "human" for r in rows)

@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from .prototype_ir import strict_json_schema  # noqa: F401  (re-export; repo precedent: prototype_authoring.py)
+from .schemas import LedgerItem, LedgerKind, RequirementOrigin, SourceChannel
 
 # --------------------------------------------------------------------------- Primitives (design source §5 sketch)
 
@@ -264,3 +265,63 @@ def lint_idea_brief(brief: IdeaBrief) -> list[LintFinding]:
                     )
                 )
     return findings
+
+
+# --------------------------------------------------------------------------- Ledger mapping — owner D1 (design Decisions 5, 6)
+
+#: Field -> ledger kind for confirmed claims (design Decision 6 / D1-table). Fields not
+#: listed here (desired_outcome, success_measures, scope_in, scope_out) are interview
+#: seeds and mint no row; inferred and unknown claims never mint regardless of field.
+FIELD_TO_KIND: dict[str, LedgerKind] = {
+    "problem": "fact",
+    "actors": "fact",
+    "current_process": "fact",
+    "constraints": "constraint",
+    "risks": "risk",
+    "assumptions": "assumption",
+}
+
+
+def map_brief_to_rows(brief: IdeaBrief, *, source_channel: SourceChannel = "human") -> list[LedgerItem]:
+    """Map a brief to booking-ready ledger-row drafts (design Decisions 5, 6; owner D1).
+
+    Drafts carry no ledger id (``id=""``); issuance stays with the session register at
+    booking (``SessionState.mint_id``), keeping per-kind numbering gapless. ``title`` and
+    ``category`` stay at their schema defaults (``""`` / ``None`` — the refiner never mints
+    requirements). Only confirmed claims mint, by the Decision 6 table (problem, actors,
+    current_process -> fact; constraints -> constraint; risks -> risk; assumptions ->
+    assumption); seed fields (desired_outcome, success_measures, scope_in, scope_out) mint
+    nothing, and inferred or unknown claims never mint. Unknown required fields mint one
+    open_question draft per ``readiness()`` missing entry (the compound
+    ``success_measures|constraints`` names both fields in one draft). Provenance follows
+    the claim proposer (Decision 4): user -> ``said``, model -> ``confirmed``; open-question
+    drafts keep the schema-default ``said`` (no proposer exists). ``source_channel`` is
+    stamped by the call site (default ``human``), never taken from model output.
+    """
+    rows: list[LedgerItem] = []
+    for claim in brief.claims:
+        if claim.status != "confirmed":
+            continue  # inferred and unknown claims never mint
+        kind = FIELD_TO_KIND.get(claim.field)
+        if kind is None:
+            continue  # seed field: desired_outcome, success_measures, scope_in, scope_out
+        provenance: RequirementOrigin = "said" if claim.proposed_by == "user" else "confirmed"
+        rows.append(
+            LedgerItem(
+                id="",
+                kind=kind,
+                body=claim.text,
+                provenance=provenance,
+                source_channel=source_channel,
+            )
+        )
+    for entry in readiness(brief)["missing"]:
+        rows.append(
+            LedgerItem(
+                id="",
+                kind="open_question",
+                body=entry,
+                source_channel=source_channel,
+            )
+        )
+    return rows
