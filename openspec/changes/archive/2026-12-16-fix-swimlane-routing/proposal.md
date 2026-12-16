@@ -52,4 +52,6 @@ a tested routing patch; this change records it as spec-level behavior.
   persona changes; no config changes.
 - Provenance: the patch file moved to
   `.scratch/changes/fix-swimlane-routing/swimlane-routing.patch`; the router's
-  grid search follows tt-a1i/archify (Apache-2.0), per its module docstring.
+  grid search follows tt-a1i/archify (Apache-2.0), per its module docstring. At
+  archive (2026-12-16) the patch is preserved in `evidence/swimlane-routing.patch`
+  (copy date 2026-12-16; `.scratch/` is pruned).

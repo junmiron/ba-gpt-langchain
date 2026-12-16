@@ -37,3 +37,10 @@ The system SHALL expose `ba-agent prototype generate <session_id>` and `POST /ap
 #### Scenario: Persisted session produces four flat prototype files without mutating existing deliverables
 - **WHEN** on-demand prototype generation runs via CLI or `POST /api/sessions/{session_id}/prototype`
 - **THEN** the four flat `prototype_*` files are written with matching canonical SHA-256 hashes, flow-collapse ledger entries are captured in `prototype_metadata.json`, `functional_specification.md` and `metadata.json` remain untouched, and `BA_EVAL_ENABLED=0` vs `1` writes byte-identical `prototype.html`
+
+### Requirement: Actor ids fold diacritics before slugifying
+The system SHALL derive IR actor ids from role names by folding diacritics to their ASCII equivalents before replacing non-id characters, so an accented role name yields a readable whole-word id with no placeholder underscore; lane headers derived from those ids therefore read as words rather than fragments.
+
+#### Scenario: Accented role name produces a readable actor id
+- **WHEN** the role name "Dirección de Siniestros" is derived into an IR actor id
+- **THEN** the id is "direccion_de_siniestros" (the accented character folds to its ASCII letter, leaving no "_" placeholder)
