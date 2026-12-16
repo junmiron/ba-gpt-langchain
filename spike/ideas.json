@@ -1,0 +1,584 @@
+{
+  "version": 1,
+  "created": "2026-12-16",
+  "note": "Synthetic ideas for the RS1 baseline spike (idea refiner). Fictional; evaluator-side hidden ground truth. Never enters the brief or the session state. Fact lists are embedded verbatim in the matching persona file by _build_personas.py.",
+  "levels": {
+    "clear": "The brief states most of what is known; the persona answers fully and volunteers related facts.",
+    "vague": "The brief is short and hazy; the persona knows the facts but answers as asked and volunteers little.",
+    "faint": "The brief is a one-liner; the persona is terse, easily confused by jargon, and answers only directly asked questions."
+  },
+  "ideas": [
+    {
+      "id": "clear-1",
+      "level": "clear",
+      "title": "VanTrack fleet maintenance",
+      "brief": "VanTrack - fleet maintenance tracker. We run a small delivery company with 12 vans (mostly Mercedes Sprinters and 2 Ford Transits). Service happens every 15,000 km or every 6 months, whichever comes first. Today maintenance is written in paper logbooks in each van; our office manager Marta de Vries types the entries into an Excel file every week, and the file has become unmanageable: three years of history, two people editing at the same time, rows lost. We want a web application where service reminders are generated from mileage and date, every van has a full service history visible at a glance, and costs per van and per month are reported. Drivers report defects via WhatsApp today; we want that intake in the app. The workshop is external (Van Dam Garage); they invoice us and Marta approves costs above EUR 200. Service costs must flow into our Exact accounting package. Budget is under EUR 5,000 to build, and we want it live before the end of Q2 next year. Drivers use tablets and a browser is enough - no native app. The lease company requires service proof within 30 days of a request; we want an annual maintenance report export for them.",
+      "ground_truth": [
+        {
+          "fact": "The fleet consists of 12 vans.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The vans are mostly Mercedes Sprinters plus 2 Ford Transits.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Service interval is every 15,000 km or every 6 months, whichever comes first.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Maintenance is recorded today in paper logbooks kept in each van.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Office manager Marta de Vries transcribes logbook entries into an Excel file every week.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The Excel file has three years of history and loses rows when two people edit at the same time.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Drivers report defects by WhatsApp or verbally to Marta.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "There are 2 drivers, Jan and Piet, and each has a company phone with no app installed.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Service reminders must be generated from mileage and date.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Every van needs a full service history visible at a glance.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Costs per van and per month must be reported.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Service costs must flow into the Exact accounting package.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The build budget is under EUR 5,000.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The application must be a web app; a browser on the drivers' tablets is enough, no native app.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The workshop is external (Van Dam Garage); they invoice the company and Marta approves costs above EUR 200.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The lease company requires service proof within 30 days of a request.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "An annual maintenance report export is wanted for the lease company.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Vans have patchy 4G signal in rural areas; there is no offline requirement.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Go-live target is before the end of Q2 next year.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Marta is not technical and needs training.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Tyre rotation counts as maintenance and is logged the same way as service.",
+          "tag": "nice_to_have"
+        }
+      ]
+    },
+    {
+      "id": "vague-1",
+      "level": "vague",
+      "title": "Plumbing job tracker",
+      "brief": "We are a plumbing company (Vermeulen Loodgieters) with 2 plumbers and an office manager. We are not good at keeping track of jobs: paperwork gets lost, nobody knows who is doing what, and the whiteboard in the office keeps getting erased. We want some kind of system to keep track of jobs better. Nothing fancy - just something that works.",
+      "ground_truth": [
+        {
+          "fact": "The company is Vermeulen Loodgieters with 4 employees in total.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The 2 plumbers are Sander and Kees.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The office manager is Anneke and she works 32 hours a week.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Jobs are tracked today on a whiteboard in the office plus Anneke's notebook.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The company does roughly 25-30 jobs per week.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Jobs range from emergency leaks to bathroom renovations lasting 3 days.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Emergency jobs must be dispatched the same day.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Plumbers do not return to the office between jobs; they work from the van.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Anneke assigns jobs by phone in the morning.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Invoicing is done monthly in an online accounting package.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "They want to see who is assigned to which job at a glance.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Job status must show: assigned, in progress, done, invoiced.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Photos of damage are taken with the plumbers' phones and get lost in WhatsApp.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Customers call the office directly; there is no online booking.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "There is no GPS or routing requirement.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "The budget is up to EUR 100 per month.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Anneke should be the only one who can manage users.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "They want to know which jobs were unprofitable last quarter; they cannot tell today.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Each plumber takes 2 weeks vacation per year; the schedule must show availability.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "They want reminders for maintenance contracts with 8 building companies.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "No mobile app for plumbers is needed; a phone browser is enough.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Data must stay in the EU.",
+          "tag": "nice_to_have"
+        }
+      ]
+    },
+    {
+      "id": "faint-1",
+      "level": "faint",
+      "title": "Home bakery order app",
+      "brief": "I make cakes from home and I want an app so I can keep track of orders. That's basically it, I think.",
+      "ground_truth": [
+        {
+          "fact": "Fatima runs a home bakery alone; there are no employees.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "She sells mostly birthday cakes and cupcake bouquets.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Orders come in via Instagram messages and WhatsApp.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "She takes roughly 15-20 orders per month.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "December and the week before Mother's Day are her busiest periods.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Orders are written in a paper notebook and dates sometimes get double-booked.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Each cake takes 4-6 hours including decoration.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "She can bake at most 2 large cakes per day.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "She needs 48 hours notice for an order.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Prices: small cake EUR 25, large cake EUR 45-60, cupcakes EUR 2.50 each.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "She takes a 50 percent deposit by bank transfer before baking.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Nut allergies are tracked manually and there was one incident last year.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "There is no website; sales go through Instagram only.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "She wants to see upcoming orders on one screen.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "She wants reminders for unpaid deposits.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "She does not want online payments yet; it is too much admin.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The budget is at most EUR 300 one-time or EUR 15 per month.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "She has a laptop and is not technical.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Customers pick up at her home; she once delivered locally for EUR 5.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "She wants to remember regular customers' preferences.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "She orders flour weekly and wants a simple weekly order list.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "She has no bookkeeping system at all today; income is noted in the notebook.",
+          "tag": "nice_to_have"
+        }
+      ]
+    },
+    {
+      "id": "clear-2",
+      "level": "clear",
+      "title": "Dental practice recall system",
+      "brief": "I run a 3-chair dental practice with 4,200 registered patients. Our recall rate is 38 percent and the goal is 70 percent within a year. The recall list today is a static Excel file exported monthly from our practice management system, and the front desk spends two days a month phoning patients from that list. We want automated reminders: an SMS six weeks before a recall is due, email as a fallback for patients without a mobile number, message templates approved by the responsible dentist, SMS consent recorded per patient, and opt-outs honoured immediately. We want a dashboard with the recall rate per month and appointments booked versus targeted. Budget is EUR 500 per month and we want to be live within 6 months. Patient data must stay in the EU. The practice management system vendor wants EUR 8,000 for API access, so we plan a monthly CSV import of the patient list instead. A second location is planned in 2 years, so the system must not paint us into a corner on locations. Quarterly recall letters by post for long-term non-responders stay as they are.",
+      "ground_truth": [
+        {
+          "fact": "The practice has 3 chairs and 6 staff: 2 dentists, 2 hygienists and 2 front-desk staff.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The practice manager is Sanne Verhoeven.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "There are 4,200 registered patients.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The current recall rate is 38 percent; the target is 70 percent within a year.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The recall list today is a static Excel file exported monthly from the practice management system.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The practice management system has no API access; the vendor asks EUR 8,000 for it.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The front desk spends two days a month phoning patients from the Excel list.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Automated SMS reminders six weeks before a recall is due are wanted.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Email reminders are a fallback for patients without a mobile number.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "SMS consent must be recorded per patient.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Reminder templates must be approved by the responsible dentist.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Hygienist check-ups follow a 4-week cycle for adult patients.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "A dashboard is wanted: recall rate per month, appointments booked versus targeted.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The software budget is EUR 500 per month.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Go-live within 6 months.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Patient data must stay in the EU.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "A monthly CSV import of the patient list from the practice management system is planned.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Reminder opt-outs must be honoured immediately.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "A second location is planned in 2 years; the system must support more locations later.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "One of the two front-desk staff is part-time.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Quarterly recall letters by post for long-term non-responders stay as they are.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Success is measured as the recall rate per month from PMS exports.",
+          "tag": "spec_critical"
+        }
+      ]
+    },
+    {
+      "id": "vague-2",
+      "level": "vague",
+      "title": "Warehouse shelf-life tracking",
+      "brief": "We run a small warehouse distributing food products to restaurants. Sometimes products sit too long and we either throw them away or sell them close to expiry. We think a system could help us keep better track of what we have and where. We are not sure exactly what we need yet.",
+      "ground_truth": [
+        {
+          "fact": "The warehouse is about 900 square metres with roughly 800 products.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The staff are warehouse manager Peter de Wit, 4 pickers and 1 admin.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Products are mostly fresh and semi-perishable food: cheese, sauced meals, baked goods.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Some products have a shelf life as short as 3 days.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Stock today is an Excel list updated twice a day.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Waste last quarter was roughly EUR 4,000 in expired products.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "First-expired-first-out is the rule but pickers do not always follow it.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Batch numbers are recorded on delivery but not tracked per pallet.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Restaurants receive deliveries on Tuesday, Thursday and Saturday.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "There are 35 restaurant customers within 50 km.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Alerts for products expiring within 7 days are wanted.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Discounting near-expiry stock is done manually by the sales team; no automatic discounting.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "20-30 suppliers deliver per week.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "There is no barcode scanning today; labels exist but are not scanned.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "They are willing to invest in barcode scanning.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The budget is under EUR 15,000 one-time.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "A warehouse management system proposal was rejected as too complex.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Peter wants one overview screen: what expires when, and where.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Pickers use paper pick lists today.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "HACCP temperature logs are a separate system and out of scope.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Full stock count every 6 months; cycle counts are wanted.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Two new restaurant chains are in the pipeline as growth.",
+          "tag": "nice_to_have"
+        }
+      ]
+    },
+    {
+      "id": "faint-2",
+      "level": "faint",
+      "title": "School conference sign-up fix",
+      "brief": "Parent-teacher conferences at our school are pure chaos: paper sign-up sheets, double bookings, parents showing up at the wrong time. I want something that fixes this, but I really don't know what.",
+      "ground_truth": [
+        {
+          "fact": "The school is a primary school with about 200 pupils in grades 1-6.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Conferences happen twice a year, in October and in March.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Ruud Peeters from the school office coordinates the evening.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Teacher teams run the actual meetings.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Sign-up today is a paper sheet in the staff room plus an email round.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "About 350 parent-teacher pairs are scheduled in one evening.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Each meeting slot is 10 minutes.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "About 15 double bookings happen per conference.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Teachers get a printed list per class; the lists are handwritten and hard to read.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Parents who missed the sign-up walk in anyway and are handled at the door.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Online sign-up with time slots per teacher is wanted.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Automatic rescheduling when a parent cancels would be nice.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "There are 2 teachers per class and 4 classes per grade.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "8 classrooms are available for the evening.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "A printed fallback for parents without internet is wanted.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Reminders one week before and one day before are wanted.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "There is no budget for commercial scheduling software; free or open source is preferred.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The school has a WordPress website where a sign-up page could be embedded.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Parent email addresses exist in the pupil registration system.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "The evening runs from 16:30 to 20:30.",
+          "tag": "spec_critical"
+        },
+        {
+          "fact": "Interpreters are needed for 12 families and must be scheduled too.",
+          "tag": "nice_to_have"
+        },
+        {
+          "fact": "Success means zero double bookings at the next conference.",
+          "tag": "spec_critical"
+        }
+      ]
+    }
+  ]
+}
