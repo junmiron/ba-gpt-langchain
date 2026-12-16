@@ -128,3 +128,21 @@ construction; they are not absolute product truth. Before any default flip: real
   is recorded; the batch continues).
 - No push, no merge, no main (owner D5). The worktree stays locked; cleanup per AGENTS §9a only
   by the owning session.
+
+## 10. Run results log (recorded post-batch, 2026-12-16 — a record, not an amendment)
+
+- Calibration (vague-1 r1, valid re-run after the `ae44d8a` persona-staging fix; the first
+  attempt is archived as `vague-1-r1-invalid-shipped-persona`): completeness 90.9%
+  (spec_critical 100%, nice 77.8%), 14 questions, persona_invented 0, wall 243.7 s.
+  Section 7 gate: **PASS** (0 exceeds, 0 contradicts, 0% invented). Thresholds NOT adjusted
+  (section 5): no obvious sub-threshold misses in calibration.
+- Batch (17 runs, spike commit `947f522`): **all exit 0**, 15:42:58–16:59:13 (68.2 min of
+  model wall). The first launch attempt exited 2 on an MSYS-path bug in `run_batch.sh`
+  (fixed in `947f522`; zero model calls lost, lane untouched).
+- Aggregate (18 valid runs; `.scratch/reports/test/rs1_aggregate.json` in the main repo):
+  completeness clear 96.15% / vague 72.73% / faint 39.42%; turns 11.17 / 12.17 / 12.33;
+  system_invented 127 rows (4.5% of 2,819); persona invented 6/192 substantive (3.1%;
+  5 exceeds + 1 contradicts, all clear/vague; faint clean); leaks 0 wiring (109 engine-side
+  flags = 96 brief-derived plan-model re-expression + 13 plan-model domain coincidences).
+- G1 owner decision (2026-12-16): **PROCEED** — the section 6 proceed-branch is met
+  (vague+faint completeness 56.07% < 80%). Next phase: R2, change `add-idea-brief-ir`.
