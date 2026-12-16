@@ -51,7 +51,10 @@
   reviewed digest. Pin updated; byte-hash test PASSES on Graphviz 16.1.3 (2/2 with
   the skip guard); no other golden file touched. Graphviz 16.1.0 is NOT installed on
   this machine — its cells could not be rendered or test-run locally; flagged to the
-  owner 2026-12-16. Full suite after the pin update: 1455 passed / 1 deselected
+  owner 2026-12-16, resolved option (a): the 16.1.3 matrix (pin digest reproduces
+  byte-identically on 16.1.3) plus the recorded VALIDATED_GRAPHVIZ_VERSIONS identity
+  accepted as the cross-version evidence; no local 16.1.0 run. Full suite after the
+  pin update: 1455 passed / 1 deselected
   (368.06 s, project venv py3.12.11, addopts `-m 'not live'`); statics clean
   (ruff check + format --check 226 files, mypy src 57 files Success).
 
