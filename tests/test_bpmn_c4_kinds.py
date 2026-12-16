@@ -60,7 +60,10 @@ def _has_neato() -> bool:
 
 
 PINNED_GOLDEN_PLATFORM = "Windows"
-PINNED_PROCESS_SVG_SHA256 = "3f8537597f0dd12fb2b03797d796df295b0f602fc5c29c7ad1ee3a3619df22be"
+PINNED_PROCESS_SVG_SHA256 = "e3048243ff016827d96dd3c7254feca8cb81e53f94182ef76c33b079fbfa0c96"
+# Re-recorded 2026-12-16 after fix-swimlane-label-decollision moved one edge label
+# (x 202.36 -> 207.96 on the "missing" label); owner-reviewed old/new pair on
+# Graphviz 16.1.3. Prior pin (pre-fix): 3f8537597f0dd12fb2b03797d796df295b0f602fc5c29c7ad1ee3a3619df22be.
 
 
 def _graphviz_byte_golden_skip_reason(system_name: str, semver: str) -> str | None:

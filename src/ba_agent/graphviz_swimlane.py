@@ -62,6 +62,7 @@ class GeometryReport:
     lane_violations: tuple[str, ...]
     node_overlaps: tuple[str, ...]
     edge_crossings: tuple[str, ...]
+    label_overlaps: tuple[str, ...] = ()
 
 
 def find_neato() -> str:
@@ -293,7 +294,7 @@ def build_dot(
             rules=[xs[lid] + lane_w[lid] / 2.0 for lid in lane_ids[:-1]],
             cardinal_only=frozenset(n["id"] for n in nodes if n["kind"] != "task"),
         )
-        spots = place_labels(
+        placement = place_labels(
             [str(e.get("label") or "") for e in edges],
             routes,
             boxes,
@@ -301,6 +302,7 @@ def build_dot(
             measure=lambda text: width_fn(text, EDGE_PT),
             line_height=EDGE_PT * 1.2,
         )
+        spots = placement.spots
 
     for idx, (edge, path, spot) in enumerate(zip(edges, routes, spots, strict=True)):
         attrs = f'id="{slug}-e-{idx}"'
@@ -642,13 +644,26 @@ def _seg_intersects_box(
     return t0 <= t1
 
 
+def _boxes_overlap(
+    a: tuple[float, float, float, float],
+    b: tuple[float, float, float, float],
+    *,
+    tol: float = 0.5,
+) -> bool:
+    """True when two axis-aligned boxes share more than *tol* pt on both axes."""
+    return min(a[2], b[2]) - max(a[0], b[0]) > tol and min(a[3], b[3]) - max(a[1], b[1]) > tol
+
+
 def verify_svg_geometry(svg_text: str, ir: ProcessDiagram | dict[str, Any], *, slug: str) -> GeometryReport:
-    """Verify lane containment, non-overlapping nodes, and that no edge runs through a node."""
+    """Verify lane containment, non-overlapping nodes, edges clear of nodes, and edge
+    labels clear of node boxes, other labels, and other edges' paths."""
     ir_dict = ir.model_dump(mode="json") if isinstance(ir, ProcessDiagram) else ir
     root = ET.fromstring(svg_text)
     lanes: dict[str, tuple[float, float]] = {}
     nodes: dict[str, tuple[float, float, float, float]] = {}
     edges: dict[int, list[tuple[float, float]]] = {}
+    labels: list[tuple[int, tuple[float, float, float, float], str]] = []
+    label_width_fn = _text_width_measurer(DEFAULT_FONT_FILE)
 
     node_prefix = f"{slug}-n-"
     edge_prefix = f"{slug}-e-"
@@ -674,9 +689,23 @@ def verify_svg_geometry(svg_text: str, ir: ProcessDiagram | dict[str, Any], *, s
             if idx_str.isdigit():
                 pts: list[tuple[float, float]] = []
                 for child in elem:
-                    if child.tag.rsplit("}", 1)[-1].lower() == "path":
+                    tag = child.tag.rsplit("}", 1)[-1].lower()
+                    if tag == "path" and not pts:
                         pts = _sample_path(child.attrib.get("d", ""))
-                        break
+                    elif tag == "text":
+                        content = "".join(child.itertext()).strip()
+                        if content:
+                            size = float(child.attrib.get("font-size", str(EDGE_PT)))
+                            x = float(child.attrib.get("x", "0"))
+                            y = float(child.attrib.get("y", "0"))
+                            w = label_width_fn(content, size) + 2.0
+                            labels.append(
+                                (
+                                    int(idx_str),
+                                    (x - w / 2, y - 0.8 * size, x + w / 2, y + 0.25 * size),
+                                    content,
+                                )
+                            )
                 if pts:
                     edges[int(idx_str)] = pts
 
@@ -711,7 +740,23 @@ def verify_svg_geometry(svg_text: str, ir: ProcessDiagram | dict[str, Any], *, s
                     edge_crossings.append(f"edge {idx} ({edge['src']}->{edge['dst']}) crosses node {nid}")
                     break
 
-    ok = not lane_violations and not node_overlaps and not edge_crossings
+    label_overlaps: list[str] = []
+    for i, (idx_a, box_a, _) in enumerate(labels):
+        for nid, node_box in nodes.items():
+            if _boxes_overlap(box_a, node_box):
+                label_overlaps.append(f"edge {idx_a} label overlaps node {nid}")
+        for idx_b, box_b, _ in labels[i + 1 :]:
+            if idx_b != idx_a and _boxes_overlap(box_a, box_b):
+                label_overlaps.append(f"labels of edges {idx_a} and {idx_b} overlap")
+    for idx, box, _ in labels:
+        for owner, pts in edges.items():
+            if owner == idx or len(pts) < 2:
+                continue
+            if any(_seg_intersects_box(p1, p2, box, pad=2.0) for p1, p2 in itertools.pairwise(pts)):
+                label_overlaps.append(f"edge {idx} label crosses edge {owner}")
+                break
+
+    ok = not lane_violations and not node_overlaps and not edge_crossings and not label_overlaps
     return GeometryReport(
         ok=ok,
         node_count=len(nodes),
@@ -719,4 +764,5 @@ def verify_svg_geometry(svg_text: str, ir: ProcessDiagram | dict[str, Any], *, s
         lane_violations=tuple(lane_violations),
         node_overlaps=tuple(node_overlaps),
         edge_crossings=tuple(edge_crossings),
+        label_overlaps=tuple(label_overlaps),
     )

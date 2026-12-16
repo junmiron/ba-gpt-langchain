@@ -362,12 +362,43 @@ class LabelSpot:
     y: float  # centre
 
 
+@dataclass(frozen=True)
+class LabelPlacement:
+    """Result of :func:`place_labels`: the per-label spots, plus the labels that had to
+    be relaxed — shipped at their soft-best spot because no collision-free candidate
+    existed on their route."""
+
+    spots: list[LabelSpot | None]
+    relaxed: tuple[str, ...]
+
+
 def _overlap(a: Box, b: Box) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
 def _segment_box(a: Point, b: Point) -> Box:
     return (min(a[0], b[0]) - 0.5, min(a[1], b[1]) - 0.5, max(a[0], b[0]) + 0.5, max(a[1], b[1]) + 0.5)
+
+
+def _strict_blockers(
+    rect: Box,
+    *,
+    boxes: dict[str, Box],
+    taken: Sequence[Box],
+    segments: Sequence[tuple[int, Box]],
+    index: int,
+) -> tuple[str, ...]:
+    """The collision classes a strict candidate must be clear of: another placed label,
+    a node box, or another edge's route segment. This label's own edge is related by
+    construction, so its segments never block."""
+    kinds: list[str] = []
+    if any(_overlap(rect, other) for other in taken):
+        kinds.append("label")
+    if any(_overlap(rect, box) for box in boxes.values()):
+        kinds.append("node")
+    if any(_overlap(rect, seg) for owner, seg in segments if owner != index):
+        kinds.append("line")
+    return tuple(kinds)
 
 
 def _wrappings(text: str) -> list[tuple[str, ...]]:
@@ -380,7 +411,7 @@ def _wrappings(text: str) -> list[tuple[str, ...]]:
         for j in range(i + 1, len(words))
     ]
     triples.sort(key=lambda lines: max(len(part) for part in lines))
-    return [(" ".join(words),), *pairs[:2], *triples[:1]]
+    return [(" ".join(words),), *pairs[:3], *triples[:2]]
 
 
 def place_labels(
@@ -391,25 +422,36 @@ def place_labels(
     bounds: Box,
     measure: Callable[[str], float],
     line_height: float,
-) -> list[LabelSpot | None]:
-    """Put each label beside its own route, clear of nodes and other labels where possible."""
+) -> LabelPlacement:
+    """Put each label beside its own route, strict-first.
+
+    A candidate that overlaps a placed label, a node box, or another edge's route
+    segment is skipped while any collision-free candidate exists on this label's
+    route; among the remaining candidates the soft score (proximity, travel, wrap
+    penalty) decides. Only when no collision-free candidate exists does the
+    soft-best ship, and the label is reported in :attr:`LabelPlacement.relaxed`
+    rather than presented as clean. Enumeration order is fixed, so placement is
+    deterministic.
+    """
     segments = [
         (index, _segment_box(a, b)) for index, route in enumerate(routes) if route for a, b in itertools.pairwise(route)
     ]
     taken: list[Box] = []
     spots: list[LabelSpot | None] = []
+    relaxed: list[str] = []
     for index, (text, route) in enumerate(zip(labels, routes, strict=True)):
         if not text or not route:
             spots.append(None)
             continue
         best: tuple[float, LabelSpot, Box] | None = None
+        strict_best: tuple[float, LabelSpot, Box] | None = None
         travelled = 0.0
         for a, b in itertools.pairwise(route):
             length = abs(b[0] - a[0]) + abs(b[1] - a[1])
             for lines in _wrappings(text):
                 w = max(measure(line) for line in lines) + 2.0
                 h = line_height * len(lines)
-                for f in (0.5, 0.3, 0.7, 0.15, 0.85):
+                for f in (0.5, 0.3, 0.7, 0.15, 0.85, 0.4, 0.6, 0.25):
                     mx, my = a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f
                     if abs(a[1] - b[1]) < 0.01:
                         centres = ((mx, my + h / 2 + 2.0), (mx, my - h / 2 - 2.0))
@@ -428,10 +470,16 @@ def place_labels(
                         score += 40.0 * sum(_overlap(near, seg) for owner, seg in segments if owner != index)
                         if best is None or score < best[0]:
                             best = (score, LabelSpot(lines, cx, cy), rect)
+                        blockers = _strict_blockers(rect, boxes=boxes, taken=taken, segments=segments, index=index)
+                        if not blockers and (strict_best is None or score < strict_best[0]):
+                            strict_best = (score, LabelSpot(lines, cx, cy), rect)
             travelled += length
-        if best is None:
+        chosen = strict_best if strict_best is not None else best
+        if chosen is None:
             spots.append(None)
             continue
-        taken.append(best[2])
-        spots.append(best[1])
-    return spots
+        if strict_best is None:
+            relaxed.append(text)
+        taken.append(chosen[2])
+        spots.append(chosen[1])
+    return LabelPlacement(spots=spots, relaxed=tuple(relaxed))
