@@ -102,17 +102,22 @@ def overlap(fact: list[str], other: list[str]) -> tuple[float, int]:
     return len(inter) / len(fact), len(inter)
 
 
+#: LedgerItem content fields (schemas.py:1555). Everything else is metadata or a timestamp that
+#: would pollute token matching: id/kind/provenance/source_channel/status/category/priority/
+#: severity/subject/target/source_q/created_at are excluded on purpose.
+ITEM_CONTENT_FIELDS = ("title", "body", "baseline", "owner", "cadence", "impact", "constraint_type")
+
+
 def item_text(item: dict[str, Any]) -> str:
-    """All scalar content fields of a ledger item, minus ids and enum metadata."""
-    skip = {"id", "kind", "provenance", "source_channel", "status", "purpose"}
+    """Content text of a ledger item: its fields that carry what was said, acceptance included."""
     parts: list[str] = []
-    for key, value in item.items():
-        if key in skip:
-            continue
-        if isinstance(value, str) and len(value.strip()) >= 2:
-            parts.append(value)
-        elif isinstance(value, (int, float)) and not isinstance(value, bool):
-            parts.append(str(value))
+    for field in ITEM_CONTENT_FIELDS:
+        value = item.get(field)
+        if isinstance(value, str) and value.strip():
+            parts.append(value.strip())
+    acceptance = item.get("acceptance")
+    if isinstance(acceptance, list):
+        parts.extend(str(a).strip() for a in acceptance if str(a).strip())
     return " ".join(parts)
 
 
@@ -599,7 +604,11 @@ async def judge_pass(gateway: Any, model_id: str, ctx: dict[str, Any], snapshot:
         if support:
             ctx["system_counts"][f"supported_{support}"] += 1
             continue
-        if row_item.get("provenance") == "standard" and row_item.get("kind") in ("assumption", "open_question"):
+        engine_written = row_item.get("source_channel") == "engine"
+        engine_labeled = engine_written or (
+            row_item.get("provenance") == "standard" and row_item.get("kind") in ("assumption", "open_question")
+        )
+        if engine_labeled:
             ctx["system_counts"]["engine_proposed"] += 1
             ctx["system_details"].append({"id": iid, "kind": row_item.get("kind"), "verdict": "engine_proposed",
                                           "text": text[:200]})
@@ -757,7 +766,7 @@ async def main_async(args: argparse.Namespace) -> int:
     system_part, user_part = render(
         "human",
         brief=idea["brief"][:200],
-        known_facts=["(preflight)"],
+        known_facts="(preflight)",
         previous_pairs=[],
         subject="(preflight)",
         question="(preflight)",
