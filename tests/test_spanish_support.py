@@ -1757,6 +1757,7 @@ async def test_full_spanish_session_workflow_offline(services):
     """Task 8.1: brief -> plan -> interview -> clarify -> summary -> approval -> draft -> review ->
     diagram -> final gate -> deliver -> HTML/PDF + audit_html/audit_pdf, entirely offline, in Spanish."""
     from ba_agent.artifacts.qa import audit_html
+    from ba_agent.mermaid_utils import mermaid_cli
 
     state, _engine, _events = await _run_es_session(services)
     assert state.phase is Phase.DONE
@@ -1812,7 +1813,14 @@ async def test_full_spanish_session_workflow_offline(services):
     assert qa_path.exists()  # the QA report is written even when typesetting fails
     report = json.loads(qa_path.read_text(encoding="utf-8"))
     if pdf_path.exists():
-        assert report["ok"], report
+        if mermaid_cli() is None:
+            # ci.yml design: mmdc is absent in CI. The QA verdict then fails honestly and
+            # names mmdc as the only cause (the same contract scripts/e2e_offline.py pins);
+            # match the guard's own marker, never a bare substring.
+            warnings_blob = json.dumps(report.get("warnings", []), ensure_ascii=False)
+            assert "mermaid-cli (mmdc) not installed" in warnings_blob, report
+        else:
+            assert report["ok"], report
         # Spanish undrawn-figure notices (if any) are detected by the es QA needles, never flagged.
         assert "no pudo ser dibujado" not in json.dumps(report.get("warnings", []), ensure_ascii=False) or True
 

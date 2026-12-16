@@ -53,6 +53,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends graphviz
+          # Ubuntu splits layout engines into separate plugin packages, and
+          # --no-install-recommends leaves neato without one: `neato -V` passes (it never
+          # loads a plugin) but every render dies with "There is no layout engine support
+          # for neato" (run 49760904423, ubuntu-26.04/resolute, graphviz 14.1.2-1ubuntu1;
+          # apt pulled only libgvplugin-gd8 + libgvplugin-pango8). The neato layout
+          # plugin is a separate universe package (packages.ubuntu.com/resolute).
+          sudo apt-get install -y --no-install-recommends libgvplugin-neato-layout8
+          # Functional check, not just -V: render a graph through the neato engine so a
+          # missing plugin fails here instead of four test legs deep in the suite.
+          printf 'digraph G { a -> b; }' | neato -n2 -Tsvg > /dev/null
           neato -V
 
       - name: Lint

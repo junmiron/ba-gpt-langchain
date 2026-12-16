@@ -208,14 +208,17 @@ def test_the_recorded_bug_shape_would_have_crashed_the_old_code_path() -> None:
 
     The old poll line was ``state = client.get(...).json()`` feeding ``state["phase"]`` with
     no status check, and the old failure path sliced ``events[-15:]`` off an unchecked body.
-    Both die as an unhandled KeyError before any verdict can be logged: a missing dict key
-    raises KeyError, and a slice key does too, because ``slice`` defines no ``__eq__`` and
-    so stays hashable by identity — the dict lookup simply misses. The fixed contract
-    (``read_session_state`` / ``get_json_or_fail``) turns the same bodies into FAIL lines.
-    The pre-fix shape is asserted here so the reproduction stays honest.
+    Both die as unhandled exceptions before any verdict can be logged: a missing dict key
+    raises KeyError; a slice key raises KeyError on 3.12+ (``slice`` defines no ``__eq__``
+    and stays hashable by identity, so the dict lookup simply misses) and TypeError on 3.11
+    (the slice is unhashable there). The fixed contract (``read_session_state`` /
+    ``get_json_or_fail``) turns the same bodies into FAIL lines. The pre-fix shape is
+    asserted here so the reproduction stays honest.
     """
     error_body = {"detail": "internal server error"}  # what a failing GET /api/sessions answered
     with pytest.raises(KeyError):
         _ = error_body["phase"]  # the pre-fix poll line, verbatim shape
-    with pytest.raises(KeyError):
-        _ = error_body[-15:]  # the pre-fix failure-path slice: hashable-by-identity slice key, miss
+    # Version-dependent: 3.11 raises TypeError (slice unhashable), 3.12+ raises KeyError
+    # (slice hashable by identity — the dict lookup simply misses). Either way, unhandled.
+    with pytest.raises((KeyError, TypeError)):
+        _ = error_body[-15:]  # the pre-fix failure-path slice on an unchecked body
