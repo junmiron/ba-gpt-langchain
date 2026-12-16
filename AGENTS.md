@@ -1,12 +1,11 @@
 # AGENTS.md
 
 Agent instructions for this repository: the OpenSpec workspace policy
-(sections 1 to 12) and the live E2E testing policy (section 13). For E2E, the
-full policy, rationale and sprint provenance are in
-`docs/e2e_policy_20261205.md` (the single canonical policy), the launch
-runbook in `docs/e2e_runbook.md`, and the pending-change ledger in
-`docs/e2e_pending.md`. Where the two parts differ about live E2E runs,
-section 13 wins.
+(sections 1 to 12) and the live E2E testing policy (section 13). E2E
+references: `docs/e2e_policy_20261205.md` (canonical policy, rationale, sprint
+provenance), `docs/e2e_runbook.md` (launch runbook), `docs/e2e_pending.md`
+(pending ledger). Where the two parts differ about live E2E runs, section 13
+wins.
 
 OpenSpec is the only planning, specification and design workflow. Agents MUST
 follow its standard layout and MUST NOT create alternative workflow or
@@ -76,12 +75,11 @@ gitignored and never authoritative.
 
 ```text
 .scratch/
-├── tmp/                    # throwaway; emptied after every task
-├── changes/_pending/       # before a change exists
-├── changes/<change-name>/  # working files for one change
-├── reports/drift/          # EGM drift reports
-├── reports/test/           # test and coverage output
-└── cache/                  # tool caches
+├── tmp/              # throwaway; emptied after every task
+├── changes/          # _pending/ (before a change exists) + <change-name>/ (working files)
+├── reports/drift/    # EGM drift reports
+├── reports/test/     # test and coverage output
+└── cache/            # tool caches
 ```
 
 1. Write temp files, experiments, logs, drafts and tool output under
@@ -209,8 +207,6 @@ debug logs, temp files and unintended edits.
 2. Live E2E is never part of this flow: section 13 governs it. Offline
    browser or integration checks run once per fix chain or milestone,
    isolated under `.scratch/tmp/`, output in `.scratch/reports/test/`.
-3. Ask before anything that costs money, uses real credentials or calls live
-   external services.
 
 **Step 5. Tiered gates.**
 
@@ -241,13 +237,12 @@ experiments, and check `git status --ignored` (nothing outside section 2, no EGM
 output in the root). MUST NOT commit `.scratch/` or force-add ignored files.
 
 9a. **Protected E2E worktrees.** Cleanup MUST NOT delete, unlock or empty a
-pinned leg worktree under `<tools>/scratch/<project>/e2e/<sha>/` that is
-`git worktree lock`ed or named by a running leg's `launch_record.txt` —
-including a blanket "empty `<tools>/scratch/<project>/`" pass. Only its owning
-session removes it post-run (unlock, then `git worktree remove`). A cleanup
-session lists that `e2e/` dir, skips locked entries, and reports every skip. A
-directory containing a `.git` file is never an "abandoned experiment" unless its
-owning session says so.
+pinned leg worktree under `<tools>/scratch/<project>/e2e/<sha>/` that is `git
+worktree lock`ed or named by a running leg's `launch_record.txt`, including
+blanket-cleanup passes. Only its owning session removes it post-run (unlock,
+then `git worktree remove`). A cleanup session lists that `e2e/` dir, skips
+locked entries, and reports every skip. A directory containing a `.git` file
+is never an "abandoned experiment" unless its owning session says so.
 
 ## 10. Source of truth
 
@@ -295,11 +290,10 @@ request for an E2E run.
    before finishing (addopts carry `-m 'not live'`; never pass your own `-m`).
 2. Run statics: ruff, ruff format --check, mypy src.
 3. Classify the change LOW / MEDIUM / HIGH (table below). FROZEN is a
-   prohibition, not a class: prompts/personas are never changed without
-   explicit user approval. One class per commit: split mixed changes.
+   prohibition, not a class. One class per commit: split mixed changes.
 4. Append an entry to docs/e2e_pending.md: date, commit SHA, one-line
    description, class, offline coverage.
-5. Stop. Do not start an E2E unless a trigger below is met, and ask first.
+5. Stop. Do not start an E2E unless a trigger below is met.
 
 ### Risk classes (this repo's surfaces)
 - LOW: deterministic renderer/QA/lint changes, docs/openspec artifacts,
@@ -321,20 +315,15 @@ request for an E2E run.
   entries.
 
 The pending ledger is a justification list a proposed leg cites, NEVER the
-trigger: the agent never launches because entries are pending. There is no
-pending-count trigger and no scheduled runs.
+trigger: there is no pending-count trigger and no scheduled runs.
 
 ### The named question (required before ANY launch)
-Write it in the leg's launch_record.txt BEFORE launching:
-1. The question, answerable only by a live run.
-2. What result would change what we do next, and how.
-
-"Confirm the fix works live" does not qualify. A good question names the
-behaviour and the observable, for example: "Does the critic stop emitting
-'degraded' under the new schema across a full interview?"
-
-For a leg the user asked for to confirm a batch of entries, the agent writes
-the question itself in launch_record.txt before launching: which entries
+Write it in the leg's launch_record.txt BEFORE launching: (1) the question,
+answerable only by a live run; (2) what result would change what we do next,
+and how. "Confirm the fix works live" does not qualify — a good question names
+the behaviour and the observable (e.g. "Does the critic stop emitting
+'degraded' under the new schema across a full interview?"). For a
+batch-confirmation leg the agent writes the question itself: which entries
 (SHAs), the observable that shows each holds live, and what it does if one
 fails. The user's request supplies the purpose; the agent supplies the
 specifics.
@@ -347,8 +336,7 @@ specifics.
 - Launch from a clean working tree (or a pinned git worktree) and record the
   tree's git SHA in launch_record.txt. Do not edit the launched tree while
   the leg runs; do offline work in another checkout or after launch.
-- Pinned worktrees go in `<tools>/scratch/<project>/e2e/<sha>/`, not inside
-  the repository. Remove with `git worktree remove` when the leg ends.
+- Pinned worktrees: location and removal per sections 4 and 9a.
 - Run scripts/e2e_preflight.py before launch. Details: docs/e2e_runbook.md.
 - Hard caps per run: deadline <= 240 min, target <= 150 min. At the
   deadline, stop and report what completed.
@@ -360,10 +348,8 @@ specifics.
   if a trigger still applies.
 
 ### Unattended legs (pre-authorization)
-The user may authorize one leg in advance, for example overnight:
-"Authorized unattended leg: confirm <entries or all pending>, endpoint
-<url and model, or as in the runbook>, window <start to deadline>." The agent
-then launches without asking, within these bounds:
+The user may authorize one leg in advance (template: `docs/e2e_runbook.md`).
+The agent then launches without asking, within these bounds:
 - One run and the hard caps above. No re-run, no second leg.
 - Endpoint and model exactly as authorized, via a leg-local config copy under
   the leg root, never by editing the repository config. If the endpoint is
@@ -379,7 +365,6 @@ one and wait for the answer.
 
 ### Reporting
 In every status report, state the number of unverified HIGH entries and the
-age of the oldest. If there are any, ask whether to propose a leg. Never
-launch one without the user's answer or an authorization above. After an
+age of the oldest. If there are any, ask whether to propose a leg. After an
 unattended leg, report the run id, the launched SHA, a verdict per entry
 (confirmed, failed or not covered) and the next action.

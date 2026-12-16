@@ -34,3 +34,10 @@ Canonical policy: `docs/e2e_policy_20261205.md`.
 - PASS: move entries whose SHA is contained in the launched tree to
   Verified, with the run id and the launched tree SHA.
 - FAIL: see the failure rule in AGENTS.md.
+
+## Unattended leg (pre-authorization)
+Bounds and rules: AGENTS.md section 13, "Unattended legs". The user may
+authorize one leg in advance with this format:
+
+> Authorized unattended leg: confirm <entries or all pending>, endpoint
+> <url and model, or as in the runbook>, window <start to deadline>.
