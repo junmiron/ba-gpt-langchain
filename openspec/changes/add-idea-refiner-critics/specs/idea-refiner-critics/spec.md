@@ -69,7 +69,7 @@ After all lens calls, the system SHALL merge duplicate Objections (overlapping c
 
 ### Requirement: Critics run one lens at a time and record per-lens telemetry
 
-Lens calls SHALL be issued one at a time; the engine does not parallelize them. Each completed lens call SHALL have its latency and token usage recorded alongside the lens identity.
+Lens calls SHALL be issued one at a time; the engine does not parallelise them. Each completed lens call SHALL have its latency and token usage recorded alongside the lens identity.
 
 #### Scenario: Lenses are called one at a time
 
