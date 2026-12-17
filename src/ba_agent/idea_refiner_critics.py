@@ -15,6 +15,7 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .i18n import normalize_language
 from .idea_brief import IdeaBrief, Lens, Objection, ObjectionWire
 from .models import ModelGateway
 from .prompts import render
@@ -230,7 +231,8 @@ def _dedup(objections: list[Objection], threshold: float) -> list[Objection]:
 
     Greedy single pass: an objection joins the first group it duplicates any member of; the group's
     representative is its highest-severity member (stable among equals). Merged-away copies are
-    combined into their representative — the spec requires duplicates "merged into one before
+    collapsed into their highest-severity representative (their fields are NOT merged into it; the
+    non-representative members are subsumed) — the spec requires duplicates "merged into one before
     ranking," not silently dropped.
     """
     groups: list[list[Objection]] = []
@@ -382,7 +384,10 @@ async def run_critics(
     IR's lint backstop covers the full set); the surfaced and remainder lists are returned for the
     caller (R4) to present. ``ideal_outcome`` runs only when it appears in ``lenses``.
     """
-    language = brief.language
+    # Normalize once so the banned-list lint and the template's render branch agree: IdeaBrief.language
+    # is a bare str, so a non-canonical Spanish tag ("es-MX", "ES", "spanish") must still route the es
+    # list (the render path normalises via _LanguageContract; the lint must not compare the raw value).
+    language = normalize_language(brief.language)
     serialized = _serialize_brief(brief)
     lens_order = {lens: index for index, lens in enumerate(lenses)}
     all_objections: list[Objection] = []

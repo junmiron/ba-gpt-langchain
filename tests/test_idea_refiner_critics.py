@@ -254,6 +254,19 @@ async def test_citation_of_missing_claim_is_rejected() -> None:
     assert brief.objections[0].claim_ids == ["c1"]
 
 
+async def test_empty_claims_brief_yields_no_objections_without_crashing() -> None:
+    # Impl-review edge-case pin: a brief with no claims has nothing to cite, so every objection
+    # (which must cite >=1 claim id) is rejected; the engine runs cleanly with zero objections, no
+    # crash, and the lens is not marked degraded (it parsed fine — there was simply nothing to cite).
+    brief = IdeaBrief(title="Empty cart", language="en", claims=[], hypothesis="Nothing captured yet.")
+    gw = _StubGateway({"need": [[_obj("need", ["c1"], objection="Concern about demand.")]]})
+    result = await run_critics(brief, gw, lenses=("need",))
+    assert len(result.surfaced) == 0
+    assert len(result.remainder) == 0
+    assert len(brief.objections) == 0
+    assert result.telemetry[0].degraded is False
+
+
 async def test_output_capped_at_three_objections_per_lens() -> None:
     five = [_obj("need", [f"c{i + 1}"], objection=f"Objection {i}.") for i in range(5)]
     gw = _StubGateway({"need": [five]})
@@ -332,6 +345,20 @@ def test_english_list_governs_english_session() -> None:
     # an en session flags the en word, not the es one
     assert _banned_hits("A seamless plan", "en") == ["seamless"]
     assert _banned_hits("Un plan brillante", "en") == []
+
+
+async def test_non_canonical_spanish_tag_still_uses_spanish_list() -> None:
+    # Impl-review regression (Major): IdeaBrief.language is a bare str, so a non-canonical Spanish tag
+    # ("es-MX", "ES", "spanish") must still route the es banned list. run_critics now normalises the
+    # language once (matching the template's render branch); before the fix _banned_terms compared the
+    # raw value to "es" and silently fell through to the English list.
+    for tag in ("es-MX", "ES", "spanish"):
+        banned_es = _obj("need", ["c1"], objection="Un plan brillante.", counter_argument="c", question_for_user="q")
+        clean_es = _obj("need", ["c1"], objection="Un plan con huecos.", counter_argument="c", question_for_user="q")
+        gw = _StubGateway({"need": [[banned_es], [clean_es]]})
+        result = await run_critics(_brief(tag), gw, lenses=("need",))
+        assert result.telemetry[0].regenerations == 1, tag
+        assert "brillante" not in result.surfaced[0].objection.lower(), tag
 
 
 # --------------------------------------------------------------------------- req 4: merge / rank / surface
