@@ -81,4 +81,5 @@ None — an additive module, one new prompt template, and one additive `prompt_c
 
 - The exact Spanish banned-word list (proposed inline in Decision 4; BA review before the flip per §14.6).
 - The regeneration retry cap, the dedup wording-similarity threshold, and the final tuned surface count (2 vs 3; Decision 5 pins the default at 3) — all tuned and pinned in tests; all are parameters, not spec changes.
+- RS2 (the critic-measurement spike) is deferred and stays out of R3 — model-driven merge (Decision 5), any concurrency increase (Decision 6), and critic-quality tuning. When RS2 runs, its thresholds are pre-registered and committed before the run (as with RS1) and no default is flipped; `refiner.mode` stays off until RS2 + pilots.
 - For the §14.1–§14.5 answers this change does not re-derive, see the archived IR design's Open Questions 1–5 (`openspec/changes/archive/2026-12-16-add-idea-brief-ir/design.md:74-78`).
