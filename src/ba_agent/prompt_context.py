@@ -260,6 +260,18 @@ class FinalPassContext(_LanguageContract):
     stats: str = ""
 
 
+class RefinerCriticsContext(_LanguageContract):
+    """One critic-lens call (change add-idea-refiner-critics): the lens identity, the question it
+    presses, the session language, and the serialised brief (claims + hypothesis) the lens critiques.
+    The brief is data, never dialogue turns (design Decision 2 / spec req 1). `language` is declared
+    here because the template branches en/es for its output language (the format-branching pattern).
+    """
+
+    lens: str
+    lens_focus: str
+    brief: str
+
+
 #: template file name (without ``.md.j2``) -> contract. A template with no contract is untyped and
 #: ``render`` will not validate it; the test suite asserts every shipped template has one.
 PROMPT_CONTRACTS: dict[str, type[BaseModel]] = {
@@ -283,6 +295,7 @@ PROMPT_CONTRACTS: dict[str, type[BaseModel]] = {
     "c4_author": C4AuthorContext,
     "chat_agent": ChatAgentContext,
     "final_pass": FinalPassContext,
+    "refiner_critics": RefinerCriticsContext,
 }
 
 

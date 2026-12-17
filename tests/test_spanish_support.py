@@ -770,9 +770,21 @@ def test_render_summary_markdown_languages():
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
-#: The nine format-branching templates (resolution C1): the only ones whose contract declares
-#: `language` and whose template carries a `{% if language == 'es' %}` branch.
-FORMAT_BRANCHING = ("plan", "triage", "turn", "summary", "section", "use_cases", "glossary", "diagram", "final_pass")
+#: The format-branching templates (Resolution C1; refiner_critics added by add-idea-refiner-critics):
+#: the only ones whose contract declares `language` and whose template carries a
+#: `{% if language == 'es' %}` branch.
+FORMAT_BRANCHING = (
+    "plan",
+    "triage",
+    "turn",
+    "summary",
+    "section",
+    "use_cases",
+    "glossary",
+    "diagram",
+    "final_pass",
+    "refiner_critics",
+)
 
 #: Minimal valid contexts for every shipped template, used to prove English renders byte-identically.
 _ALL_TEMPLATE_CONTEXTS: dict[str, dict[str, Any]] = {
@@ -796,10 +808,11 @@ _ALL_TEMPLATE_CONTEXTS: dict[str, dict[str, Any]] = {
     "c4_author": {"project_name": "P", "spec_rows_json": "[]"},
     "chat_agent": {"project_name": "P", "phase": "interview", "status": "idle"},
     "final_pass": {"document": "DOC"},
+    "refiner_critics": {"lens": "need", "lens_focus": "F", "brief": "B"},
 }
 
 
-def test_only_the_nine_format_branching_contracts_declare_language():
+def test_only_format_branching_contracts_declare_language():
     from ba_agent.prompt_context import PROMPT_CONTRACTS
 
     for name in FORMAT_BRANCHING:
