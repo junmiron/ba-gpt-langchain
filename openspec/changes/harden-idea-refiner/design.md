@@ -73,9 +73,10 @@ Ratification gates - the owner rules before apply ("I will ratify before anythin
 
 ## Workflow follow-up
 
-See `tasks.md` - RS2 obligations, the R5 stepper label, the objection-loop change, the Q1 fallback, the web panel, and the section-14 Q3 item.
+See `tasks.md` - RS2 obligations, the R5 stepper label + notice-visibility precondition, the objection-loop change, the Q1 fallback, the web panel, the post-impl review follow-ups (addressing ruling + verify-subject retirement; pinning tests), and the section-14 Q3 item.
 
 ## Revision history
 
 - 2026-12-18: initial draft - proposal artifact only; the change carries no code edits yet; owner ratification of Open Questions 1-3 scheduled before apply.
 - 2026-12-18: EGM review resolved (auto-accept): uniform title marks + rendered-document clip count (D1); verify-channel exclusion + stamp scoping + async note (D3); baseline carrier + no-draft path (D4); marker wire carrier + stage sequences + caller-enforced edge + trigger phrases (D5); owner-rulings record + first-use glossary (Context); attribution split; wording calibrations. Contract changed (new wire fields); specs and tasks revised to match.
+- 2026-12-18: post-impl EGM review resolved (auto-accept, owner "go ahead"): comment calibration (regex-comment attribution to the pending-marker gate, `changed_materially` growth-only docstring, `bound_text` em dash, qualified `idea_refiner.hypothesis_baseline()` reference, capture-gate mode-independence record); delta scenario wording ("asks any remaining gap-field questions"); tasks.md RS2/R5 wording + post-impl follow-up naming. Wording/comment-only; no contract change. C2 (addressing heuristic) redirected to the owner (owner_questions.md); C3/C4/C7 pinning follow-ups named in tasks.md.

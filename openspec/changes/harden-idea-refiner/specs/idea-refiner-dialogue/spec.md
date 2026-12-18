@@ -55,7 +55,7 @@ Under auto mode a ready brief SHALL show a non-blocking notice that the idea alr
 #### Scenario: Invoking refine-anyway re-enters the refiner
 
 - **WHEN** the stakeholder invokes the refine-anyway control after the notice
-- **THEN** the refiner re-enters and asks the dialogue questions, keeping whatever was already confirmed
+- **THEN** the refiner re-enters and asks any remaining gap-field questions, keeping whatever was already confirmed
 
 #### Scenario: Always mode shows no notice
 
