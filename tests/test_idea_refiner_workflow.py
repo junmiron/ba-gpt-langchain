@@ -35,6 +35,22 @@ TRIAGE_REPLY = {
     ],
 }
 
+#: A triage reply whose brief is READY (every required field confirmed + the compound measure
+#: entry): the auto-mode notice path and the always-mode dialogue path both start from it.
+#: ``current_process`` carries only an inferred claim — a verify seed and a dialogue gap.
+READY_TRIAGE_REPLY = {
+    "title": "Claims portal",
+    "hypothesis": "Brokers want one place to submit and track claims.",
+    "claims": [
+        {"id": "c1", "field": "problem", "text": "Claims arrive by email today.", "status": "confirmed"},
+        {"id": "c2", "field": "actors", "text": "Brokers and tenants.", "status": "confirmed"},
+        {"id": "c3", "field": "desired_outcome", "text": "Fewer lost claims.", "status": "confirmed"},
+        {"id": "c4", "field": "scope_in", "text": "Submission and tracking.", "status": "confirmed"},
+        {"id": "c5", "field": "success_measures", "text": "Cycle time down.", "status": "confirmed"},
+        {"id": "c6", "field": "current_process", "text": "Everything is email.", "status": "inferred"},
+    ],
+}
+
 
 class _RefinerGateway(FakeGateway):
     """``FakeGateway`` plus scripted replies for the refiner's ``role=""`` calls.
@@ -810,3 +826,210 @@ async def test_handoff_minting_never_mutates_existing_rows(services):
     after = [(row.id, row.kind, row.body, row.provenance) for row in state.ledger[: len(baseline)]]
     assert after == before, "pre-existing rows must be untouched by handoff minting"
     assert len(state.ledger) > len(baseline), "minting appended new rows"
+
+
+# -- 5.1/5.2/5.3 mode tuning: the auto-mode readiness notice (harden-idea-refiner) ----------------
+
+
+async def test_auto_ready_brief_shows_the_notice_and_proceeds_without_blocking(services):
+    """Task 5.1 / spec scenarios "A ready brief can skip to the interview" + "The notice path skips
+    the gate and the critics": under auto a ready brief gets the non-blocking notice, the handoff,
+    and the interview — no gate, no critics, no blocking question, and the brief travels."""
+    services.config.refiner.mode = "auto"
+    gateway = _RefinerGateway({"refiner_triage": READY_TRIAGE_REPLY})
+    engine, fresh = _engine_with(services, gateway)
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.REFINE
+    events: list[tuple] = []
+
+    async def _capture(event_type, payload=None):
+        events.append((event_type, payload or {}))
+
+    await engine._step_refine(state, _capture)
+
+    # the notice was shown (SESSION event carrying the i18n text) and nothing blocks on it
+    notices = [p for t, p in events if t == EventType.SESSION and p.get("event") == "readiness_notice"]
+    assert len(notices) == 1, "the auto-mode readiness notice is shown exactly once"
+    assert "refine anyway" in notices[0]["message"], "the notice carries the refine-anyway control wording"
+    assert not [q for q in state.questions if q.purpose == "refine"], "the notice never waits for an answer"
+    assert state.phase is Phase.INTERVIEW, "the session proceeds to the interview"
+    # the marker is stamped (the triage turn) — a resumed session does not re-notify
+    wire = IdeaBriefWire.model_validate(state.idea_brief)
+    assert wire.readiness_notice_turn == 0
+    # the notice path runs no gate and no critics: triage is the only refiner call
+    refiner_steps = {step for _role, step in gateway.calls}
+    assert refiner_steps == {"refiner_triage"}
+    # the brief travels: minted rows + verify seeds + persisted files
+    assert state.ledger, "confirmed claims mint rows on the notice path"
+    assert any(s.why.startswith("verify:") for s in state.subjects), "inferred claims seed verify"
+    out_dir = services.config.out_dir(state.session_id)
+    assert (out_dir / "idea_brief.json").exists() and (out_dir / "idea_brief.md").exists()
+
+
+async def test_refine_anyway_re_enters_the_refiner_keeping_confirmed_ground(services):
+    """Task 5.2 / spec scenario "Invoking refine-anyway re-enters the refiner": the trigger phrase
+    re-enters REFINE without re-notice; the dialogue runs and the confirmed ground stays."""
+    services.config.refiner.mode = "auto"
+    gateway = _RefinerGateway(
+        {
+            "refiner_triage": READY_TRIAGE_REPLY,
+            "refiner_dialogue": {"question": "Tell me about the current process."},
+        }
+    )
+    engine, fresh = _engine_with(services, gateway)
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.REFINE
+    events: list[tuple] = []
+
+    async def _capture(event_type, payload=None):
+        events.append((event_type, payload or {}))
+
+    await engine._step_refine(state, _capture)
+    assert state.phase is Phase.INTERVIEW
+
+    # The stakeholder answers an interview question with the trigger phrase: re-entry, no second notice.
+    interview_q = QuestionState(id=1, subject="current_process", text="How does it work today?", purpose="agenda")
+    state.questions.append(interview_q)
+    await engine._record_answer(state, 1, answer="Actually, let me refine.", answer_source="human", emit=_capture)
+    assert state.phase is Phase.REFINE, "the trigger phrase re-enters the refiner"
+    notices = [p for t, p in events if t == EventType.SESSION and p.get("event") == "readiness_notice"]
+    assert len(notices) == 1, "re-entry does not re-notify"
+
+    # The re-entry dialogue runs (current_process is a gap) and keeps the confirmed ground.
+    await engine._step_refine(state, _capture)
+    refine_questions = [q for q in state.questions if q.purpose == "refine"]
+    assert refine_questions, "the re-entry dialogue asks its gap questions"
+    assert refine_questions[0].subject == "current_process"
+    brief = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
+    confirmed = {c.field for c in brief.claims if c.status == "confirmed"}
+    assert {"problem", "actors", "desired_outcome", "scope_in"} <= confirmed, "confirmed ground kept"
+
+
+async def test_the_edge_without_a_pending_marker_does_not_re_enter(services):
+    """Task 5.2 caller enforcement: the INTERVIEW->REFINE edge is honored only with a pending
+    notice marker — without one the trigger phrase is an ordinary answer and the phase stands."""
+    services.config.refiner.mode = "auto"
+    engine, fresh = _engine_with(services, _RefinerGateway({}))
+    state = fresh.store.create_session(brief=BRIEF)
+    # A brief that never noticed (the auto + gap path, or a pre-change checkpoint): no marker.
+    state.idea_brief = _stored_brief(
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="Claims arrive by email.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[0],
+            )
+        ],
+        hypothesis="Brokers want one place.",
+    )
+    state.phase = Phase.INTERVIEW
+    interview_q = QuestionState(id=1, subject="problem", text="Tell me more about the problem.", purpose="agenda")
+    state.questions.append(interview_q)
+
+    await engine._record_answer(state, 1, answer="Actually, let me refine.", answer_source="human", emit=_noop)
+
+    assert state.phase is Phase.INTERVIEW, "no pending marker -> the edge is not honored"
+
+
+def test_reentry_handoff_reconciles_seeds_and_consumes_the_marker(services):
+    """Task 5.2 / spec scenario "Re-entry does not double-seed the handoff": the second pass's
+    verify/agenda seeds are reconciled against the first pass's (no duplicates), the ledger rows
+    keep the dedupe guard, and the pending marker is consumed (refine-anyway is one-shot)."""
+    engine, fresh = _engine_with(services, _RefinerGateway({}))
+    state = fresh.store.create_session(brief=BRIEF)
+    brief = wire_to_brief(
+        IdeaBriefWire.model_validate(
+            _stored_brief(
+                claims=[
+                    Claim(
+                        id="c1",
+                        field="problem",
+                        text="Claims arrive by email.",
+                        status="confirmed",
+                        proposed_by="user",
+                        source_turns=[0],
+                    ),
+                    Claim(
+                        id="c2",
+                        field="actors",
+                        text="Brokers and tenants.",
+                        status="confirmed",
+                        proposed_by="user",
+                        source_turns=[0],
+                    ),
+                    Claim(
+                        id="c3",
+                        field="desired_outcome",
+                        text="Fewer lost claims.",
+                        status="confirmed",
+                        proposed_by="user",
+                        source_turns=[0],
+                    ),
+                    Claim(
+                        id="c4",
+                        field="scope_in",
+                        text="Submission and tracking.",
+                        status="confirmed",
+                        proposed_by="user",
+                        source_turns=[0],
+                    ),
+                    Claim(
+                        id="c5",
+                        field="success_measures",
+                        text="Cycle time down.",
+                        status="confirmed",
+                        proposed_by="user",
+                        source_turns=[0],
+                    ),
+                    Claim(id="c6", field="current_process", text="Everything is email.", status="inferred"),
+                ],
+                hypothesis="Brokers want one place.",
+            )
+        )
+    )
+    brief.readiness_notice_turn = 0  # the notice was shown; the marker is pending
+
+    engine._refine_handoff(state, brief)  # first pass (the notice path)
+    first_seeds = [(s.name, s.why) for s in state.subjects]
+    first_rows = len(state.ledger)
+    assert first_seeds, "the first pass seeds verify"
+    assert first_rows > 0
+
+    engine._refine_handoff(state, brief, reentry=True)  # second pass (the re-entry handoff)
+    second_seeds = [(s.name, s.why) for s in state.subjects]
+    assert second_seeds == first_seeds, "the second pass reconciles, not appends blind"
+    assert len(state.ledger) == first_rows, "the ledger rows keep the dedupe guard"
+    assert brief.readiness_notice_turn is None, "the re-entry handoff consumes the marker"
+
+
+async def test_always_mode_ready_brief_shows_no_notice_and_runs_the_dialogue(services):
+    """Task 5.3 / spec scenario "Always mode shows no notice": under always the notice is
+    suppressed and the dialogue proceeds — even for a ready brief."""
+    services.config.refiner.mode = "always"
+    gateway = _RefinerGateway(
+        {
+            "refiner_triage": READY_TRIAGE_REPLY,
+            "refiner_dialogue": {"question": "What does the current process look like?"},
+        }
+    )
+    engine, fresh = _engine_with(services, gateway)
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.REFINE
+    events: list[tuple] = []
+
+    async def _capture(event_type, payload=None):
+        events.append((event_type, payload or {}))
+
+    await engine._step_refine(state, _capture)
+
+    notices = [p for t, p in events if t == EventType.SESSION and p.get("event") == "readiness_notice"]
+    assert not notices, "always mode shows no notice"
+    wire = IdeaBriefWire.model_validate(state.idea_brief)
+    assert wire.readiness_notice_turn is None, "no marker is stamped under always"
+    # the dialogue proceeds: the gap field is asked (current_process carries only an inferred claim)
+    refine_questions = [q for q in state.questions if q.purpose == "refine"]
+    assert refine_questions and refine_questions[0].subject == "current_process"
+    assert state.phase is Phase.REFINE, "the dialogue is still running — no handoff yet"

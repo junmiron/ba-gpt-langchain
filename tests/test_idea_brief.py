@@ -674,6 +674,26 @@ def test_a_pre_change_brief_loads_without_clip_marks() -> None:
         assert load_golden_idea_brief(name).title_clipped is False
 
 
+def test_a_pre_change_brief_loads_without_the_refiner_markers() -> None:
+    # Load-shim discipline (harden-idea-refiner tasks 5.1/4.3): a dict written before
+    # hypothesis_baseline / readiness_notice_turn existed loads with both None — pydantic fills the
+    # missing keys from the wire field defaults — and the marker rides a round trip once stamped.
+    legacy = {
+        "title": "Legacy brief",
+        "hypothesis": "Brokers want one place to submit claims.",
+        "claims": [],
+        "objections": [],
+    }
+    brief = wire_to_brief(IdeaBriefWire.model_validate(legacy))
+    assert brief.hypothesis_baseline is None
+    assert brief.readiness_notice_turn is None
+    brief.readiness_notice_turn = 0
+    brief.hypothesis_baseline = {"statuses": {}, "objections": 0}
+    reloaded = wire_to_brief(IdeaBriefWire.model_validate(brief_to_wire(brief).model_dump(mode="json")))
+    assert reloaded.readiness_notice_turn == 0
+    assert reloaded.hypothesis_baseline == {"statuses": {}, "objections": 0}
+
+
 def test_mark_fields_ride_the_strict_schema() -> None:
     # Task 2.3: the mark fields ride the strict schema — every property required, no additional
     # properties (the contract test_exported_schema_meets_strict_decoding pins globally).

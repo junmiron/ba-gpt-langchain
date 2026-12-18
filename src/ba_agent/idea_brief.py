@@ -133,6 +133,12 @@ class IdeaBrief(BaseModel):
     # change. Dict shape: {"statuses": {claim_id: status}, "objections": int} — the wire carries
     # the strict-schema-friendly pair-list encoding (HypothesisBaselineWire).
     hypothesis_baseline: dict[str, Any] | None = None
+    # The auto-mode readiness notice marker (harden-idea-refiner task 5.1, design Decision 5): the
+    # turn at which the non-blocking notice was shown (the triage turn, 0 — no question is posed).
+    # A set marker keeps a resumed session from re-notifying and marks the notice as pending for
+    # refine-anyway re-entry; the re-entry handoff consumes it (one-shot). Default None: a
+    # pre-change brief simply never noticed.
+    readiness_notice_turn: int | None = None
     objections: list[Objection] = Field(default_factory=list)
     alternatives: list[Alternative] = Field(default_factory=list)
 
@@ -205,6 +211,7 @@ class IdeaBriefWire(_StrictWireModel):
     title_clipped: bool = False
     title_original_len: int | None = None
     hypothesis_baseline: HypothesisBaselineWire | None = None
+    readiness_notice_turn: int | None = None
     objections: list[ObjectionWire] = Field(default_factory=list)
     alternatives: list[AlternativeWire] = Field(default_factory=list)
 
@@ -258,6 +265,7 @@ def wire_to_brief(wire: IdeaBriefWire) -> IdeaBrief:
         title_clipped=wire.title_clipped,
         title_original_len=wire.title_original_len,
         hypothesis_baseline=_baseline_from_wire(wire.hypothesis_baseline),
+        readiness_notice_turn=wire.readiness_notice_turn,
         objections=[
             Objection(
                 lens=o.lens,
@@ -305,6 +313,7 @@ def brief_to_wire(brief: IdeaBrief) -> IdeaBriefWire:
         title_clipped=brief.title_clipped,
         title_original_len=brief.title_original_len,
         hypothesis_baseline=_baseline_to_wire(brief.hypothesis_baseline),
+        readiness_notice_turn=brief.readiness_notice_turn,
         objections=[
             ObjectionWire(
                 lens=o.lens,

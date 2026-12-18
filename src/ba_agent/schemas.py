@@ -498,7 +498,10 @@ AWAITING_USER_PHASES = {Phase.INTERVIEW, Phase.CLARIFY, Phase.APPROVAL, Phase.FI
 ALLOWED_TRANSITIONS: dict[Phase, frozenset[Phase]] = {
     Phase.INTAKE: frozenset({Phase.INTERVIEW, Phase.CLARIFY, Phase.SUMMARY, Phase.REFINE}),
     Phase.REFINE: frozenset({Phase.INTERVIEW}),
-    Phase.INTERVIEW: frozenset({Phase.CLARIFY, Phase.SUMMARY, Phase.DRAFT}),
+    # The INTERVIEW->REFINE edge is additive (harden-idea-refiner task 5.2, design Decision 5): the
+    # refine-anyway control re-enters the refiner while the auto-mode readiness notice is pending.
+    # The edge is caller-enforced — the capture honors it only with the pending notice marker.
+    Phase.INTERVIEW: frozenset({Phase.CLARIFY, Phase.SUMMARY, Phase.DRAFT, Phase.REFINE}),
     Phase.CLARIFY: frozenset({Phase.INTERVIEW, Phase.SUMMARY}),
     Phase.SUMMARY: frozenset({Phase.APPROVAL}),
     Phase.APPROVAL: frozenset({Phase.CLARIFY, Phase.DRAFT}),

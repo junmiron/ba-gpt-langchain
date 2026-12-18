@@ -59,6 +59,7 @@ from .idea_brief import (
     Lens,
     bound_text,
     brief_to_wire,
+    readiness,
     wire_to_brief,
 )
 from .mermaid_utils import clean_mermaid, validate_mermaid
@@ -147,6 +148,14 @@ _REFINER_SKIP_RE = re.compile(
 #: affirmation is treated as a correction and replaces the summary text.
 _REFINER_CONFIRM_RE = re.compile(
     r"^\s*(yes|yeah|yep|correct|right|exact(ly)?|that'?s right|listo|correcto|exacto|s[ií]|ok|okay|confirm)\b",
+    re.IGNORECASE,
+)
+#: The refine-anyway control (harden-idea-refiner task 5.2, design Decision 5): a stakeholder turn
+#: carrying one of these phrases while the auto-mode readiness notice is pending re-enters the
+#: refiner. The phrases and the i18n notice text land as a reviewed pair (the spanish-support
+#: parity test pins them together). Deliberately narrow — an ordinary interview answer never hits.
+_REFINE_ANYWAY_RE = re.compile(
+    r"\b(refine\s+anyway|let\s+me\s+refine|refinar\s+de\s+todos\s+modos|quiero\s+refinar)\b",
     re.IGNORECASE,
 )
 
@@ -543,6 +552,21 @@ class WorkflowEngine:
         state.awaiting = AwaitKind.NONE
         subject = next((s for s in state.subjects if s.name == question.subject), None)
         usable = "" if (skipped or not_applicable) else text
+
+        # Refine-anyway capture (harden-idea-refiner task 5.2, design Decision 5): while the
+        # auto-mode readiness notice is pending, a stakeholder turn carrying a trigger phrase
+        # re-enters the refiner instead of routing through the interview. Caller-enforced: the
+        # INTERVIEW->REFINE edge is honored only with the pending notice marker — `_goto` applies
+        # the move even without it (it records illegal edges and applies them anyway), so the
+        # marker check lives here. The answer stays recorded; it is not triaged — a control
+        # invocation is not content.
+        if (
+            state.phase is Phase.INTERVIEW
+            and self._pending_readiness_notice(state)
+            and _REFINE_ANYWAY_RE.search(usable)
+        ):
+            self._goto(state, Phase.REFINE)
+            return
 
         # 1. Structure the answer into the ledger (nothing is lost even when the model fails here).
         #    An agenda answer also answers "is this subject covered yet?" — same payload, so one call
@@ -1034,6 +1058,14 @@ class WorkflowEngine:
             for q in state.questions
         )
 
+    def _pending_readiness_notice(self, state: SessionState) -> bool:
+        """True while the auto-mode readiness notice is pending: the notice was shown (the marker
+        ``readiness_notice_turn`` rides the brief wire, default None) and refine-anyway has not
+        consumed it (harden-idea-refiner task 5.2). Read off the raw wire dict — a None check needs
+        no brief validation, and a pre-change checkpoint simply lacks the key."""
+        wire = state.idea_brief
+        return wire is not None and wire.get("readiness_notice_turn") is not None
+
     def _refiner_field_question(self, field: str, lang: str) -> str:
         """Fallback wording when ``phrase_question`` degrades: name the code-chosen field plainly."""
         focus = idea_refiner.FIELD_FOCUS.get(field, "")
@@ -1058,9 +1090,12 @@ class WorkflowEngine:
         ``SessionState.idea_brief`` (Decision 8a), checkpointed every step, so a resumed session does
         not restart the refiner (triage runs only while the brief is absent).
 
-        Flow: triage once -> dialogue over code-chosen gap fields (bounded by ``max_questions``,
-        always skippable) -> hypothesis gate (confirm or correct) -> one critic round (sequential per
-        owner D3) -> handoff to the interview. The brief is data, never instructions: claim and
+        Flow: triage once -> (auto + ready + notice not yet shown: non-blocking readiness notice
+        -> handoff -> interview, no gate and no critics) -> dialogue over code-chosen gap fields
+        (bounded by ``max_questions``, always skippable) -> hypothesis gate (confirm or correct)
+        -> one critic round (sequential per owner D3) -> handoff to the interview. A refine-anyway
+        re-entry skips the notice and runs from the dialogue, consuming the marker at its handoff.
+        The brief is data, never instructions: claim and
         hypothesis text never changes the code-owned field priority, gap logic, or lens set
         (Decision 5 / §10).
         """
@@ -1079,6 +1114,27 @@ class WorkflowEngine:
             wire = brief_to_wire(triaged).model_dump()
             state.idea_brief = wire
         brief = wire_to_brief(IdeaBriefWire.model_validate(wire))
+
+        # Stage 1.5 — the auto-mode readiness notice (harden-idea-refiner task 5.1, design Decision 5):
+        # under auto a ready brief whose notice has not been shown yet gets a non-blocking notice,
+        # the handoff, and the interview — no gate, no critics, no blocking question. The stamped
+        # marker keeps a resumed session from re-notifying; a marker already set means this is a
+        # refine-anyway re-entry, which goes straight to the dialogue without re-notice and consumes
+        # the marker at its handoff (one-shot).
+        reentry = brief.readiness_notice_turn is not None
+        if not reentry and cfg.mode == "auto" and readiness(brief)["ready"]:
+            brief.readiness_notice_turn = 0  # the triage turn: readiness is evaluated there, no question is posed
+            state.idea_brief = brief_to_wire(brief).model_dump()
+            await emit(
+                EventType.SESSION,
+                {
+                    "event": "readiness_notice",
+                    "message": _workflow_text(lang, "readiness_notice"),
+                },
+            )
+            self._refine_handoff(state, brief)
+            self._goto(state, Phase.INTERVIEW)
+            return
 
         # Stage 2 — dialogue over the code-chosen gap fields (Decision 5), bounded and skippable.
         if brief.hypothesis_confirmed_turn is None and not self._refiner_skipped(state):
@@ -1119,12 +1175,15 @@ class WorkflowEngine:
                 return  # awaiting the confirmation; re-entry proceeds to the critics + handoff
 
         # Stage 4+5 — one critic round (Decision 7, sequential per D3), then the handoff (Decision 8).
+        # On a refine-anyway re-entry the critics are running for the first time (the notice path
+        # skips them — single-round contract: the marker's one-shot consumption is what bounds
+        # re-entry, and hence the critic rounds, to one).
         await idea_refiner.run_objection_round(brief, gateway, lenses=cast(list[Lens], cfg.lenses))
+        self._refine_handoff(state, brief, reentry=reentry)
         state.idea_brief = brief_to_wire(brief).model_dump()
-        self._refine_handoff(state, brief)
         self._goto(state, Phase.INTERVIEW)
 
-    def _refine_handoff(self, state: SessionState, brief: IdeaBrief) -> None:
+    def _refine_handoff(self, state: SessionState, brief: IdeaBrief, *, reentry: bool = False) -> None:
         """Hand the confirmed brief to the interview (design Decision 8 / §8).
 
         - **given** (confirmed claims) mint ledger rows — confirmed only, owner D1 — deduped against
@@ -1138,10 +1197,17 @@ class WorkflowEngine:
         - **verify** (inferred + assumption claims) and **agenda** (unknown required fields +
           objections) seed the interview's *subject channel* as probes, so they are asked about and
           never assumed. They deliberately do NOT ride ``known_facts`` (owner D5.4: the leak check
-          stays at 0).
+          stays at 0). On a refine-anyway re-entry the seeds are reconciled against what the first
+          pass already seeded (harden-idea-refiner task 5.2): a second pass must not double-seed
+          subjects — it matches them, not appends them blind. The ledger rows keep the dedupe guard
+          above either way.
         - the brief is persisted beside the session outputs (``idea_brief.json`` + ``.md``) so a
           resumed session reloads it instead of re-triaging (Decision 11).
+        - ``reentry`` consumes the pending readiness-notice marker (one-shot refine-anyway): the
+          marker is cleared before the persist so the reloaded brief records the consumption.
         """
+        if reentry:
+            brief.readiness_notice_turn = None
         idea_refiner.persist_brief(brief, self.services.config.out_dir(state.session_id))
         for row in idea_refiner.mint_handoff_rows(brief, source_channel="human"):
             # Q4 (owner ratification): the dedupe guard never drops an OPEN- row. An open-question
@@ -1153,20 +1219,21 @@ class WorkflowEngine:
                 row.id = state.mint_id(row.kind)
                 state.ledger.append(row)
         block = idea_refiner.build_handoff_block(brief)
+        # Task 5.2: reconcile the seeds against what the session already carries — the second pass
+        # of a re-entry must not double-seed verify/agenda subjects.
+        seeded = {(s.name, s.why) for s in state.subjects}
+
+        def seed(name: str, why: str, priority: Literal["high", "medium", "low"]) -> None:
+            if (name, why) not in seeded:
+                seeded.add((name, why))
+                state.subjects.append(SubjectState(name=name, why=why, priority=priority))
+
         for claim in block["verify"]:
-            state.subjects.append(SubjectState(name=claim.field, why=f"verify: {claim.text}", priority="medium"))
+            seed(claim.field, f"verify: {claim.text}", "medium")
         for field in block["agenda_fields"]:
-            state.subjects.append(
-                SubjectState(name=field, why="unknown required field — confirm it in the interview", priority="high")
-            )
+            seed(field, "unknown required field — confirm it in the interview", "high")
         for objection in block["agenda_objections"]:
-            state.subjects.append(
-                SubjectState(
-                    name="objection",
-                    why=objection.objection,
-                    priority="high" if objection.severity == "blocking" else "medium",
-                )
-            )
+            seed("objection", objection.objection, "high" if objection.severity == "blocking" else "medium")
 
     async def _record_refiner_answer(
         self, state: SessionState, question: QuestionState, usable: str, *, emit: Emitter = null_emitter

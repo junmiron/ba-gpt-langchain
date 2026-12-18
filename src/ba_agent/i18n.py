@@ -1163,6 +1163,13 @@ WORKFLOW_STRINGS: dict[Language, dict[str, str | tuple[str, str]]] = {
         "untitled_project": "Untitled project",
         "untitled_interview": "Untitled interview",
         "uploaded_transcript": "uploaded transcript",
+        # The auto-mode readiness notice (harden-idea-refiner task 5.1, design Decision 5). The
+        # quoted phrase is the refine-anyway trigger the regex in workflow.py matches — text and
+        # regex land as a reviewed pair (pinned by the spanish-support parity test).
+        "readiness_notice": (
+            "Your idea already covers the basics, so the interview will fill in the details. "
+            'Say "refine anyway" if you would rather refine it first.'
+        ),
     },
     "es": {
         "interview_handoff": (
@@ -1194,6 +1201,10 @@ WORKFLOW_STRINGS: dict[Language, dict[str, str | tuple[str, str]]] = {
         "untitled_project": "Proyecto sin título",
         "untitled_interview": "Entrevista sin título",
         "uploaded_transcript": "transcripción cargada",
+        "readiness_notice": (
+            "Su idea ya cubre lo básico, así que la entrevista completará los detalles. "
+            'Diga "refinar de todos modos" si prefiere refinarla primero.'
+        ),
     },
 }
 

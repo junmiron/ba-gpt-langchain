@@ -82,6 +82,13 @@ def test_refine_is_reachable_from_intake_and_hands_off_to_interview() -> None:
     assert Phase.REFINE in ALLOWED_TRANSITIONS[Phase.INTAKE]
     # REFINE hands off to INTERVIEW and nowhere else.
     assert ALLOWED_TRANSITIONS[Phase.REFINE] == frozenset({Phase.INTERVIEW})
+    # The INTERVIEW->REFINE edge is additive (harden-idea-refiner task 5.2, design Decision 5):
+    # refine-anyway re-enters the refiner while the auto-mode readiness notice is pending. The
+    # edge is caller-enforced — the capture honors it only with the pending notice marker.
+    assert Phase.REFINE in ALLOWED_TRANSITIONS[Phase.INTERVIEW]
+    # The additive edge exists only between INTERVIEW and REFINE — no other phase gains it.
+    assert Phase.REFINE not in ALLOWED_TRANSITIONS[Phase.DRAFT]
+    assert Phase.REFINE not in ALLOWED_TRANSITIONS[Phase.CLARIFY]
 
 
 def test_refine_is_an_awaiting_user_phase() -> None:

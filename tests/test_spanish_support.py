@@ -387,6 +387,23 @@ def test_pinned_spanish_literals_are_verbatim():
     assert QA_NEEDLES["from_page"] == ("From Page", "De página")
 
 
+def test_readiness_notice_text_and_trigger_regex_are_a_reviewed_pair():
+    """Tasks 5.1/5.2 (design Decision 5): the notice text and the refine-anyway trigger regex land
+    as a reviewed pair — each language's notice quotes its trigger phrase, and the regex in
+    workflow.py matches every phrase of the pair in both languages."""
+    from ba_agent.workflow import _REFINE_ANYWAY_RE
+
+    en_notice = WORKFLOW_STRINGS["en"]["readiness_notice"]
+    es_notice = WORKFLOW_STRINGS["es"]["readiness_notice"]
+    assert "refine anyway" in en_notice, "the en notice quotes the en trigger phrase"
+    assert "refinar de todos modos" in es_notice, "the es notice quotes the es trigger phrase"
+    for phrase in ("refine anyway", "let me refine", "refinar de todos modos", "quiero refinar"):
+        assert _REFINE_ANYWAY_RE.search(phrase), f"the trigger regex matches {phrase!r}"
+    # An ordinary answer never hits the narrow control regex.
+    assert not _REFINE_ANYWAY_RE.search("I want to improve the reporting a bit")
+    assert not _REFINE_ANYWAY_RE.search("Quiero decir que el proceso actual es por correo")
+
+
 def test_undecided_patterns_compile_and_catch_spanish():
     for pattern in UNDECIDED_PATTERNS.values():
         re.compile(pattern, re.IGNORECASE)  # every pattern compiles
