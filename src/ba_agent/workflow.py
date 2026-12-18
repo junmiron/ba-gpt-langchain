@@ -1175,7 +1175,12 @@ class WorkflowEngine:
         subject = question.subject
         if subject == "hypothesis":
             if usable and not _REFINER_CONFIRM_RE.search(usable):
-                brief.hypothesis = bound_text(usable)  # a correction replaces the summary (bounded to the IR cap)
+                # A correction replaces the summary; the clip mark rides the brief (task 2.1,
+                # harden-idea-refiner Decision 1 — no silent truncation).
+                correction = bound_text(usable)
+                brief.hypothesis = correction.text
+                brief.hypothesis_clipped = correction.clipped
+                brief.hypothesis_original_len = correction.original_len
             brief.hypothesis_confirmed_turn = question.id
             state.idea_brief = brief_to_wire(brief).model_dump()
             return
@@ -1184,21 +1189,27 @@ class WorkflowEngine:
             if existing is not None:
                 existing.status = "confirmed"
                 existing.proposed_by = "user"
-                existing.text = bound_text(usable)
+                clip = bound_text(usable)
+                existing.text = clip.text
+                existing.text_clipped = clip.clipped
+                existing.original_len = clip.original_len
                 if question.id not in existing.source_turns:
                     existing.source_turns.append(question.id)
             else:
                 n = len(brief.claims) + 1
                 while any(c.id == f"c{n}" for c in brief.claims):
                     n += 1
+                clip = bound_text(usable)
                 brief.claims.append(
                     Claim(
                         id=f"c{n}",
                         field=cast(FieldName, subject),
-                        text=bound_text(usable),
+                        text=clip.text,
                         status="confirmed",
                         proposed_by="user",
                         source_turns=[question.id],
+                        text_clipped=clip.clipped,
+                        original_len=clip.original_len,
                     )
                 )
             state.idea_brief = brief_to_wire(brief).model_dump()

@@ -177,6 +177,9 @@ async def test_a_verbose_dialogue_answer_is_clipped_to_the_ir_cap(services):
     assert claim.field == "actors"
     assert claim.status == "confirmed"
     assert len(claim.text) <= 400, "the claim text must respect the IR Text cap"
+    # task 2.1 (harden-idea-refiner): the clip is marked, never silent
+    assert claim.text_clipped is True
+    assert claim.original_len == len(verbose)
 
 
 async def test_a_verbose_answer_confirming_an_existing_claim_is_clipped(services):
@@ -198,6 +201,9 @@ async def test_a_verbose_answer_confirming_an_existing_claim_is_clipped(services
     assert claim.status == "confirmed"
     assert claim.proposed_by == "user"
     assert len(claim.text) <= 400, "the confirmed claim text must respect the IR Text cap"
+    # task 2.1 (harden-idea-refiner): replacing an existing claim's text marks the clip too
+    assert claim.text_clipped is True
+    assert claim.original_len == len(verbose)
 
 
 async def test_a_verbose_hypothesis_correction_is_clipped_to_the_ir_cap(services):
@@ -215,6 +221,9 @@ async def test_a_verbose_hypothesis_correction_is_clipped_to_the_ir_cap(services
     assert reloaded.hypothesis_confirmed_turn == 9
     assert reloaded.hypothesis is not None
     assert len(reloaded.hypothesis) <= 400, "the corrected hypothesis must respect the IR Text cap"
+    # task 2.1 (harden-idea-refiner): the correction's clip mark rides the brief
+    assert reloaded.hypothesis_clipped is True
+    assert reloaded.hypothesis_original_len == len(verbose)
 
 
 # -- 4.2 the handoff ---------------------------------------------------------------------------

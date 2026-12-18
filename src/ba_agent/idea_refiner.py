@@ -157,19 +157,35 @@ async def triage(
         seen_ids.add(claim_id)
         proposed_by: Literal["user", "model"] = "user" if cw.status == "confirmed" else "model"
         source_turns = [source_turn] if cw.status == "confirmed" else []
+        clip = bound_text(cw.text)  # harden-idea-refiner task 2.1: the mark rides the claim (Decision 1)
         claims.append(
             Claim(
                 id=claim_id,
                 field=cast(FieldName, cw.field),
-                text=bound_text(cw.text),
+                text=clip.text,
                 status=cast(Status, cw.status),
                 proposed_by=proposed_by,
                 source_turns=source_turns,
+                text_clipped=clip.clipped,
+                original_len=clip.original_len,
             )
         )
-    title = bound_text(wire.title.strip()) or "Idea brief"
-    hypothesis = bound_text(wire.hypothesis.strip()) or None
-    return IdeaBrief(title=title, language=lang, claims=claims, hypothesis=hypothesis)
+    title_clip = bound_text(wire.title.strip())
+    title = title_clip.text or "Idea brief"
+    hypothesis_clip = bound_text(wire.hypothesis.strip())
+    hypothesis = hypothesis_clip.text or None
+    # Task 2.2: the title's only clip site is this triage pass, and its marks must reach the
+    # brief so the persist-time count derives from them (design Decision 1).
+    return IdeaBrief(
+        title=title,
+        language=lang,
+        claims=claims,
+        hypothesis=hypothesis,
+        hypothesis_clipped=hypothesis_clip.clipped,
+        hypothesis_original_len=hypothesis_clip.original_len,
+        title_clipped=title_clip.clipped,
+        title_original_len=title_clip.original_len,
+    )
 
 
 def _resolve_claim_id(model_id: str, index: int, seen: set[str]) -> str:
@@ -266,7 +282,15 @@ async def propose_hypothesis(
     )
     if result.degraded or result.parsed is None:
         return brief.hypothesis or ""
-    return bound_text(result.parsed.hypothesis.strip()) or (brief.hypothesis or "")
+    proposed = result.parsed.hypothesis.strip()
+    if not proposed:
+        return brief.hypothesis or ""
+    clip = bound_text(proposed)
+    # Task 2.1/2.2: the gate's proposal is a hypothesis clip site — the mark rides the brief that
+    # holds the text, so the persist-time count derives from it (design Decision 1).
+    brief.hypothesis_clipped = clip.clipped
+    brief.hypothesis_original_len = clip.original_len
+    return clip.text or (brief.hypothesis or "")
 
 
 # --------------------------------------------------------------------------- 3.4 objection loop
@@ -334,18 +358,49 @@ def mint_handoff_rows(brief: IdeaBrief, *, source_channel: SourceChannel = "huma
     return map_brief_to_rows(brief, source_channel=source_channel)
 
 
+def _clip_mark(clipped: bool, original_len: int | None) -> str:
+    """The visible clip mark rendered OUTSIDE the bounded text (owner Q5, design Decision 1).
+
+    An in-text marker was rejected: it would consume the cap budget and pollute ledger row
+    bodies, so the mark sits beside the text in the rendered document and nowhere in the IR.
+    """
+    if not clipped or original_len is None:
+        return ""
+    return f" *(clipped from {original_len} chars)*"
+
+
+def clipped_count(brief: IdeaBrief) -> int:
+    """Number of clipped texts in the brief — claims + hypothesis + title — derived at render
+    time from the clip marks (harden-idea-refiner task 2.4, design Decision 1). The marks are
+    the single machine-readable source; ``idea_brief.json`` stays strictly wire and carries no
+    counter key."""
+    return (
+        sum(1 for claim in brief.claims if claim.text_clipped)
+        + int(brief.hypothesis_clipped)
+        + int(brief.title_clipped)
+    )
+
+
 def render_brief_markdown(brief: IdeaBrief) -> str:
-    """Human-readable ``idea_brief.md`` rendering of the brief (title, hypothesis, claims, objections)."""
-    lines = [f"# {brief.title}", ""]
+    """Human-readable ``idea_brief.md`` rendering of the brief (title, hypothesis, claims, objections).
+
+    Clip marks render visibly beside the clipped text, outside it (task 2.5), and the derived
+    clip count lands as a metric line (task 2.4)."""
+    lines = [f"# {brief.title}{_clip_mark(brief.title_clipped, brief.title_original_len)}", ""]
     if brief.hypothesis:
-        lines += [f"**Hypothesis:** {brief.hypothesis}", ""]
+        lines += [
+            f"**Hypothesis:** {brief.hypothesis}{_clip_mark(brief.hypothesis_clipped, brief.hypothesis_original_len)}",
+            "",
+        ]
     lines += ["## Claims", ""]
     for claim in brief.claims:
-        lines.append(f"- [{claim.id}] ({claim.field}, {claim.status}) {claim.text}")
+        mark = _clip_mark(claim.text_clipped, claim.original_len)
+        lines.append(f"- [{claim.id}] ({claim.field}, {claim.status}) {claim.text}{mark}")
     if brief.objections:
         lines += ["", "## Objections", ""]
         for objection in brief.objections:
             lines.append(f"- ({objection.lens}, {objection.severity}) {objection.objection}")
+    lines += ["", "## Metrics", "", f"- clipped_count: {clipped_count(brief)}"]
     return "\n".join(lines) + "\n"
 
 

@@ -13,14 +13,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "golden"))
 from idea_briefs import GOLDEN_IDEA_BRIEF_CASES, load_golden_idea_brief
 
 from ba_agent.idea_brief import (
+    CLAIM_TEXT_MAX,
     FIELD_TO_KIND,
     Alternative,
     Claim,
     ClaimWire,
+    ClipResult,
     FieldName,
     IdeaBrief,
     IdeaBriefWire,
     Objection,
+    bound_text,
     brief_to_wire,
     lint_idea_brief,
     map_brief_to_rows,
@@ -530,3 +533,159 @@ def test_language_round_trip_carries_language() -> None:
     wire = brief_to_wire(brief)
     assert wire.language == "es"
     assert wire_to_brief(wire).language == "es"
+
+
+# --- harden-idea-refiner group 2: clip marks (spec scenarios) ---
+
+
+def test_bound_text_returns_the_bounded_text_plus_its_mark() -> None:
+    # Task 2.1: the clip helper returns the bounded text plus the mark; the cap stays 400 and a
+    # clipped text records original_len > cap (the invariant the wire invariants pin).
+    clipped = bound_text("word " * 200)
+    assert clipped.clipped is True
+    assert clipped.original_len == 1000
+    assert len(clipped.text) <= CLAIM_TEXT_MAX
+    whole = bound_text("short enough")
+    assert whole == ClipResult(text="short enough", clipped=False, original_len=None)
+
+
+def test_a_clipped_claim_carries_its_mark() -> None:
+    claim = Claim(
+        id="c1",
+        field="problem",
+        text="x" * 399,
+        status="confirmed",
+        source_turns=[1],
+        text_clipped=True,
+        original_len=CLAIM_TEXT_MAX + 100,
+    )
+    assert claim.text_clipped is True
+    assert claim.original_len == CLAIM_TEXT_MAX + 100
+    assert len(claim.text) <= CLAIM_TEXT_MAX
+
+
+@pytest.mark.parametrize(
+    "mark",
+    [
+        {"text_clipped": True},  # clipped without an original length
+        {"text_clipped": True, "original_len": CLAIM_TEXT_MAX},  # not beyond the cap
+        {"text_clipped": True, "original_len": 10},  # not beyond the cap
+        {"text_clipped": False, "original_len": 500},  # unclipped must not record a length
+    ],
+)
+def test_claim_mark_invariants_reject_misreports(mark: dict) -> None:
+    with pytest.raises(ValidationError):
+        Claim(id="c1", field="problem", text="x", status="confirmed", source_turns=[1], **mark)
+
+
+def test_a_clipped_hypothesis_carries_its_mark() -> None:
+    brief = IdeaBrief(title="T", hypothesis="h" * 200, hypothesis_clipped=True, hypothesis_original_len=900)
+    assert brief.hypothesis_clipped is True
+    assert brief.hypothesis_original_len == 900
+
+
+def test_a_clipped_title_carries_its_mark() -> None:
+    brief = IdeaBrief(title="t" * 200, title_clipped=True, title_original_len=800)
+    assert brief.title_clipped is True
+    assert brief.title_original_len == 800
+
+
+@pytest.mark.parametrize(
+    "mark",
+    [
+        {"hypothesis_clipped": True},  # clipped without an original length
+        {"hypothesis_clipped": True, "hypothesis_original_len": CLAIM_TEXT_MAX},  # not beyond the cap
+        {"hypothesis_clipped": False, "hypothesis_original_len": 900},  # unclipped must not record
+        {"title_clipped": True},  # clipped without an original length
+        {"title_clipped": True, "title_original_len": CLAIM_TEXT_MAX},  # not beyond the cap
+        {"title_clipped": False, "title_original_len": 900},  # unclipped must not record
+    ],
+)
+def test_brief_mark_invariants_reject_misreports(mark: dict) -> None:
+    with pytest.raises(ValidationError):
+        IdeaBrief(title="T", hypothesis="h", **mark)
+
+
+def test_the_mark_survives_a_wire_round_trip() -> None:
+    # Spec scenario "The mark survives a wire round-trip" (task 2.3): the converters carry every
+    # mark field identically through the strict wire schema.
+    brief = IdeaBrief(
+        title="Clipped title",
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="x" * 399,
+                status="confirmed",
+                source_turns=[1],
+                text_clipped=True,
+                original_len=500,
+            )
+        ],
+        hypothesis="Clipped hypothesis.",
+        hypothesis_confirmed_turn=2,
+        hypothesis_clipped=True,
+        hypothesis_original_len=600,
+        title_clipped=True,
+        title_original_len=700,
+    )
+    restored = wire_to_brief(IdeaBriefWire.model_validate(brief_to_wire(brief).model_dump(mode="json")))
+    assert restored == brief
+    assert restored.claims[0].text_clipped is True
+    assert restored.claims[0].original_len == 500
+    assert restored.hypothesis_clipped is True
+    assert restored.hypothesis_original_len == 600
+    assert restored.title_clipped is True
+    assert restored.title_original_len == 700
+
+
+def test_a_pre_change_brief_loads_without_clip_marks() -> None:
+    # Spec scenario "A brief without clip marks still loads" (task 2.3 load shim): a dict written
+    # before the mark fields existed loads with the flag false and no original length — pydantic
+    # fills the missing keys from the wire field defaults (design Decision 1).
+    legacy = {
+        "title": "Legacy brief",
+        "language": "en",
+        "claims": [
+            {
+                "id": "c1",
+                "field": "problem",
+                "text": "Legacy claim.",
+                "status": "confirmed",
+                "proposed_by": "user",
+                "source_turns": [1],
+            }
+        ],
+        "hypothesis": None,
+        "hypothesis_confirmed_turn": None,
+        "objections": [],
+        "alternatives": [],
+    }
+    wire = IdeaBriefWire.model_validate(legacy)
+    brief = wire_to_brief(wire)
+    assert brief.claims[0].text_clipped is False
+    assert brief.claims[0].original_len is None
+    assert brief.hypothesis_clipped is False
+    assert brief.hypothesis_original_len is None
+    assert brief.title_clipped is False
+    assert brief.title_original_len is None
+    # the golden fixtures are pre-change dicts and load through the same path
+    for name in sorted(GOLDEN_IDEA_BRIEF_CASES):
+        assert load_golden_idea_brief(name).title_clipped is False
+
+
+def test_mark_fields_ride_the_strict_schema() -> None:
+    # Task 2.3: the mark fields ride the strict schema — every property required, no additional
+    # properties (the contract test_exported_schema_meets_strict_decoding pins globally).
+    schema = strict_json_schema(IdeaBriefWire)
+    objects = _iter_schema_objects(schema)
+    claim_nodes = [o for o in objects if "text_clipped" in o.get("properties", {})]
+    assert claim_nodes, "the claim wire schema must carry the clip-mark fields"
+    for node in claim_nodes:
+        assert {"text_clipped", "original_len"} <= set(node.get("required", []))
+    brief_nodes = [o for o in objects if "hypothesis_clipped" in o.get("properties", {})]
+    assert brief_nodes, "the brief wire schema must carry the hypothesis/title clip-mark fields"
+    for node in brief_nodes:
+        assert {"hypothesis_clipped", "hypothesis_original_len", "title_clipped", "title_original_len"} <= set(
+            node.get("required", [])
+        )

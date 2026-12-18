@@ -3,7 +3,7 @@ converters, and strict JSON Schema export (change add-idea-brief-ir)."""
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -38,22 +38,34 @@ FieldName = Literal[
 Lens = Literal["need", "value", "scope", "constraints", "adoption", "ideal_outcome"]
 
 
-def bound_text(text: str) -> str:
-    """Clip unbounded stakeholder/model text to the IR ``Text`` cap (``CLAIM_TEXT_MAX``).
+class ClipResult(NamedTuple):
+    """The bounded text plus its clip mark (harden-idea-refiner task 2.1). ``original_len`` is the
+    pre-clip length and is set only when the text was actually clipped, so a persisted brief can
+    carry a visible mark instead of silently truncating (owner Q5)."""
+
+    text: str
+    clipped: bool
+    original_len: int | None
+
+
+def bound_text(text: str) -> ClipResult:
+    """Clip unbounded stakeholder/model text to the IR ``Text`` cap (``CLAIM_TEXT_MAX``) and return
+    the bounded text plus its clip mark.
 
     A refiner question answer or a triage claim extraction can run past 400 chars; stored raw it
     fails ``Claim`` / ``ClaimWire`` / ``IdeaBriefWire`` validation and errors the session (the live
     refiner leg on 2026-12-18 did exactly that). Clip at a word boundary near the cap, keeping at
-    least half the budget; the full reply stays in the transcript (session events), the IR holds
-    the bounded claim.
+    least half the budget; the full reply stays in the transcript (session events), the IR holds the
+    bounded claim plus a mark recording that clipping happened and the original length (owner Q5 -
+    no silent truncation).
     """
     if len(text) <= CLAIM_TEXT_MAX:
-        return text
+        return ClipResult(text=text, clipped=False, original_len=None)
     cut = text[:CLAIM_TEXT_MAX]
     last_space = cut.rfind(" ")
     if last_space >= CLAIM_TEXT_MAX // 2:
         cut = cut[:last_space]
-    return cut
+    return ClipResult(text=cut, clipped=True, original_len=len(text))
 
 
 # --------------------------------------------------------------------------- Internal records (design source §5 sketch + owner D1)
@@ -68,11 +80,24 @@ class Claim(BaseModel):
     # `inferred` and becomes `confirmed` only with a user-approval turn in source_turns.
     proposed_by: Literal["user", "model"] = "user"
     source_turns: list[int] = Field(default_factory=list)  # user turn numbers; required when confirmed
+    # Clip mark (harden-idea-refiner task 2.2): set when ``text`` was clipped to the IR cap. The
+    # invariant ties the two fields together so a mark can never misreport the clip.
+    text_clipped: bool = False
+    original_len: int | None = None
 
     @model_validator(mode="after")
     def confirmed_needs_source(self):
         if self.status == "confirmed" and not self.source_turns:
             raise ValueError("confirmed claim needs at least one source turn")
+        return self
+
+    @model_validator(mode="after")
+    def clip_mark_consistent(self):
+        if self.text_clipped:
+            if self.original_len is None or self.original_len <= CLAIM_TEXT_MAX:
+                raise ValueError("a clipped claim must record original_len > the text cap")
+        elif self.original_len is not None:
+            raise ValueError("an unclipped claim must not record an original length")
         return self
 
 
@@ -97,8 +122,27 @@ class IdeaBrief(BaseModel):
     claims: list[Claim] = Field(default_factory=list)
     hypothesis: Text | None = None  # the 2-3 sentence summary the user confirmed
     hypothesis_confirmed_turn: int | None = None
+    # Clip marks (harden-idea-refiner task 2.2): the hypothesis and the title can each be clipped.
+    hypothesis_clipped: bool = False
+    hypothesis_original_len: int | None = None
+    title_clipped: bool = False
+    title_original_len: int | None = None
     objections: list[Objection] = Field(default_factory=list)
     alternatives: list[Alternative] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def clip_marks_consistent(self):
+        if self.hypothesis_clipped:
+            if self.hypothesis_original_len is None or self.hypothesis_original_len <= CLAIM_TEXT_MAX:
+                raise ValueError("a clipped hypothesis must record hypothesis_original_len > the text cap")
+        elif self.hypothesis_original_len is not None:
+            raise ValueError("an unclipped hypothesis must not record an original length")
+        if self.title_clipped:
+            if self.title_original_len is None or self.title_original_len <= CLAIM_TEXT_MAX:
+                raise ValueError("a clipped title must record title_original_len > the text cap")
+        elif self.title_original_len is not None:
+            raise ValueError("an unclipped title must not record an original length")
+        return self
 
 
 # --------------------------------------------------------------------------- Model-Facing Wire Schemas (lists with ids)
@@ -115,6 +159,8 @@ class ClaimWire(_StrictWireModel):
     status: Status
     proposed_by: Literal["user", "model"] = "user"
     source_turns: list[int] = Field(default_factory=list)
+    text_clipped: bool = False
+    original_len: int | None = None
 
 
 class ObjectionWire(_StrictWireModel):
@@ -138,6 +184,10 @@ class IdeaBriefWire(_StrictWireModel):
     claims: list[ClaimWire] = Field(default_factory=list)
     hypothesis: Text | None = None
     hypothesis_confirmed_turn: int | None = None
+    hypothesis_clipped: bool = False
+    hypothesis_original_len: int | None = None
+    title_clipped: bool = False
+    title_original_len: int | None = None
     objections: list[ObjectionWire] = Field(default_factory=list)
     alternatives: list[AlternativeWire] = Field(default_factory=list)
 
@@ -158,11 +208,17 @@ def wire_to_brief(wire: IdeaBriefWire) -> IdeaBrief:
                 status=c.status,
                 proposed_by=c.proposed_by,
                 source_turns=list(c.source_turns),
+                text_clipped=c.text_clipped,
+                original_len=c.original_len,
             )
             for c in wire.claims
         ],
         hypothesis=wire.hypothesis,
         hypothesis_confirmed_turn=wire.hypothesis_confirmed_turn,
+        hypothesis_clipped=wire.hypothesis_clipped,
+        hypothesis_original_len=wire.hypothesis_original_len,
+        title_clipped=wire.title_clipped,
+        title_original_len=wire.title_original_len,
         objections=[
             Objection(
                 lens=o.lens,
@@ -198,11 +254,17 @@ def brief_to_wire(brief: IdeaBrief) -> IdeaBriefWire:
                 status=c.status,
                 proposed_by=c.proposed_by,
                 source_turns=list(c.source_turns),
+                text_clipped=c.text_clipped,
+                original_len=c.original_len,
             )
             for c in brief.claims
         ],
         hypothesis=brief.hypothesis,
         hypothesis_confirmed_turn=brief.hypothesis_confirmed_turn,
+        hypothesis_clipped=brief.hypothesis_clipped,
+        hypothesis_original_len=brief.hypothesis_original_len,
+        title_clipped=brief.title_clipped,
+        title_original_len=brief.title_original_len,
         objections=[
             ObjectionWire(
                 lens=o.lens,

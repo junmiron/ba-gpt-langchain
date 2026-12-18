@@ -173,7 +173,39 @@ async def test_triage_clips_a_verbose_model_claim():
     )
     brief = await triage(gw, "idea", source_turn=1, language="en")
     assert len(brief.claims) == 1
-    assert len(brief.claims[0].text) <= 400, "a verbose triage claim must be clipped to the IR Text cap"
+    claim = brief.claims[0]
+    assert len(claim.text) <= 400, "a verbose triage claim must be clipped to the IR Text cap"
+    # task 2.2: the clip is marked, never silent (spec scenario "A clipped claim carries its mark")
+    assert claim.text_clipped is True
+    assert claim.original_len == len(verbose)
+
+
+async def test_triage_marks_a_clipped_title_and_hypothesis():
+    """Task 2.2: the title's only clip site is triage, and the triage hypothesis clip must carry
+    its mark too (spec scenarios "A clipped title carries its mark" / "A clipped hypothesis
+    carries its mark")."""
+    verbose_title = "A very long title that keeps going and going. " * 20
+    verbose_hypothesis = "A very long hypothesis that keeps going and going. " * 20
+    assert len(verbose_title) > 400
+    assert len(verbose_hypothesis) > 400
+    gw = _StubGateway(
+        {
+            "refiner_triage": {
+                "title": verbose_title,
+                "hypothesis": verbose_hypothesis,
+                "claims": [],
+            }
+        }
+    )
+    brief = await triage(gw, "idea", source_turn=1)
+    # triage strips before clipping, so the mark records the stripped length
+    assert brief.title_clipped is True
+    assert brief.title_original_len == len(verbose_title.strip())
+    assert len(brief.title) <= 400
+    assert brief.hypothesis is not None
+    assert brief.hypothesis_clipped is True
+    assert brief.hypothesis_original_len == len(verbose_hypothesis.strip())
+    assert len(brief.hypothesis) <= 400
 
 
 # --------------------------------------------------------------------------- 3.2 question policy
@@ -258,6 +290,10 @@ async def test_propose_hypothesis_clips_a_verbose_model_hypothesis():
     gw = _StubGateway({"refiner_hypothesis": {"hypothesis": verbose}})
     result = await propose_hypothesis(gw, brief)
     assert len(result) <= 400, "a verbose proposed hypothesis must be clipped to the IR Text cap"
+    # task 2.2: the mark rides the brief that holds the text (design Decision 1);
+    # propose_hypothesis strips before clipping, so the mark records the stripped length
+    assert brief.hypothesis_clipped is True
+    assert brief.hypothesis_original_len == len(verbose.strip())
 
 
 # --------------------------------------------------------------------------- 3.4 objection loop
@@ -381,3 +417,56 @@ def test_persist_brief_writes_reloadable_json_and_markdown(tmp_path):
     md = md_path.read_text(encoding="utf-8")
     assert "Rent lives in spreadsheets." in md
     assert "One record for the rental." in md
+
+
+def test_persist_brief_records_the_clip_count_and_visible_marks(tmp_path):
+    """Tasks 2.4/2.5 (spec scenarios "The clip count is recorded" + the mark scenarios): the
+    rendered document shows the clip mark beside the clipped text — outside the bounded text —
+    and the derived clip count as a metric line; idea_brief.json stays strictly wire (no counter
+    key), the marks being the single machine-readable source (design Decision 1)."""
+    brief = IdeaBrief(
+        title="T" * 399,
+        title_clipped=True,
+        title_original_len=520,
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="P" * 399,
+                status="confirmed",
+                source_turns=[1],
+                text_clipped=True,
+                original_len=620,
+            ),
+            Claim(id="c2", field="actors", text="Landlord and tenants.", status="inferred"),
+        ],
+        hypothesis="H" * 399,
+        hypothesis_clipped=True,
+        hypothesis_original_len=720,
+    )
+    out_dir = tmp_path / "session-outputs"
+    json_path, md_path = persist_brief(brief, out_dir)
+
+    md = md_path.read_text(encoding="utf-8")
+    # 2.5: the mark appears beside the clipped text, outside the bounded text (rendered line)
+    assert f"# {brief.title} *(clipped from 520 chars)*" in md
+    assert f"**Hypothesis:** {brief.hypothesis} *(clipped from 720 chars)*" in md
+    assert f"- [c1] (problem, confirmed) {brief.claims[0].text} *(clipped from 620 chars)*" in md
+    # the unclipped claim carries no mark
+    assert "- [c2] (actors, inferred) Landlord and tenants." in md
+    # the mark never lands inside the stored text itself
+    assert "clipped from" not in brief.claims[0].text
+    assert "clipped from" not in (brief.hypothesis or "")
+    # 2.4: the count derives from the marks — claims + hypothesis + title
+    assert "- clipped_count: 3" in md
+    # the JSON stays strictly wire: no counter key; the marks ride it
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    assert "clipped_count" not in data
+    assert data["title_clipped"] is True
+    assert data["claims"][0]["text_clipped"] is True
+    assert data["claims"][0]["original_len"] == 620
+
+    # an unclipped brief records zero
+    plain = _brief([{"id": "c1", "field": "problem", "text": "P", "status": "confirmed"}], hypothesis="H")
+    _, md_plain = persist_brief(plain, tmp_path / "plain")
+    assert "- clipped_count: 0" in md_plain.read_text(encoding="utf-8")
