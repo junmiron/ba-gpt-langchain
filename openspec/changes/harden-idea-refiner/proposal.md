@@ -2,7 +2,7 @@
 
 ## Why
 
-Run 2 of the idea-refiner leg passed (2026-12-18); the owner ratified Q1-Q5 plus the trailing decisions. Read-only checks confirmed: pre-change sessions load with an empty brief (Q1); the has_similar handoff guard dropped 0 rows in Run 2, but no test pins its guarantees; clipped claims are stored silently - Run 2 clipped three claims and the hypothesis mid-sentence with no mark (Q5); the hypothesis-gate guard holds for claim-status invariance, but a gate correction is not extracted and its turn is not stamped as a claim source. The change carries the owner-enumerated hardening - default-never-REFINE and mode-off ledger-identical regression tests, guard guarantees, a visible clip mark (typed fields preferred; verify-list routing as the simpler alternative), hypothesis-guard tests plus correction routing - and, flagged for ratification, the owner's mode tuning: the ready-brief non-blocking skip notice the promoted spec already promises but the code never implements.
+Run 2 of the idea-refiner leg passed (2026-12-18); the owner ratified Q1-Q5 plus the trailing decisions. Read-only checks confirmed: pre-change sessions load with an empty brief (Q1); the has_similar handoff guard dropped 0 rows in Run 2, but no test pins its guarantees; clipped claims are stored silently - Run 2 clipped three claims and the hypothesis near the cap with no mark (Q5); the hypothesis-gate guard holds for claim-status invariance, but a gate correction is not extracted and its turn is not stamped as a claim source. The change carries the owner-enumerated hardening - default-never-REFINE and mode-off ledger-identical regression tests, guard guarantees, a visible clip mark (typed fields preferred; verify-list routing as the simpler alternative), hypothesis-guard tests plus correction routing - and, flagged for ratification, the owner's mode tuning: the ready-brief non-blocking skip notice the promoted spec already promises but the code never implements.
 
 ## What Changes
 
@@ -23,11 +23,11 @@ None - both capabilities already exist under `openspec/specs/`.
 
 ### Modified Capabilities
 
-- `idea-refiner-dialogue`: the readiness-path requirement becomes mode-conditional (auto: non-blocking notice + proceed; always: dialogue); ADDED requirements for the notice shape, the gate-correction extraction guard, material-change re-proposal, and the dedupe-guard guarantee.
+- `idea-refiner-dialogue`: the readiness-path requirement becomes mode-conditional (auto: non-blocking notice + proceed; always: dialogue); the optional-phase requirement's skip trigger is re-pointed to the triggers that exist (dialogue skip, auto notice); ADDED requirements for the notice shape, the gate-correction extraction guard, material-change re-proposal, and the dedupe-guard guarantee.
 - `idea-brief-ir`: ADDED requirement for the clip mark (typed fields, wire round-trip, clip count, backward-compatible load).
 
 ## Impact
 
 - Code: `src/ba_agent/idea_brief.py` (clip helper, Claim/IdeaBrief fields, wire models, converters), `src/ba_agent/idea_refiner.py` (call sites, hypothesis baseline), `src/ba_agent/workflow.py` (readiness path, gate-correction routing, handoff dedupe exemption), `src/ba_agent/schemas.py` (additive transition edge if the refine-anyway control lands), workflow text i18n (notice, en/es).
 - Tests: `tests/test_idea_refiner_workflow.py`, `tests/test_idea_refiner_flow.py`, a config-default regression test.
-- Data: persisted brief artifacts gain a clip count; pre-change state and brief files load unchanged. No migration, no config change, default off - existing sessions are unaffected.
+- Data: persisted brief artifacts gain clip marks and a rendered-document clip count; pre-change state and brief files load unchanged. No migration, no config change, default off - existing sessions are unaffected.
