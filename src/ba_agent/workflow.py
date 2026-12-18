@@ -630,7 +630,7 @@ class WorkflowEngine:
             # Design Decision 11: a refiner reply updates the in-progress brief (no per-answer
             # interview triage — Step 1 above runs it only for agenda/gap) and stays in REFINE. The
             # question's subject names what the reply is about: a priority field, or "hypothesis".
-            self._record_refiner_answer(state, question, usable)
+            await self._record_refiner_answer(state, question, usable, emit=emit)
         else:  # review follow-up: mark the section it was about, and let the queue drain
             # CR-15 (the 1,562 s review phase): answering one blocker used to bounce the engine straight to
             # DRAFT, and DRAFT regenerated *every* hinted section — so N queued blockers cost N full
@@ -1073,6 +1073,9 @@ class WorkflowEngine:
         wire = state.idea_brief
         if wire is None:
             triaged = await idea_refiner.triage(gateway, state.seed, source_turn=0, language=lang)
+            # Decision 4 (harden-idea-refiner): the baseline is captured at triage, so the gate
+            # re-proposes the hypothesis only when the dialogue changed the ground materially.
+            triaged.hypothesis_baseline = idea_refiner.hypothesis_baseline(triaged)
             wire = brief_to_wire(triaged).model_dump()
             state.idea_brief = wire
         brief = wire_to_brief(IdeaBriefWire.model_validate(wire))
@@ -1091,10 +1094,18 @@ class WorkflowEngine:
                     return  # awaiting the reply; the loop simulates it, then re-enters here
 
         # Stage 3 — hypothesis gate (Decision 6): put the summary to the stakeholder, stamp the turn.
+        # Decision 4 (harden-idea-refiner): the gate re-proposes only when the dialogue changed the
+        # ground materially since the last proposal — an unchanged dialogue presents the triage draft
+        # without a second proposal call. A missing draft or a missing baseline is a material change:
+        # the gate proposes fresh rather than presenting an empty prompt.
         if brief.hypothesis_confirmed_turn is None:
-            hypothesis = await idea_refiner.propose_hypothesis(gateway, brief, language=lang)
-            if hypothesis:
-                brief.hypothesis = hypothesis
+            baseline = brief.hypothesis_baseline
+            material = brief.hypothesis is None or baseline is None or idea_refiner.changed_materially(brief, baseline)
+            if material:
+                hypothesis = await idea_refiner.propose_hypothesis(gateway, brief, language=lang)
+                if hypothesis:
+                    brief.hypothesis = hypothesis
+                brief.hypothesis_baseline = idea_refiner.hypothesis_baseline(brief)
                 state.idea_brief = brief_to_wire(brief).model_dump()
             question = await self._ask(
                 state,
@@ -1157,7 +1168,9 @@ class WorkflowEngine:
                 )
             )
 
-    def _record_refiner_answer(self, state: SessionState, question: QuestionState, usable: str) -> None:
+    async def _record_refiner_answer(
+        self, state: SessionState, question: QuestionState, usable: str, *, emit: Emitter = null_emitter
+    ) -> None:
         """Fold a refiner-dialogue reply into the in-progress brief (design Decision 11).
 
         No per-answer ledger triage runs here — that is the interview's path (Step 1 of
@@ -1165,8 +1178,13 @@ class WorkflowEngine:
         ``_step_refine`` carries and the phase stays REFINE: the handoff to INTERVIEW is
         ``_step_refine``'s to make. A dialogue reply confirms the claim for the field the question
         named (owner D1: the stakeholder stated it => ``confirmed`` / ``proposed_by="user"`` with its
-        source turn) unless it is a skip signal; the hypothesis-gate reply stamps the confirming turn
-        and captures a correction as the new summary text.
+        source turn) unless it is a skip signal. The hypothesis-gate reply stamps the confirming
+        turn; a correction replaces the summary AND goes through the normal extraction path (design
+        Decision 3, binding owner guard): the correction text is extracted with the gate turn as
+        source turn, the extracted claims merge into the brief, and the gate turn stamps the
+        addressing marker onto the inferred claims it grounded. Confirming extracts nothing and
+        changes no claim status. A failed extraction degrades to summary replacement with a logged
+        warning, not a crash (design Risks).
         """
         wire = state.idea_brief
         if wire is None:
@@ -1181,6 +1199,21 @@ class WorkflowEngine:
                 brief.hypothesis = correction.text
                 brief.hypothesis_clipped = correction.clipped
                 brief.hypothesis_original_len = correction.original_len
+                # Decision 3 (harden-idea-refiner): the correction also goes through the normal
+                # extraction path — the gate turn is the source turn of what it extracts.
+                extracted, degraded = await idea_refiner.extract_gate_claims(
+                    self.services.gateway, usable, source_turn=question.id, language=state.language
+                )
+                if degraded:
+                    await emit(
+                        EventType.WARNING,
+                        {
+                            "step": "refiner_gate_extraction",
+                            "message": "gate-correction extraction degraded; the correction stands as summary text only",
+                        },
+                    )
+                elif extracted:
+                    idea_refiner.merge_gate_claims(brief, extracted, gate_turn=question.id)
             brief.hypothesis_confirmed_turn = question.id
             state.idea_brief = brief_to_wire(brief).model_dump()
             return

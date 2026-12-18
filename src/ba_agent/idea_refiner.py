@@ -148,28 +148,7 @@ async def triage(
         return IdeaBrief(title="Idea brief", language=lang, claims=[], hypothesis=None)
 
     wire = result.parsed
-    claims: list[Claim] = []
-    seen_ids: set[str] = set()
-    for index, cw in enumerate(wire.claims):
-        if cw.field not in _FIELD_LITERALS or cw.status not in _STATUS_LITERALS:
-            continue  # hallucinated field/status token: skip it, keep the rest of the pass alive
-        claim_id = _resolve_claim_id(cw.id, index, seen_ids)
-        seen_ids.add(claim_id)
-        proposed_by: Literal["user", "model"] = "user" if cw.status == "confirmed" else "model"
-        source_turns = [source_turn] if cw.status == "confirmed" else []
-        clip = bound_text(cw.text)  # harden-idea-refiner task 2.1: the mark rides the claim (Decision 1)
-        claims.append(
-            Claim(
-                id=claim_id,
-                field=cast(FieldName, cw.field),
-                text=clip.text,
-                status=cast(Status, cw.status),
-                proposed_by=proposed_by,
-                source_turns=source_turns,
-                text_clipped=clip.clipped,
-                original_len=clip.original_len,
-            )
-        )
+    claims = _claims_from_wire(wire, source_turn)
     title_clip = bound_text(wire.title.strip())
     title = title_clip.text or "Idea brief"
     hypothesis_clip = bound_text(wire.hypothesis.strip())
@@ -196,6 +175,38 @@ def _resolve_claim_id(model_id: str, index: int, seen: set[str]) -> str:
     while f"c{candidate}" in seen:
         candidate += 1
     return f"c{candidate}"
+
+
+def _claims_from_wire(wire: TriageWire, source_turn: int) -> list[Claim]:
+    """Build claims from a triage wire with code-stamped provenance (owner D1): a confirmed claim
+    is user-stated and carries its source turn; an inferred claim is model-proposed with none.
+    Hallucinated field/status tokens are skipped rather than crashing the pass; clip marks ride
+    the text (harden-idea-refiner Decision 1). Shared by triage and the gate-correction extraction
+    (design Decision 3) so both run the normal extraction path.
+    """
+    claims: list[Claim] = []
+    seen_ids: set[str] = set()
+    for index, cw in enumerate(wire.claims):
+        if cw.field not in _FIELD_LITERALS or cw.status not in _STATUS_LITERALS:
+            continue  # hallucinated field/status token: skip it, keep the rest of the pass alive
+        claim_id = _resolve_claim_id(cw.id, index, seen_ids)
+        seen_ids.add(claim_id)
+        proposed_by: Literal["user", "model"] = "user" if cw.status == "confirmed" else "model"
+        source_turns = [source_turn] if cw.status == "confirmed" else []
+        clip = bound_text(cw.text)  # harden-idea-refiner task 2.1: the mark rides the claim (Decision 1)
+        claims.append(
+            Claim(
+                id=claim_id,
+                field=cast(FieldName, cw.field),
+                text=clip.text,
+                status=cast(Status, cw.status),
+                proposed_by=proposed_by,
+                source_turns=source_turns,
+                text_clipped=clip.clipped,
+                original_len=clip.original_len,
+            )
+        )
+    return claims
 
 
 # --------------------------------------------------------------------------- 3.2 readiness gate + question policy
@@ -293,6 +304,63 @@ async def propose_hypothesis(
     return clip.text or (brief.hypothesis or "")
 
 
+# --------------------------------------------------------------------------- 3.3 the hypothesis guard (gate correction)
+
+
+async def extract_gate_claims(
+    gateway: ModelGateway,
+    correction: str,
+    *,
+    source_turn: int,
+    language: str = "en",
+) -> tuple[list[Claim], bool]:
+    """Triage-style extraction for a hypothesis-gate correction (design Decision 3, binding owner
+    guard): one model call runs the normal extraction path on the correction text, so provenance is
+    stamped in code exactly like triage — an extracted confirmed claim carries the gate turn as its
+    source turn, an inferred one carries none. Returns ``(claims, degraded)``; a degraded call yields
+    no claims and the caller degrades to summary replacement (design Risks), not a crash.
+    """
+    lang = normalize_language(language)
+    system, user = render("refiner_triage", idea=correction, language=lang)
+    result = await gateway.structured(
+        TriageWire, system_prompt=system, user_prompt=user, role="", step="refiner_gate_extraction"
+    )
+    if result.degraded or result.parsed is None:
+        return [], True
+    return _claims_from_wire(result.parsed, source_turn), False
+
+
+def _fresh_claim_id(brief: IdeaBrief) -> str:
+    """The next free ``c<n>`` id for a merged claim (the extraction pass numbers from ``c1``)."""
+    candidate = len(brief.claims) + 1
+    while f"c{candidate}" in {claim.id for claim in brief.claims}:
+        candidate += 1
+    return f"c{candidate}"
+
+
+def merge_gate_claims(brief: IdeaBrief, extracted: Sequence[Claim], *, gate_turn: int) -> None:
+    """Merge a gate correction's extracted claims into the brief (design Decision 3).
+
+    Two code-owned effects:
+
+    * every extracted claim is appended under a fresh id — the extraction pass numbers claims from
+      ``c1``, which collides with the brief's ids;
+    * an existing ``inferred`` claim whose field matches an extracted confirmed claim's field is
+      *addressed*: the gate turn is stamped onto its source turns as the addressing marker, and the
+      handoff's verify channel then excludes it — gate-grounded content is never re-probed.
+      Unaddressed inferred claims stay untouched and keep seeding verify.
+
+    The extracted claims' statuses are never touched: confirming changes no claim status, and an
+    addressed inferred claim keeps its inferred status (the marker is the stamp, not a promotion).
+    """
+    grounded_fields = {claim.field for claim in extracted if claim.status == "confirmed"}
+    for claim in brief.claims:
+        if claim.status == "inferred" and claim.field in grounded_fields and gate_turn not in claim.source_turns:
+            claim.source_turns.append(gate_turn)
+    for claim in extracted:
+        brief.claims.append(claim.model_copy(update={"id": _fresh_claim_id(brief)}))
+
+
 # --------------------------------------------------------------------------- 3.4 objection loop
 
 
@@ -320,7 +388,9 @@ def build_handoff_block(brief: IdeaBrief) -> dict:
 
     - **given** — confirmed claims. These mint FACT/CONSTRAINT/RISK/ASSUMPTION ledger rows via
       :func:`map_brief_to_rows` and ride ``known_facts_lines`` as settled ground.
-    - **verify** — inferred claims and assumption-field claims that are not confirmed. These are
+    - **verify** — inferred claims and assumption-field claims that are not confirmed, minus the
+      inferred claims the hypothesis gate addressed (design Decision 3: their source turns carry
+      the gate turn, so gate-grounded content is never re-probed). These are
       seeded into the interview's **subject channel** as verification probes and deliberately do
       **not** ride ``known_facts`` (owner D1 forbids minting inferred rows; D5.4 forbids leaking
       them into ``state.plan.known_facts``).
@@ -333,10 +403,16 @@ def build_handoff_block(brief: IdeaBrief) -> dict:
     ``brief.alternatives`` (design Decision 8).
     """
     given = [claim for claim in brief.claims if claim.status == "confirmed"]
+    gate_turn = brief.hypothesis_confirmed_turn
     verify = [
         claim
         for claim in brief.claims
-        if claim.status != "confirmed" and (claim.status == "inferred" or claim.field == "assumptions")
+        if claim.status != "confirmed"
+        and (claim.status == "inferred" or claim.field == "assumptions")
+        # Design Decision 3 (harden-idea-refiner): an inferred claim the gate turn addressed — its
+        # source turns carry the gate turn — is gate-grounded content and is never re-probed.
+        # Unaddressed inferred claims still seed verify.
+        and not (claim.status == "inferred" and gate_turn is not None and gate_turn in claim.source_turns)
     ]
     agenda_objections = sorted(brief.objections, key=lambda objection: _SEVERITY_ORDER.get(objection.severity, 99))
     return {

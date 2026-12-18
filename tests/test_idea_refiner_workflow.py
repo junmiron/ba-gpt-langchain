@@ -13,8 +13,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ba_agent import idea_refiner
 from ba_agent.config import load_config
-from ba_agent.idea_brief import Claim, IdeaBrief, IdeaBriefWire, brief_to_wire, wire_to_brief
+from ba_agent.events import EventType
+from ba_agent.idea_brief import Claim, IdeaBrief, IdeaBriefWire, brief_to_wire, lint_idea_brief, wire_to_brief
 from ba_agent.knowledge import KnowledgeService
 from ba_agent.models import StructuredResult
 from ba_agent.schemas import LedgerItem, Phase, QuestionState
@@ -134,7 +136,7 @@ async def test_a_dialogue_answer_confirms_the_field_claim(services):
     state.idea_brief = _stored_brief()
     question = QuestionState(id=7, subject="actors", text="Who feels the problem most?", purpose="refine")
 
-    engine._record_refiner_answer(state, question, "The landlord and the tenants.")
+    await engine._record_refiner_answer(state, question, "The landlord and the tenants.")
 
     reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
     assert len(reloaded.claims) == 1
@@ -152,7 +154,7 @@ async def test_the_hypothesis_answer_stamps_the_confirming_turn(services):
     state.idea_brief = _stored_brief(hypothesis="Original summary")
     question = QuestionState(id=9, subject="hypothesis", text="Is that right?", purpose="refine")
 
-    engine._record_refiner_answer(state, question, "Yes, exactly.")
+    await engine._record_refiner_answer(state, question, "Yes, exactly.")
 
     reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
     assert reloaded.hypothesis_confirmed_turn == 9
@@ -170,7 +172,7 @@ async def test_a_verbose_dialogue_answer_is_clipped_to_the_ir_cap(services):
     verbose = "The landlords and the tenants feel it most, in different ways. " * 30
     assert len(verbose) > 400
 
-    engine._record_refiner_answer(state, question, verbose)  # must not raise
+    await engine._record_refiner_answer(state, question, verbose)  # must not raise
 
     reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
     claim = reloaded.claims[0]
@@ -194,7 +196,7 @@ async def test_a_verbose_answer_confirming_an_existing_claim_is_clipped(services
     verbose = "Yes, brokers lose and delay claims every week. " * 30
     assert len(verbose) > 400
 
-    engine._record_refiner_answer(state, question, verbose)  # must not raise
+    await engine._record_refiner_answer(state, question, verbose)  # must not raise
 
     reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
     claim = next(c for c in reloaded.claims if c.field == "problem")
@@ -215,7 +217,7 @@ async def test_a_verbose_hypothesis_correction_is_clipped_to_the_ir_cap(services
     verbose = "Actually the summary is broader than that. " * 30
     assert len(verbose) > 400
 
-    engine._record_refiner_answer(state, question, verbose)  # must not raise
+    await engine._record_refiner_answer(state, question, verbose)  # must not raise
 
     reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
     assert reloaded.hypothesis_confirmed_turn == 9
@@ -224,6 +226,341 @@ async def test_a_verbose_hypothesis_correction_is_clipped_to_the_ir_cap(services
     # task 2.1 (harden-idea-refiner): the correction's clip mark rides the brief
     assert reloaded.hypothesis_clipped is True
     assert reloaded.hypothesis_original_len == len(verbose)
+
+
+# -- 4.1/4.2 the hypothesis guard: extraction, not mutation (harden-idea-refiner) ----------------
+
+
+async def test_confirming_the_hypothesis_changes_no_claim_status(services):
+    """Task 4.1 / spec scenario "Confirming changes no claim status": a bare affirmation at the gate
+    stamps the turn and nothing else — no extraction runs, no claim status moves, and an inferred
+    claim stays inferred."""
+    engine, fresh = _engine_with(services, _RefinerGateway({}))
+    state = fresh.store.create_session(brief=BRIEF)
+    state.idea_brief = _stored_brief(
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="Claims arrive by email.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[1],
+            ),
+            Claim(id="c2", field="actors", text="Brokers and tenants feel it.", status="inferred"),
+        ],
+        hypothesis="Brokers want one place.",
+    )
+    question = QuestionState(id=9, subject="hypothesis", text="Is that right?", purpose="refine")
+
+    await engine._record_refiner_answer(state, question, "Yes, exactly.")
+
+    reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
+    assert reloaded.hypothesis_confirmed_turn == 9
+    assert reloaded.hypothesis == "Brokers want one place.", "a confirmation keeps the draft text"
+    statuses = {c.id: c.status for c in reloaded.claims}
+    assert statuses == {"c1": "confirmed", "c2": "inferred"}, "confirming changes no claim status"
+    assert not engine.services.gateway.calls, "confirming extracts nothing — no model call runs"
+
+
+async def test_a_gate_correction_is_extracted_with_its_turn_as_source(services):
+    """Task 4.2 / spec scenario "A gate correction is extracted with its turn as source": the
+    correction replaces the summary AND goes through the normal extraction path — the extracted
+    confirmed claim carries the gate turn as its source turn, and the merged brief stays lint-clean."""
+    engine, fresh = _engine_with(
+        services,
+        _RefinerGateway(
+            {
+                "refiner_gate_extraction": {
+                    "title": "T",
+                    "hypothesis": "",
+                    "claims": [
+                        {
+                            "id": "c1",
+                            "field": "actors",
+                            "text": "Brokers and notaries, not just brokers.",
+                            "status": "confirmed",
+                        },
+                    ],
+                }
+            }
+        ),
+    )
+    state = fresh.store.create_session(brief=BRIEF)
+    state.idea_brief = _stored_brief(
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="Claims arrive by email.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[1],
+            )
+        ],
+        hypothesis="Brokers want one place.",
+    )
+    question = QuestionState(id=9, subject="hypothesis", text="Is that right?", purpose="refine")
+    correction = "Not just brokers — the notaries are involved too."
+
+    await engine._record_refiner_answer(state, question, correction)
+
+    reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
+    assert reloaded.hypothesis_confirmed_turn == 9
+    assert reloaded.hypothesis == correction, "the correction still replaces the summary"
+    extracted = [c for c in reloaded.claims if c.id != "c1"]
+    assert len(extracted) == 1
+    assert extracted[0].field == "actors"
+    assert extracted[0].status == "confirmed"
+    assert extracted[0].source_turns == [9], "the gate turn is the source of the extracted claim"
+    assert lint_idea_brief(reloaded) == [], "the merged brief stays lint-clean (unique ids, no dangling cites)"
+
+
+async def test_an_addressed_inferred_claim_is_grounded_and_never_re_probed(services):
+    """Task 4.2 / spec scenario "An addressed inferred claim is grounded by the user's turn": the
+    gate turn stamps the addressing marker onto the inferred claim the extraction grounded; the
+    handoff's verify channel then excludes it, while an unaddressed inferred claim stays inferred
+    and still seeds verify."""
+    engine, fresh = _engine_with(
+        services,
+        _RefinerGateway(
+            {
+                "refiner_gate_extraction": {
+                    "title": "T",
+                    "hypothesis": "",
+                    "claims": [
+                        {"id": "c1", "field": "actors", "text": "Brokers and notaries.", "status": "confirmed"},
+                    ],
+                }
+            }
+        ),
+    )
+    state = fresh.store.create_session(brief=BRIEF)
+    state.idea_brief = _stored_brief(
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="Claims arrive by email.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[1],
+            ),
+            Claim(id="c2", field="actors", text="Brokers feel it most.", status="inferred"),
+            Claim(id="c3", field="current_process", text="Everything is email.", status="inferred"),
+        ],
+        hypothesis="Brokers want one place.",
+    )
+    question = QuestionState(id=9, subject="hypothesis", text="Is that right?", purpose="refine")
+
+    await engine._record_refiner_answer(state, question, "The actors are brokers and notaries.")
+
+    reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
+    by_id = {c.id: c for c in reloaded.claims}
+    addressed = by_id["c2"]
+    assert addressed.status == "inferred", "the old inferred claim keeps its inferred status"
+    assert 9 in addressed.source_turns, "the gate turn is the addressing marker"
+    unaddressed = by_id["c3"]
+    assert unaddressed.status == "inferred"
+    assert 9 not in unaddressed.source_turns, "an unaddressed inferred claim stays untouched"
+    # The handoff's verify channel excludes the gate-addressed claim; the unaddressed one still seeds.
+    block = idea_refiner.build_handoff_block(reloaded)
+    verify_ids = {c.id for c in block["verify"]}
+    assert "c2" not in verify_ids, "gate-grounded content is never re-probed"
+    assert "c3" in verify_ids, "an unaddressed inferred claim still seeds verify"
+
+
+async def test_a_failed_gate_extraction_degrades_to_summary_replacement(services):
+    """Design Risks (Decision 3): a degraded extraction call must not crash the refiner — the
+    correction still replaces the summary, nothing merges, and the degradation is logged."""
+    engine, fresh = _engine_with(services, _RefinerGateway({}))  # unscripted -> degraded extraction
+    state = fresh.store.create_session(brief=BRIEF)
+    state.idea_brief = _stored_brief(
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="Claims arrive by email.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[1],
+            )
+        ],
+        hypothesis="Brokers want one place.",
+    )
+    question = QuestionState(id=9, subject="hypothesis", text="Is that right?", purpose="refine")
+    warnings: list[dict] = []
+
+    async def _capture(event_type, payload=None):
+        if event_type == EventType.WARNING:
+            warnings.append(payload or {})
+
+    correction = "Not just brokers — the notaries too."
+
+    await engine._record_refiner_answer(state, question, correction, emit=_capture)
+
+    reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
+    assert reloaded.hypothesis == correction, "the degraded path keeps today's behaviour: summary replacement"
+    assert reloaded.hypothesis_confirmed_turn == 9
+    assert len(reloaded.claims) == 1, "nothing merges from a degraded extraction"
+    assert warnings, "the degradation is logged, not swallowed"
+
+
+# -- 4.3 the gate re-proposes only on material change (harden-idea-refiner) ----------------------
+
+
+async def test_triage_captures_the_hypothesis_baseline(services):
+    """Task 4.3 / Decision 4: the baseline is captured at triage, so the gate can tell an unchanged
+    dialogue from a changed one."""
+    services.config.refiner.mode = "always"
+    gateway = _RefinerGateway({"refiner_triage": TRIAGE_REPLY, "refiner_question": {"question": "Who else?"}})
+    engine, fresh = _engine_with(services, gateway)
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.INTAKE
+
+    await engine.advance(state, emit=_noop)
+
+    wire = IdeaBriefWire.model_validate(state.idea_brief)
+    assert wire.hypothesis_baseline is not None, "triage captures the baseline"
+    assert dict(wire.hypothesis_baseline.statuses) == {"c1": "confirmed"}, "the baseline snapshots the statuses"
+
+
+async def test_an_unchanged_dialogue_presents_the_triage_draft_without_re_proposing(services):
+    """Task 4.3 / spec scenario "An unchanged dialogue presents the triage draft": with nothing
+    materially changed since the baseline, the gate presents the triage draft — no second proposal
+    call is spent."""
+    services.config.refiner.mode = "always"
+    gateway = _RefinerGateway({"refiner_hypothesis": {"hypothesis": "A SECOND proposal."}})
+    engine, fresh = _engine_with(services, gateway)
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.REFINE
+    # The brief exactly as triage left it: baseline captured, nothing confirmed or changed since
+    # (the dialogue was skipped).
+    brief = wire_to_brief(
+        IdeaBriefWire.model_validate(
+            _stored_brief(
+                claims=[
+                    Claim(
+                        id="c1",
+                        field="problem",
+                        text="Claims arrive by email today.",
+                        status="confirmed",
+                        proposed_by="user",
+                        source_turns=[0],
+                    ),
+                    Claim(id="c2", field="actors", text="Brokers and tenants.", status="inferred"),
+                ],
+                hypothesis="Brokers want one place to submit and track claims.",
+            )
+        )
+    )
+    brief.hypothesis_baseline = idea_refiner.hypothesis_baseline(brief)
+    state.idea_brief = brief_to_wire(brief).model_dump()
+    state.questions.append(
+        QuestionState(id=1, subject="actors", text="Who feels it?", purpose="refine", answer="skip, good enough")
+    )
+
+    await engine._step_refine(state, _noop)
+
+    assert not any(step == "refiner_hypothesis" for _role, step in gateway.calls), (
+        "an unchanged dialogue does not spend a second proposal call"
+    )
+    asked = [q for q in state.questions if q.subject == "hypothesis"]
+    assert asked, "the gate still presents the draft"
+    assert "Brokers want one place to submit and track claims." in asked[-1].text
+
+
+async def test_a_materially_changed_dialogue_re_proposes(services):
+    """Task 4.3 / spec scenario "A materially changed dialogue re-proposes": a dialogue that changed
+    claim statuses since the baseline triggers a fresh proposal at the gate."""
+    services.config.refiner.mode = "always"
+    gateway = _RefinerGateway({"refiner_hypothesis": {"hypothesis": "A hypothesis rebuilt on the confirmed ground."}})
+    engine, fresh = _engine_with(services, gateway)
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.REFINE
+    brief = wire_to_brief(
+        IdeaBriefWire.model_validate(
+            _stored_brief(
+                claims=[
+                    Claim(
+                        id="c1",
+                        field="problem",
+                        text="Claims arrive by email today.",
+                        status="confirmed",
+                        proposed_by="user",
+                        source_turns=[0],
+                    ),
+                    Claim(id="c2", field="actors", text="Brokers and tenants.", status="inferred"),
+                ],
+                hypothesis="Brokers want one place to submit and track claims.",
+            )
+        )
+    )
+    # The baseline as triage left it: c2 was inferred then; the dialogue has since confirmed it.
+    brief.hypothesis_baseline = {"statuses": {"c1": "confirmed", "c2": "inferred"}, "objections": 0}
+    confirmed = next(c for c in brief.claims if c.id == "c2")
+    confirmed.status = "confirmed"
+    confirmed.proposed_by = "user"
+    confirmed.source_turns = [7]
+    state.idea_brief = brief_to_wire(brief).model_dump()
+    # The dialogue ran: one answer confirmed the field, then the stakeholder signalled the skip.
+    state.questions.append(
+        QuestionState(id=7, subject="actors", text="Who feels it?", purpose="refine", answer="Brokers and tenants.")
+    )
+    state.questions.append(
+        QuestionState(
+            id=8,
+            subject="current_process",
+            text="How is it handled today?",
+            purpose="refine",
+            answer="skip, good enough",
+        )
+    )
+
+    await engine._step_refine(state, _noop)
+
+    assert any(step == "refiner_hypothesis" for _role, step in gateway.calls), (
+        "a materially changed dialogue re-proposes"
+    )
+    asked = [q for q in state.questions if q.subject == "hypothesis"]
+    assert asked
+    assert "A hypothesis rebuilt on the confirmed ground." in asked[-1].text
+
+
+async def test_a_missing_draft_is_proposed_fresh(services):
+    """Task 4.3 / Decision 4 degenerate path: a degraded triage left no hypothesis draft (and no
+    baseline) — the gate proposes fresh rather than presenting an empty prompt."""
+    services.config.refiner.mode = "always"
+    gateway = _RefinerGateway(
+        {"refiner_hypothesis": {"hypothesis": "A fresh hypothesis built from the triage claims."}}
+    )
+    engine, fresh = _engine_with(services, gateway)
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.REFINE
+    # No baseline (a pre-change brief): a missing baseline is a material change.
+    state.idea_brief = _stored_brief(
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="Claims arrive by email today.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[0],
+            )
+        ],
+        hypothesis=None,
+    )
+    state.questions.append(
+        QuestionState(id=1, subject="actors", text="Who feels it?", purpose="refine", answer="skip, good enough")
+    )
+
+    await engine._step_refine(state, _noop)
+
+    assert any(step == "refiner_hypothesis" for _role, step in gateway.calls), "a missing draft proposes fresh"
+    asked = [q for q in state.questions if q.subject == "hypothesis"]
+    assert asked
+    assert "A fresh hypothesis built from the triage claims." in asked[-1].text
 
 
 # -- 4.2 the handoff ---------------------------------------------------------------------------

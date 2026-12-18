@@ -16,8 +16,10 @@ from ba_agent.idea_refiner import (
     FIELD_PRIORITY,
     build_handoff_block,
     changed_materially,
+    extract_gate_claims,
     gap_fields,
     hypothesis_baseline,
+    merge_gate_claims,
     mint_handoff_rows,
     persist_brief,
     phrase_question,
@@ -294,6 +296,107 @@ async def test_propose_hypothesis_clips_a_verbose_model_hypothesis():
     # propose_hypothesis strips before clipping, so the mark records the stripped length
     assert brief.hypothesis_clipped is True
     assert brief.hypothesis_original_len == len(verbose.strip())
+
+
+async def test_extract_gate_claims_stamps_the_gate_turn_as_source():
+    """Task 4.2 (design Decision 3): the gate correction goes through the normal extraction path —
+    provenance is stamped in code exactly like triage: an extracted confirmed claim carries the
+    gate turn as its source turn, an inferred one carries none."""
+    gw = _StubGateway(
+        {
+            "refiner_gate_extraction": {
+                "title": "T",
+                "hypothesis": "",
+                "claims": [
+                    {"id": "c1", "field": "actors", "text": "Brokers and notaries.", "status": "confirmed"},
+                    {"id": "c2", "field": "success_measures", "text": "Fewer lost claims.", "status": "inferred"},
+                ],
+            }
+        }
+    )
+    claims, degraded = await extract_gate_claims(gw, "The actors are brokers and notaries.", source_turn=9)
+    assert degraded is False
+    confirmed = next(c for c in claims if c.status == "confirmed")
+    assert confirmed.field == "actors"
+    assert confirmed.source_turns == [9], "the gate turn is the source of the extracted confirmed claim"
+    inferred = next(c for c in claims if c.status == "inferred")
+    assert inferred.source_turns == [], "an inferred extraction carries no user turn (owner D1)"
+
+
+async def test_extract_gate_claims_degrades_without_claims():
+    """A degraded extraction call yields no claims and the degraded flag — the caller degrades to
+    summary replacement (design Risks), not a crash."""
+    gw = _StubGateway({})  # unscripted step -> degraded
+    claims, degraded = await extract_gate_claims(gw, "any correction", source_turn=9)
+    assert degraded is True
+    assert claims == []
+
+
+def test_merge_gate_claims_renumbers_and_marks_addressed_inferred():
+    """Task 4.2 (design Decision 3): merged claims get fresh ids (the extraction pass numbers from
+    c1); an inferred claim whose field matches an extracted confirmed claim is *addressed* — the
+    gate turn stamps onto its source turns — while an unaddressed inferred claim stays untouched."""
+    brief = _brief(
+        [
+            {"id": "c1", "field": "problem", "text": "Rent lives in spreadsheets.", "status": "confirmed"},
+            {"id": "c2", "field": "actors", "text": "Brokers feel it most.", "status": "inferred"},
+            {"id": "c3", "field": "current_process", "text": "Everything is email.", "status": "inferred"},
+        ]
+    )
+    extracted = [
+        Claim(
+            id="c1",
+            field="actors",
+            text="Brokers and notaries, not just brokers.",
+            status="confirmed",
+            proposed_by="user",
+            source_turns=[9],
+        ),
+        Claim(id="c2", field="success_measures", text="Fewer lost claims.", status="inferred"),
+    ]
+    merge_gate_claims(brief, extracted, gate_turn=9)
+
+    ids = [c.id for c in brief.claims]
+    assert len(ids) == len(set(ids)) == 5, "every merged claim carries a fresh, unique id"
+    by_id = {c.id: c for c in brief.claims}
+    addressed = by_id["c2"]
+    assert addressed.status == "inferred", "the addressed inferred claim keeps its inferred status"
+    assert addressed.source_turns == [9], "the gate turn is the addressing marker"
+    unaddressed = by_id["c3"]
+    assert unaddressed.status == "inferred"
+    assert unaddressed.source_turns == [], "an unaddressed inferred claim stays untouched"
+    merged_confirmed = by_id["c4"]
+    assert merged_confirmed.field == "actors"
+    assert merged_confirmed.source_turns == [9]
+    merged_inferred = by_id["c5"]
+    assert merged_inferred.field == "success_measures"
+    assert merged_inferred.source_turns == []
+
+
+def test_handoff_verify_excludes_gate_addressed_claims():
+    """Task 4.2 (design Decision 3): the handoff's verify channel excludes inferred claims whose
+    source turns carry the gate turn — gate-grounded content is never re-probed — while unaddressed
+    inferred claims still seed verify."""
+    brief = _brief(
+        [
+            {"id": "c1", "field": "problem", "text": "Rent lives in spreadsheets.", "status": "confirmed"},
+            {"id": "c2", "field": "actors", "text": "Brokers feel it most.", "status": "inferred", "source_turns": [9]},
+            {"id": "c3", "field": "current_process", "text": "Everything is email.", "status": "inferred"},
+        ]
+    )
+    brief.hypothesis_confirmed_turn = 9
+    block = build_handoff_block(brief)
+    verify_ids = [c.id for c in block["verify"]]
+    assert "c2" not in verify_ids, "gate-addressed content is never re-probed"
+    assert "c3" in verify_ids, "an unaddressed inferred claim still seeds verify"
+    # no gate turn stamped -> nothing is excluded (the pre-change behaviour stands)
+    brief2 = _brief(
+        [
+            {"id": "c1", "field": "problem", "text": "Rent lives in spreadsheets.", "status": "confirmed"},
+            {"id": "c2", "field": "actors", "text": "Brokers feel it most.", "status": "inferred", "source_turns": [9]},
+        ]
+    )
+    assert [c.id for c in build_handoff_block(brief2)["verify"]] == ["c2"]
 
 
 # --------------------------------------------------------------------------- 3.4 objection loop

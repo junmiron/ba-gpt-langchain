@@ -3,7 +3,7 @@ converters, and strict JSON Schema export (change add-idea-brief-ir)."""
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -127,6 +127,12 @@ class IdeaBrief(BaseModel):
     hypothesis_original_len: int | None = None
     title_clipped: bool = False
     title_original_len: int | None = None
+    # Hypothesis-gate baseline (harden-idea-refiner task 4.3, design Decision 4): the claim-status
+    # + objection snapshot captured at triage and after each hypothesis proposal. The gate
+    # re-proposes only when ``changed_materially`` says so; a missing baseline is a material
+    # change. Dict shape: {"statuses": {claim_id: status}, "objections": int} — the wire carries
+    # the strict-schema-friendly pair-list encoding (HypothesisBaselineWire).
+    hypothesis_baseline: dict[str, Any] | None = None
     objections: list[Objection] = Field(default_factory=list)
     alternatives: list[Alternative] = Field(default_factory=list)
 
@@ -178,6 +184,16 @@ class AlternativeWire(_StrictWireModel):
     source_turns: list[int] = Field(min_length=1)
 
 
+class HypothesisBaselineWire(_StrictWireModel):
+    """The claim-status + objection snapshot the hypothesis gate compares against (harden-idea-refiner
+    task 4.3, design Decision 4). Statuses ride as ordered ``(claim id, status)`` pairs: the strict
+    wire export forbids bare object nodes, so the dict shape ``hypothesis_baseline()`` speaks lives
+    on the internal model and the converters translate at the wire boundary."""
+
+    statuses: list[tuple[CID, Status]] = Field(default_factory=list)
+    objections: int = 0
+
+
 class IdeaBriefWire(_StrictWireModel):
     title: Text
     language: str = "en"
@@ -188,11 +204,33 @@ class IdeaBriefWire(_StrictWireModel):
     hypothesis_original_len: int | None = None
     title_clipped: bool = False
     title_original_len: int | None = None
+    hypothesis_baseline: HypothesisBaselineWire | None = None
     objections: list[ObjectionWire] = Field(default_factory=list)
     alternatives: list[AlternativeWire] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- Converters
+
+
+def _baseline_to_wire(baseline: dict[str, Any] | None) -> HypothesisBaselineWire | None:
+    """Translate the internal baseline dict into the pair-list wire encoding (None passes through)."""
+    if baseline is None:
+        return None
+    statuses = baseline.get("statuses") or {}
+    return HypothesisBaselineWire(
+        statuses=[(claim_id, status) for claim_id, status in statuses.items()],
+        objections=int(baseline.get("objections") or 0),
+    )
+
+
+def _baseline_from_wire(baseline: HypothesisBaselineWire | None) -> dict[str, Any] | None:
+    """Translate the pair-list wire encoding back into the internal baseline dict."""
+    if baseline is None:
+        return None
+    return {
+        "statuses": dict(baseline.statuses),
+        "objections": baseline.objections,
+    }
 
 
 def wire_to_brief(wire: IdeaBriefWire) -> IdeaBrief:
@@ -219,6 +257,7 @@ def wire_to_brief(wire: IdeaBriefWire) -> IdeaBrief:
         hypothesis_original_len=wire.hypothesis_original_len,
         title_clipped=wire.title_clipped,
         title_original_len=wire.title_original_len,
+        hypothesis_baseline=_baseline_from_wire(wire.hypothesis_baseline),
         objections=[
             Objection(
                 lens=o.lens,
@@ -265,6 +304,7 @@ def brief_to_wire(brief: IdeaBrief) -> IdeaBriefWire:
         hypothesis_original_len=brief.hypothesis_original_len,
         title_clipped=brief.title_clipped,
         title_original_len=brief.title_original_len,
+        hypothesis_baseline=_baseline_to_wire(brief.hypothesis_baseline),
         objections=[
             ObjectionWire(
                 lens=o.lens,
