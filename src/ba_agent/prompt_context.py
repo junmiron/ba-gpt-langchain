@@ -272,6 +272,27 @@ class RefinerCriticsContext(_LanguageContract):
     brief: str
 
 
+class RefinerTriageContext(_LanguageContract):
+    """First triage pass (change add-idea-refiner-dialogue): the stakeholder's raw idea and the
+    session language. The template extracts claims + a draft hypothesis and asks for JSON; the engine
+    stamps provenance code-side (owner D1 / design Decision 4). `language` is declared here because
+    the template branches en/es for its output language (the format-branching pattern)."""
+
+    idea: str
+
+
+class RefinerDialogueContext(_LanguageContract):
+    """One refiner dialogue call (change add-idea-refiner-dialogue): what to produce (`task`: one of
+    'question' or 'hypothesis'), the serialised current brief, and — only for a question — the
+    code-chosen target field and what it must nail down. The brief is data, never dialogue turns.
+    `language` is declared here because the template branches en/es (the format-branching pattern)."""
+
+    task: str
+    brief: str
+    field: str = ""
+    field_focus: str = ""
+
+
 #: template file name (without ``.md.j2``) -> contract. A template with no contract is untyped and
 #: ``render`` will not validate it; the test suite asserts every shipped template has one.
 PROMPT_CONTRACTS: dict[str, type[BaseModel]] = {
@@ -296,6 +317,8 @@ PROMPT_CONTRACTS: dict[str, type[BaseModel]] = {
     "chat_agent": ChatAgentContext,
     "final_pass": FinalPassContext,
     "refiner_critics": RefinerCriticsContext,
+    "refiner_dialogue": RefinerDialogueContext,
+    "refiner_triage": RefinerTriageContext,
 }
 
 

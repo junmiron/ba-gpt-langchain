@@ -784,6 +784,8 @@ FORMAT_BRANCHING = (
     "diagram",
     "final_pass",
     "refiner_critics",
+    "refiner_dialogue",
+    "refiner_triage",
 )
 
 #: Minimal valid contexts for every shipped template, used to prove English renders byte-identically.
@@ -809,6 +811,8 @@ _ALL_TEMPLATE_CONTEXTS: dict[str, dict[str, Any]] = {
     "chat_agent": {"project_name": "P", "phase": "interview", "status": "idle"},
     "final_pass": {"document": "DOC"},
     "refiner_critics": {"lens": "need", "lens_focus": "F", "brief": "B"},
+    "refiner_dialogue": {"task": "question", "brief": "B", "field": "problem", "field_focus": "F"},
+    "refiner_triage": {"idea": "I"},
 }
 
 
