@@ -25,6 +25,7 @@ from ba_agent.idea_refiner import (
     phrase_question,
     propose_hypothesis,
     run_objection_round,
+    texts_match_high_confidence,
     triage,
 )
 from ba_agent.models import StructuredResult
@@ -335,9 +336,10 @@ async def test_extract_gate_claims_degrades_without_claims():
 
 
 def test_merge_gate_claims_renumbers_and_marks_addressed_inferred():
-    """Task 4.2 (design Decision 3): merged claims get fresh ids (the extraction pass numbers from
-    c1); an inferred claim whose field matches an extracted confirmed claim is *addressed* — the
-    gate turn stamps onto its source turns — while an unaddressed inferred claim stays untouched."""
+    """Task 4.2 (design Decision 3; C2 rework harden-idea-refiner-verify-addressing): merged claims
+    get fresh ids (the extraction pass numbers from c1); an inferred claim whose text the extracted
+    confirmed claim matches at high confidence is *addressed* — the gate turn stamps onto its source
+    turns — while an unaddressed inferred claim stays untouched."""
     brief = _brief(
         [
             {"id": "c1", "field": "problem", "text": "Rent lives in spreadsheets.", "status": "confirmed"},
@@ -349,7 +351,7 @@ def test_merge_gate_claims_renumbers_and_marks_addressed_inferred():
         Claim(
             id="c1",
             field="actors",
-            text="Brokers and notaries, not just brokers.",
+            text="Brokers feel it most",
             status="confirmed",
             proposed_by="user",
             source_turns=[9],
@@ -399,6 +401,65 @@ def test_handoff_verify_excludes_gate_addressed_claims():
         ]
     )
     assert [c.id for c in build_handoff_block(brief2)["verify"]] == ["c2"]
+
+
+def test_merge_gate_claims_leaves_a_same_field_sibling_unaddressed():
+    """harden-idea-refiner-verify-addressing task 1.2 (C2 owner ruling, option b): addressing matches
+    by content, not by field — the correction grounds the inferred claim it matches at high
+    confidence; a sibling on the same field that does not match stays unaddressed and in verify."""
+    brief = _brief(
+        [
+            {"id": "c1", "field": "problem", "text": "Rent lives in spreadsheets.", "status": "confirmed"},
+            {"id": "c2", "field": "actors", "text": "Brokers feel it most.", "status": "inferred"},
+            {"id": "c3", "field": "actors", "text": "Notaries handle the filings.", "status": "inferred"},
+        ]
+    )
+    extracted = [
+        Claim(
+            id="c1",
+            field="actors",
+            text="Brokers feel it most",
+            status="confirmed",
+            proposed_by="user",
+            source_turns=[9],
+        ),
+    ]
+    merge_gate_claims(brief, extracted, gate_turn=9)
+    by_id = {c.id: c for c in brief.claims}
+    assert by_id["c2"].source_turns == [9], "the near-identical correction addresses c2"
+    assert by_id["c3"].source_turns == [], "the unmatched same-field sibling is never stamped"
+    brief.hypothesis_confirmed_turn = 9
+    verify_ids = [c.id for c in build_handoff_block(brief)["verify"]]
+    assert "c2" not in verify_ids, "the addressed claim is excluded from verify"
+    assert "c3" in verify_ids, "the unaddressed sibling stays in verify"
+
+
+def test_merge_gate_claims_does_not_address_a_paraphrase():
+    """harden-idea-refiner-verify-addressing task 1.2 (C2 owner ruling): the threshold is not
+    loosened for paraphrases — a paraphrase below 0.85 leaves the inferred claim unaddressed, in
+    verify (the safe direction: a missed address repeats a question instead of losing a probe)."""
+    brief = _brief(
+        [
+            {"id": "c1", "field": "problem", "text": "Rent lives in spreadsheets.", "status": "confirmed"},
+            {"id": "c2", "field": "actors", "text": "Brokers feel it most.", "status": "inferred"},
+        ]
+    )
+    extracted = [
+        Claim(
+            id="c1",
+            field="actors",
+            text="Brokers are the ones who feel it the most.",
+            status="confirmed",
+            proposed_by="user",
+            source_turns=[9],
+        ),
+    ]
+    assert texts_match_high_confidence("Brokers feel it most.", extracted[0].text) is False
+    merge_gate_claims(brief, extracted, gate_turn=9)
+    by_id = {c.id: c for c in brief.claims}
+    assert by_id["c2"].source_turns == [], "a paraphrase below the threshold addresses nothing"
+    brief.hypothesis_confirmed_turn = 9
+    assert [c.id for c in build_handoff_block(brief)["verify"]] == ["c2"], "the paraphrase stays in verify"
 
 
 # --------------------------------------------------------------------------- 3.4 objection loop

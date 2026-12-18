@@ -345,7 +345,7 @@ async def test_an_addressed_inferred_claim_is_grounded_and_never_re_probed(servi
                     "title": "T",
                     "hypothesis": "",
                     "claims": [
-                        {"id": "c1", "field": "actors", "text": "Brokers and notaries.", "status": "confirmed"},
+                        {"id": "c1", "field": "actors", "text": "Brokers feel it most!", "status": "confirmed"},
                     ],
                 }
             }
@@ -1003,6 +1003,127 @@ def test_reentry_handoff_reconciles_seeds_and_consumes_the_marker(services):
     assert second_seeds == first_seeds, "the second pass reconciles, not appends blind"
     assert len(state.ledger) == first_rows, "the ledger rows keep the dedupe guard"
     assert brief.readiness_notice_turn is None, "the re-entry handoff consumes the marker"
+
+
+def test_reentry_handoff_retires_a_gate_grounded_verify_subject(services):
+    """harden-idea-refiner-verify-addressing task 2.1 (C3): a first-pass verify subject whose claim
+    the gate correction grounded (content match) is retired at the re-entry handoff."""
+    engine, fresh = _engine_with(services, _RefinerGateway({}))
+    state = fresh.store.create_session(brief=BRIEF)
+    brief = wire_to_brief(
+        IdeaBriefWire.model_validate(
+            _stored_brief(
+                claims=[
+                    Claim(
+                        id="c1",
+                        field="problem",
+                        text="Claims arrive by email.",
+                        status="confirmed",
+                        proposed_by="user",
+                        source_turns=[0],
+                    ),
+                    Claim(id="c2", field="current_process", text="Everything is email.", status="inferred"),
+                ],
+                hypothesis="Brokers want one place.",
+            )
+        )
+    )
+    engine._refine_handoff(state, brief)  # first pass (the notice path)
+    assert any(s.why == "verify: Everything is email." for s in state.subjects)
+
+    # The hypothesis-gate correction grounds the inferred claim by content match.
+    extracted = [
+        Claim(
+            id="c1",
+            field="current_process",
+            text="Everything is email",
+            status="confirmed",
+            proposed_by="user",
+            source_turns=[9],
+        ),
+    ]
+    idea_refiner.merge_gate_claims(brief, extracted, gate_turn=9)
+    brief.hypothesis_confirmed_turn = 9
+    engine._refine_handoff(state, brief, reentry=True)  # the re-entry handoff
+
+    whys = [s.why for s in state.subjects]
+    assert "verify: Everything is email." not in whys, "the gate-grounded subject is retired at the re-entry handoff"
+    assert "c2" not in [c.id for c in idea_refiner.build_handoff_block(brief)["verify"]]
+
+
+async def test_notice_path_gate_correction_retires_the_grounded_subject_and_keeps_the_sibling(services):
+    """harden-idea-refiner-verify-addressing task 3.1 (the shared reachability test for C2 + C3):
+    the notice-path handoff seeds verify subjects; a gate correction grounds one claim by content
+    match (C2); the re-entry handoff retires the grounded subject (C3); an unaddressed sibling
+    remains a verify subject and is not double-seeded."""
+    services.config.refiner.mode = "auto"
+    triage = {
+        "title": "Claims portal",
+        "hypothesis": "Brokers want one place to submit and track claims.",
+        "claims": [
+            {"id": "c1", "field": "problem", "text": "Claims arrive by email today.", "status": "confirmed"},
+            {"id": "c2", "field": "actors", "text": "Brokers and tenants.", "status": "confirmed"},
+            {"id": "c3", "field": "desired_outcome", "text": "Fewer lost claims.", "status": "confirmed"},
+            {"id": "c4", "field": "scope_in", "text": "Submission and tracking.", "status": "confirmed"},
+            {"id": "c5", "field": "success_measures", "text": "Cycle time down.", "status": "confirmed"},
+            {"id": "c6", "field": "current_process", "text": "Everything is email.", "status": "inferred"},
+            {"id": "c7", "field": "risks", "text": "Adoption may lag.", "status": "inferred"},
+        ],
+    }
+    gateway = _RefinerGateway(
+        {
+            "refiner_triage": triage,
+            "refiner_dialogue": {"question": "Tell me about the current process."},
+            "refiner_gate_extraction": {
+                "title": "Claims portal",
+                "hypothesis": "Everything is email.",
+                "claims": [
+                    {"id": "c1", "field": "current_process", "text": "Everything is email.", "status": "confirmed"},
+                ],
+            },
+        }
+    )
+    engine, fresh = _engine_with(services, gateway)
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.REFINE
+    events: list[tuple] = []
+
+    async def _capture(event_type, payload=None):
+        events.append((event_type, payload or {}))
+
+    # Step 1 — notice path: triage -> notice -> first-pass handoff seeds both verify subjects.
+    await engine._step_refine(state, _capture)
+    assert state.phase is Phase.INTERVIEW
+    whys = [s.why for s in state.subjects]
+    assert "verify: Everything is email." in whys
+    assert "verify: Adoption may lag." in whys
+
+    # Step 2 — an interview answer carrying the trigger phrase re-enters the refiner.
+    state.questions.append(QuestionState(id=1, subject="current_process", text="How does it work today?", purpose="agenda"))
+    state.question_seq = 1  # the appended question took id 1; the engine's next id is 2
+    await engine._record_answer(state, 1, answer="Actually, let me refine.", answer_source="human", emit=_capture)
+    assert state.phase is Phase.REFINE
+
+    # Step 3 — the re-entry dialogue asks its gap question; the stakeholder skips it.
+    await engine._step_refine(state, _capture)
+    dialogue_q = [q for q in state.questions if q.purpose == "refine"][-1]
+    assert dialogue_q.subject == "current_process"
+    await engine._record_answer(state, dialogue_q.id, answer="skip", answer_source="human", emit=_capture)
+    assert state.phase is Phase.REFINE
+
+    # Step 4 — the hypothesis gate asks; a near-identical correction grounds the inferred claim.
+    await engine._step_refine(state, _capture)
+    gate_q = [q for q in state.questions if q.purpose == "refine"][-1]
+    assert gate_q.subject == "hypothesis"
+    await engine._record_answer(state, gate_q.id, answer="Everything is email.", answer_source="human", emit=_capture)
+
+    # Step 5 — the re-entry handoff (after the one critic round) retires the grounded subject.
+    await engine._step_refine(state, _capture)
+    assert state.phase is Phase.INTERVIEW
+    whys = [s.why for s in state.subjects]
+    assert "verify: Everything is email." not in whys, "the gate-grounded subject is retired at the re-entry handoff"
+    assert "verify: Adoption may lag." in whys, "the unaddressed sibling still seeds verify"
+    assert whys.count("verify: Adoption may lag.") == 1, "the sibling is not double-seeded"
 
 
 async def test_always_mode_ready_brief_shows_no_notice_and_runs_the_dialogue(services):

@@ -1206,7 +1206,9 @@ class WorkflowEngine:
           never assumed. They deliberately do NOT ride ``known_facts`` (owner D5.4: the leak check
           stays at 0). On a refine-anyway re-entry the seeds are reconciled against what the first
           pass already seeded (harden-idea-refiner task 5.2): a second pass must not double-seed
-          subjects — it matches them, not appends them blind. The ledger rows keep the dedupe guard
+          subjects — it matches them, not appends them blind. A first-pass verify subject whose
+          claim the gate grounded is retired at the re-entry handoff (C3,
+          ``harden-idea-refiner-verify-addressing``). The ledger rows keep the dedupe guard
           above either way.
         - the brief is persisted beside the session outputs (``idea_brief.json`` + ``.md``) so a
           resumed session reloads it instead of re-triaging (Decision 11).
@@ -1226,6 +1228,15 @@ class WorkflowEngine:
                 row.id = state.mint_id(row.kind)
                 state.ledger.append(row)
         block = idea_refiner.build_handoff_block(brief)
+        # C3 (harden-idea-refiner-verify-addressing): at the re-entry handoff, retire the first-pass
+        # verify subjects whose claim the gate correction grounded — an inferred claim the gate
+        # addressed (its source turns carry the gate turn) is gate-grounded content and must stop
+        # seeding verify. An unaddressed sibling's subject stays; the reconcile below never re-adds
+        # the retired one because build_handoff_block's verify list excludes addressed claims.
+        if reentry:
+            grounded = {f"verify: {claim.text}" for claim in idea_refiner.gate_addressed_claims(brief)}
+            if grounded:
+                state.subjects[:] = [subject for subject in state.subjects if subject.why not in grounded]
         # Task 5.2: reconcile the seeds against what the session already carries — the second pass
         # of a re-entry must not double-seed verify/agenda subjects.
         seeded = {(s.name, s.why) for s in state.subjects}

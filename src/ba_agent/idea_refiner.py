@@ -20,6 +20,7 @@ Two invariants run through every function here:
 
 from __future__ import annotations
 
+import difflib
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -340,6 +341,40 @@ def _fresh_claim_id(brief: IdeaBrief) -> str:
     return f"c{candidate}"
 
 
+#: High-confidence content-match threshold for gate addressing (owner C2 ruling, 2026-12-18,
+#: option b conservative; ``harden-idea-refiner-verify-addressing``): the ``_booking_near_duplicate``
+#: shape — whitespace-collapsed, lower-cased ``difflib.SequenceMatcher`` ratio at or above 0.85.
+#: Ambiguity resolves toward re-probing: a paraphrase below the threshold leaves the inferred claim
+#: unaddressed and it keeps seeding verify; the threshold is never loosened to catch paraphrases.
+GATE_ADDRESS_MATCH_THRESHOLD = 0.85
+
+
+def _normalize_match_text(text: str) -> str:
+    """Whitespace-collapsed, lower-cased text for the gate content match."""
+    return re.sub(r"\s+", " ", (text or "").strip()).lower()
+
+
+def texts_match_high_confidence(left: str, right: str) -> bool:
+    """True when two claim texts match at high confidence (>= 0.85 normalized ratio).
+
+    Mirrors ``workflow._booking_near_duplicate``: both texts are whitespace-collapsed and
+    lower-cased before ``difflib.SequenceMatcher(...).ratio()``. Empty texts never match.
+    """
+    a = _normalize_match_text(left)
+    b = _normalize_match_text(right)
+    if not a or not b:
+        return False
+    return difflib.SequenceMatcher(None, a, b).ratio() >= GATE_ADDRESS_MATCH_THRESHOLD
+
+
+def gate_addressed_claims(brief: IdeaBrief) -> list[Claim]:
+    """The inferred claims the hypothesis gate addressed: their source turns carry the gate turn."""
+    gate_turn = brief.hypothesis_confirmed_turn
+    if gate_turn is None:
+        return []
+    return [claim for claim in brief.claims if claim.status == "inferred" and gate_turn in claim.source_turns]
+
+
 def merge_gate_claims(brief: IdeaBrief, extracted: Sequence[Claim], *, gate_turn: int) -> None:
     """Merge a gate correction's extracted claims into the brief (design Decision 3).
 
@@ -347,17 +382,25 @@ def merge_gate_claims(brief: IdeaBrief, extracted: Sequence[Claim], *, gate_turn
 
     * every extracted claim is appended under a fresh id — the extraction pass numbers claims from
       ``c1``, which collides with the brief's ids;
-    * an existing ``inferred`` claim whose field matches an extracted confirmed claim's field is
-      *addressed*: the gate turn is stamped onto its source turns as the addressing marker, and the
-      handoff's verify channel then excludes it — gate-grounded content is never re-probed.
-      Unaddressed inferred claims stay untouched and keep seeding verify.
+    * an existing ``inferred`` claim is *addressed* only when an extracted confirmed claim's text
+      matches it at high confidence — the normalized ``difflib.SequenceMatcher`` ratio must reach
+      :data:`GATE_ADDRESS_MATCH_THRESHOLD` (0.85), the ``_booking_near_duplicate`` shape (owner C2
+      ruling, option b conservative, ``harden-idea-refiner-verify-addressing``). Addressing stamps
+      the gate turn onto the claim's source turns, and the handoff's verify channel then excludes
+      it — gate-grounded content is never re-probed. An inferred claim below the threshold (a
+      paraphrase, or a same-field sibling the correction never touched) stays unaddressed and keeps
+      seeding verify: ambiguity resolves toward re-probing.
 
     The extracted claims' statuses are never touched: confirming changes no claim status, and an
     addressed inferred claim keeps its inferred status (the marker is the stamp, not a promotion).
     """
-    grounded_fields = {claim.field for claim in extracted if claim.status == "confirmed"}
+    grounded_texts = [claim.text for claim in extracted if claim.status == "confirmed"]
     for claim in brief.claims:
-        if claim.status == "inferred" and claim.field in grounded_fields and gate_turn not in claim.source_turns:
+        if (
+            claim.status == "inferred"
+            and gate_turn not in claim.source_turns
+            and any(texts_match_high_confidence(claim.text, text) for text in grounded_texts)
+        ):
             claim.source_turns.append(gate_turn)
     for claim in extracted:
         brief.claims.append(claim.model_copy(update={"id": _fresh_claim_id(brief)}))
