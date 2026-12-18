@@ -35,9 +35,9 @@ Ratification note: this change lands only after owner ratification (design.md Op
 
 ## 6. Integration gates
 
-- [ ] 6.1 Statics: ruff, `ruff format --check`, `mypy src`. Verify: clean exit codes.
-- [ ] 6.2 Full offline suite once (refiner shards first). Verify: exit code 0; counts recorded in the sign-off report.
-- [ ] 6.3 `openspec validate --all --strict` plus `python scripts/check_workspace.py`. Verify: both green.
+- [x] 6.1 Statics: ruff, `ruff format --check`, `mypy src`. Verify: clean exit codes.
+- [x] 6.2 Full offline suite once (refiner shards first). Verify: exit code 0; counts recorded in the sign-off report.
+- [x] 6.3 `openspec validate --all --strict` plus `python scripts/check_workspace.py`. Verify: both green.
 
 ## Workflow follow-up
 
