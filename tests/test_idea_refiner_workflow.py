@@ -1099,7 +1099,9 @@ async def test_notice_path_gate_correction_retires_the_grounded_subject_and_keep
     assert "verify: Adoption may lag." in whys
 
     # Step 2 — an interview answer carrying the trigger phrase re-enters the refiner.
-    state.questions.append(QuestionState(id=1, subject="current_process", text="How does it work today?", purpose="agenda"))
+    state.questions.append(
+        QuestionState(id=1, subject="current_process", text="How does it work today?", purpose="agenda")
+    )
     state.question_seq = 1  # the appended question took id 1; the engine's next id is 2
     await engine._record_answer(state, 1, answer="Actually, let me refine.", answer_source="human", emit=_capture)
     assert state.phase is Phase.REFINE

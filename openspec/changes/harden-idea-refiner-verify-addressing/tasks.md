@@ -15,9 +15,9 @@
 
 ## 4. Integration gates
 
-- [ ] 4.1 Statics: `ruff check src tests`, `ruff format --check src tests`, `mypy src`. Verify: clean exit codes.
-- [ ] 4.2 Full offline suite once. Verify: exit code 0; counts recorded.
-- [ ] 4.3 `openspec validate --all --strict` and `python scripts/check_workspace.py`. Verify: both green.
+- [x] 4.1 Statics: `ruff check src tests`, `ruff format --check src tests`, `mypy src`. Verify: clean exit codes.
+- [x] 4.2 Full offline suite once. Verify: exit code 0; counts recorded.
+- [x] 4.3 `openspec validate --all --strict` and `python scripts/check_workspace.py`. Verify: both green.
 
 ## Workflow follow-up
 
