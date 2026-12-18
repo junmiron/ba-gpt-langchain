@@ -35,6 +35,7 @@ from .idea_brief import (
     IdeaBrief,
     Lens,
     Status,
+    bound_text,
     brief_to_wire,
     map_brief_to_rows,
     readiness,
@@ -160,14 +161,14 @@ async def triage(
             Claim(
                 id=claim_id,
                 field=cast(FieldName, cw.field),
-                text=cw.text,
+                text=bound_text(cw.text),
                 status=cast(Status, cw.status),
                 proposed_by=proposed_by,
                 source_turns=source_turns,
             )
         )
-    title = wire.title.strip() or "Idea brief"
-    hypothesis = wire.hypothesis.strip() or None
+    title = bound_text(wire.title.strip()) or "Idea brief"
+    hypothesis = bound_text(wire.hypothesis.strip()) or None
     return IdeaBrief(title=title, language=lang, claims=claims, hypothesis=hypothesis)
 
 
@@ -265,7 +266,7 @@ async def propose_hypothesis(
     )
     if result.degraded or result.parsed is None:
         return brief.hypothesis or ""
-    return result.parsed.hypothesis.strip() or (brief.hypothesis or "")
+    return bound_text(result.parsed.hypothesis.strip()) or (brief.hypothesis or "")
 
 
 # --------------------------------------------------------------------------- 3.4 objection loop

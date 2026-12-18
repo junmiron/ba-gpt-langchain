@@ -51,7 +51,16 @@ from .i18n import (
     WORKFLOW_STRINGS,
     Language,
 )
-from .idea_brief import Claim, FieldName, IdeaBrief, IdeaBriefWire, Lens, brief_to_wire, wire_to_brief
+from .idea_brief import (
+    Claim,
+    FieldName,
+    IdeaBrief,
+    IdeaBriefWire,
+    Lens,
+    bound_text,
+    brief_to_wire,
+    wire_to_brief,
+)
 from .mermaid_utils import clean_mermaid, validate_mermaid
 from .models import no_model_message
 from .process_ir import ProcessDiagram, canonical_json, coverage_errors, ir_sha256, lint_process_diagram
@@ -1161,7 +1170,7 @@ class WorkflowEngine:
         subject = question.subject
         if subject == "hypothesis":
             if usable and not _REFINER_CONFIRM_RE.search(usable):
-                brief.hypothesis = usable  # a correction replaces the summary
+                brief.hypothesis = bound_text(usable)  # a correction replaces the summary (bounded to the IR cap)
             brief.hypothesis_confirmed_turn = question.id
             state.idea_brief = brief_to_wire(brief).model_dump()
             return
@@ -1170,7 +1179,7 @@ class WorkflowEngine:
             if existing is not None:
                 existing.status = "confirmed"
                 existing.proposed_by = "user"
-                existing.text = usable
+                existing.text = bound_text(usable)
                 if question.id not in existing.source_turns:
                     existing.source_turns.append(question.id)
             else:
@@ -1181,7 +1190,7 @@ class WorkflowEngine:
                     Claim(
                         id=f"c{n}",
                         field=cast(FieldName, subject),
-                        text=usable,
+                        text=bound_text(usable),
                         status="confirmed",
                         proposed_by="user",
                         source_turns=[question.id],

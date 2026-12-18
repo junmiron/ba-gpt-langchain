@@ -155,6 +155,65 @@ async def test_the_hypothesis_answer_stamps_the_confirming_turn(services):
     assert reloaded.hypothesis_confirmed_turn == 9
 
 
+async def test_a_verbose_dialogue_answer_is_clipped_to_the_ir_cap(services):
+    """Live-leg finding (2026-12-18): the oracle answered a refine question with 3000+ chars. Used
+    raw as claim text it blew the IR ``Text`` cap (400) and errored the whole session with a
+    ``ValidationError``. A verbose reply must be clipped to the cap, still confirm the claim, and
+    keep the session alive — the full reply stays in the transcript."""
+    engine, fresh = _engine_with(services, _RefinerGateway({}))
+    state = fresh.store.create_session(brief=BRIEF)
+    state.idea_brief = _stored_brief()
+    question = QuestionState(id=7, subject="actors", text="Who feels the problem most?", purpose="refine")
+    verbose = "The landlords and the tenants feel it most, in different ways. " * 30
+    assert len(verbose) > 400
+
+    engine._record_refiner_answer(state, question, verbose)  # must not raise
+
+    reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
+    claim = reloaded.claims[0]
+    assert claim.field == "actors"
+    assert claim.status == "confirmed"
+    assert len(claim.text) <= 400, "the claim text must respect the IR Text cap"
+
+
+async def test_a_verbose_answer_confirming_an_existing_claim_is_clipped(services):
+    """The branch that actually killed the live leg: an existing inferred claim is confirmed by a
+    verbose reply — its text is replaced (clipped) and ``brief_to_wire`` must not blow the cap."""
+    engine, fresh = _engine_with(services, _RefinerGateway({}))
+    state = fresh.store.create_session(brief=BRIEF)
+    state.idea_brief = _stored_brief(
+        claims=[Claim(id="c2", field="problem", text="Claims arrive by email.", status="inferred")]
+    )
+    question = QuestionState(id=7, subject="problem", text="Is that pain real?", purpose="refine")
+    verbose = "Yes, brokers lose and delay claims every week. " * 30
+    assert len(verbose) > 400
+
+    engine._record_refiner_answer(state, question, verbose)  # must not raise
+
+    reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
+    claim = next(c for c in reloaded.claims if c.field == "problem")
+    assert claim.status == "confirmed"
+    assert claim.proposed_by == "user"
+    assert len(claim.text) <= 400, "the confirmed claim text must respect the IR Text cap"
+
+
+async def test_a_verbose_hypothesis_correction_is_clipped_to_the_ir_cap(services):
+    """A stakeholder hypothesis-gate correction can also run past the cap; it must be clipped."""
+    engine, fresh = _engine_with(services, _RefinerGateway({}))
+    state = fresh.store.create_session(brief=BRIEF)
+    state.idea_brief = _stored_brief(hypothesis="Original summary")
+    question = QuestionState(id=9, subject="hypothesis", text="Is that right?", purpose="refine")
+    verbose = "Actually the summary is broader than that. " * 30
+    assert len(verbose) > 400
+
+    engine._record_refiner_answer(state, question, verbose)  # must not raise
+
+    reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
+    assert reloaded.hypothesis_confirmed_turn == 9
+    assert reloaded.hypothesis is not None
+    assert len(reloaded.hypothesis) <= 400, "the corrected hypothesis must respect the IR Text cap"
+
+
 # -- 4.2 the handoff ---------------------------------------------------------------------------
 
 

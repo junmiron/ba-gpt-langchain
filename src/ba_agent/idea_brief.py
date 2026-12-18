@@ -14,7 +14,12 @@ from .schemas import LedgerItem, LedgerKind, RequirementOrigin, SourceChannel
 
 CID_PATTERN = r"^c[0-9]{1,3}$"
 
-Text = Annotated[str, StringConstraints(min_length=1, max_length=400)]
+#: ``Text`` caps every free-text IR field. Refiner dialogue replies and triage claim extractions
+#: are unbounded user/model text: clip them with :func:`bound_text` before storing them in a
+#: ``Text`` field, or pydantic validation fails the whole pass (the live refiner leg on 2026-12-18
+#: errored on a 3000+ char stakeholder answer used raw as claim text).
+CLAIM_TEXT_MAX = 400
+Text = Annotated[str, StringConstraints(min_length=1, max_length=CLAIM_TEXT_MAX)]
 CID = Annotated[str, StringConstraints(pattern=CID_PATTERN)]
 
 Status = Literal["confirmed", "inferred", "unknown"]
@@ -31,6 +36,25 @@ FieldName = Literal[
     "risks",
 ]
 Lens = Literal["need", "value", "scope", "constraints", "adoption", "ideal_outcome"]
+
+
+def bound_text(text: str) -> str:
+    """Clip unbounded stakeholder/model text to the IR ``Text`` cap (``CLAIM_TEXT_MAX``).
+
+    A refiner question answer or a triage claim extraction can run past 400 chars; stored raw it
+    fails ``Claim`` / ``ClaimWire`` / ``IdeaBriefWire`` validation and errors the session (the live
+    refiner leg on 2026-12-18 did exactly that). Clip at a word boundary near the cap, keeping at
+    least half the budget; the full reply stays in the transcript (session events), the IR holds
+    the bounded claim.
+    """
+    if len(text) <= CLAIM_TEXT_MAX:
+        return text
+    cut = text[:CLAIM_TEXT_MAX]
+    last_space = cut.rfind(" ")
+    if last_space >= CLAIM_TEXT_MAX // 2:
+        cut = cut[:last_space]
+    return cut
+
 
 # --------------------------------------------------------------------------- Internal records (design source §5 sketch + owner D1)
 

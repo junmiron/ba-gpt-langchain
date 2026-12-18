@@ -156,6 +156,26 @@ async def test_triage_degraded_returns_empty_brief():
     assert brief.title == "Idea brief"
 
 
+async def test_triage_clips_a_verbose_model_claim():
+    """A triage model can return a claim past the IR Text cap. TriageClaimWire.text is unbounded
+    (str), so the overflow reaches ``Claim(text=...)`` — it must be clipped to the cap, not crash
+    the triage pass (same class as the live leg's refiner-answer crash)."""
+    verbose = "Brokers describe every claim by email and phone. " * 30
+    assert len(verbose) > 400
+    gw = _StubGateway(
+        {
+            "refiner_triage": {
+                "title": "T",
+                "hypothesis": "H",
+                "claims": [{"id": "c1", "field": "problem", "text": verbose, "status": "inferred"}],
+            }
+        }
+    )
+    brief = await triage(gw, "idea", source_turn=1, language="en")
+    assert len(brief.claims) == 1
+    assert len(brief.claims[0].text) <= 400, "a verbose triage claim must be clipped to the IR Text cap"
+
+
 # --------------------------------------------------------------------------- 3.2 question policy
 
 
@@ -227,6 +247,17 @@ async def test_propose_hypothesis_uses_dialogue_and_falls_back_when_degraded():
 
     gw_degraded = _StubGateway({})  # no reply -> degraded -> falls back to the brief's hypothesis
     assert await propose_hypothesis(gw_degraded, brief) == "Original hypothesis"
+
+
+async def test_propose_hypothesis_clips_a_verbose_model_hypothesis():
+    """The hypothesis gate's model proposal can run past the IR Text cap; propose_hypothesis must
+    clip it so ``brief.hypothesis = ...`` + ``brief_to_wire`` cannot error the session."""
+    brief = _brief([], hypothesis="Original")
+    verbose = "A very long model hypothesis that keeps going. " * 30
+    assert len(verbose) > 400
+    gw = _StubGateway({"refiner_hypothesis": {"hypothesis": verbose}})
+    result = await propose_hypothesis(gw, brief)
+    assert len(result) <= 400, "a verbose proposed hypothesis must be clipped to the IR Text cap"
 
 
 # --------------------------------------------------------------------------- 3.4 objection loop
