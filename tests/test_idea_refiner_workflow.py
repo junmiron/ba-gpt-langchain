@@ -303,3 +303,27 @@ async def test_resuming_mid_refine_continues_from_the_stored_brief(services):
     # the refiner continued from the stored brief: a dialogue question for a gap field was asked
     assert state.phase is Phase.REFINE
     assert any(q.purpose == "refine" for q in state.questions)
+
+
+# -- 5.2 default-off regression (the shipped default must be the pre-R4 graph) ------------------
+
+
+async def test_mode_off_end_to_end_keeps_the_pre_refiner_graph(services):
+    """Task 5.2: with the refiner off (the shipped default), a session travels the pre-R4 path —
+    ``_step_plan`` goes straight to INTERVIEW, no brief is ever created, and no refiner-derived
+    ledger rows appear. The full offline suite (every pre-R4 test unchanged and passing at
+    ``refiner.mode = off``) is the integration-level counterpart."""
+    assert services.config.refiner.mode == "off", "the refiner ships off by default"
+    engine, fresh = _engine_with(services, FakeGateway())
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.INTAKE
+
+    await engine.advance(state, emit=_noop)
+
+    # phases: the pre-R4 edge (INTAKE -> INTERVIEW), never the refiner
+    assert state.phase is not Phase.REFINE
+    assert any(q.purpose == "agenda" for q in state.questions), "the interview asked its first question"
+    # no refiner state was ever created, and no refiner-derived ledger rows were minted
+    assert state.idea_brief is None
+    assert not any(step.startswith("refiner_") for _role, step in fresh.gateway.calls)
+    assert not any(row.source_channel == "human" for row in state.ledger)

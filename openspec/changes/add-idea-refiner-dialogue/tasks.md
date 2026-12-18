@@ -27,8 +27,8 @@
 
 ## 5. Integration and regression
 
-- [ ] 5.1 Run the full offline suite and the statics. Verify: `pytest -q` passes, `ruff check src tests scripts` + `ruff format --check src tests scripts` + `mypy src` are clean.
-- [ ] 5.2 Confirm the default-off regression end to end. Verify: an offline probe or integration test shows a mode-off session produces the same phases and ledger rows as the pre-R4 graph.
+- [x] 5.1 Run the full offline suite and the statics. Verify: `pytest -q` passes, `ruff check src tests scripts` + `ruff format --check src tests scripts` + `mypy src` are clean. *(2026-12-18: `pytest -q` → **1566 passed, 12 skipped, 1 deselected, exit 0** (final unpiped run after every group 4/5 edit); `ruff check src tests scripts`, `ruff format --check src tests scripts` (235 files) and `mypy src` (60 files) all clean, unpiped.)*
+- [x] 5.2 Confirm the default-off regression end to end. Verify: an offline probe or integration test shows a mode-off session produces the same phases and ledger rows as the pre-R4 graph. *(2026-12-18: confirmed by `test_mode_off_end_to_end_keeps_the_pre_refiner_graph` — a mode-off session travels INTAKE→INTERVIEW (never REFINE), `idea_brief` stays None, zero refiner gateway calls and no handoff-derived (`source_channel="human"`) ledger rows; the full offline suite (1566, every pre-R4 test unchanged at the shipped default `refiner.mode = off`) is the integration-level counterpart.)*
 
 ## Workflow follow-up
 
