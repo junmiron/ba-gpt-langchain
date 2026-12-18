@@ -153,7 +153,11 @@ _REFINER_CONFIRM_RE = re.compile(
 #: The refine-anyway control (harden-idea-refiner task 5.2, design Decision 5): a stakeholder turn
 #: carrying one of these phrases while the auto-mode readiness notice is pending re-enters the
 #: refiner. The phrases and the i18n notice text land as a reviewed pair (the spanish-support
-#: parity test pins them together). Deliberately narrow — an ordinary interview answer never hits.
+#: parity test pins them together). The regex arms are not narrow relative to open-ended answers
+#: ("let me refine" / "quiero refinar" are ordinary conversational phrases); the real bound is the
+#: pending-marker gate at the capture site — capture fires only while the readiness-notice marker
+#: is pending, and the marker is one-shot (consumed at the re-entry handoff), so the capture window
+#: is interview-long by design and answers outside it are unaffected.
 _REFINE_ANYWAY_RE = re.compile(
     r"\b(refine\s+anyway|let\s+me\s+refine|refinar\s+de\s+todos\s+modos|quiero\s+refinar)\b",
     re.IGNORECASE,
@@ -558,8 +562,11 @@ class WorkflowEngine:
         # re-enters the refiner instead of routing through the interview. Caller-enforced: the
         # INTERVIEW->REFINE edge is honored only with the pending notice marker — `_goto` applies
         # the move even without it (it records illegal edges and applies them anyway), so the
-        # marker check lives here. The answer stays recorded; it is not triaged — a control
-        # invocation is not content.
+        # marker check lives here. Deliberately mode-independent: the marker is stamped under
+        # auto only, and capture does not re-check the mode, so a session resumed after an
+        # operator flips the refiner off still honors a pending marker (mid-session config
+        # changes are not otherwise supported). The answer stays recorded; it is not triaged —
+        # a control invocation is not content.
         if (
             state.phase is Phase.INTERVIEW
             and self._pending_readiness_notice(state)

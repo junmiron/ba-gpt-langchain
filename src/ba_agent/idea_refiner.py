@@ -262,8 +262,10 @@ def hypothesis_baseline(brief: IdeaBrief) -> dict:
 
 def changed_materially(brief: IdeaBrief, baseline: dict) -> bool:
     """Code predicate for the hypothesis gate (design §6): True when any claim's ``status`` changed
-    since ``baseline``, or the objection set grew (an objection was raised/resolved) since the last
-    proposal. Pure — when it is captured is the caller's decision, not a model judgement.
+    since ``baseline``, or the objection count grew since the last proposal. The comparison is
+    ``>``: an objection resolved away (a shrink) would not trigger re-proposal; objections are
+    only appended today, so that path is unreachable (the objection loop is a separate change,
+    OQ3). Pure — when it is captured is the caller's decision, not a model judgement.
     """
     base_statuses: dict = baseline.get("statuses", {})
     for claim in brief.claims:

@@ -399,7 +399,9 @@ def test_readiness_notice_text_and_trigger_regex_are_a_reviewed_pair():
     assert "refinar de todos modos" in es_notice, "the es notice quotes the es trigger phrase"
     for phrase in ("refine anyway", "let me refine", "refinar de todos modos", "quiero refinar"):
         assert _REFINE_ANYWAY_RE.search(phrase), f"the trigger regex matches {phrase!r}"
-    # An ordinary answer never hits the narrow control regex.
+    # The control regex is not narrow relative to open-ended answers on its own — the bound is the
+    # pending-marker gate at the capture site (the marker is one-shot). These two ordinary answers
+    # simply avoid the trigger arms.
     assert not _REFINE_ANYWAY_RE.search("I want to improve the reporting a bit")
     assert not _REFINE_ANYWAY_RE.search("Quiero decir que el proceso actual es por correo")
 

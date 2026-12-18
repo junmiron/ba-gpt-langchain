@@ -56,8 +56,8 @@ def bound_text(text: str) -> ClipResult:
     fails ``Claim`` / ``ClaimWire`` / ``IdeaBriefWire`` validation and errors the session (the live
     refiner leg on 2026-12-18 did exactly that). Clip at a word boundary near the cap, keeping at
     least half the budget; the full reply stays in the transcript (session events), the IR holds the
-    bounded claim plus a mark recording that clipping happened and the original length (owner Q5 -
-    no silent truncation).
+    bounded claim plus a mark recording that clipping happened and the original length
+    (owner Q5 — no silent truncation).
     """
     if len(text) <= CLAIM_TEXT_MAX:
         return ClipResult(text=text, clipped=False, original_len=None)
@@ -193,8 +193,8 @@ class AlternativeWire(_StrictWireModel):
 class HypothesisBaselineWire(_StrictWireModel):
     """The claim-status + objection snapshot the hypothesis gate compares against (harden-idea-refiner
     task 4.3, design Decision 4). Statuses ride as ordered ``(claim id, status)`` pairs: the strict
-    wire export forbids bare object nodes, so the dict shape ``hypothesis_baseline()`` speaks lives
-    on the internal model and the converters translate at the wire boundary."""
+    wire export forbids bare object nodes, so the dict shape ``idea_refiner.hypothesis_baseline()``
+    speaks lives on the internal model and the converters translate at the wire boundary."""
 
     statuses: list[tuple[CID, Status]] = Field(default_factory=list)
     objections: int = 0
