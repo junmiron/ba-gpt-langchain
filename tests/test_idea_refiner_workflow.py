@@ -11,6 +11,9 @@ re-triages, and a refiner answer updates the brief instead of running interview 
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from ba_agent.config import load_config
 from ba_agent.idea_brief import Claim, IdeaBrief, IdeaBriefWire, brief_to_wire, wire_to_brief
 from ba_agent.knowledge import KnowledgeService
 from ba_agent.models import StructuredResult
@@ -386,3 +389,78 @@ async def test_mode_off_end_to_end_keeps_the_pre_refiner_graph(services):
     assert state.idea_brief is None
     assert not any(step.startswith("refiner_") for _role, step in fresh.gateway.calls)
     assert not any(row.source_channel == "human" for row in state.ledger)
+    # Q4 (owner ratification): ledger identity, row by row. Mode-off intake seeds exactly this
+    # baseline from the seed idea; the regression fails if any row is missing, extra, or changed.
+    baseline = [
+        ("FACT-001", "fact", "Claims arrive by email today", "said"),
+        ("ASSUMPTION-001", "assumption", "Existing policy system stays", "said"),
+    ]
+    actual = [(row.id, row.kind, row.body, row.provenance) for row in state.ledger]
+    assert actual == baseline, f"mode-off ledger diverged from the pre-refiner baseline: {actual}"
+
+
+# -- Q3/Q4 guard guarantees (harden-idea-refiner group 1) ----------------------------------------
+
+
+async def test_shipped_config_defaults_off_and_intake_never_refines(services, monkeypatch):
+    """Q3 / task 1.1: the shipped ``config.yaml`` defaults the refiner to ``off``; a session under
+    it never enters REFINE and makes zero refiner gateway calls (design Decision 1)."""
+    monkeypatch.delenv("BA_REFINER_MODE", raising=False)
+    monkeypatch.delenv("BA_CONFIG", raising=False)
+    repo_root = Path(__file__).resolve().parents[1]
+    shipped = load_config(repo_root / "config.yaml")
+    assert shipped.refiner.mode == "off", "the shipped config must default the refiner off"
+    assert services.config.refiner.mode == "off", "the fixture mirrors the shipped default"
+    engine, fresh = _engine_with(services, FakeGateway())
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.INTAKE
+    await engine.advance(state, emit=_noop)
+    assert state.phase is not Phase.REFINE
+    assert not any(step.startswith("refiner_") for _role, step in fresh.gateway.calls)
+
+
+async def test_open_question_draft_is_never_deduped_away(services):
+    """Q4 / task 1.3: the ``has_similar`` dedupe guard never drops an OPEN- row. An open-question
+    draft whose body resembles an existing ledger row still mints (design Decision 8)."""
+    engine, fresh = _engine_with(services, FakeGateway())
+    state = fresh.store.create_session(brief=BRIEF)
+    # The readiness gap "desired_outcome" mints an OPEN- draft with exactly this body; seed an
+    # existing row onto it so the guard would match, proving the OPEN- exemption is what saves it.
+    state.ledger.append(LedgerItem(id="FACT-900", kind="fact", body="desired_outcome"))
+    assert state.has_similar("desired_outcome"), "precondition: the draft body resembles the seeded row"
+    brief = IdeaBrief(title="t", claims=[])  # no confirmed claims -> every readiness field is a gap
+    engine._refine_handoff(state, brief)
+    minted = [row for row in state.ledger if row.kind == "open_question"]
+    assert any(row.body == "desired_outcome" and row.id for row in minted), (
+        "an OPEN- draft resembling an existing row must still mint (exempt from has_similar)"
+    )
+
+
+async def test_handoff_minting_never_mutates_existing_rows(services):
+    """Q4 / task 1.4: handoff minting only appends. Pre-existing rows keep their id, kind, body and
+    provenance exactly (design Decision 8)."""
+    engine, fresh = _engine_with(services, FakeGateway())
+    state = fresh.store.create_session(brief=BRIEF)
+    baseline = [
+        LedgerItem(id="FACT-900", kind="fact", body="Claims arrive by email today.", provenance="said"),
+        LedgerItem(id="ASSUMPTION-900", kind="assumption", body="Brokers adopt it gradually.", provenance="confirmed"),
+    ]
+    state.ledger.extend(baseline)
+    before = [(row.id, row.kind, row.body, row.provenance) for row in state.ledger]
+    brief = IdeaBrief(
+        title="t",
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="A different problem statement.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[1],
+            )
+        ],
+    )
+    engine._refine_handoff(state, brief)
+    after = [(row.id, row.kind, row.body, row.provenance) for row in state.ledger[: len(baseline)]]
+    assert after == before, "pre-existing rows must be untouched by handoff minting"
+    assert len(state.ledger) > len(baseline), "minting appended new rows"

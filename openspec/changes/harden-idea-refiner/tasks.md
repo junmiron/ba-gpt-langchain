@@ -4,10 +4,10 @@ Ratification note: this change lands only after owner ratification (design.md Op
 
 ## 1. Regression tests and guard guarantees (Q3, Q4)
 
-- [ ] 1.1 Test that the shipped `config.yaml` keeps the refiner default at `"off"` and a session under it never enters REFINE: load the shipped config, assert the mode default is `"off"`, run intake, assert the session never enters REFINE with zero refiner gateway calls. Verify: the new test passes; `test_mode_off_sends_intake_straight_to_the_interview` stays green. (The scenarios "Claims carry provenance from the first message" and "A required gap opens the dialogue" keep their R4 coverage - no new test.)
-- [ ] 1.2 Extend `test_mode_off_end_to_end_keeps_the_pre_refiner_graph` into a ledger-identity regression: a scripted baseline ledger compared row by row (id, kind, body, provenance). Verify: the extended test passes and fails if any baseline row is missing, extra, or changed.
-- [ ] 1.3 Exempt open-question drafts from the `has_similar` dedupe guard in `_refine_handoff`: an OPEN- draft mints even when its body resembles an existing ledger row. Verify: new test - an OPEN- draft resembling an existing row still mints (scenario "An open-question draft is never deduped away").
-- [ ] 1.4 Test that handoff minting never mutates existing rows: pre-existing rows keep their id, kind, body, and provenance. Verify: new test passes (scenario "Minting never mutates existing rows").
+- [x] 1.1 Test that the shipped `config.yaml` keeps the refiner default at `"off"` and a session under it never enters REFINE: load the shipped config, assert the mode default is `"off"`, run intake, assert the session never enters REFINE with zero refiner gateway calls. Verify: the new test passes; `test_mode_off_sends_intake_straight_to_the_interview` stays green. (The scenarios "Claims carry provenance from the first message" and "A required gap opens the dialogue" keep their R4 coverage - no new test.)
+- [x] 1.2 Extend `test_mode_off_end_to_end_keeps_the_pre_refiner_graph` into a ledger-identity regression: a scripted baseline ledger compared row by row (id, kind, body, provenance). Verify: the extended test passes and fails if any baseline row is missing, extra, or changed.
+- [x] 1.3 Exempt open-question drafts from the `has_similar` dedupe guard in `_refine_handoff`: an OPEN- draft mints even when its body resembles an existing ledger row. Verify: new test - an OPEN- draft resembling an existing row still mints (scenario "An open-question draft is never deduped away").
+- [x] 1.4 Test that handoff minting never mutates existing rows: pre-existing rows keep their id, kind, body, and provenance. Verify: new test passes (scenario "Minting never mutates existing rows").
 
 ## 2. Clip marks (Q5, option A)
 

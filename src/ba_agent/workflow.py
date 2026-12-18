@@ -1133,7 +1133,12 @@ class WorkflowEngine:
         """
         idea_refiner.persist_brief(brief, self.services.config.out_dir(state.session_id))
         for row in idea_refiner.mint_handoff_rows(brief, source_channel="human"):
-            if row.body and not state.has_similar(row.body):
+            # Q4 (owner ratification): the dedupe guard never drops an OPEN- row. An open-question
+            # draft is a probe to ask about, not a settled fact, so it is exempt from ``has_similar``
+            # and mints even when its body resembles an existing ledger row. Confirmed-claim rows
+            # keep the guard (design Decision 8 / OQ-4); a skipped draft is simply not appended, so
+            # no existing row's provenance is ever downgraded.
+            if row.body and (row.kind == "open_question" or not state.has_similar(row.body)):
                 row.id = state.mint_id(row.kind)
                 state.ledger.append(row)
         block = idea_refiner.build_handoff_block(brief)
