@@ -460,6 +460,11 @@ class _Strict(BaseModel):
 
 class Phase(StrEnum):
     INTAKE = "intake"
+    #: Optional brainstorm-before-interview phase (change add-idea-refiner-dialogue, design Decision 1):
+    #: triage -> readiness gate -> dialogue -> hypothesis gate -> critics -> objection loop -> handoff.
+    #: Reached from INTAKE only when the refiner mode is on and the session is not a transcript;
+    #: hands off to INTERVIEW.
+    REFINE = "refine"
     PLAN = "plan"
     INTERVIEW = "interview"
     CLARIFY = "clarify"
@@ -478,7 +483,7 @@ class Phase(StrEnum):
 #: Phases where the engine legitimately hands control back to the human. Kept as documentation of the
 #: contract rather than a runtime check: the authoritative signal is `SessionState.awaiting`, which is
 #: narrower (it distinguishes "a question is on screen" from "an approval is pending").
-AWAITING_USER_PHASES = {Phase.INTERVIEW, Phase.CLARIFY, Phase.APPROVAL, Phase.FINAL}
+AWAITING_USER_PHASES = {Phase.INTERVIEW, Phase.CLARIFY, Phase.APPROVAL, Phase.FINAL, Phase.REFINE}
 
 #: The phase graph, as data (design D6, pattern 1). Until now a step could write any phase it liked:
 #: `state.phase = ...` appears in eleven places, and a wrong edge only shows up later as a session parked in
@@ -491,7 +496,8 @@ AWAITING_USER_PHASES = {Phase.INTERVIEW, Phase.CLARIFY, Phase.APPROVAL, Phase.FI
 #: bugs: REVIEW can re-enter itself through the question queue (an ask does not change the phase), and
 #: DELIVER re-enters itself when a deliverable write fails and is retried.
 ALLOWED_TRANSITIONS: dict[Phase, frozenset[Phase]] = {
-    Phase.INTAKE: frozenset({Phase.INTERVIEW, Phase.CLARIFY, Phase.SUMMARY}),
+    Phase.INTAKE: frozenset({Phase.INTERVIEW, Phase.CLARIFY, Phase.SUMMARY, Phase.REFINE}),
+    Phase.REFINE: frozenset({Phase.INTERVIEW}),
     Phase.INTERVIEW: frozenset({Phase.CLARIFY, Phase.SUMMARY, Phase.DRAFT}),
     Phase.CLARIFY: frozenset({Phase.INTERVIEW, Phase.SUMMARY}),
     Phase.SUMMARY: frozenset({Phase.APPROVAL}),
@@ -560,7 +566,9 @@ ID_PREFIX_BY_KIND: dict[str, str] = {
 #: The risk register states severity as a word, not a numeric score (High | Medium | Low).
 RiskSeverity = Literal["High", "Medium", "Low"]
 QuestionKind = Literal["open", "closed", "confirm"]
-QuestionPurpose = Literal["agenda", "gap", "review"]
+#: ``refine`` carries a refiner-dialogue question (change add-idea-refiner-dialogue, design Decision 11):
+#: it stays in REFINE, updates claims with the answering turn, and bypasses the per-answer interview triage.
+QuestionPurpose = Literal["agenda", "gap", "review", "refine"]
 
 # --------------------------------------------------------------------------- Spanish enum aliases
 
@@ -1722,6 +1730,13 @@ class SessionState(BaseModel):
     status: RunStatus = RunStatus.IDLE
     awaiting: AwaitKind = AwaitKind.NONE
     error: str | None = None
+
+    # refiner (optional REFINE phase; change add-idea-refiner-dialogue, design Decision 8a)
+    #: The in-progress IdeaBrief during REFINE, stored as its ``model_dump()`` dict — not an
+    #: ``IdeaBrief`` because schemas.py cannot import idea_brief (idea_brief imports schemas: cycle);
+    #: the refiner module validates/re-dumps it. Checkpointed each step; round-trips through
+    #: save/resume. None until triage runs; a resumed session reads its brief back from here.
+    idea_brief: dict[str, Any] | None = None
 
     # planning
     plan: PlanResult | None = None

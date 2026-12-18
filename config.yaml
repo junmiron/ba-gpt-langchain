@@ -185,6 +185,21 @@ knowledge:
   # information collected available including the RAG".
   knowledge_block_chars_review: 1200
 
+# Idea refiner (OpenSpec change `add-idea-refiner-dialogue`): an optional brainstorm-before-the-interview
+# step that turns a faint idea into a confirmed IdeaBrief before interviewing starts. Off by default — the
+# refiner never runs unless it is opted in. Per owner D4, evaluation legs enable it through a leg-local
+# config copy + the BA_REFINER_MODE env override, never by editing this file at run time. The section is
+# mirrored here because the config audit requires every AppConfig section to appear in config.yaml;
+# mode: off equals the AppConfig default, so this documents the knob without changing any runtime behaviour.
+refiner:
+  mode: "off"                  # off | auto | always — quoted: a bare off/on/yes/no is a YAML 1.1 bool
+  max_questions: 8             # cap on the refiner's open questions (design Decision 5)
+  lenses:                      # critic lenses (design Decision 7), each validated against the IR Lens set
+    - need
+    - value
+    - scope
+    - constraints
+    - adoption
 
 paths:
   state_dir: state               # SQLite database (sessions, events, knowledge base)
