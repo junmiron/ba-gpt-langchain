@@ -1,0 +1,305 @@
+"""Workflow wiring tests for the idea refiner (OpenSpec change ``add-idea-refiner-dialogue``, task
+group 4).
+
+The pure, stateless orchestration module is pinned in ``test_idea_refiner_flow.py``. These tests drive
+the ``_step_refine`` handler through the real engine — the mode gate at ``_step_plan``'s exit, the
+handler dispatch for ``Phase.REFINE``, the ``refine`` branch of ``_record_answer`` (Decision 11), and
+the handoff to the interview (Decision 8). The invariants they protect: ``off`` is byte-for-byte the
+pre-R4 behaviour, ``on`` enters the refiner and hands off exactly once, a resumed session never
+re-triages, and a refiner answer updates the brief instead of running interview triage.
+"""
+
+from __future__ import annotations
+
+from ba_agent.idea_brief import Claim, IdeaBrief, IdeaBriefWire, brief_to_wire, wire_to_brief
+from ba_agent.knowledge import KnowledgeService
+from ba_agent.models import StructuredResult
+from ba_agent.schemas import LedgerItem, Phase, QuestionState
+from ba_agent.services import Services
+from ba_agent.workflow import WorkflowEngine
+from conftest import FakeGateway
+
+BRIEF = "We need a portal for insurance brokers to submit and track claims. Today everything is email."
+
+#: A triage reply with one confirmed claim, so the brief has gap fields left to ask about.
+TRIAGE_REPLY = {
+    "title": "Claims portal",
+    "hypothesis": "Brokers want one place to submit and track claims.",
+    "claims": [
+        {"id": "c1", "field": "problem", "text": "Claims arrive by email today.", "status": "confirmed"},
+    ],
+}
+
+
+class _RefinerGateway(FakeGateway):
+    """``FakeGateway`` plus scripted replies for the refiner's ``role=""`` calls.
+
+    Every refiner gateway call uses ``role=""`` with a ``refiner_*`` step (triage, question,
+    hypothesis, and one call per critic lens). An absent step yields a degraded result — the same
+    graceful shape the real gateway uses on a parse failure — so an unscripted critic lens simply
+    surfaces no objections. Everything else delegates to ``FakeGateway``.
+    """
+
+    def __init__(self, refiner_replies=None, **kwargs):
+        super().__init__(**kwargs)
+        self.refiner_replies = refiner_replies or {}
+
+    async def structured(self, schema, *, system_prompt="", user_prompt="", role="", step="", **kwargs):
+        if role == "":
+            self.calls.append((role, step))
+            self.prompts.append((role, step, system_prompt, user_prompt))
+            self.usage["calls"] += 1
+            reply = self.refiner_replies.get(step)
+            if reply is None:
+                return StructuredResult(parsed=None, degraded=True, latency_ms=1, attempts=1)
+            if isinstance(reply, StructuredResult):
+                return reply
+            return StructuredResult(parsed=schema(**reply), degraded=False, latency_ms=1, attempts=1)
+        return await super().structured(
+            schema, system_prompt=system_prompt, user_prompt=user_prompt, role=role, step=step, **kwargs
+        )
+
+
+def _engine_with(services, gateway):
+    """A fresh ``Services`` wired to ``gateway``; returns ``(engine, services)``.
+
+    Mirrors the swap pattern in ``test_interview_boundaries``: the fixture's own gateway is left
+    untouched so sibling tests are unaffected.
+    """
+    fresh = Services.create(services.config)
+    fresh.gateway = gateway
+    fresh.knowledge = KnowledgeService(fresh.store, gateway, services.config)
+    return WorkflowEngine(fresh), fresh
+
+
+async def _noop(event_type, payload=None):
+    del event_type, payload
+
+
+def _stored_brief(claims=None, hypothesis=None, confirmed_turn=None, title="Stored brief"):
+    """Serialize an ``IdeaBrief`` onto the session the way ``_step_refine`` checkpoint it."""
+    brief = IdeaBrief(
+        title=title,
+        language="en",
+        claims=claims or [],
+        hypothesis=hypothesis,
+        hypothesis_confirmed_turn=confirmed_turn,
+    )
+    return brief_to_wire(brief).model_dump()
+
+
+# -- 4.1 the mode gate: `off` is the old behaviour, `on` enters the refiner --------------------
+
+
+async def test_mode_off_sends_intake_straight_to_the_interview(services):
+    """The default (``off``) must be byte-for-byte the pre-R4 behaviour: no REFINE, no refiner call."""
+    assert services.config.refiner.mode == "off", "the refiner ships off by default (design Decision 1)"
+    engine, fresh = _engine_with(services, FakeGateway())
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.INTAKE
+
+    await engine.advance(state, emit=_noop)
+
+    assert state.phase is not Phase.REFINE
+    assert not any(step.startswith("refiner_") for _role, step in fresh.gateway.calls)
+
+
+async def test_mode_on_enters_the_refiner_from_intake(services):
+    """``always`` engages the refiner; the session lands in REFINE with a refine-purpose question."""
+    services.config.refiner.mode = "always"
+    gateway = _RefinerGateway(
+        {"refiner_triage": TRIAGE_REPLY, "refiner_question": {"question": "Who feels the problem most?"}}
+    )
+    engine, fresh = _engine_with(services, gateway)
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.INTAKE
+
+    await engine.advance(state, emit=_noop)
+
+    assert state.phase is Phase.REFINE, "mode on must route INTAKE through the refiner"
+    assert any(step == "refiner_triage" for _role, step in gateway.calls)
+    assert any(q.purpose == "refine" for q in state.questions), "the dialogue question rides the refine purpose"
+
+
+# -- Decision 11: a refiner answer updates the brief, it does not run interview triage ----------
+
+
+async def test_a_dialogue_answer_confirms_the_field_claim(services):
+    """The ``refine`` branch of ``_record_answer`` folds the reply into the brief as a confirmed claim."""
+    engine, fresh = _engine_with(services, _RefinerGateway({}))
+    state = fresh.store.create_session(brief=BRIEF)
+    state.idea_brief = _stored_brief()
+    question = QuestionState(id=7, subject="actors", text="Who feels the problem most?", purpose="refine")
+
+    engine._record_refiner_answer(state, question, "The landlord and the tenants.")
+
+    reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
+    assert len(reloaded.claims) == 1
+    claim = reloaded.claims[0]
+    assert claim.field == "actors"
+    assert claim.status == "confirmed"
+    assert claim.proposed_by == "user", "owner D1: a stakeholder-stated claim is user-proposed"
+    assert claim.source_turns == [7]
+
+
+async def test_the_hypothesis_answer_stamps_the_confirming_turn(services):
+    """Decision 6: the gate's confirming turn is stamped on the brief; a correction replaces the text."""
+    engine, fresh = _engine_with(services, _RefinerGateway({}))
+    state = fresh.store.create_session(brief=BRIEF)
+    state.idea_brief = _stored_brief(hypothesis="Original summary")
+    question = QuestionState(id=9, subject="hypothesis", text="Is that right?", purpose="refine")
+
+    engine._record_refiner_answer(state, question, "Yes, exactly.")
+
+    reloaded = wire_to_brief(IdeaBriefWire.model_validate(state.idea_brief))
+    assert reloaded.hypothesis_confirmed_turn == 9
+
+
+# -- 4.2 the handoff ---------------------------------------------------------------------------
+
+
+async def test_handoff_mints_confirmed_rows_seeds_probes_and_persists_the_brief(services):
+    """The handoff stage: confirmed claims mint ledger rows, agenda seeds the subject channel, and the
+    brief is persisted beside the session outputs; the session moves on to the interview."""
+    services.config.refiner.mode = "always"
+    gateway = _RefinerGateway({})  # unscripted critic lenses surface no objections
+    engine, fresh = _engine_with(services, gateway)
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.REFINE
+    # A brief already past the dialogue + hypothesis gate (Decision 11): the refiner resumes at the
+    # critics + handoff stage.
+    state.idea_brief = _stored_brief(
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="Claims arrive by email today.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[1],
+            )
+        ],
+        hypothesis="Brokers want one place to submit and track claims.",
+        confirmed_turn=1,
+    )
+
+    await engine._step_refine(state, _noop)
+
+    assert state.phase is Phase.INTERVIEW, "the handoff moves the session on to the interview"
+    # the confirmed claim minted a ledger row (owner D1: confirmed only)
+    assert any("Claims arrive by email today." in row.body for row in state.ledger)
+    # an unknown required field seeded the subject channel as a probe (Decision 7 / handoff carrier)
+    assert any(subj.name == "actors" for subj in state.subjects)
+    # the brief is persisted beside the session outputs, reloadable without re-triaging
+    out_dir = services.config.out_dir(state.session_id)
+    assert (out_dir / "idea_brief.json").exists()
+    assert (out_dir / "idea_brief.md").exists()
+
+
+# -- 4.2 the handoff's seeding invariants (Decision 8 / Q4) -------------------------------------
+
+
+async def test_handoff_does_not_duplicate_rows_intake_already_seeded(services):
+    """Decision 8 / Q4: ``_step_plan`` seeds the plan's facts at INTAKE; the refiner reaches the
+    handoff with that ledger already in place. The handoff must not re-mint the same confirmed fact —
+    the ``has_similar`` guard is what keeps a mode-on session from double-seeding."""
+    services.config.refiner.mode = "always"
+    engine, fresh = _engine_with(services, _RefinerGateway({}))
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.REFINE
+    # What ``_step_plan`` seeds at INTAKE for a mode-on session (ungated — see owner_questions Q4).
+    state.ledger.append(
+        LedgerItem(
+            id=state.mint_id("fact"),
+            kind="fact",
+            body="Claims arrive by email today.",
+            subject="brief",
+            source_channel="brief",
+        )
+    )
+    state.idea_brief = _stored_brief(
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="Claims arrive by email today.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[1],
+            )
+        ],
+        hypothesis="Brokers want one place to submit and track claims.",
+        confirmed_turn=1,
+    )
+
+    await engine._step_refine(state, _noop)
+
+    fact_rows = [row for row in state.ledger if "Claims arrive by email today." in row.body]
+    assert len(fact_rows) == 1, "the handoff must dedupe against the row INTAKE already seeded"
+
+
+async def test_a_skipped_dialogue_proceeds_to_the_hypothesis_gate(services):
+    """Decision 5: the always-available skip ends the question loop and travels to the hypothesis
+    gate — it does not drop the session and does not jump straight to the interview."""
+    services.config.refiner.mode = "always"
+    engine, fresh = _engine_with(services, _RefinerGateway({}))
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.REFINE
+    # The stakeholder signalled the skip on an earlier dialogue turn; the hypothesis is not confirmed yet.
+    state.questions.append(
+        QuestionState(
+            id=1, subject="actors", text="Who feels the problem most?", purpose="refine", answer="skip, good enough"
+        )
+    )
+    state.idea_brief = _stored_brief(
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="Claims arrive by email today.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[1],
+            )
+        ],
+        hypothesis="Brokers want one place to submit and track claims.",
+    )
+
+    await engine._step_refine(state, _noop)
+
+    assert state.phase is Phase.REFINE, "skip travels to the hypothesis gate, still inside REFINE"
+    assert any(q.subject == "hypothesis" and q.purpose == "refine" for q in state.questions), (
+        "the gate's confirmation question was asked"
+    )
+
+
+# -- 4.3 resume ---------------------------------------------------------------------------------
+
+
+async def test_resuming_mid_refine_continues_from_the_stored_brief(services):
+    """Decision 11: triage runs only while the brief is absent. A resumed session reloads it and
+    continues — it must not re-triage the seed idea."""
+    services.config.refiner.mode = "always"
+    gateway = _RefinerGateway({})  # no triage reply scripted: a re-triage would yield a degraded empty brief
+    engine, fresh = _engine_with(services, gateway)
+    state = fresh.store.create_session(brief=BRIEF)
+    state.phase = Phase.REFINE
+    state.idea_brief = _stored_brief(
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="Stored problem.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[1],
+            )
+        ],
+    )
+
+    await engine._step_refine(state, _noop)
+
+    assert not any(step == "refiner_triage" for _role, step in gateway.calls), "a stored brief must not be re-triaged"
+    # the refiner continued from the stored brief: a dialogue question for a gap field was asked
+    assert state.phase is Phase.REFINE
+    assert any(q.purpose == "refine" for q in state.questions)

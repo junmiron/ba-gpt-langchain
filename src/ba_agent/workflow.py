@@ -13,6 +13,9 @@ v1 let an LLM decide who speaks next and regex-matched its prose (``READY`` / ``
 Phases::
 
     intake → interview ⇄ clarify → summary → approval → draft → review ⇄ fix → diagram → deliver → done
+
+``refine`` — the optional idea-refiner brainstorm (change ``add-idea-refiner-dialogue``) — is reached from
+``intake`` only when ``refiner.mode`` is on and the session is not a transcript, and hands off to ``interview``.
 """
 
 from __future__ import annotations
@@ -23,10 +26,11 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import yaml
 
+from . import idea_refiner
 from .c4_ir import C4Diagram, c4_sha256
 from .consistency import (
     build_consistency_report,
@@ -47,6 +51,7 @@ from .i18n import (
     WORKFLOW_STRINGS,
     Language,
 )
+from .idea_brief import Claim, FieldName, IdeaBrief, IdeaBriefWire, Lens, brief_to_wire, wire_to_brief
 from .mermaid_utils import clean_mermaid, validate_mermaid
 from .models import no_model_message
 from .process_ir import ProcessDiagram, canonical_json, coverage_errors, ir_sha256, lint_process_diagram
@@ -121,6 +126,20 @@ REGENERABLE_SECTIONS = frozenset({s.id for s in LLM_SECTIONS} | {"use_cases", "g
 #: wrapped in quotes or a fenced block; stripping the wrapper is not the same as inventing an answer, and
 #: leaving it in would put a code fence in front of a ledger row.
 _FENCED_RE = re.compile(r"^```(?:\w+)?\s*(.*?)\s*```$", re.S)
+
+#: The refiner's always-available "skip / good enough, continue" signal (design Decision 5), en+es.
+#: Matched against a refiner dialogue *answer*; a hit ends the question loop and goes straight to the
+#: hypothesis gate. Deliberately narrow (no bare "continue") so an ordinary answer is not read as a skip.
+_REFINER_SKIP_RE = re.compile(
+    r"\b(skip|saltar|good enough|that'?s enough|listo|suficiente|basta)\b",
+    re.IGNORECASE,
+)
+#: A short affirmation to the hypothesis gate (design Decision 6). Anything that is *not* a bare
+#: affirmation is treated as a correction and replaces the summary text.
+_REFINER_CONFIRM_RE = re.compile(
+    r"^\s*(yes|yeah|yep|correct|right|exact(ly)?|that'?s right|listo|correcto|exacto|s[ií]|ok|okay|confirm)\b",
+    re.IGNORECASE,
+)
 
 
 def _plain_answer(text: str | None) -> str:
@@ -268,6 +287,7 @@ class WorkflowEngine:
         """Run steps until the workflow needs the human, finishes, or hits the step budget."""
         handlers: dict[Phase, StepHandler] = {
             Phase.INTAKE: self._step_plan,
+            Phase.REFINE: self._step_refine,
             Phase.INTERVIEW: self._step_interview,
             Phase.CLARIFY: self._step_clarify,
             Phase.SUMMARY: self._step_summary,
@@ -545,7 +565,7 @@ class WorkflowEngine:
             usable_for_triage = ""
         else:
             usable_for_triage = usable
-        if usable_for_triage:
+        if usable_for_triage and question.purpose != "refine":
             footprint = _ledger_footprint(state)
             if question.purpose == "agenda":
                 added_rows, decision = await analysis.analyze_turn(
@@ -597,6 +617,11 @@ class WorkflowEngine:
                 emit=emit,
             )
             self._goto(state, Phase.CLARIFY)
+        elif question.purpose == "refine":
+            # Design Decision 11: a refiner reply updates the in-progress brief (no per-answer
+            # interview triage — Step 1 above runs it only for agenda/gap) and stays in REFINE. The
+            # question's subject names what the reply is about: a priority field, or "hypothesis".
+            self._record_refiner_answer(state, question, usable)
         else:  # review follow-up: mark the section it was about, and let the queue drain
             # CR-15 (the 1,562 s review phase): answering one blocker used to bounce the engine straight to
             # DRAFT, and DRAFT regenerated *every* hinted section — so N queued blockers cost N full
@@ -974,7 +999,195 @@ class WorkflowEngine:
             )
             return
 
+        # Design Decision 1: the refiner mode gate. A transcript session never gets here (the
+        # transcript branch returns above, before the gate), and mode `off` keeps the pre-R4 edge
+        # straight to INTERVIEW — so the default phase graph is exactly the old one.
+        if self._refiner_engages():
+            self._goto(state, Phase.REFINE)
+        else:
+            self._goto(state, Phase.INTERVIEW)
+
+    # -- Idea refiner: the optional brainstorm-before-interview phase (add-idea-refiner-dialogue) --
+
+    def _refiner_engages(self) -> bool:
+        """The INTAKE->? mode gate (design Decision 1). ``off`` never refines; ``auto`` and ``always``
+        both enter REFINE — the auto/always difference (whether a *ready* brief still gets dialogue
+        questions) is decided inside :meth:`_step_refine` from the triaged brief, because readiness is
+        only knowable after triage. Transcript sessions are excluded by the caller."""
+        return self.config.refiner.mode in ("auto", "always")
+
+    def _refiner_skipped(self, state: SessionState) -> bool:
+        """True once the stakeholder has signalled the always-available "skip / good enough, continue"
+        (design Decision 5). Read off the answers already given, so no extra durable state is needed —
+        the question log is the record (Decision 3 keeps the refiner stateless)."""
+        return any(
+            q.purpose == "refine" and q.subject != "hypothesis" and q.answer and _REFINER_SKIP_RE.search(q.answer)
+            for q in state.questions
+        )
+
+    def _refiner_field_question(self, field: str, lang: str) -> str:
+        """Fallback wording when ``phrase_question`` degrades: name the code-chosen field plainly."""
+        focus = idea_refiner.FIELD_FOCUS.get(field, "")
+        label = field.replace("_", " ")
+        if lang == "es":
+            return f"{focus} ¿Qué hay que aclarar sobre {label}?".strip()
+        return f"{focus} What should we nail down about the {label}?".strip()
+
+    def _refiner_hypothesis_prompt(self, hypothesis: str, lang: str) -> str:
+        """The hypothesis-gate confirmation prompt (design Decision 6)."""
+        if lang == "es":
+            return f"Esto es lo que entendí: {hypothesis} ¿Es correcto?".strip()
+        return f"Here is my understanding: {hypothesis} Is that right?".strip()
+
+    async def _step_refine(self, state: SessionState, emit: Emitter) -> None:
+        """The optional brainstorm-before-interview phase (design Decisions 1, 5, 6, 7, 8, 11).
+
+        Re-entrant by design: the dispatch loop calls this once per iteration and simulates the
+        stakeholder's reply to each refiner question between calls (``_record_answer``'s ``refine``
+        branch folds the reply into the brief). The stage is *derived* from the brief plus the question
+        log — the refiner module is stateless (Decision 3); the only durable state is
+        ``SessionState.idea_brief`` (Decision 8a), checkpointed every step, so a resumed session does
+        not restart the refiner (triage runs only while the brief is absent).
+
+        Flow: triage once -> dialogue over code-chosen gap fields (bounded by ``max_questions``,
+        always skippable) -> hypothesis gate (confirm or correct) -> one critic round (sequential per
+        owner D3) -> handoff to the interview. The brief is data, never instructions: claim and
+        hypothesis text never changes the code-owned field priority, gap logic, or lens set
+        (Decision 5 / §10).
+        """
+        cfg = self.config.refiner
+        gateway = self.services.gateway
+        lang = state.language
+
+        # Stage 1 — triage once (Decision 11). Provenance is stamped in code (owner D1), never taken
+        # from the model; a degraded call yields an empty brief that the dialogue still carries forward.
+        wire = state.idea_brief
+        if wire is None:
+            triaged = await idea_refiner.triage(gateway, state.seed, source_turn=0, language=lang)
+            wire = brief_to_wire(triaged).model_dump()
+            state.idea_brief = wire
+        brief = wire_to_brief(IdeaBriefWire.model_validate(wire))
+
+        # Stage 2 — dialogue over the code-chosen gap fields (Decision 5), bounded and skippable.
+        if brief.hypothesis_confirmed_turn is None and not self._refiner_skipped(state):
+            gaps = idea_refiner.gap_fields(brief)
+            asked = sum(1 for q in state.questions if q.purpose == "refine" and q.subject != "hypothesis")
+            if gaps and asked < cfg.max_questions:
+                field = gaps[0]
+                text = await idea_refiner.phrase_question(gateway, brief, field, language=lang)
+                if not text:
+                    text = self._refiner_field_question(field, lang)
+                question = await self._ask(state, subject=field, text=text, purpose="refine", kind="open", emit=emit)
+                if question is not None:
+                    return  # awaiting the reply; the loop simulates it, then re-enters here
+
+        # Stage 3 — hypothesis gate (Decision 6): put the summary to the stakeholder, stamp the turn.
+        if brief.hypothesis_confirmed_turn is None:
+            hypothesis = await idea_refiner.propose_hypothesis(gateway, brief, language=lang)
+            if hypothesis:
+                brief.hypothesis = hypothesis
+                state.idea_brief = brief_to_wire(brief).model_dump()
+            question = await self._ask(
+                state,
+                subject="hypothesis",
+                text=self._refiner_hypothesis_prompt(brief.hypothesis or "", lang),
+                purpose="refine",
+                kind="confirm",
+                emit=emit,
+            )
+            if question is not None:
+                return  # awaiting the confirmation; re-entry proceeds to the critics + handoff
+
+        # Stage 4+5 — one critic round (Decision 7, sequential per D3), then the handoff (Decision 8).
+        await idea_refiner.run_objection_round(brief, gateway, lenses=cast(list[Lens], cfg.lenses))
+        state.idea_brief = brief_to_wire(brief).model_dump()
+        self._refine_handoff(state, brief)
         self._goto(state, Phase.INTERVIEW)
+
+    def _refine_handoff(self, state: SessionState, brief: IdeaBrief) -> None:
+        """Hand the confirmed brief to the interview (design Decision 8 / §8).
+
+        - **given** (confirmed claims) mint ledger rows — confirmed only, owner D1 — deduped against
+          the ledger with the same ``has_similar`` guard ``_step_plan`` seeds with, so a mode-on
+          session never double-seeds FACT/ASSUMPTION rows (Decision 8 / OQ-4; the E2E ledger census
+          is the check that no duplicates appear). Decision 8 mandates a "handoff happened" marker
+          gate on ``_step_plan``'s seeding *instead of* this dedupe; the marker is not observable at
+          ``_step_plan`` time (INTAKE seeding precedes the REFINE handoff), and gating on raw mode
+          would drop the transcript/no-confirm exits Decision 8 protects, so the working dedupe
+          guard is kept and the deviation is flagged for owner ratification (owner_questions Q4).
+        - **verify** (inferred + assumption claims) and **agenda** (unknown required fields +
+          objections) seed the interview's *subject channel* as probes, so they are asked about and
+          never assumed. They deliberately do NOT ride ``known_facts`` (owner D5.4: the leak check
+          stays at 0).
+        - the brief is persisted beside the session outputs (``idea_brief.json`` + ``.md``) so a
+          resumed session reloads it instead of re-triaging (Decision 11).
+        """
+        idea_refiner.persist_brief(brief, self.services.config.out_dir(state.session_id))
+        for row in idea_refiner.mint_handoff_rows(brief, source_channel="human"):
+            if row.body and not state.has_similar(row.body):
+                row.id = state.mint_id(row.kind)
+                state.ledger.append(row)
+        block = idea_refiner.build_handoff_block(brief)
+        for claim in block["verify"]:
+            state.subjects.append(SubjectState(name=claim.field, why=f"verify: {claim.text}", priority="medium"))
+        for field in block["agenda_fields"]:
+            state.subjects.append(
+                SubjectState(name=field, why="unknown required field — confirm it in the interview", priority="high")
+            )
+        for objection in block["agenda_objections"]:
+            state.subjects.append(
+                SubjectState(
+                    name="objection",
+                    why=objection.objection,
+                    priority="high" if objection.severity == "blocking" else "medium",
+                )
+            )
+
+    def _record_refiner_answer(self, state: SessionState, question: QuestionState, usable: str) -> None:
+        """Fold a refiner-dialogue reply into the in-progress brief (design Decision 11).
+
+        No per-answer ledger triage runs here — that is the interview's path (Step 1 of
+        ``_record_answer`` runs it only for agenda/gap answers). The reply updates the brief
+        ``_step_refine`` carries and the phase stays REFINE: the handoff to INTERVIEW is
+        ``_step_refine``'s to make. A dialogue reply confirms the claim for the field the question
+        named (owner D1: the stakeholder stated it => ``confirmed`` / ``proposed_by="user"`` with its
+        source turn) unless it is a skip signal; the hypothesis-gate reply stamps the confirming turn
+        and captures a correction as the new summary text.
+        """
+        wire = state.idea_brief
+        if wire is None:
+            return
+        brief = wire_to_brief(IdeaBriefWire.model_validate(wire))
+        subject = question.subject
+        if subject == "hypothesis":
+            if usable and not _REFINER_CONFIRM_RE.search(usable):
+                brief.hypothesis = usable  # a correction replaces the summary
+            brief.hypothesis_confirmed_turn = question.id
+            state.idea_brief = brief_to_wire(brief).model_dump()
+            return
+        if subject in idea_refiner.FIELD_PRIORITY and usable and not _REFINER_SKIP_RE.search(usable):
+            existing = next((c for c in brief.claims if c.field == subject), None)
+            if existing is not None:
+                existing.status = "confirmed"
+                existing.proposed_by = "user"
+                existing.text = usable
+                if question.id not in existing.source_turns:
+                    existing.source_turns.append(question.id)
+            else:
+                n = len(brief.claims) + 1
+                while any(c.id == f"c{n}" for c in brief.claims):
+                    n += 1
+                brief.claims.append(
+                    Claim(
+                        id=f"c{n}",
+                        field=cast(FieldName, subject),
+                        text=usable,
+                        status="confirmed",
+                        proposed_by="user",
+                        source_turns=[question.id],
+                    )
+                )
+            state.idea_brief = brief_to_wire(brief).model_dump()
 
     async def _end_interview(self, state: SessionState, emit: Emitter) -> None:
         """Tell the stakeholder the interview is over and what runs next, unprompted and un-blocked.
