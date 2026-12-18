@@ -35,3 +35,12 @@ When free text is clipped to the IR length cap, the record SHALL carry a clip ma
 
 - **WHEN** a brief written before clip marks existed is loaded
 - **THEN** it loads with the clip flag false, no original length, and the readiness marker and hypothesis baseline unset
+
+### Requirement: A clipped confirmed claim routes to the verify list
+
+A clipped confirmed claim SHALL NOT mint a confirmed ledger row; it joins the verify subjects instead.
+
+#### Scenario: A clipped confirmed claim produces no confirmed row and appears as a verify subject
+
+- **WHEN** a confirmed claim was clipped to the text cap
+- **THEN** no confirmed ledger row is minted for it, and it appears among the verify subjects

@@ -388,9 +388,12 @@ def build_handoff_block(brief: IdeaBrief) -> dict:
 
     Three sections, mapped by ``_step_refine`` onto writable ``SessionState`` channels:
 
-    - **given** — confirmed claims. These mint FACT/CONSTRAINT/RISK/ASSUMPTION ledger rows via
-      :func:`map_brief_to_rows` and ride ``known_facts_lines`` as settled ground.
-    - **verify** — inferred claims and assumption-field claims that are not confirmed, minus the
+    - **given** — confirmed claims that were not clipped. These mint FACT/CONSTRAINT/RISK/ASSUMPTION
+      ledger rows via :func:`map_brief_to_rows` and ride ``known_facts_lines`` as settled ground.
+      A clipped confirmed claim never mints; it joins the verify list instead (option B, owner
+      ruling 2026-12-18).
+    - **verify** — inferred claims and assumption-field claims that are not confirmed, plus
+      clipped confirmed claims (option B), minus the
       inferred claims the hypothesis gate addressed (design Decision 3: their source turns carry
       the gate turn, so gate-grounded content is never re-probed). These are
       seeded into the interview's **subject channel** as verification probes and deliberately do
@@ -404,17 +407,24 @@ def build_handoff_block(brief: IdeaBrief) -> dict:
     "Decisions already made" (rejected alternatives) is **dropped for R4**: nothing populates
     ``brief.alternatives`` (design Decision 8).
     """
-    given = [claim for claim in brief.claims if claim.status == "confirmed"]
+    given = [claim for claim in brief.claims if claim.status == "confirmed" and not claim.text_clipped]
     gate_turn = brief.hypothesis_confirmed_turn
     verify = [
         claim
         for claim in brief.claims
-        if claim.status != "confirmed"
-        and (claim.status == "inferred" or claim.field == "assumptions")
-        # Design Decision 3 (harden-idea-refiner): an inferred claim the gate turn addressed — its
-        # source turns carry the gate turn — is gate-grounded content and is never re-probed.
-        # Unaddressed inferred claims still seed verify.
-        and not (claim.status == "inferred" and gate_turn is not None and gate_turn in claim.source_turns)
+        if (
+            # Option B (owner ruling 2026-12-18): a clipped confirmed claim does not mint a ledger
+            # row — it joins the verify subjects instead.
+            (claim.status == "confirmed" and claim.text_clipped)
+            or (
+                claim.status != "confirmed"
+                and (claim.status == "inferred" or claim.field == "assumptions")
+                # Design Decision 3 (harden-idea-refiner): an inferred claim the gate turn
+                # addressed — its source turns carry the gate turn — is gate-grounded content
+                # and is never re-probed. Unaddressed inferred claims still seed verify.
+                and not (claim.status == "inferred" and gate_turn is not None and gate_turn in claim.source_turns)
+            )
+        )
     ]
     agenda_objections = sorted(brief.objections, key=lambda objection: _SEVERITY_ORDER.get(objection.severity, 99))
     return {
@@ -428,10 +438,12 @@ def build_handoff_block(brief: IdeaBrief) -> dict:
 def mint_handoff_rows(brief: IdeaBrief, *, source_channel: SourceChannel = "human") -> list[LedgerItem]:
     """Mint booking-ready ledger-row drafts from the confirmed brief (task 3.5, owner D1).
 
-    Only confirmed claims mint (problem/actors/current_process -> fact, constraints -> constraint,
-    risks -> risk, assumptions -> assumption); inferred/unknown never mint, and unknown required
-    fields mint one OPEN- draft each (``map_brief_to_rows``). Ids stay empty — issuance is the
-    session register's job at booking (design Decision 8). ``source_channel`` is stamped here.
+    Only confirmed, unclipped claims mint (problem/actors/current_process -> fact, constraints ->
+    constraint, risks -> risk, assumptions -> assumption); inferred/unknown never mint, and a
+    clipped confirmed claim routes to the verify list instead (option B, owner ruling 2026-12-18);
+    unknown required fields mint one OPEN- draft each (``map_brief_to_rows``). Ids stay empty —
+    issuance is the session register's job at booking (design Decision 8). ``source_channel`` is
+    stamped here.
     """
     return map_brief_to_rows(brief, source_channel=source_channel)
 

@@ -385,6 +385,27 @@ def test_compound_missing_mints_exactly_one_draft_naming_both() -> None:
     assert compound[0].body == "success_measures|constraints"
 
 
+def test_a_clipped_confirmed_claim_does_not_mint() -> None:
+    """Task 3.1 (option B, owner ruling 2026-12-18): a clipped confirmed claim never mints a
+    ledger row."""
+    brief = IdeaBrief(
+        title="Mapping",
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="clipped problem claim",
+                status="confirmed",
+                source_turns=[1],
+                text_clipped=True,
+                original_len=520,
+            )
+        ],
+    )
+    rows = map_brief_to_rows(brief)
+    assert not [r for r in rows if r.kind == "fact"]
+
+
 def test_requirement_shaped_fields_stay_seeds() -> None:
     brief = IdeaBrief(
         title="Mapping",

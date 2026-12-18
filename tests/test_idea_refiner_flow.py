@@ -50,6 +50,8 @@ def _brief(claims=None, hypothesis="H", title="T", objections=None):
                 status=status,
                 proposed_by=c.get("proposed_by", "user" if status == "confirmed" else "model"),
                 source_turns=c.get("source_turns", [1] if status == "confirmed" else []),
+                text_clipped=c.get("text_clipped", False),
+                original_len=c.get("original_len"),
             )
         )
     return IdeaBrief(
@@ -447,6 +449,32 @@ def test_build_handoff_block_partitions_given_verify_and_agenda():
     # agenda = unknown required fields from readiness() (actors/desired_outcome/scope_in unconfirmed)
     assert "actors" in block["agenda_fields"]
     assert "desired_outcome" in block["agenda_fields"]
+
+
+def test_a_clipped_confirmed_claim_goes_to_verify_instead_of_minting():
+    """Task 3.1 (option B, owner ruling 2026-12-18): a clipped confirmed claim does not mint a
+    confirmed ledger row; it joins the verify subjects instead (scenario "A clipped confirmed
+    claim produces no confirmed row and appears as a verify subject")."""
+    brief = _brief(
+        [
+            {
+                "id": "c1",
+                "field": "problem",
+                "text": "Confirmed problem with clipped tail.",
+                "status": "confirmed",
+                "text_clipped": True,
+                "original_len": 520,
+            },
+            {"id": "c2", "field": "actors", "text": "Confirmed actors.", "status": "confirmed"},
+        ]
+    )
+    block = build_handoff_block(brief)
+    assert "c1" in [c.id for c in block["verify"]], "a clipped confirmed claim is a verify subject"
+    assert "c1" not in [c.id for c in block["given"]], "a clipped confirmed claim is not settled ground"
+    rows = mint_handoff_rows(brief)
+    fact_bodies = [r.body for r in rows if r.kind == "fact"]
+    assert brief.claims[0].text not in fact_bodies, "a clipped confirmed claim mints no ledger row"
+    assert "Confirmed actors." in fact_bodies
 
 
 def test_build_handoff_block_orders_objections_by_severity():

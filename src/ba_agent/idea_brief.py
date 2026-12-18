@@ -426,7 +426,9 @@ def map_brief_to_rows(brief: IdeaBrief, *, source_channel: SourceChannel = "huma
     requirements). Only confirmed claims mint, by the Decision 6 table (problem, actors,
     current_process -> fact; constraints -> constraint; risks -> risk; assumptions ->
     assumption); seed fields (desired_outcome, success_measures, scope_in, scope_out) mint
-    nothing, and inferred or unknown claims never mint. Unknown required fields mint one
+    nothing, and inferred or unknown claims never mint. A clipped confirmed claim (option B,
+    owner ruling 2026-12-18) never mints a row: it joins the handoff's verify subjects instead.
+    Unknown required fields mint one
     open_question draft per ``readiness()`` missing entry (the compound
     ``success_measures|constraints`` names both fields in one draft). Provenance follows
     the claim proposer (Decision 4): user -> ``said``, model -> ``confirmed``; open-question
@@ -437,6 +439,8 @@ def map_brief_to_rows(brief: IdeaBrief, *, source_channel: SourceChannel = "huma
     for claim in brief.claims:
         if claim.status != "confirmed":
             continue  # inferred and unknown claims never mint
+        if claim.text_clipped:
+            continue  # option B (owner ruling 2026-12-18): a clipped confirmed claim never mints
         kind = FIELD_TO_KIND.get(claim.field)
         if kind is None:
             continue  # seed field: desired_outcome, success_measures, scope_in, scope_out
