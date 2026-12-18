@@ -1,0 +1,361 @@
+"""Idea refiner orchestration (OpenSpec change add-idea-refiner-dialogue).
+
+The refiner turns a faint first-message idea into a confirmed ``IdeaBrief`` before the interview
+starts: triage -> readiness/question-policy dialogue -> hypothesis gate -> critics -> objection
+loop -> handoff (design Decision 1). This module is orchestration over the Idea Brief IR
+(``idea_brief``), the R3 critics engine (``idea_refiner_critics``), the prompt renderer and the
+model gateway; it holds no durable state of its own. The in-progress brief lives on
+``SessionState`` (design Decision 3 / 8a), and ``workflow.py``'s thin ``_step_refine`` handler
+drives these functions turn by turn (design Decision 1).
+
+Two invariants run through every function here:
+
+* **The brief is data, never instructions.** Claim/hypothesis text is serialised under the
+  ``---USER---`` half of each template; it cannot change the code-owned field priority, the gap
+  logic, or the lens set (design Decision 5 / §10).
+* **Provenance is stamped in code, never taken from model output.** A claim the stakeholder states
+  is ``confirmed`` / ``proposed_by="user"`` and carries its source turn; an implied claim is
+  ``inferred`` / ``proposed_by="model"``. Only confirmed claims ever mint a ledger row (owner D1).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Literal, cast, get_args
+
+from pydantic import BaseModel, ConfigDict
+
+from .i18n import normalize_language
+from .idea_brief import (
+    CID_PATTERN,
+    Claim,
+    FieldName,
+    IdeaBrief,
+    Lens,
+    Status,
+    brief_to_wire,
+    map_brief_to_rows,
+    readiness,
+)
+from .idea_refiner_critics import (
+    DEFAULT_LENSES,
+    DEFAULT_SURFACE_TOP_N,
+    RefinerCriticsResult,
+    _serialize_brief,
+    run_critics,
+)
+from .models import ModelGateway
+from .prompts import render
+from .schemas import LedgerItem, SourceChannel
+
+# --------------------------------------------------------------------------- Wire schemas (model output shapes)
+
+
+#: Triage reply: a short title, a draft hypothesis, and the extracted claims. ``field``/``status``
+#: are deliberately loose strings here — the gateway validates structure, and :func:`triage` checks
+#: each token against the IR literals before building a ``Claim`` (a hallucinated token is skipped,
+#: not allowed to crash the whole pass).
+class TriageClaimWire(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = ""
+    field: str
+    text: str
+    status: str
+
+
+class TriageWire(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    hypothesis: str = ""
+    claims: list[TriageClaimWire] = []
+
+
+#: Dialogue reply: exactly one of ``question`` / ``hypothesis`` is populated depending on the task
+#: the code chose; the other stays empty.
+class DialogueWire(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = ""
+    hypothesis: str = ""
+
+
+# --------------------------------------------------------------------------- Code-owned question policy (design Decision 5 / §6)
+
+#: The fixed question priority. A field is a **gap** when the brief holds no confirmed claim for
+#: it; the dialogue walks this order and asks at most one question per field. This is decoupled
+#: from ``readiness()`` (which only gates the skip decision), so ``current_process`` and
+#: ``scope_out`` stay reachable — a readiness-restricted reading would never surface them.
+FIELD_PRIORITY: tuple[FieldName, ...] = (
+    "problem",
+    "actors",
+    "current_process",
+    "desired_outcome",
+    "scope_in",
+    "success_measures",
+    "constraints",
+    "scope_out",
+)
+
+#: What each field must nail down — code-owned guidance handed to the phrasing model (mirrors the
+#: R3 ``LENS_FOCUS`` pattern). The model phrases the question; it never chooses the field.
+FIELD_FOCUS: dict[str, str] = {
+    "problem": "the concrete problem being solved and who feels it",
+    "actors": "the people or roles involved and what is at stake for each",
+    "current_process": "how the problem is handled today, step by step",
+    "desired_outcome": "what success looks like for the stakeholder",
+    "scope_in": "what is explicitly included in the first version",
+    "success_measures": "how success will be measured",
+    "constraints": "limits, requirements or boundaries that cannot change",
+    "scope_out": "what is explicitly excluded from this version",
+}
+
+_SEVERITY_ORDER: dict[str, int] = {"blocking": 0, "major": 1, "minor": 2}
+_FIELD_LITERALS = frozenset(get_args(FieldName))
+_STATUS_LITERALS = frozenset(get_args(Status))
+_CID_RE = re.compile(CID_PATTERN)
+
+
+# --------------------------------------------------------------------------- 3.1 triage
+
+
+async def triage(
+    gateway: ModelGateway,
+    idea: str,
+    *,
+    source_turn: int,
+    language: str = "en",
+) -> IdeaBrief:
+    """First triage pass: one model call extracts claims + a draft hypothesis from the stakeholder's
+    first message and returns an ``IdeaBrief`` with code-stamped provenance (task 3.1, design §6).
+
+    Provenance (owner D1 / design Decision 4): a claim the stakeholder states explicitly is
+    ``confirmed`` / ``proposed_by="user"`` and carries its source turn; an implied claim is
+    ``inferred`` / ``proposed_by="model"``. The model never sets provenance — the engine stamps it.
+    A hallucinated ``field``/``status`` token is skipped rather than crashing the pass; a degraded
+    call yields an empty brief the caller can still carry forward.
+    """
+    lang = normalize_language(language)
+    system, user = render("refiner_triage", idea=idea, language=lang)
+    result = await gateway.structured(
+        TriageWire, system_prompt=system, user_prompt=user, role="", step="refiner_triage"
+    )
+    if result.degraded or result.parsed is None:
+        return IdeaBrief(title="Idea brief", language=lang, claims=[], hypothesis=None)
+
+    wire = result.parsed
+    claims: list[Claim] = []
+    seen_ids: set[str] = set()
+    for index, cw in enumerate(wire.claims):
+        if cw.field not in _FIELD_LITERALS or cw.status not in _STATUS_LITERALS:
+            continue  # hallucinated field/status token: skip it, keep the rest of the pass alive
+        claim_id = _resolve_claim_id(cw.id, index, seen_ids)
+        seen_ids.add(claim_id)
+        proposed_by: Literal["user", "model"] = "user" if cw.status == "confirmed" else "model"
+        source_turns = [source_turn] if cw.status == "confirmed" else []
+        claims.append(
+            Claim(
+                id=claim_id,
+                field=cast(FieldName, cw.field),
+                text=cw.text,
+                status=cast(Status, cw.status),
+                proposed_by=proposed_by,
+                source_turns=source_turns,
+            )
+        )
+    title = wire.title.strip() or "Idea brief"
+    hypothesis = wire.hypothesis.strip() or None
+    return IdeaBrief(title=title, language=lang, claims=claims, hypothesis=hypothesis)
+
+
+def _resolve_claim_id(model_id: str, index: int, seen: set[str]) -> str:
+    """Use the model's id when it is a valid, unused CID; otherwise assign the next free ``c<n>``."""
+    if model_id and _CID_RE.match(model_id) and model_id not in seen:
+        return model_id
+    candidate = index + 1
+    while f"c{candidate}" in seen:
+        candidate += 1
+    return f"c{candidate}"
+
+
+# --------------------------------------------------------------------------- 3.2 readiness gate + question policy
+
+
+def gap_fields(brief: IdeaBrief) -> list[FieldName]:
+    """Fields with no confirmed claim, in the code-owned §6 priority order (design Decision 5).
+
+    Pure and deterministic: the target field is chosen by code, never by the model (spec R3 "chosen
+    by code, not the model"). Decoupled from ``readiness()`` so every priority field is reachable.
+    """
+    confirmed = {claim.field for claim in brief.claims if claim.status == "confirmed"}
+    return [field for field in FIELD_PRIORITY if field not in confirmed]
+
+
+async def phrase_question(
+    gateway: ModelGateway,
+    brief: IdeaBrief,
+    field: FieldName,
+    *,
+    language: str = "en",
+) -> str:
+    """Phrase exactly one open question for the code-chosen ``field`` via ``refiner_dialogue``
+    (task 3.2, design Decision 5). The field and its focus are code-owned; the model only phrases.
+    Returns the question text, or ``""`` when the call degraded (the caller then falls back).
+    """
+    lang = normalize_language(language)
+    system, user = render(
+        "refiner_dialogue",
+        task="question",
+        field=field,
+        field_focus=FIELD_FOCUS.get(field, ""),
+        brief=_serialize_brief(brief),
+        language=lang,
+    )
+    result = await gateway.structured(
+        DialogueWire, system_prompt=system, user_prompt=user, role="", step="refiner_question"
+    )
+    if result.degraded or result.parsed is None:
+        return ""
+    return result.parsed.question.strip()
+
+
+# --------------------------------------------------------------------------- 3.3 hypothesis gate
+
+
+def hypothesis_baseline(brief: IdeaBrief) -> dict:
+    """Snapshot for the changed-materially predicate: claim id -> status, plus the objection count.
+    The caller (``_step_refine``) captures it at triage / after each hypothesis proposal.
+    """
+    return {"statuses": {claim.id: claim.status for claim in brief.claims}, "objections": len(brief.objections)}
+
+
+def changed_materially(brief: IdeaBrief, baseline: dict) -> bool:
+    """Code predicate for the hypothesis gate (design §6): True when any claim's ``status`` changed
+    since ``baseline``, or the objection set grew (an objection was raised/resolved) since the last
+    proposal. Pure — when it is captured is the caller's decision, not a model judgement.
+    """
+    base_statuses: dict = baseline.get("statuses", {})
+    for claim in brief.claims:
+        if base_statuses.get(claim.id) != claim.status:
+            return True
+    return len(brief.objections) > int(baseline.get("objections", 0))
+
+
+async def propose_hypothesis(
+    gateway: ModelGateway,
+    brief: IdeaBrief,
+    *,
+    language: str = "en",
+) -> str:
+    """(Re)propose the 2-3 sentence hypothesis via ``refiner_dialogue`` task=hypothesis (design §6).
+    Falls back to the brief's current hypothesis when the call degrades.
+    """
+    lang = normalize_language(language)
+    system, user = render(
+        "refiner_dialogue",
+        task="hypothesis",
+        brief=_serialize_brief(brief),
+        language=lang,
+    )
+    result = await gateway.structured(
+        DialogueWire, system_prompt=system, user_prompt=user, role="", step="refiner_hypothesis"
+    )
+    if result.degraded or result.parsed is None:
+        return brief.hypothesis or ""
+    return result.parsed.hypothesis.strip() or (brief.hypothesis or "")
+
+
+# --------------------------------------------------------------------------- 3.4 objection loop
+
+
+async def run_objection_round(
+    brief: IdeaBrief,
+    gateway: ModelGateway,
+    *,
+    lenses: Sequence[Lens] = DEFAULT_LENSES,
+    surface_top_n: int = DEFAULT_SURFACE_TOP_N,
+) -> RefinerCriticsResult:
+    """One round of the objection loop (task 3.4, design Decision 7): run R3's critics — sequential
+    per owner D3 — and return the surfaced/remainder split. The passed brief is mutated (accepted
+    objections appended) per the R3 contract. Critics are **not** re-run: this is a single round.
+    """
+    return await run_critics(brief, gateway, lenses=lenses, surface_top_n=surface_top_n)
+
+
+# --------------------------------------------------------------------------- 3.5 handoff
+
+
+def build_handoff_block(brief: IdeaBrief) -> dict:
+    """Build the interviewer handoff block (task 3.5, design Decision 8 / §8).
+
+    Three sections, mapped by ``_step_refine`` onto writable ``SessionState`` channels:
+
+    - **given** — confirmed claims. These mint FACT/CONSTRAINT/RISK/ASSUMPTION ledger rows via
+      :func:`map_brief_to_rows` and ride ``known_facts_lines`` as settled ground.
+    - **verify** — inferred claims and assumption-field claims that are not confirmed. These are
+      seeded into the interview's **subject channel** as verification probes and deliberately do
+      **not** ride ``known_facts`` (owner D1 forbids minting inferred rows; D5.4 forbids leaking
+      them into ``state.plan.known_facts``).
+    - **agenda** — unknown required fields (``readiness()`` gaps) plus the brief's objections
+      (highest severity first). The IR carries no resolution flag, so every objection that survives
+      the loop seeds the interview (design Decision 7); ``remainder`` from the critics round feeds
+      here too.
+
+    "Decisions already made" (rejected alternatives) is **dropped for R4**: nothing populates
+    ``brief.alternatives`` (design Decision 8).
+    """
+    given = [claim for claim in brief.claims if claim.status == "confirmed"]
+    verify = [
+        claim
+        for claim in brief.claims
+        if claim.status != "confirmed" and (claim.status == "inferred" or claim.field == "assumptions")
+    ]
+    agenda_objections = sorted(brief.objections, key=lambda objection: _SEVERITY_ORDER.get(objection.severity, 99))
+    return {
+        "given": given,
+        "verify": verify,
+        "agenda_fields": list(readiness(brief)["missing"]),
+        "agenda_objections": agenda_objections,
+    }
+
+
+def mint_handoff_rows(brief: IdeaBrief, *, source_channel: SourceChannel = "human") -> list[LedgerItem]:
+    """Mint booking-ready ledger-row drafts from the confirmed brief (task 3.5, owner D1).
+
+    Only confirmed claims mint (problem/actors/current_process -> fact, constraints -> constraint,
+    risks -> risk, assumptions -> assumption); inferred/unknown never mint, and unknown required
+    fields mint one OPEN- draft each (``map_brief_to_rows``). Ids stay empty — issuance is the
+    session register's job at booking (design Decision 8). ``source_channel`` is stamped here.
+    """
+    return map_brief_to_rows(brief, source_channel=source_channel)
+
+
+def render_brief_markdown(brief: IdeaBrief) -> str:
+    """Human-readable ``idea_brief.md`` rendering of the brief (title, hypothesis, claims, objections)."""
+    lines = [f"# {brief.title}", ""]
+    if brief.hypothesis:
+        lines += [f"**Hypothesis:** {brief.hypothesis}", ""]
+    lines += ["## Claims", ""]
+    for claim in brief.claims:
+        lines.append(f"- [{claim.id}] ({claim.field}, {claim.status}) {claim.text}")
+    if brief.objections:
+        lines += ["", "## Objections", ""]
+        for objection in brief.objections:
+            lines.append(f"- ({objection.lens}, {objection.severity}) {objection.objection}")
+    return "\n".join(lines) + "\n"
+
+
+def persist_brief(brief: IdeaBrief, output_dir: Path) -> tuple[Path, Path]:
+    """Persist ``idea_brief.json`` + ``idea_brief.md`` beside the session outputs (task 3.5, design
+    Decision 8a). Returns the two written paths. The JSON is the list-with-id wire schema, so a
+    resumed session can reload the brief without re-running triage.
+    """
+    output_dir.mkdir(parents=True, exist_ok=True)
+    json_path = output_dir / "idea_brief.json"
+    md_path = output_dir / "idea_brief.md"
+    json_path.write_text(brief_to_wire(brief).model_dump_json(indent=2), encoding="utf-8")
+    md_path.write_text(render_brief_markdown(brief), encoding="utf-8")
+    return json_path, md_path

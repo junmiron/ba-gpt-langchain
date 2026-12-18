@@ -1,0 +1,352 @@
+"""Tests for the idea-refiner orchestration module ``ba_agent.idea_refiner`` (OpenSpec change
+add-idea-refiner-dialogue, task group 3).
+
+These exercise the pure/stateless orchestration functions — triage, the code-owned question policy,
+the hypothesis-gate predicate, the one-round objection loop and the handoff — against a stub model
+gateway. The turn-by-turn state machine (``_step_refine``, the question cap, skip, the awaiting
+loop) is task group 4 and is tested with the workflow integration; here we pin the module
+contract: provenance is stamped in code (owner D1), the target field is chosen by code, only
+confirmed claims mint ledger rows, and the brief is data the code policy ignores.
+"""
+
+import json
+
+from ba_agent.idea_brief import Claim, IdeaBrief, IdeaBriefWire, Objection, wire_to_brief
+from ba_agent.idea_refiner import (
+    FIELD_PRIORITY,
+    build_handoff_block,
+    changed_materially,
+    gap_fields,
+    hypothesis_baseline,
+    mint_handoff_rows,
+    persist_brief,
+    phrase_question,
+    propose_hypothesis,
+    run_objection_round,
+    triage,
+)
+from ba_agent.models import StructuredResult
+
+# --------------------------------------------------------------------------- helpers
+
+
+def _brief(claims=None, hypothesis="H", title="T", objections=None):
+    """Build an ``IdeaBrief`` for tests (mirrors the R3 test helper).
+
+    Claims are given as dicts; provenance is stamped the way the engine stamps it — a confirmed
+    claim is user-stated and carries its source turn, an inferred/unknown claim is model-proposed
+    with no user turn (owner D1).
+    """
+    built = []
+    for c in claims or []:
+        status = c.get("status", "confirmed")
+        built.append(
+            Claim(
+                id=c["id"],
+                field=c["field"],
+                text=c["text"],
+                status=status,
+                proposed_by=c.get("proposed_by", "user" if status == "confirmed" else "model"),
+                source_turns=c.get("source_turns", [1] if status == "confirmed" else []),
+            )
+        )
+    return IdeaBrief(
+        title=title,
+        language="en",
+        claims=built,
+        hypothesis=hypothesis,
+        objections=[Objection(**o) if isinstance(o, dict) else o for o in (objections or [])],
+    )
+
+
+class _StubGateway:
+    """Scripts ``structured()`` replies keyed by step; records prompts/calls/usage and in-flight.
+
+    Mirrors the R3 ``_StubGateway``: an absent step yields a degraded result, a ``StructuredResult``
+    reply is returned verbatim, and a dict reply is constructed into the request's schema.
+    """
+
+    def __init__(self, replies: dict, tokens_per_call=(10, 5)):
+        self.replies = replies
+        self.tokens_per_call = tokens_per_call
+        self.calls: list[tuple[str, str]] = []
+        self.prompts: list[tuple[str, str, str, str]] = []
+        self.usage = {"tokens_in": 0, "tokens_out": 0}
+        self.in_flight = 0
+        self.max_in_flight = 0
+
+    async def structured(self, schema, *, system_prompt="", user_prompt="", role="", step="", **kwargs):
+        self.in_flight += 1
+        self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        try:
+            self.calls.append((role, step))
+            self.prompts.append((role, step, system_prompt, user_prompt))
+            tin, tout = self.tokens_per_call
+            self.usage["tokens_in"] += tin
+            self.usage["tokens_out"] += tout
+            reply = self.replies.get(step)
+            if reply is None:
+                return StructuredResult(parsed=None, degraded=True, latency_ms=1, attempts=1)
+            if isinstance(reply, StructuredResult):
+                return reply
+            return StructuredResult(parsed=schema(**reply), degraded=False, latency_ms=1, attempts=1)
+        finally:
+            self.in_flight -= 1
+
+    def system_for(self, step: str) -> str:
+        return next(p[2] for p in self.prompts if p[1] == step)
+
+
+# --------------------------------------------------------------------------- 3.1 triage
+
+
+async def test_triage_stamps_provenance_on_confirmed_and_inferred():
+    gw = _StubGateway(
+        {
+            "refiner_triage": {
+                "title": "Rental ledger",
+                "hypothesis": "A landlord wants one record.",
+                "claims": [
+                    {"id": "c1", "field": "problem", "text": "Rent is tracked in spreadsheets.", "status": "confirmed"},
+                    {"id": "c2", "field": "actors", "text": "The landlord and tenants.", "status": "inferred"},
+                ],
+            }
+        }
+    )
+    brief = await triage(gw, "I track rent in sheets", source_turn=1, language="en")
+
+    assert brief.title == "Rental ledger"
+    assert brief.hypothesis == "A landlord wants one record."
+    assert brief.language == "en"
+    by_id = {c.id: c for c in brief.claims}
+    # confirmed -> user-stated, carries its source turn (owner D1)
+    assert by_id["c1"].status == "confirmed"
+    assert by_id["c1"].proposed_by == "user"
+    assert by_id["c1"].source_turns == [1]
+    # inferred -> model-proposed, no user turn
+    assert by_id["c2"].status == "inferred"
+    assert by_id["c2"].proposed_by == "model"
+    assert by_id["c2"].source_turns == []
+
+
+async def test_triage_skips_hallucinated_field_or_status():
+    gw = _StubGateway(
+        {
+            "refiner_triage": {
+                "title": "T",
+                "hypothesis": "H",
+                "claims": [
+                    {"id": "c1", "field": "problem", "text": "Real.", "status": "confirmed"},
+                    {"id": "c2", "field": "not_a_field", "text": "Bogus.", "status": "confirmed"},
+                    {"id": "c3", "field": "actors", "text": "Bad status.", "status": "maybe"},
+                ],
+            }
+        }
+    )
+    brief = await triage(gw, "idea", source_turn=1)
+    # only the fully-valid claim survives; the pass does not crash on bad tokens
+    assert [c.id for c in brief.claims] == ["c1"]
+
+
+async def test_triage_degraded_returns_empty_brief():
+    gw = _StubGateway({})  # no triage reply -> degraded
+    brief = await triage(gw, "idea", source_turn=1, language="en")
+    assert brief.claims == []
+    assert brief.hypothesis is None
+    assert brief.title == "Idea brief"
+
+
+# --------------------------------------------------------------------------- 3.2 question policy
+
+
+def test_gap_fields_follow_code_priority_and_reach_beyond_readiness():
+    brief = _brief([{"id": "c1", "field": "problem", "text": "P", "status": "confirmed"}])
+    gaps = gap_fields(brief)
+    # problem is confirmed -> not a gap; the rest follow the fixed priority order (a list)
+    assert "problem" not in gaps
+    assert gaps == [f for f in FIELD_PRIORITY if f != "problem"]
+    # decoupled from readiness(): current_process and scope_out stay reachable
+    assert "current_process" in gaps
+    assert "scope_out" in gaps
+
+
+async def test_phrase_question_uses_the_code_chosen_field():
+    brief = _brief([{"id": "c1", "field": "problem", "text": "P", "status": "confirmed"}])
+    gw = _StubGateway({"refiner_question": {"question": "Who feels the problem most?"}})
+    question = await phrase_question(gw, brief, "actors", language="en")
+    assert question == "Who feels the problem most?"
+    # the field is code-owned and reaches the prompt; the model only phrases
+    assert "actors" in gw.system_for("refiner_question")
+
+
+async def test_phrase_question_degraded_returns_empty():
+    brief = _brief([])
+    gw = _StubGateway({})  # no question reply -> degraded
+    assert await phrase_question(gw, brief, "problem") == ""
+
+
+# --------------------------------------------------------------------------- 3.3 hypothesis gate
+
+
+def test_changed_materially_detects_status_change():
+    brief = _brief(
+        [
+            {"id": "c1", "field": "problem", "text": "P", "status": "confirmed"},
+            {"id": "c2", "field": "actors", "text": "A", "status": "inferred"},
+        ]
+    )
+    baseline = hypothesis_baseline(brief)
+    assert changed_materially(brief, baseline) is False
+
+    # a claim status changed since the baseline
+    brief.claims[1].status = "confirmed"
+    brief.claims[1].source_turns = [2]
+    assert changed_materially(brief, baseline) is True
+
+
+def test_changed_materially_detects_objection_growth():
+    brief = _brief([{"id": "c1", "field": "problem", "text": "P", "status": "confirmed"}])
+    baseline = hypothesis_baseline(brief)
+    brief.objections.append(
+        Objection(
+            lens="need",
+            claim_ids=["c1"],
+            objection="o",
+            counter_argument="c",
+            question_for_user="q",
+            severity="major",
+        )
+    )
+    assert changed_materially(brief, baseline) is True
+
+
+async def test_propose_hypothesis_uses_dialogue_and_falls_back_when_degraded():
+    brief = _brief([], hypothesis="Original hypothesis")
+    gw = _StubGateway({"refiner_hypothesis": {"hypothesis": "Refined hypothesis."}})
+    assert await propose_hypothesis(gw, brief) == "Refined hypothesis."
+
+    gw_degraded = _StubGateway({})  # no reply -> degraded -> falls back to the brief's hypothesis
+    assert await propose_hypothesis(gw_degraded, brief) == "Original hypothesis"
+
+
+# --------------------------------------------------------------------------- 3.4 objection loop
+
+
+async def test_run_objection_round_runs_critics_sequentially_and_records_objections():
+    brief = _brief([{"id": "c1", "field": "problem", "text": "P", "status": "confirmed"}])
+    gw = _StubGateway(
+        {
+            "refiner_need": {
+                "objections": [
+                    {
+                        "lens": "need",
+                        "claim_ids": ["c1"],
+                        "objection": "Is the problem real?",
+                        "counter_argument": "It may be a workaround.",
+                        "question_for_user": "Who feels it most?",
+                        "severity": "major",
+                    }
+                ],
+            }
+        }
+    )
+    result = await run_objection_round(brief, gw, lenses=("need",))
+    assert [o.lens for o in result.surfaced] == ["need"]
+    # the R3 contract: the passed brief is mutated with the accepted objections
+    assert len(brief.objections) == 1
+    assert brief.objections[0].lens == "need"
+    # owner D3: critics run sequentially, never in parallel
+    assert gw.max_in_flight == 1
+
+
+# --------------------------------------------------------------------------- 3.5 handoff
+
+
+def test_build_handoff_block_partitions_given_verify_and_agenda():
+    brief = _brief(
+        [
+            {"id": "c1", "field": "problem", "text": "Confirmed problem.", "status": "confirmed"},
+            {"id": "c2", "field": "actors", "text": "Inferred actors.", "status": "inferred"},
+        ]
+    )
+    block = build_handoff_block(brief)
+    # given = confirmed claims (mint rows, ride known_facts)
+    assert [c.id for c in block["given"]] == ["c1"]
+    # verify = inferred claims (subject-channel probes, never known_facts per D5.4)
+    assert [c.id for c in block["verify"]] == ["c2"]
+    # agenda = unknown required fields from readiness() (actors/desired_outcome/scope_in unconfirmed)
+    assert "actors" in block["agenda_fields"]
+    assert "desired_outcome" in block["agenda_fields"]
+
+
+def test_build_handoff_block_orders_objections_by_severity():
+    brief = _brief(
+        [{"id": "c1", "field": "problem", "text": "P", "status": "confirmed"}],
+        objections=[
+            {
+                "lens": "scope",
+                "claim_ids": ["c1"],
+                "objection": "minor one",
+                "counter_argument": "c",
+                "question_for_user": "q",
+                "severity": "minor",
+            },
+            {
+                "lens": "need",
+                "claim_ids": ["c1"],
+                "objection": "blocking one",
+                "counter_argument": "c",
+                "question_for_user": "q",
+                "severity": "blocking",
+            },
+        ],
+    )
+    block = build_handoff_block(brief)
+    # the IR has no resolution flag, so every carried objection seeds the interview, highest first
+    severities = [o.severity for o in block["agenda_objections"]]
+    assert severities == ["blocking", "minor"]
+
+
+def test_mint_handoff_rows_only_confirmed_claims_mint_kind_rows():
+    brief = _brief(
+        [
+            {"id": "c1", "field": "problem", "text": "Confirmed problem.", "status": "confirmed"},
+            {"id": "c2", "field": "actors", "text": "Inferred actors.", "status": "inferred"},
+        ]
+    )
+    rows = mint_handoff_rows(brief)
+    fact_rows = [r for r in rows if r.kind == "fact"]
+    open_rows = [r for r in rows if r.kind == "open_question"]
+    # only the confirmed problem claim mints a kind row; inferred actors never mints one (owner D1)
+    assert len(fact_rows) == 1
+    assert "Confirmed problem." in fact_rows[0].body
+    # the unconfirmed required fields (actors, desired_outcome, scope_in) + the compound gap mint OPEN- drafts
+    assert len(open_rows) == 4
+    assert all(r.id == "" for r in rows)  # issuance is the session register's job (design Decision 8)
+
+
+def test_persist_brief_writes_reloadable_json_and_markdown(tmp_path):
+    brief = _brief(
+        [
+            {"id": "c1", "field": "problem", "text": "Rent lives in spreadsheets.", "status": "confirmed"},
+            {"id": "c2", "field": "actors", "text": "Landlord and tenants.", "status": "inferred"},
+        ],
+        hypothesis="One record for the rental.",
+    )
+    out_dir = tmp_path / "session-outputs"
+    json_path, md_path = persist_brief(brief, out_dir)
+
+    assert json_path.name == "idea_brief.json"
+    assert md_path.name == "idea_brief.md"
+    assert json_path.exists() and md_path.exists()
+
+    # the JSON is the list-with-id wire schema and reloads without re-running triage
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    reloaded = wire_to_brief(IdeaBriefWire(**data))
+    assert reloaded.title == brief.title
+    assert [c.id for c in reloaded.claims] == ["c1", "c2"]
+    assert reloaded.hypothesis == brief.hypothesis
+
+    md = md_path.read_text(encoding="utf-8")
+    assert "Rent lives in spreadsheets." in md
+    assert "One record for the rental." in md
