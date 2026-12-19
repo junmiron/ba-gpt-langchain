@@ -145,6 +145,7 @@ class SettingsRequest(BaseModel):
 class PrototypeGenerateRequest(BaseModel):
     """On-demand interactive prototype generation options."""
 
+    source: Literal["auto", "spec", "idea_brief"] = "auto"
     skin: Literal["wireframe", "plain"] | None = None
     language: str | None = None
     review: bool | None = None
@@ -675,6 +676,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             res = await generate_prototype_for_session(
                 manager.services,
                 state,
+                source=payload.source,
                 skin=payload.skin,
                 language=payload.language,
                 review=payload.review,
@@ -684,11 +686,13 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         finally:
             in_flight.discard(session_id)
+        html_filename = "concept_prototype.html" if res.prototype.source_kind == "idea_brief" else "prototype.html"
         return {
             "ok": True,
             "session_id": session_id,
+            "source_kind": res.prototype.source_kind,
             "language": res.language,
-            "html_url": f"/api/artifacts/{session_id}/prototype.html",
+            "html_url": f"/api/artifacts/{session_id}/{html_filename}",
             "written": [w.model_dump() for w in res.written],
             "lint_ok": res.lint_report.ok,
             "qa_ok": res.qa_report.ok,
@@ -696,7 +700,11 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         }
 
     @app.get("/api/sessions/{session_id}/export")
-    async def export_bundle(request: Request, session_id: str) -> Response:
+    async def export_bundle(
+        request: Request,
+        session_id: str,
+        include_concept: bool = False,
+    ) -> Response:
         """ZIP of everything this session produced, for handing the deliverable to a stakeholder."""
         import io
         import zipfile
@@ -709,8 +717,11 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
             for path in sorted(directory.rglob("*")):
                 # `_render/` holds mmdc intermediates; a folder name starting with "_" is scratch by
-                # convention and must not ship in the stakeholder bundle.
+                # convention and must not ship in the stakeholder bundle. Exploratory concept
+                # prototype files are excluded unless explicitly opted in via include_concept=true.
                 if path.is_file() and not any(part.startswith("_") for part in path.relative_to(directory).parts):
+                    if not include_concept and path.name.startswith(("concept_prototype_", "concept_prototype.")):
+                        continue
                     archive.write(path, path.name)
         buffer.seek(0)
         return Response(

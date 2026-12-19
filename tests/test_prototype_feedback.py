@@ -322,3 +322,161 @@ def test_feedback_validation_and_cli_error_codes(
     assert cli.main(["prototype", "ingest-feedback", state.session_id, str(tmp_path / "absent.json")]) == 1
     # Missing prototype_ir.json -> exit 1
     assert cli.main(["prototype", "ingest-feedback", state.session_id, str(bad_json)]) == 1
+
+
+def test_concept_feedback_joins_brief_claims_preserves_sqlite_and_disambiguates_cli(
+    config: AppConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from ba_agent.idea_brief import Claim, IdeaBrief, brief_to_wire
+    from ba_agent.prototype_ir import Element, Prototype, Screen, canonical_prototype_json
+
+    services = Services.create(config)
+    brief = IdeaBrief(
+        title="Concept Claims",
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text="Email intake delays triage.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[0],
+            ),
+            Claim(
+                id="c2",
+                field="desired_outcome",
+                text="One-day turnaround.",
+                status="inferred",
+                proposed_by="model",
+                source_turns=[],
+            ),
+        ],
+    )
+    # Disk-only idea_brief.json (state.idea_brief stays None) to verify CLI fallback!
+    created = services.store.create_session(brief="Concept Claims", title="Concept Claims")
+    state = SessionState(session_id=created.session_id, title="Concept Claims", brief="Concept Claims")
+    services.store.save_state(state)
+    before_state_json = services.store._conn.execute(
+        "SELECT state_json FROM sessions WHERE id = ?", (state.session_id,)
+    ).fetchone()[0]
+
+    session_dir = config.session_dir(state.session_id)
+    session_dir.mkdir(parents=True, exist_ok=True)
+    (session_dir / "idea_brief.json").write_text(brief_to_wire(brief).model_dump_json(indent=2), encoding="utf-8")
+
+    concept_proto = Prototype(
+        prototype_id="concept-fb-01",
+        title="Concept Feedback",
+        source_kind="idea_brief",
+        actors=["broker"],
+        start_screen="home",
+        screens=[
+            Screen(
+                id="home",
+                title="Home",
+                actor="broker",
+                archetype="blank",
+                slots={"header": ["hdr"], "main": ["n1"]},
+                elements={
+                    "hdr": Element(type="heading", props={"text": "Home"}, req_refs=["c1"]),
+                    "n1": Element(type="note", props={"text": "Assumption"}, req_refs=["c2"]),
+                },
+            )
+        ],
+    )
+    spec_proto = concept_proto.model_copy(update={"source_kind": "spec"})
+    (session_dir / "prototype_ir.json").write_text(canonical_prototype_json(spec_proto), encoding="utf-8")
+    (session_dir / "concept_prototype_ir.json").write_text(canonical_prototype_json(concept_proto), encoding="utf-8")
+
+    fb_file = tmp_path / "concept-feedback.json"
+    fb_file.write_text(
+        json.dumps(
+            {
+                "prototype_id": concept_proto.prototype_id,
+                "ir_sha256": prototype_ir_sha256(concept_proto),
+                "reviewer": "pm",
+                "created": "2026-12-19T00:00:00Z",
+                "items": [
+                    {
+                        "id": "fb1",
+                        "screen": "home",
+                        "element": "el-home--hdr",
+                        "state": "default",
+                        "req_refs": ["c1"],
+                        "kind": "change",
+                        "text": "Tighten wording.",
+                    },
+                    {
+                        "id": "fb2",
+                        "screen": "home",
+                        "element": "el-home--n1",
+                        "state": "default",
+                        "req_refs": ["c2", "c99"],
+                        "kind": "question",
+                        "text": "Is 1 day realistic?",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(cli, "get_config", lambda: config)
+    rc = cli.main(["prototype", "ingest-feedback", state.session_id, str(fb_file)])
+    assert rc == 0
+
+    out_dir = config.out_dir(state.session_id)
+    assert (out_dir / "concept_prototype_feedback_report.json").is_file()
+    assert (out_dir / "concept_prototype_feedback_report.md").is_file()
+    assert (out_dir / "concept_prototype_open_questions.md").is_file()
+
+    rep = json.loads((out_dir / "concept_prototype_feedback_report.json").read_text(encoding="utf-8"))
+    by_req = {g["req_id"]: g for g in rep["by_requirement"]}
+    assert by_req["c1"]["claim_field"] == "problem"
+    assert by_req["c1"]["claim_status"] == "confirmed"
+    assert by_req["c1"]["claim_clipped"] is False
+    assert by_req["c1"]["claim_proposed_by"] == "user"
+    assert by_req["c2"]["claim_status"] == "inferred"
+    assert any("unknown brief claim 'c99'" in w for w in rep["warnings"])
+
+    # Mismatch warning cites concept_prototype_ir.json
+    mismatch = ingest_prototype_feedback(
+        {
+            "ir_sha256": "wrong-sha",
+            "items": [{"screen": "home", "element": "hdr", "kind": "change", "text": "Fix"}],
+        },
+        concept_proto,
+        state,
+        brief=brief,
+    )
+    assert any("concept_prototype_ir.json" in w for w in mismatch.report.warnings)
+
+    # Spec feedback leaves optional claim_* fields unset
+    spec_res = ingest_prototype_feedback(
+        {
+            "ir_sha256": prototype_ir_sha256(load_golden_prototype("order_checkout_01")),
+            "items": [
+                {
+                    "screen": "checkout_form",
+                    "element": "chk_hdr",
+                    "req_refs": ["FR-001"],
+                    "kind": "change",
+                    "text": "Ok",
+                }
+            ],
+        },
+        load_golden_prototype("order_checkout_01"),
+        _seed_checkout_session(services),
+    )
+    assert spec_res.report.by_requirement
+    for grp in spec_res.report.by_requirement:
+        assert grp.claim_field is None
+        assert grp.claim_status is None
+        assert grp.claim_clipped is None
+        assert grp.claim_proposed_by is None
+
+    # SQLite state_json stays byte-identical
+    after_state_json = services.store._conn.execute(
+        "SELECT state_json FROM sessions WHERE id = ?", (state.session_id,)
+    ).fetchone()[0]
+    assert after_state_json == before_state_json

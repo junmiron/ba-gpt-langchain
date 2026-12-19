@@ -92,6 +92,12 @@ def main(argv: list[str] | None = None) -> int:
         "generate", help="generate a self-contained HTML prototype from a persisted session", parents=[common]
     )
     proto_gen.add_argument("session_id")
+    proto_gen.add_argument(
+        "--source",
+        choices=["auto", "spec", "idea_brief"],
+        default="auto",
+        help="input source: spec (FR/US/KPI), idea_brief (concept prototype), or auto (default)",
+    )
     proto_gen.add_argument("--skin", choices=["wireframe", "plain"], default=None)
     proto_gen.add_argument("--lang", default=None, help="session/UI language code (default: from session state or en)")
     proto_gen.add_argument("--review", action="store_true", help="run optional grounded self-review pass")
@@ -103,7 +109,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     proto_ingest.add_argument("session_id")
     proto_ingest.add_argument("feedback_file", help="path to exported *-feedback.json file")
-    proto_ingest.add_argument("--ir-path", default=None, help="override path to prototype_ir.json")
+    proto_ingest.add_argument(
+        "--source",
+        choices=["auto", "spec", "idea_brief"],
+        default="auto",
+        help="target prototype source kind when resolving default IR file",
+    )
+    proto_ingest.add_argument("--ir-path", default=None, help="override path to prototype IR JSON")
     proto_ingest.add_argument("--out-dir", default=None, help="override output directory for feedback reports")
 
     args = parser.parse_args(argv)
@@ -290,6 +302,7 @@ def main(argv: list[str] | None = None) -> int:
                 generate_prototype_for_session(
                     services,
                     state,
+                    source=args.source,
                     skin=args.skin,
                     language=args.lang,
                     review=True if args.review else None,
@@ -311,8 +324,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "prototype" and args.prototype_command == "ingest-feedback":
         from pydantic import ValidationError
 
+        from .prototype_authoring import PrototypeAuthoringError, load_idea_brief_for_session
         from .prototype_feedback import ingest_prototype_feedback
-        from .prototype_ir import Prototype
+        from .prototype_ir import Prototype, prototype_ir_sha256
         from .services import Services
 
         services = Services.create(config)
@@ -328,7 +342,50 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
         session_dir = services.config.session_dir(args.session_id)
-        ir_path = Path(args.ir_path) if args.ir_path else (session_dir / "prototype_ir.json")
+        spec_ir_path = session_dir / "prototype_ir.json"
+        concept_ir_path = session_dir / "concept_prototype_ir.json"
+
+        if args.ir_path:
+            ir_path = Path(args.ir_path)
+        elif args.source == "spec":
+            ir_path = spec_ir_path
+        elif args.source == "idea_brief":
+            ir_path = concept_ir_path
+        else:
+            candidates = [p for p in (spec_ir_path, concept_ir_path) if p.is_file()]
+            if not candidates:
+                print(
+                    f"prototype IR not found in {session_dir} (checked prototype_ir.json and concept_prototype_ir.json)",
+                    file=sys.stderr,
+                )
+                return 1
+            if len(candidates) == 1:
+                ir_path = candidates[0]
+            else:
+                try:
+                    fb_raw = json.loads(fb_path.read_text(encoding="utf-8"))
+                    fb_sha = str(fb_raw.get("ir_sha256") or "").strip() if isinstance(fb_raw, dict) else ""
+                except (OSError, ValueError) as exc:
+                    print(f"feedback ingestion failed: {exc}", file=sys.stderr)
+                    return 1
+                matched: list[Path] = []
+                for cand in candidates:
+                    try:
+                        cand_model = Prototype.model_validate_json(cand.read_text(encoding="utf-8"))
+                        if fb_sha and prototype_ir_sha256(cand_model) == fb_sha:
+                            matched.append(cand)
+                    except (OSError, ValueError, ValidationError):
+                        continue
+                if len(matched) == 1:
+                    ir_path = matched[0]
+                else:
+                    print(
+                        "both prototype_ir.json and concept_prototype_ir.json exist and feedback ir_sha256 did not "
+                        "uniquely match; pass --source or --ir-path explicitly",
+                        file=sys.stderr,
+                    )
+                    return 1
+
         if not ir_path.is_file():
             print(f"prototype IR not found: {ir_path}", file=sys.stderr)
             return 1
@@ -336,7 +393,19 @@ def main(argv: list[str] | None = None) -> int:
         out_dir = Path(args.out_dir) if args.out_dir else services.config.out_dir(args.session_id)
         try:
             proto_model = Prototype.model_validate_json(ir_path.read_text(encoding="utf-8"))
-            ingested = ingest_prototype_feedback(fb_path, proto_model, state, output_dir=out_dir)
+            if args.source != "auto" and proto_model.source_kind != args.source:
+                print(
+                    f"source mismatch: --source {args.source} does not match IR source_kind '{proto_model.source_kind}'",
+                    file=sys.stderr,
+                )
+                return 1
+            brief_model = None
+            if proto_model.source_kind == "idea_brief":
+                try:
+                    brief_model = load_idea_brief_for_session(state, session_dir)
+                except PrototypeAuthoringError as exc:
+                    print(f"WARNING: could not load idea_brief: {exc}", file=sys.stderr)
+            ingested = ingest_prototype_feedback(fb_path, proto_model, state, output_dir=out_dir, brief=brief_model)
         except (OSError, ValueError, ValidationError) as exc:
             print(f"feedback ingestion failed: {exc}", file=sys.stderr)
             return 1

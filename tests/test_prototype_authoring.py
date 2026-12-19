@@ -1278,3 +1278,620 @@ async def test_us_row_non_ui_reclassified_to_noted_with_forced_noted_audit(confi
     assert by_id["US-001"].reason == "Wrongly marked non-ui by model"
     assert by_id["KPI-001"].disposition == "non-ui"
     assert by_id["KPI-001"].forced_noted is False
+
+
+def _sample_idea_brief(*, language: str = "en", include_set_language: bool = True) -> Any:
+    from ba_agent.idea_brief import Claim, IdeaBrief, Objection
+
+    kwargs: dict[str, Any] = {
+        "title": "Broker Intake Concept",
+        "hypothesis": "Streamline broker claim intake into one portal.",
+        "claims": [
+            Claim(
+                id="c1",
+                field="problem",
+                text="Email intake causes delays and duplicate keying.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[0],
+            ),
+            Claim(
+                id="c2",
+                field="actors",
+                text="Claims adjusters who triage daily, and the broker submitters: external firms / finance reviewers",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[0],
+            ),
+            Claim(
+                id="c3",
+                field="assumptions",
+                text="Confirmed assumption: SSO uses corporate directory.",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[1],
+            ),
+            Claim(
+                id="c4",
+                field="desired_outcome",
+                text="Reduce intake turnaround to one day.",
+                status="inferred",
+                proposed_by="model",
+                source_turns=[],
+            ),
+            Claim(
+                id="c5",
+                field="scope_out",
+                text="Mobile native app is out of scope.",
+                status="inferred",
+                proposed_by="model",
+                source_turns=[],
+            ),
+            Claim(
+                id="c6",
+                field="constraints",
+                text="Unknown retention schedule.",
+                status="unknown",
+                proposed_by="model",
+                source_turns=[],
+            ),
+        ],
+        "objections": [
+            Objection(
+                lens="scope",
+                claim_ids=["c1"],
+                objection="Duplicate detection is unspecified.",
+                counter_argument="Manual intake already catches most dupes.",
+                question_for_user="Should duplicates be blocked or flagged?",
+                severity="major",
+            )
+        ],
+    }
+    if include_set_language:
+        kwargs["language"] = language
+    return IdeaBrief(**kwargs)
+
+
+def _brief_stage1_payload(brief_title: str = "Broker Intake Concept") -> dict[str, Any]:
+    return {
+        "title": brief_title,
+        "actors": ["claims_adjusters", "broker_submitters"],
+        "start_screen": "intake_form",
+        "screens": [
+            {
+                "id": "intake_form",
+                "title": "Intake Form",
+                "actor": "broker_submitters",
+                "archetype": "form",
+                "purpose": "Submit claim",
+                "req_refs": ["c1", "c2", "c3", "c4"],
+            },
+            {
+                "id": "triage_queue",
+                "title": "Triage Queue",
+                "actor": "claims_adjusters",
+                "archetype": "blank",
+                "purpose": "Review intake",
+                "req_refs": ["c1"],
+            },
+        ],
+        "flows": [
+            {"src": "intake_form", "dst": "triage_queue", "label": "Submit"},
+            {"src": "triage_queue", "dst": "intake_form", "label": "Back"},
+        ],
+        "row_classifications": [
+            {"req_id": "c1", "disposition": "ui", "reason": "Main form"},
+            {"req_id": "c2", "disposition": "ui", "reason": "Actor roles"},
+            {"req_id": "c3", "disposition": "noted", "reason": "SSO assumption"},
+            {"req_id": "c4", "disposition": "noted", "reason": "Unconfirmed target"},
+        ],
+    }
+
+
+def _brief_stage2_payload(screen_id: str) -> dict[str, Any]:
+    if screen_id == "intake_form":
+        return {
+            "screen": {
+                "id": "intake_form",
+                "title": "Intake Form",
+                "actor": "broker_submitters",
+                "archetype": "form",
+                "states": ["default", "empty"],
+                "req_refs": ["c1", "c2", "c3", "c4"],
+                "state_waiver": None,
+                "slots": [
+                    {"slot": "header", "element_ids": ["hdr"]},
+                    {"slot": "main", "element_ids": ["fld_ref", "assump_note"]},
+                    {"slot": "actions", "element_ids": ["btn_next"]},
+                ],
+                "elements": [
+                    {
+                        "id": "hdr",
+                        "type": "heading",
+                        "props": {"text": "Intake Form", "subtitle": None, "level": 2},
+                        "children": [],
+                        "on": [],
+                        "req_refs": ["c1", "c2"],
+                    },
+                    {
+                        "id": "fld_ref",
+                        "type": "field",
+                        "props": {
+                            "kind": "text",
+                            "label": "Claim Reference",
+                            "placeholder": "CLM-1",
+                            "hint": "",
+                            "options": [],
+                            "required": False,
+                            "checked": False,
+                        },
+                        "children": [],
+                        "on": [],
+                        "req_refs": ["c3"],
+                    },
+                    {
+                        "id": "assump_note",
+                        "type": "note",
+                        "props": {"text": "Assumption: confirm turnaround target in interview."},
+                        "children": [],
+                        "on": [],
+                        "req_refs": ["c4"],
+                    },
+                    {
+                        "id": "btn_next",
+                        "type": "button",
+                        "props": {"label": "Open Queue", "variant": "primary"},
+                        "children": [],
+                        "on": [{"event": "click", "kind": "goto", "target": "triage_queue", "text": None}],
+                        "req_refs": ["c1"],
+                    },
+                ],
+            },
+            "datasets": [],
+        }
+    return {
+        "screen": {
+            "id": "triage_queue",
+            "title": "Triage Queue",
+            "actor": "claims_adjusters",
+            "archetype": "blank",
+            "states": ["default"],
+            "req_refs": ["c1"],
+            "state_waiver": None,
+            "slots": [
+                {"slot": "header", "element_ids": ["thdr"]},
+                {"slot": "actions", "element_ids": ["tbtn"]},
+            ],
+            "elements": [
+                {
+                    "id": "thdr",
+                    "type": "heading",
+                    "props": {"text": "Triage Queue", "subtitle": None, "level": 2},
+                    "children": [],
+                    "on": [],
+                    "req_refs": ["c1"],
+                },
+                {
+                    "id": "tbtn",
+                    "type": "button",
+                    "props": {"label": "Back", "variant": "ghost"},
+                    "children": [],
+                    "on": [{"event": "click", "kind": "goto", "target": "intake_form", "text": None}],
+                    "req_refs": ["c1"],
+                },
+            ],
+        },
+        "datasets": [],
+    }
+
+
+def test_extract_prototype_input_from_brief_routing_actors_language_and_errors(tmp_path: Path) -> None:
+    from ba_agent.idea_brief import Claim, IdeaBrief, Objection, brief_to_wire
+    from ba_agent.prototype_authoring import (
+        CONCEPT_MAX_SCREENS,
+        STAGE1_CLASSIFY_BATCH_SIZE,
+        extract_prototype_input_from_brief,
+        load_idea_brief_for_session,
+    )
+
+    assert CONCEPT_MAX_SCREENS == 6
+
+    state_es = SessionState(session_id="sess-brief-es", language="es")
+    brief = _sample_idea_brief(include_set_language=False)
+    spec_in = extract_prototype_input_from_brief(state_es, brief)
+    assert spec_in.source_kind == "idea_brief"
+    # Unset IdeaBrief.language default "en" must NOT override explicit Spanish session language.
+    assert spec_in.language == "es"
+    row_by_id = {r["id"]: r for r in spec_in.rows}
+    # scope_out beats inferred; unknown omitted; confirmed assumptions kept; inferred tagged in Spanish.
+    assert set(row_by_id) == {"c1", "c2", "c3", "c4"}
+    assert "c5" not in row_by_id
+    assert "c6" not in row_by_id
+    assert spec_in.scope_out == ["c5: Mobile native app is out of scope."]
+    assert spec_in.unconfirmed_ids == ["c4"]
+    assert row_by_id["c4"]["text"].startswith("[SUPUESTO — SIN CONFIRMAR] ")
+    # Concise leading-phrase actors extracted cleanly (":" breaks clause description)
+    assert spec_in.actors == ["claims_adjusters", "broker_submitters", "finance_reviewers"]
+    assert len(spec_in.open_objections) == 1
+    assert spec_in.readiness_missing
+
+    # Clipped confirmed claim + long title + 400-char prefixed inferred claim stay bounded
+    long_text = "x" * 400
+    clipped_brief = IdeaBrief(
+        title="T" * 200,
+        language="en",
+        claims=[
+            Claim(
+                id="c1",
+                field="problem",
+                text=long_text,
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[0],
+                text_clipped=True,
+                original_len=550,
+            ),
+            Claim(
+                id="c2",
+                field="desired_outcome",
+                text=long_text,
+                status="inferred",
+                proposed_by="model",
+                source_turns=[],
+                text_clipped=True,
+                original_len=600,
+            ),
+        ],
+    )
+    clipped_in = extract_prototype_input_from_brief(SessionState(session_id="sess-clip"), clipped_brief)
+    assert len(clipped_in.title) == 120
+    assert clipped_in.clipped_claim_ids == ["c1", "c2"]
+    clipped_rows = {r["id"]: r for r in clipped_in.rows}
+    assert clipped_rows["c1"]["text"].startswith("[clipped] ")
+    assert len(clipped_rows["c1"]["text"]) <= 400
+    assert clipped_rows["c2"]["text"].startswith("[clipped] [ASSUMPTION — UNCONFIRMED] ")
+    assert len(clipped_rows["c2"]["text"]) <= 400
+    assert clipped_in.actors == ["primary_user", "operator"]
+
+    # Zero-confirmed (inferred-only) refused
+    inferred_only = IdeaBrief(
+        title="Only Inferred",
+        claims=[Claim(id="c1", field="problem", text="Maybe slow", status="inferred", proposed_by="model")],
+    )
+    with pytest.raises(PrototypeAuthoringError, match="zero confirmed"):
+        extract_prototype_input_from_brief(SessionState(session_id="s-inf"), inferred_only)
+
+    # lint_idea_brief failure (dangling objection citation) refused
+    bad_lint = IdeaBrief(
+        title="Bad Lint",
+        claims=[Claim(id="c1", field="problem", text="Slow", status="confirmed", proposed_by="user", source_turns=[0])],
+        objections=[
+            Objection(
+                lens="need",
+                claim_ids=["c99"],
+                objection="Missing",
+                counter_argument="None",
+                question_for_user="Who?",
+                severity="minor",
+            )
+        ],
+    )
+    with pytest.raises(PrototypeAuthoringError, match="failed lint"):
+        extract_prototype_input_from_brief(SessionState(session_id="s-lint"), bad_lint)
+
+    # > 60 usable claims refused (single-call Stage 1 limit)
+    too_many = IdeaBrief(
+        title="Too Many",
+        claims=[
+            Claim(
+                id=f"c{i}",
+                field="problem",
+                text=f"Claim {i}",
+                status="confirmed",
+                proposed_by="user",
+                source_turns=[0],
+            )
+            for i in range(1, STAGE1_CLASSIFY_BATCH_SIZE + 2)
+        ],
+    )
+    with pytest.raises(PrototypeAuthoringError, match="single-call Stage 1 limit"):
+        extract_prototype_input_from_brief(SessionState(session_id="s-many"), too_many)
+
+    # load_idea_brief_for_session decodes IdeaBriefWire from disk & wraps corrupt JSON
+    disk_dir = tmp_path / "sess_disk"
+    disk_dir.mkdir()
+    (disk_dir / "idea_brief.json").write_text(brief_to_wire(brief).model_dump_json(indent=2), encoding="utf-8")
+    loaded = load_idea_brief_for_session(SessionState(session_id="s-disk"), disk_dir)
+    assert loaded is not None and loaded.title == brief.title
+    assert "language" in loaded.model_fields_set
+    # Wire-loaded default "en" brief must NOT override an explicit Spanish session language.
+    wire_es_in = extract_prototype_input_from_brief(
+        SessionState(session_id="sess-brief-es-wire", language="es"), loaded
+    )
+    assert wire_es_in.language == "es"
+
+    # Wire-loaded explicit Spanish brief propagates "es" onto a default "en" session.
+    es_brief_dir = tmp_path / "sess_es_brief"
+    es_brief_dir.mkdir()
+    es_brief = _sample_idea_brief(language="es", include_set_language=True)
+    (es_brief_dir / "idea_brief.json").write_text(brief_to_wire(es_brief).model_dump_json(indent=2), encoding="utf-8")
+    loaded_es = load_idea_brief_for_session(SessionState(session_id="s-disk-es"), es_brief_dir)
+    assert loaded_es is not None
+    assert extract_prototype_input_from_brief(SessionState(session_id="sess-en-default"), loaded_es).language == "es"
+    # Explicit language_override wins over both Spanish session and Spanish brief.
+    assert (
+        extract_prototype_input_from_brief(
+            SessionState(session_id="sess-es-override", language="es"),
+            loaded_es,
+            language_override="en",
+        ).language
+        == "en"
+    )
+
+    corrupt_dir = tmp_path / "sess_corrupt"
+    corrupt_dir.mkdir()
+    (corrupt_dir / "idea_brief.json").write_text("{bad-json", encoding="utf-8")
+    with pytest.raises(PrototypeAuthoringError, match=r"invalid idea_brief\.json"):
+        load_idea_brief_for_session(SessionState(session_id="s-corrupt"), corrupt_dir)
+
+
+@pytest.mark.asyncio
+async def test_concept_prototype_bundle_grounded_review_and_source_selection(
+    config: AppConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ba_agent.idea_brief import brief_to_wire
+    from ba_agent.prototype_authoring import author_prototype_ir, extract_prototype_input_from_brief
+
+    services = Services.create(config)
+    brief = _sample_idea_brief()
+    state = _persist_session(
+        services,
+        SessionState(session_id="sess-concept-only", title="Concept", idea_brief=brief_to_wire(brief).model_dump()),
+    )
+
+    out_dir = config.out_dir(state.session_id)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # Pre-existing spec prototype files must NOT be clobbered
+    sentinel = out_dir / "prototype.html"
+    sentinel.write_text("SPEC_SENTINEL", encoding="utf-8")
+    brief_md = out_dir / "idea_brief.md"
+    brief_md.write_text("BRIEF_SENTINEL", encoding="utf-8")
+
+    # Grounded review matches lowercase c1 inside prose evidence + enforces CONCEPT_MAX_SCREENS
+    seen_sys_prompts: list[str] = []
+
+    class _ConceptCaller(_ScriptedStrictCaller):
+        async def complete_json(
+            self,
+            *,
+            call_name: str,
+            schema_name: str,
+            schema: dict[str, Any],
+            system_prompt: str,
+            user_prompt: str,
+        ) -> tuple[str, str]:
+            seen_sys_prompts.append(system_prompt)
+            if schema_name == "prototype_review":
+                return (
+                    json.dumps(
+                        {
+                            "verdict": "revise",
+                            "findings": [
+                                {
+                                    "severity": "major",
+                                    "screen_id": "intake_form",
+                                    "evidence": "Per c1, duplicate check missing.",
+                                    "problem": "Clarify duplicate warning.",
+                                },
+                                {
+                                    "severity": "minor",
+                                    "screen_id": "intake_form",
+                                    "evidence": "Per c99, invented claim.",
+                                    "problem": "Should be dropped.",
+                                },
+                            ],
+                        }
+                    ),
+                    "Qwen4-35B-A3B-Test",
+                )
+            return await super().complete_json(
+                call_name=call_name,
+                schema_name=schema_name,
+                schema=schema,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+            )
+
+    spec_in = extract_prototype_input_from_brief(state, brief)
+    _, _, auth_meta = await author_prototype_ir(
+        spec_in,
+        caller=_ConceptCaller(
+            stage1_replies=[_brief_stage1_payload()],
+            stage2_scripts={
+                "intake_form": [_brief_stage2_payload("intake_form")],
+                "triage_queue": [_brief_stage2_payload("triage_queue")],
+            },
+        ),
+        config=config,
+        review=True,
+    )
+    assert "never exceed 6" in seen_sys_prompts[0]
+    assert len(auth_meta["review"]["open_findings"]) == 1
+    assert auth_meta["review"]["dropped_ungrounded_count"] == 1
+
+    # source="auto" falls back to idea_brief when no FR/US/KPI rows exist
+    htmls: list[str] = []
+    for eval_flag in ("0", "1"):
+        monkeypatch.setenv("BA_EVAL_ENABLED", eval_flag)
+        caller = _ScriptedStrictCaller(
+            stage1_replies=[_brief_stage1_payload()],
+            stage2_scripts={
+                "intake_form": [_brief_stage2_payload("intake_form")],
+                "triage_queue": [_brief_stage2_payload("triage_queue")],
+            },
+        )
+        res = await generate_prototype_for_session(services, state, source="auto", caller=caller, run_chromium=False)
+        assert res.prototype.source_kind == "idea_brief"
+        assert res.lint_report.ok, res.lint_report.errors
+        assert {w.name for w in res.written} == {
+            "concept_prototype.html",
+            "concept_prototype_ir.json",
+            "concept_prototype_coverage.json",
+            "concept_prototype_metadata.json",
+        }
+        assert res.metadata["source_kind"] == "idea_brief"
+        assert "ready" in res.metadata["brief_readiness"]
+        assert "missing" in res.metadata["brief_readiness"]
+        assert res.metadata["unconfirmed_claim_ids"] == ["c4"]
+        assert res.metadata["scope_out_count"] == 1
+        assert res.metadata["open_objections_count"] == 1
+        assert res.metadata["clipped_claim_ids"] == []
+        assert res.metadata["title_clipped"] is False
+        assert res.metadata["hypothesis_clipped"] is False
+        htmls.append((out_dir / "concept_prototype.html").read_text(encoding="utf-8"))
+    assert htmls[0] == htmls[1]
+    assert sentinel.read_text(encoding="utf-8") == "SPEC_SENTINEL"
+    assert brief_md.read_text(encoding="utf-8") == "BRIEF_SENTINEL"
+
+    # Explicit source="idea_brief" works even when FR/US/KPI rows exist; source="auto" stays on "spec"
+    mixed = _build_finished_session(session_id="sess-mixed-source")
+    mixed.idea_brief = brief_to_wire(brief).model_dump()
+    mixed = _persist_session(services, mixed)
+    wire = copy.deepcopy(ORDER_CHECKOUT_WIRE)
+    spec_res = await generate_prototype_for_session(
+        services,
+        mixed,
+        source="auto",
+        caller=_ScriptedStrictCaller(
+            stage1_replies=[_stage1_payload_from_wire(wire)],
+            stage2_scripts={s["id"]: [_stage2_payload_for_screen(wire, s["id"])] for s in wire["screens"]},
+        ),
+        run_chromium=False,
+    )
+    assert spec_res.prototype.source_kind == "spec"
+    concept_res = await generate_prototype_for_session(
+        services,
+        mixed,
+        source="idea_brief",
+        caller=_ScriptedStrictCaller(
+            stage1_replies=[_brief_stage1_payload()],
+            stage2_scripts={
+                "intake_form": [_brief_stage2_payload("intake_form")],
+                "triage_queue": [_brief_stage2_payload("triage_queue")],
+            },
+        ),
+        run_chromium=False,
+    )
+    assert concept_res.prototype.source_kind == "idea_brief"
+    assert (config.out_dir(mixed.session_id) / "prototype.html").is_file()
+    assert (config.out_dir(mixed.session_id) / "concept_prototype.html").is_file()
+
+    # Neither spec rows nor idea_brief -> PrototypeAuthoringError
+    empty_state = SessionState(session_id="sess-nothing")
+    with pytest.raises(PrototypeAuthoringError, match="neither"):
+        await generate_prototype_for_session(services, empty_state, source="auto", run_chromium=False)
+
+
+def test_concept_cli_http_and_export_include_concept(config: AppConfig, monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import zipfile
+
+    from fastapi.testclient import TestClient
+
+    from ba_agent import cli, prototype_authoring
+    from ba_agent.idea_brief import Claim, IdeaBrief, brief_to_wire
+    from ba_agent.server.app import create_app
+
+    services = Services.create(config)
+    brief = _sample_idea_brief()
+    mixed = _build_finished_session(session_id="sess-http-concept")
+    mixed.idea_brief = brief_to_wire(brief).model_dump()
+    mixed = _persist_session(services, mixed)
+
+    only_brief = _persist_session(
+        services,
+        SessionState(session_id="sess-http-brief-only", idea_brief=brief_to_wire(brief).model_dump()),
+    )
+
+    bad_brief_sess = _persist_session(
+        services,
+        SessionState(
+            session_id="sess-http-bad-brief",
+            idea_brief=brief_to_wire(
+                IdeaBrief(
+                    title="Inferred Only",
+                    claims=[Claim(id="c1", field="problem", text="Guess", status="inferred", proposed_by="model")],
+                )
+            ).model_dump(),
+        ),
+    )
+
+    class _FakeGatewayCaller:
+        def __init__(self, _services: Any, state: SessionState, **_: Any) -> None:
+            self._state = state
+
+        async def complete_json(
+            self,
+            *,
+            call_name: str,
+            schema_name: str,
+            schema: dict[str, Any],
+            system_prompt: str,
+            user_prompt: str,
+        ) -> tuple[str, str]:
+            del schema, system_prompt, user_prompt
+            if schema_name == "screen_plan":
+                return json.dumps(_brief_stage1_payload()), "Qwen4-35B-A3B-Test"
+            sid = "intake_form" if "intake_form" in call_name else "triage_queue"
+            return json.dumps(_brief_stage2_payload(sid)), "Qwen4-35B-A3B-Test"
+
+    monkeypatch.setattr(prototype_authoring, "GatewayStrictJsonCaller", _FakeGatewayCaller)
+    monkeypatch.setattr(cli, "get_config", lambda: config)
+
+    # CLI --source idea_brief succeeds, bad brief exits non-zero
+    assert cli.main(["prototype", "generate", mixed.session_id, "--source", "idea_brief", "--no-chromium"]) == 0
+    assert (config.out_dir(mixed.session_id) / "concept_prototype.html").is_file()
+    assert (
+        cli.main(["prototype", "generate", bad_brief_sess.session_id, "--source", "idea_brief", "--no-chromium"]) == 1
+    )
+
+    app = create_app(config)
+    with TestClient(app) as client:
+        # source="auto" on brief-only session selects idea_brief
+        r1 = client.post(
+            f"/api/sessions/{only_brief.session_id}/prototype",
+            json={"source": "auto", "run_chromium": False},
+        )
+        assert r1.status_code == 200, r1.text
+        body1 = r1.json()
+        assert body1["source_kind"] == "idea_brief"
+        assert body1["html_url"] == f"/api/artifacts/{only_brief.session_id}/concept_prototype.html"
+
+        # source="idea_brief" on mixed session
+        r2 = client.post(
+            f"/api/sessions/{mixed.session_id}/prototype",
+            json={"source": "idea_brief", "run_chromium": False},
+        )
+        assert r2.status_code == 200, r2.text
+        assert r2.json()["source_kind"] == "idea_brief"
+
+        # Invalid brief -> 409
+        r3 = client.post(
+            f"/api/sessions/{bad_brief_sess.session_id}/prototype",
+            json={"source": "idea_brief", "run_chromium": False},
+        )
+        assert r3.status_code == 409
+
+        # Export ZIP excludes concept_prototype* by default, includes with ?include_concept=true
+        z_default = client.get(f"/api/sessions/{only_brief.session_id}/export")
+        assert z_default.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(z_default.content)) as zf:
+            names = zf.namelist()
+        assert not any(n.startswith(("concept_prototype_", "concept_prototype.")) for n in names)
+
+        z_opt_in = client.get(f"/api/sessions/{only_brief.session_id}/export?include_concept=true")
+        assert z_opt_in.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(z_opt_in.content)) as zf:
+            names_in = zf.namelist()
+        assert "concept_prototype.html" in names_in
+        assert "concept_prototype_ir.json" in names_in

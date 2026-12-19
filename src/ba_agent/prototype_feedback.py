@@ -9,10 +9,22 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .idea_brief import IdeaBrief
+from .prototype_authoring import PrototypeAuthoringError, load_idea_brief_for_session
 from .prototype_ir import Prototype, prototype_ir_sha256
 from .schemas import SessionState
 
 FeedbackKind = Literal["change", "question", "bug", "approve"]
+_SPEC_FEEDBACK_FILES: tuple[str, str, str] = (
+    "prototype_feedback_report.json",
+    "prototype_feedback_report.md",
+    "prototype_open_questions.md",
+)
+_CONCEPT_FEEDBACK_FILES: tuple[str, str, str] = (
+    "concept_prototype_feedback_report.json",
+    "concept_prototype_feedback_report.md",
+    "concept_prototype_open_questions.md",
+)
 
 
 class PrototypeFeedbackItem(BaseModel):
@@ -71,6 +83,10 @@ class RequirementFeedbackGroup(BaseModel):
     spec_title: str = ""
     spec_text: str = ""
     known_in_spec: bool = False
+    claim_field: str | None = None
+    claim_status: str | None = None
+    claim_clipped: bool | None = None
+    claim_proposed_by: str | None = None
     feedback_items: list[JoinedFeedbackEntry] = Field(default_factory=list)
 
 
@@ -166,6 +182,26 @@ def _extract_spec_row_lookup(state: SessionState) -> dict[str, dict[str, str]]:
     return rows
 
 
+def _extract_brief_claim_lookup(brief: IdeaBrief) -> dict[str, dict[str, Any]]:
+    """Index all ``brief.claims`` read-only so feedback citing any claim (incl. scope_out/unknown) resolves."""
+    rows: dict[str, dict[str, Any]] = {}
+    for claim in brief.claims:
+        cid = (claim.id or "").strip()
+        if not cid:
+            continue
+        rows[cid] = {
+            "id": cid,
+            "kind": claim.field,
+            "title": f"{claim.field} ({claim.status})",
+            "text": claim.text,
+            "claim_field": claim.field,
+            "claim_status": claim.status,
+            "claim_clipped": bool(claim.text_clipped),
+            "claim_proposed_by": claim.proposed_by,
+        }
+    return rows
+
+
 def _coerce_feedback_bundle(
     feedback: PrototypeFeedbackBundle | Path | str | dict[str, Any],
 ) -> PrototypeFeedbackBundle:
@@ -181,9 +217,14 @@ def _coerce_feedback_bundle(
     raise TypeError(f"unsupported feedback input type: {type(feedback).__name__}")
 
 
-def _render_report_markdown(report: PrototypeFeedbackReport) -> str:
+def _render_report_markdown(report: PrototypeFeedbackReport, *, is_brief: bool = False) -> str:
+    heading_prefix = "Concept Prototype Feedback Report" if is_brief else "Prototype Feedback Report"
+    ref_heading = "Feedback by Brief Claim" if is_brief else "Feedback by Specification Requirement"
+    empty_refs = "_No claim-linked feedback items._" if is_brief else "_No requirement-linked feedback items._"
+    unknown_label = "UNKNOWN BRIEF CLAIM" if is_brief else "UNKNOWN ROW IN SESSION"
+    unlinked_heading = "## Comments Without Brief Claim Refs" if is_brief else "## Comments Without Requirement Refs"
     lines: list[str] = [
-        f"# Prototype Feedback Report — {report.prototype_id or report.session_id}",
+        f"# {heading_prefix} — {report.prototype_id or report.session_id}",
         "",
         f"- **Session ID**: `{report.session_id}`",
         f"- **Reviewer**: `{report.reviewer}`",
@@ -201,18 +242,14 @@ def _render_report_markdown(report: PrototypeFeedbackReport) -> str:
             lines.append(f"- **WARNING**: {w}")
         lines.append("")
 
-    lines.append("## Feedback by Specification Requirement")
+    lines.append(f"## {ref_heading}")
     lines.append("")
     if not report.by_requirement:
-        lines.append("_No requirement-linked feedback items._")
+        lines.append(empty_refs)
         lines.append("")
     else:
         for grp in report.by_requirement:
-            status = (
-                f"{grp.spec_kind}: {grp.spec_title or grp.spec_text[:80]}"
-                if grp.known_in_spec
-                else "UNKNOWN ROW IN SESSION"
-            )
+            status = f"{grp.spec_kind}: {grp.spec_title or grp.spec_text[:80]}" if grp.known_in_spec else unknown_label
             lines.append(f"### `{grp.req_id}` — {status}")
             if grp.known_in_spec and grp.spec_text:
                 lines.append(f"> {grp.spec_text}")
@@ -246,7 +283,7 @@ def _render_report_markdown(report: PrototypeFeedbackReport) -> str:
             lines.append("")
 
     if report.unlinked_items:
-        lines.append("## Comments Without Requirement Refs")
+        lines.append(unlinked_heading)
         lines.append("")
         for entry in report.unlinked_items:
             lines.append(f"- [{entry.kind}] `{entry.screen}` / `{entry.dom_id}`: {entry.text}")
@@ -255,9 +292,10 @@ def _render_report_markdown(report: PrototypeFeedbackReport) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _render_open_questions_markdown(report: PrototypeFeedbackReport) -> str:
+def _render_open_questions_markdown(report: PrototypeFeedbackReport, *, is_brief: bool = False) -> str:
+    heading_prefix = "Concept Prototype Open Questions" if is_brief else "Prototype Open Questions"
     lines: list[str] = [
-        f"# Prototype Open Questions — {report.prototype_id or report.session_id}",
+        f"# {heading_prefix} — {report.prototype_id or report.session_id}",
         "",
         f"- **Session ID**: `{report.session_id}`",
         f"- **Reviewer**: `{report.reviewer}`",
@@ -318,19 +356,42 @@ def ingest_prototype_feedback(
     state: SessionState,
     *,
     output_dir: Path | None = None,
+    brief: IdeaBrief | None = None,
 ) -> FeedbackIngestionResult:
-    """Validate feedback JSON, warn on ``ir_sha256`` mismatch, join to IR/spec rows, and write reports read-only."""
+    """Validate feedback JSON, warn on ``ir_sha256`` mismatch, join to IR/spec or brief rows, and write reports read-only."""
+    is_brief = proto.source_kind == "idea_brief"
+    ir_label = "concept_prototype_ir.json" if is_brief else "prototype_ir.json"
+    row_label = "brief claim" if is_brief else "spec row"
+    report_files = _CONCEPT_FEEDBACK_FILES if is_brief else _SPEC_FEEDBACK_FILES
+
     bundle = _coerce_feedback_bundle(feedback)
     expected_sha = prototype_ir_sha256(proto)
     ir_match = bundle.ir_sha256.strip() == expected_sha
     warnings: list[str] = []
     if not ir_match:
         warnings.append(
-            f"ir_sha256 mismatch: feedback has '{bundle.ir_sha256}' but prototype_ir.json hashes to '{expected_sha}'"
+            f"ir_sha256 mismatch: feedback has '{bundle.ir_sha256}' but {ir_label} hashes to '{expected_sha}'"
         )
 
     screens_by_id = {s.id: s for s in proto.screens}
-    spec_rows = _extract_spec_row_lookup(state)
+    lookup_rows: dict[str, dict[str, Any]]
+    if is_brief:
+        resolved_brief = brief
+        if resolved_brief is None:
+            try:
+                resolved_brief = load_idea_brief_for_session(state, None)
+            except PrototypeAuthoringError as exc:
+                warnings.append(f"could not load idea_brief for session '{state.session_id}': {exc}")
+                resolved_brief = None
+        if resolved_brief is None:
+            warnings.append(
+                f"no idea_brief available for session '{state.session_id}'; brief claim references remain unmatched"
+            )
+            lookup_rows = {}
+        else:
+            lookup_rows = _extract_brief_claim_lookup(resolved_brief)
+    else:
+        lookup_rows = _extract_spec_row_lookup(state)
 
     joined_items: list[JoinedFeedbackEntry] = []
     req_buckets: dict[str, list[JoinedFeedbackEntry]] = defaultdict(list)
@@ -368,9 +429,9 @@ def ingest_prototype_feedback(
                 continue
             if ref not in cleaned_refs:
                 cleaned_refs.append(ref)
-            if ref not in spec_rows:
+            if ref not in lookup_rows:
                 unmatched_refs.append(ref)
-                warnings.append(f"item '{item_id}' references unknown spec row '{ref}'")
+                warnings.append(f"item '{item_id}' references unknown {row_label} '{ref}'")
 
         entry = JoinedFeedbackEntry(
             item_id=item_id,
@@ -410,14 +471,26 @@ def ingest_prototype_feedback(
 
     by_requirement: list[RequirementFeedbackGroup] = []
     for rid in sorted(req_buckets):
-        meta = spec_rows.get(rid)
+        meta = lookup_rows.get(rid)
         by_requirement.append(
             RequirementFeedbackGroup(
                 req_id=rid,
-                spec_kind=meta["kind"] if meta else "",
-                spec_title=meta["title"] if meta else "",
-                spec_text=meta["text"] if meta else "",
+                spec_kind=str(meta["kind"]) if meta else "",
+                spec_title=str(meta["title"]) if meta else "",
+                spec_text=str(meta["text"]) if meta else "",
                 known_in_spec=meta is not None,
+                claim_field=str(meta["claim_field"])
+                if (is_brief and meta and meta.get("claim_field") is not None)
+                else None,
+                claim_status=str(meta["claim_status"])
+                if (is_brief and meta and meta.get("claim_status") is not None)
+                else None,
+                claim_clipped=bool(meta["claim_clipped"])
+                if (is_brief and meta and meta.get("claim_clipped") is not None)
+                else None,
+                claim_proposed_by=str(meta["claim_proposed_by"])
+                if (is_brief and meta and meta.get("claim_proposed_by") is not None)
+                else None,
                 feedback_items=req_buckets[rid],
             )
         )
@@ -454,15 +527,16 @@ def ingest_prototype_feedback(
         open_questions=open_questions,
     )
 
-    report_md = _render_report_markdown(report)
-    questions_md = _render_open_questions_markdown(report)
+    report_md = _render_report_markdown(report, is_brief=is_brief)
+    questions_md = _render_open_questions_markdown(report, is_brief=is_brief)
 
     written: list[WrittenFeedbackArtifact] = []
     if output_dir is not None:
+        json_name, md_name, oq_name = report_files
         written = [
-            _write_atomic(output_dir, "prototype_feedback_report.json", report.model_dump_json(indent=2) + "\n"),
-            _write_atomic(output_dir, "prototype_feedback_report.md", report_md),
-            _write_atomic(output_dir, "prototype_open_questions.md", questions_md),
+            _write_atomic(output_dir, json_name, report.model_dump_json(indent=2) + "\n"),
+            _write_atomic(output_dir, md_name, report_md),
+            _write_atomic(output_dir, oq_name, questions_md),
         ]
 
     return FeedbackIngestionResult(
