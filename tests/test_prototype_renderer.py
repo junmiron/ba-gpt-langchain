@@ -712,3 +712,50 @@ def test_overview_collapsed_uses_customer_readable_label_and_lists_screens(tmp_p
         pytest.skip(str(res.get("reason")))
     assert res.get("geometryIssues") == [], res.get("geometryIssues")
     assert gate.ok, gate.findings
+
+
+def test_concept_prototype_chrome_en_es_and_spec_byte_identity() -> None:
+    import json
+    import re
+
+    from ba_agent.prototype_renderer import CONCEPT_UI_STRINGS, build_gallery_prototype
+
+    # 1. Spec gallery remains byte-identical with no concept_* or source_kind in boot_json.
+    # Use include_overview=False to pin the pure-Python HTML digest independently of Graphviz version
+    # differences (Windows 16.1.3 vs Ubuntu CI 14.1.2).
+    gallery = build_gallery_prototype()
+    spec_html, spec_meta = render_prototype(gallery, include_overview=False)
+    assert spec_meta["source_kind"] == "spec"
+    assert spec_meta["html_sha256"] == "4fadbb175a25cd46c8b50214603a4e658accc1cb7fc648bc1c7b534d0c4d367a"
+    m_spec = re.search(r'<script id="proto-meta" type="application/json">(.*?)</script>', spec_html, re.S)
+    assert m_spec is not None
+    spec_boot = json.loads(m_spec.group(1))
+    assert "source_kind" not in spec_boot
+    assert not any(k.startswith("concept_") for k in spec_boot["strings"])
+    assert render_prototype(gallery)[1]["html_sha256"] == render_prototype(gallery)[1]["html_sha256"]
+
+    # 2. Concept prototype renders EN and ES exploratory chrome
+    concept = load_golden_prototype("order_checkout_01").model_copy(update={"source_kind": "idea_brief"})
+    concept_cov = PrototypeCoverageReport(
+        total_coverage_rows=4,
+        shown_count=2,
+        noted_count=1,
+        non_ui_count=0,
+        gap_count=1,
+        ui_coverage_ratio=0.75,
+    )
+    en_html, en_meta = render_prototype(concept, lang="en", coverage=concept_cov)
+    assert en_meta["source_kind"] == "idea_brief"
+    assert CONCEPT_UI_STRINGS["en"]["banner_prefix"] in en_html
+    assert "Brief claims for this screen:" in en_html
+    assert "Shows 3 of 4 brief claims; 0 are not shown because they are not interface behaviour" in en_html
+    assert "concept_prototype_coverage.json" in en_html
+    assert "confirm edge-case handling during the requirements interview" in en_html
+
+    es_html, es_meta = render_prototype(concept, lang="es", coverage=concept_cov)
+    assert es_meta["source_kind"] == "idea_brief"
+    assert CONCEPT_UI_STRINGS["es"]["banner_prefix"] in es_html
+    assert "Afirmaciones del brief en esta pantalla:" in es_html
+    assert "Muestra 3 de 4 afirmaciones del brief" in es_html
+    assert "concept_prototype_coverage.json" in es_html
+    assert "durante la entrevista de requisitos" in es_html

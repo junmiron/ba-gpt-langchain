@@ -110,6 +110,7 @@ ElementType = Literal[
 ActionKind = Literal["goto", "open_modal", "close_modal", "show_state", "toggle", "set_value", "toast"]
 EventTrigger = Literal["click", "submit", "change"]
 SkinName = Literal["wireframe", "plain"]
+PrototypeSourceKind = Literal["spec", "idea_brief"]
 RowDisposition = Literal["ui", "noted", "non-ui"]
 FieldKind = Literal["text", "textarea", "select", "checkbox", "radio", "toggle", "date", "file", "validator"]
 
@@ -127,6 +128,21 @@ VALID_REF_PREFIXES = ("FR-", "US-", "INT-", "NFR-", "DAT-", "KPI-")
 COVERAGE_REF_PREFIXES = ("FR-", "US-", "KPI-")
 SUPPORTING_REF_PREFIXES = ("INT-", "NFR-", "DAT-")
 PROSE_CONTEXT_PREFIXES = ("UC-",)
+# Defined locally (mirrors idea_brief.CID_PATTERN) to avoid a circular import:
+# idea_brief.py imports strict_json_schema from prototype_ir.py.
+BRIEF_CLAIM_ID_RE = re.compile(r"^c[0-9]{1,3}$")
+BRIEF_UI_RELEVANT_KINDS: frozenset[str] = frozenset({"problem", "actors", "desired_outcome", "scope_in"})
+
+
+def is_coverage_ref(rid: str, source_kind: PrototypeSourceKind = "spec") -> bool:
+    """Return True when *rid* is a primary coverage identifier for *source_kind*."""
+    cleaned = rid.strip()
+    if not cleaned:
+        return False
+    if source_kind == "idea_brief":
+        return bool(BRIEF_CLAIM_ID_RE.match(cleaned))
+    return cleaned.startswith(COVERAGE_REF_PREFIXES)
+
 
 DEFAULT_MAX_SCREENS = 12
 MAX_ELEMENTS_PER_SCREEN = 40
@@ -389,6 +405,7 @@ class Prototype(BaseModel):
 
     prototype_id: PrototypeID = "prototype-01"
     title: Text
+    source_kind: PrototypeSourceKind = "spec"
     skin: SkinName = "wireframe"
     actors: list[ID]
     start_screen: ID
@@ -657,6 +674,7 @@ class ScreenPlanOutlineWire(_StrictWireModel):
 class PrototypeWire(_StrictWireModel):
     prototype_id: PrototypeID = "prototype-01"
     title: Text
+    source_kind: PrototypeSourceKind = "spec"
     skin: SkinName = "wireframe"
     actors: list[ID]
     start_screen: ID
@@ -722,6 +740,7 @@ def wire_to_prototype(wire: PrototypeWire) -> Prototype:
     return Prototype(
         prototype_id=wire.prototype_id,
         title=wire.title,
+        source_kind=wire.source_kind,
         skin=wire.skin,
         actors=list(wire.actors),
         start_screen=wire.start_screen,
@@ -777,6 +796,7 @@ def prototype_to_wire(proto: Prototype) -> PrototypeWire:
     return PrototypeWire(
         prototype_id=proto.prototype_id,
         title=proto.title,
+        source_kind=proto.source_kind,
         skin=proto.skin,
         actors=list(proto.actors),
         start_screen=proto.start_screen,
@@ -837,8 +857,14 @@ def strict_json_schema(model_cls: type[BaseModel]) -> dict[str, Any]:
 
 
 def canonical_prototype_json(proto: Prototype) -> str:
-    """Deterministic canonical JSON for stable SHA-256 hashing."""
-    return json.dumps(proto.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    """Deterministic canonical JSON for stable SHA-256 hashing.
+
+    Omits ``source_kind`` when ``"spec"`` so pre-existing specification IR digests stay unchanged.
+    """
+    payload = proto.model_dump(mode="json")
+    if proto.source_kind == "spec":
+        payload.pop("source_kind", None)
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def prototype_ir_sha256(proto: Prototype) -> str:
@@ -1083,12 +1109,24 @@ def _check_req_refs(
     known_spec_ids: set[str] | None,
     errors: list[LintFinding],
     warnings: list[LintFinding],
+    *,
+    source_kind: PrototypeSourceKind = "spec",
 ) -> None:
     for ref in refs:
         cleaned = ref.strip()
         if not cleaned:
             continue
-        if not cleaned.startswith(VALID_REF_PREFIXES):
+        if source_kind == "idea_brief":
+            if not BRIEF_CLAIM_ID_RE.match(cleaned) and (known_spec_ids is None or cleaned not in known_spec_ids):
+                warnings.append(
+                    LintFinding(
+                        code="non_standard_req_ref",
+                        path=path,
+                        message=f"req_ref '{cleaned}' does not match brief claim ID pattern '^c[0-9]{{1,3}}$'",
+                        severity="warning",
+                    )
+                )
+        elif not cleaned.startswith(VALID_REF_PREFIXES):
             warnings.append(
                 LintFinding(
                     code="non_standard_req_ref",
@@ -1102,7 +1140,7 @@ def _check_req_refs(
                 LintFinding(
                     code="dangling_req_ref",
                     path=path,
-                    message=f"req_ref '{cleaned}' does not exist in known specification rows",
+                    message=f"req_ref '{cleaned}' does not exist in known {'brief claims' if source_kind == 'idea_brief' else 'specification rows'}",
                     severity="error",
                 )
             )
@@ -1110,6 +1148,8 @@ def _check_req_refs(
 
 def _coerce_spec_ids(
     spec_rows_or_ids: Iterable[str] | Sequence[dict[str, Any]] | None,
+    *,
+    source_kind: PrototypeSourceKind = "spec",
 ) -> tuple[set[str] | None, set[str]]:
     if spec_rows_or_ids is None:
         return None, set()
@@ -1120,9 +1160,26 @@ def _coerce_spec_ids(
         if not rid:
             continue
         all_ids.add(rid)
-        if rid.startswith(COVERAGE_REF_PREFIXES):
+        if is_coverage_ref(rid, source_kind):
             ui_relevant_ids.add(rid)
     return all_ids, ui_relevant_ids
+
+
+def _has_confirmed_ui_brief_claim(
+    known_spec_rows: Iterable[str] | Sequence[dict[str, Any]] | None,
+    unconfirmed_ids: Iterable[str],
+) -> bool:
+    if known_spec_rows is None:
+        return False
+    unconfirmed_set = {cid.strip() for cid in unconfirmed_ids if cid.strip()}
+    for item in known_spec_rows:
+        if not isinstance(item, dict):
+            continue
+        rid = str(item.get("id") or "").strip()
+        kind = str(item.get("kind") or "").strip()
+        if rid and kind in BRIEF_UI_RELEVANT_KINDS and rid not in unconfirmed_set:
+            return True
+    return False
 
 
 def _find_unexpected_script_chars(text: str, allowed_scripts: tuple[str, ...]) -> list[str]:
@@ -1245,11 +1302,14 @@ def lint_screen_plan(
     max_screens: int = DEFAULT_MAX_SCREENS,
     sensitive_tokens: Sequence[str] = (),
     language: str = "en",
+    source_kind: PrototypeSourceKind = "spec",
+    unconfirmed_ids: Iterable[str] = (),
 ) -> PrototypeLintReport:
     """Validate Stage 1 ``ScreenPlan`` deterministically before running Stage 2."""
     errors: list[LintFinding] = []
     warnings: list[LintFinding] = []
-    known_ids, coverage_ids = _coerce_spec_ids(known_spec_rows)
+    spec_rows_list: list[Any] | None = list(known_spec_rows) if known_spec_rows is not None else None
+    known_ids, coverage_ids = _coerce_spec_ids(spec_rows_list, source_kind=source_kind)
 
     _check_string_safety_and_privacy(plan, "plan", errors, warnings, sensitive_tokens=sensitive_tokens)
     _check_text_length_caps_and_script_plan(plan, language, errors)
@@ -1293,7 +1353,14 @@ def lint_screen_plan(
                     severity="error",
                 )
             )
-        _check_req_refs(scr.req_refs, f"plan.screens[{idx}].req_refs", known_ids, errors, warnings)
+        _check_req_refs(
+            scr.req_refs,
+            f"plan.screens[{idx}].req_refs",
+            known_ids,
+            errors,
+            warnings,
+            source_kind=source_kind,
+        )
 
     if plan.start_screen not in screens_by_id:
         errors.append(
@@ -1350,6 +1417,16 @@ def lint_screen_plan(
                     )
                 )
 
+    for idx, rc in enumerate(plan.row_classifications):
+        _check_req_refs(
+            [rc.req_id],
+            f"plan.row_classifications[{idx}].req_id",
+            known_ids,
+            errors,
+            warnings,
+            source_kind=source_kind,
+        )
+
     if coverage_ids:
         referenced = {r.strip() for scr in plan.screens for r in scr.req_refs}
         classified = {rc.req_id.strip(): rc for rc in plan.row_classifications}
@@ -1359,7 +1436,22 @@ def lint_screen_plan(
                     LintFinding(
                         code="unclassified_ui_row",
                         path="plan.row_classifications",
-                        message=f"specification row '{rid}' is neither assigned to a screen nor classified as non-ui",
+                        message=f"{'brief claim' if source_kind == 'idea_brief' else 'specification row'} '{rid}' is neither assigned to a screen nor classified as non-ui",
+                        severity="error",
+                    )
+                )
+        if source_kind == "idea_brief" and _has_confirmed_ui_brief_claim(spec_rows_list, unconfirmed_ids):
+            assigned_ui = any(is_coverage_ref(rid, "idea_brief") and rid in coverage_ids for rid in referenced)
+            classified_ui = any(
+                rc.req_id.strip() in coverage_ids and rc.disposition in ("ui", "noted")
+                for rc in plan.row_classifications
+            )
+            if not assigned_ui and not classified_ui:
+                errors.append(
+                    LintFinding(
+                        code="all_claims_non_ui",
+                        path="plan.row_classifications",
+                        message="all brief claims were classified as 'non-ui' despite confirmed UI-relevant claims",
                         severity="error",
                     )
                 )
@@ -1598,11 +1690,16 @@ def lint_prototype(
     max_screens: int = DEFAULT_MAX_SCREENS,
     sensitive_tokens: Sequence[str] = (),
     language: str = "en",
+    source_kind: PrototypeSourceKind | None = None,
+    unconfirmed_ids: Iterable[str] = (),
 ) -> PrototypeLintReport:
     """Validate full ``Prototype`` IR deterministically before rendering."""
+    effective_source: PrototypeSourceKind = source_kind or proto.source_kind
     errors: list[LintFinding] = []
     warnings: list[LintFinding] = []
-    known_ids, _ = _coerce_spec_ids(known_spec_rows)
+    spec_rows_list: list[Any] | None = list(known_spec_rows) if known_spec_rows is not None else None
+    known_ids, coverage_ids = _coerce_spec_ids(spec_rows_list, source_kind=effective_source)
+    unconfirmed_set = {cid.strip() for cid in unconfirmed_ids if cid.strip()}
 
     _check_string_safety_and_privacy(proto, "prototype", errors, warnings, sensitive_tokens=sensitive_tokens)
     _check_text_length_caps_and_script_proto(proto, language, errors)
@@ -1677,7 +1774,14 @@ def lint_prototype(
                     severity="error",
                 )
             )
-        _check_req_refs(scr.req_refs, f"screens.{scr.id}.req_refs", known_ids, errors, warnings)
+        _check_req_refs(
+            scr.req_refs,
+            f"screens.{scr.id}.req_refs",
+            known_ids,
+            errors,
+            warnings,
+            source_kind=effective_source,
+        )
 
     if proto.start_screen not in screens_by_id:
         errors.append(
@@ -1729,7 +1833,14 @@ def lint_prototype(
 
         needs_alt_state = False
         for eid, el in scr.elements.items():
-            _check_req_refs(el.req_refs, f"screens.{scr.id}.elements.{eid}.req_refs", known_ids, errors, warnings)
+            _check_req_refs(
+                el.req_refs,
+                f"screens.{scr.id}.elements.{eid}.req_refs",
+                known_ids,
+                errors,
+                warnings,
+                source_kind=effective_source,
+            )
             props_cls = PROPS_MODELS[el.type]
             try:
                 validated_props = props_cls.model_validate(el.props)
@@ -1922,6 +2033,62 @@ def lint_prototype(
                     )
                 )
 
+    for idx, rc in enumerate(proto.row_classifications):
+        _check_req_refs(
+            [rc.req_id],
+            f"row_classifications[{idx}].req_id",
+            known_ids,
+            errors,
+            warnings,
+            source_kind=effective_source,
+        )
+
+    if effective_source == "idea_brief" and unconfirmed_set:
+        for scr in proto.screens:
+            scr_refs = {r.strip() for r in scr.req_refs if r.strip()}
+            el_refs = {r.strip() for el in scr.elements.values() for r in el.req_refs if r.strip()}
+            disclosed_refs = {
+                r.strip()
+                for el in scr.elements.values()
+                if el.type in ("note", "badge")
+                for r in el.req_refs
+                if r.strip()
+            }
+            for cid in sorted((scr_refs | el_refs) & unconfirmed_set):
+                if cid not in disclosed_refs:
+                    errors.append(
+                        LintFinding(
+                            code="unconfirmed_claim_missing_disclosure",
+                            path=f"screens.{scr.id}",
+                            message=(
+                                f"screen '{scr.id}' references unconfirmed claim '{cid}' without a "
+                                f"'note' or 'badge' element citing '{cid}'"
+                            ),
+                            severity="error",
+                        )
+                    )
+
+    if (
+        effective_source == "idea_brief"
+        and coverage_ids
+        and _has_confirmed_ui_brief_claim(spec_rows_list, unconfirmed_set)
+    ):
+        all_assigned = {
+            r.strip()
+            for scr in proto.screens
+            for r in (*scr.req_refs, *(ref for el in scr.elements.values() for ref in el.req_refs))
+            if r.strip()
+        }
+        if not any(rid in coverage_ids for rid in all_assigned):
+            errors.append(
+                LintFinding(
+                    code="all_claims_non_ui",
+                    path="screens",
+                    message="no brief claims are shown or noted on any screen despite confirmed UI-relevant claims",
+                    severity="error",
+                )
+            )
+
     raw_bytes = len(canonical_prototype_json(proto).encode("utf-8"))
     if raw_bytes > MAX_IR_BYTES_FAIL:
         errors.append(
@@ -1995,8 +2162,11 @@ class PrototypeCoverageReport(BaseModel):
 def compute_prototype_coverage(
     proto: Prototype,
     spec_rows: Sequence[dict[str, Any] | str],
+    *,
+    source_kind: PrototypeSourceKind | None = None,
 ) -> PrototypeCoverageReport:
-    """Compute set-membership coverage across ``FR-``, ``US-``, and ``KPI-`` spec rows."""
+    """Compute set-membership coverage across primary IDs for *source_kind*."""
+    effective_source: PrototypeSourceKind = source_kind or proto.source_kind
     known_all: set[str] = set()
     coverage_rows: list[str] = []
     prose_context_ids: list[str] = []
@@ -2006,10 +2176,10 @@ def compute_prototype_coverage(
         if not rid:
             continue
         known_all.add(rid)
-        if rid.startswith(COVERAGE_REF_PREFIXES):
+        if is_coverage_ref(rid, effective_source):
             if rid not in coverage_rows:
                 coverage_rows.append(rid)
-        elif rid.startswith(PROSE_CONTEXT_PREFIXES) and rid not in prose_context_ids:
+        elif effective_source == "spec" and rid.startswith(PROSE_CONTEXT_PREFIXES) and rid not in prose_context_ids:
             prose_context_ids.append(rid)
 
     non_note_screens: dict[str, set[str]] = defaultdict(set)
@@ -2040,6 +2210,11 @@ def compute_prototype_coverage(
     effective_classifications = enforce_user_story_not_non_ui(proto.row_classifications)
     classifications_by_id = {rc.req_id.strip(): rc for rc in effective_classifications}
     non_ui_audit = [rc for rc in effective_classifications if rc.disposition == "non-ui" or rc.forced_noted]
+    classification_dangling = {
+        rc.req_id.strip()
+        for rc in effective_classifications
+        if rc.req_id.strip() and rc.req_id.strip() not in known_all
+    }
 
     entries: list[CoverageRowEntry] = []
     shown_n = noted_n = non_ui_n = gap_n = 0
@@ -2080,8 +2255,12 @@ def compute_prototype_coverage(
     ui_denom = shown_n + noted_n + gap_n
     ratio = round((shown_n + noted_n) / ui_denom, 4) if ui_denom > 0 else 1.0
 
-    supporting = sorted(r for r in all_referenced_ids if r in known_all and r.startswith(SUPPORTING_REF_PREFIXES))
-    dangling = sorted(r for r in all_referenced_ids if r not in known_all)
+    supporting = (
+        sorted(r for r in all_referenced_ids if r in known_all and r.startswith(SUPPORTING_REF_PREFIXES))
+        if effective_source == "spec"
+        else []
+    )
+    dangling = sorted({r for r in all_referenced_ids if r not in known_all} | classification_dangling)
 
     return PrototypeCoverageReport(
         total_coverage_rows=len(coverage_rows),

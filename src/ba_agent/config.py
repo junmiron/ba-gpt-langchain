@@ -384,6 +384,42 @@ class KnowledgeConfig(BaseModel):
     fusion_weight_lexical: float = Field(default=1.0, ge=0.0, le=5.0)
 
 
+class RefinerConfig(BaseModel):
+    """Idea-refiner settings (change add-idea-refiner-dialogue, design Decision 9). Default off.
+
+    The ``refiner`` section in ``config.yaml`` mirrors these defaults (``mode: "off"``), because the
+    config audit requires every AppConfig section to appear there; with mode off nothing changes at
+    runtime. Per owner D4, live legs still enable the refiner through leg-local config copies + the
+    BA_REFINER_MODE env var, never by editing the repo config at run time.
+    """
+
+    #: off = the refiner never runs (default); auto = triage/readiness decides (a ready brief offers
+    #: to skip, a faint one refines); always = the refiner engages even for a ready brief (design
+    #: Decision 2). The BA_REFINER_MODE caster validates the same set: the _ENV_MAP loop setattr's
+    #: after model_validate (config.py:554-573), so pydantic does not re-validate an env value.
+    mode: Literal["off", "auto", "always"] = "off"
+    #: Cap on the refiner's open questions; bounds the dialogue loop (design Decision 5).
+    max_questions: int = Field(default=8, ge=1)
+    #: Critic lenses the objection loop uses (design Decision 7). Each entry is validated against the
+    #: IR ``Lens`` set — imported lazily inside the validator so config.py keeps its standalone, light
+    #: import profile. Default mirrors R3's DEFAULT_LENSES (idea_refiner_critics.py); a unit test pins
+    #: the two together. ``ideal_outcome`` is critiqued only when explicitly included.
+    lenses: list[str] = Field(default_factory=lambda: ["need", "value", "scope", "constraints", "adoption"])
+
+    @field_validator("lenses")
+    @classmethod
+    def _lenses_are_known(cls, value: list[str]) -> list[str]:
+        from typing import get_args
+
+        from .idea_brief import Lens
+
+        known = set(get_args(Lens))
+        bad = [item for item in value if item not in known]
+        if bad:
+            raise ValueError(f"unknown refiner lens {bad}; allowed: {sorted(known)}")
+        return value
+
+
 class PathsConfig(BaseModel):
     state_dir: str = "state"
     outputs_dir: str = "outputs"
@@ -408,6 +444,7 @@ class AppConfig(BaseModel):
     diagram: DiagramConfig = Field(default_factory=DiagramConfig)
     prototype: PrototypeConfig = Field(default_factory=PrototypeConfig)
     knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
+    refiner: RefinerConfig = Field(default_factory=RefinerConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)
     root: Path = PROJECT_ROOT
 
@@ -463,6 +500,17 @@ class AppConfig(BaseModel):
 
 # --------------------------------------------------------------------------- loading
 
+
+def _cast_refiner_mode(value: str) -> str:
+    """BA_REFINER_MODE caster: the _ENV_MAP loop setattr's after model_validate (config.py:554-573),
+    so pydantic does not re-validate an env-injected mode. Validate against the same set as
+    RefinerConfig.mode here; the loader catches the ValueError and logs "ignoring …" (:558-571)."""
+    v = (value or "").strip().lower()
+    if v not in ("off", "auto", "always"):
+        raise ValueError(f"BA_REFINER_MODE must be 'off', 'auto' or 'always', got {value!r}")
+    return v
+
+
 _ENV_MAP: dict[str, tuple[str | None, str, Callable[[str], Any]]] = {
     "BA_HOST": ("server", "host", str),
     "BA_PORT": ("server", "port", int),
@@ -495,6 +543,7 @@ _ENV_MAP: dict[str, tuple[str | None, str, Callable[[str], Any]]] = {
     "BA_MAX_GAP_ROUNDS": ("interview", "max_gap_rounds", int),
     "BA_MAX_SUMMARY_REJECTIONS": ("interview", "max_summary_rejections", int),
     "BA_MAX_REVIEW_ROUNDS": ("review", "max_review_rounds", int),
+    "BA_REFINER_MODE": ("refiner", "mode", _cast_refiner_mode),
     "BA_KROKI_URL": ("diagram", "validator_url", str),
     "BA_AGENT_TOKEN": ("server", "auth_token", str),
 }

@@ -208,6 +208,37 @@ UI_STRINGS: dict[str, dict[str, str]] = {
     },
 }
 
+# Separate overlay table so UI_STRINGS (embedded verbatim in boot_json for "spec" prototypes)
+# remains byte-identical. Applied ONLY when proto.source_kind == "idea_brief".
+CONCEPT_UI_STRINGS: dict[str, dict[str, str]] = {
+    "en": {
+        "banner_prefix": "CONCEPT PROTOTYPE (FROM IDEA BRIEF) — EXPLORATORY, NOT FINAL REQUIREMENTS",
+        "req_panel_label": "Brief claims for this screen:",
+        "coverage_summary_note": (
+            "Shows {shown} of {total} brief claims; {non_ui} are not shown because they are not interface behaviour"
+        ),
+        "partial_coverage_note": (
+            "Partial coverage: covers {covered} of {total} UI-relevant brief claims "
+            "({gaps} uncovered in this {screens}-screen view; see concept_prototype_coverage.json)."
+        ),
+        "error_message": "Simulated error state; confirm edge-case handling during the requirements interview.",
+    },
+    # Draft Spanish translations pending native-speaker review.
+    "es": {
+        "banner_prefix": "PROTOTIPO CONCEPTUAL (DESDE BRIEF DE IDEA) — EXPLORATORIO, NO SON REQUISITOS FINALES",
+        "req_panel_label": "Afirmaciones del brief en esta pantalla:",
+        "coverage_summary_note": (
+            "Muestra {shown} de {total} afirmaciones del brief; "
+            "{non_ui} no se muestran porque no son comportamiento de interfaz"
+        ),
+        "partial_coverage_note": (
+            "Cobertura parcial: cubre {covered} de {total} afirmaciones de interfaz "
+            "({gaps} sin cubrir en esta vista de {screens} pantallas; consulte concept_prototype_coverage.json)."
+        ),
+        "error_message": "Estado de error simulado; confirme el manejo de casos borde durante la entrevista de requisitos.",
+    },
+}
+
 OWN_LAYOUT_CSS = """
 /* Own layout, surface, archetype, and sticky review overlay styles using daisyUI 5 CSS variables */
 :root { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -944,6 +975,11 @@ def render_prototype(
     theme_attr = "light" if effective_skin == "plain" else "wireframe"
     lang_attr = _clean_lang_attr(lang)
     strings = get_ui_strings(lang_attr)
+    if proto.source_kind == "idea_brief":
+        base_lang = (lang_attr or "en").strip().lower().split("-")[0]
+        strings.update(CONCEPT_UI_STRINGS["en"])
+        if base_lang in CONCEPT_UI_STRINGS and base_lang != "en":
+            strings.update(CONCEPT_UI_STRINGS[base_lang])
 
     ir_sha = prototype_ir_sha256(proto)
     css, used_components = _collect_css(proto, skin=effective_skin, vendor_dir=vendor_dir)
@@ -1053,6 +1089,13 @@ def render_prototype(
         )
         note_parts = [f"<span>{escape(coverage_summary_text)}</span>"]
         alert_cls = "alert-info"
+        if proto.source_kind == "idea_brief":
+            disc_text = (
+                "Exclusiones fuera de alcance y recortes registrados en idea_brief.md y concept_prototype_metadata.json."
+                if (lang_attr or "en").strip().lower().split("-")[0] == "es"
+                else "Out-of-scope exclusions and clipped-claim marks are recorded in idea_brief.md and concept_prototype_metadata.json."
+            )
+            note_parts.append(f"<span>{escape(disc_text)}</span>")
         if ui_total > 0 and ui_covered < ui_total:
             partial_note_text = strings["partial_coverage_note"].format(
                 covered=ui_covered,
@@ -1149,6 +1192,7 @@ def render_prototype(
 
     meta = {
         "renderer_version": RENDERER_VERSION,
+        "source_kind": proto.source_kind,
         "daisyui_version": DAISYUI_VERSION,
         "daisyui_license": DAISYUI_LICENSE,
         "skin": effective_skin,

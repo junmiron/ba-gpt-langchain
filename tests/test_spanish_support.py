@@ -387,6 +387,25 @@ def test_pinned_spanish_literals_are_verbatim():
     assert QA_NEEDLES["from_page"] == ("From Page", "De página")
 
 
+def test_readiness_notice_text_and_trigger_regex_are_a_reviewed_pair():
+    """Tasks 5.1/5.2 (design Decision 5): the notice text and the refine-anyway trigger regex land
+    as a reviewed pair — each language's notice quotes its trigger phrase, and the regex in
+    workflow.py matches every phrase of the pair in both languages."""
+    from ba_agent.workflow import _REFINE_ANYWAY_RE
+
+    en_notice = WORKFLOW_STRINGS["en"]["readiness_notice"]
+    es_notice = WORKFLOW_STRINGS["es"]["readiness_notice"]
+    assert "refine anyway" in en_notice, "the en notice quotes the en trigger phrase"
+    assert "refinar de todos modos" in es_notice, "the es notice quotes the es trigger phrase"
+    for phrase in ("refine anyway", "let me refine", "refinar de todos modos", "quiero refinar"):
+        assert _REFINE_ANYWAY_RE.search(phrase), f"the trigger regex matches {phrase!r}"
+    # The control regex is not narrow relative to open-ended answers on its own — the bound is the
+    # pending-marker gate at the capture site (the marker is one-shot). These two ordinary answers
+    # simply avoid the trigger arms.
+    assert not _REFINE_ANYWAY_RE.search("I want to improve the reporting a bit")
+    assert not _REFINE_ANYWAY_RE.search("Quiero decir que el proceso actual es por correo")
+
+
 def test_undecided_patterns_compile_and_catch_spanish():
     for pattern in UNDECIDED_PATTERNS.values():
         re.compile(pattern, re.IGNORECASE)  # every pattern compiles
@@ -770,9 +789,23 @@ def test_render_summary_markdown_languages():
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
-#: The nine format-branching templates (resolution C1): the only ones whose contract declares
-#: `language` and whose template carries a `{% if language == 'es' %}` branch.
-FORMAT_BRANCHING = ("plan", "triage", "turn", "summary", "section", "use_cases", "glossary", "diagram", "final_pass")
+#: The format-branching templates (Resolution C1; refiner_critics added by add-idea-refiner-critics):
+#: the only ones whose contract declares `language` and whose template carries a
+#: `{% if language == 'es' %}` branch.
+FORMAT_BRANCHING = (
+    "plan",
+    "triage",
+    "turn",
+    "summary",
+    "section",
+    "use_cases",
+    "glossary",
+    "diagram",
+    "final_pass",
+    "refiner_critics",
+    "refiner_dialogue",
+    "refiner_triage",
+)
 
 #: Minimal valid contexts for every shipped template, used to prove English renders byte-identically.
 _ALL_TEMPLATE_CONTEXTS: dict[str, dict[str, Any]] = {
@@ -796,10 +829,13 @@ _ALL_TEMPLATE_CONTEXTS: dict[str, dict[str, Any]] = {
     "c4_author": {"project_name": "P", "spec_rows_json": "[]"},
     "chat_agent": {"project_name": "P", "phase": "interview", "status": "idle"},
     "final_pass": {"document": "DOC"},
+    "refiner_critics": {"lens": "need", "lens_focus": "F", "brief": "B"},
+    "refiner_dialogue": {"task": "question", "brief": "B", "field": "problem", "field_focus": "F"},
+    "refiner_triage": {"idea": "I"},
 }
 
 
-def test_only_the_nine_format_branching_contracts_declare_language():
+def test_only_format_branching_contracts_declare_language():
     from ba_agent.prompt_context import PROMPT_CONTRACTS
 
     for name in FORMAT_BRANCHING:

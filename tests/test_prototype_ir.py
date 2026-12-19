@@ -15,8 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "golden"))
 from prototype_irs import GOLDEN_PROTOTYPE_CASES, load_golden_prototype
 
 from ba_agent.graphviz_swimlane import MAX_PROCESS_NODES, find_neato, measure_process_width, render_process_svg
+from ba_agent.idea_brief import CID_PATTERN
 from ba_agent.process_ir import lint_process_diagram
 from ba_agent.prototype_ir import (
+    BRIEF_CLAIM_ID_RE,
     Dataset,
     Element,
     FlowEdge,
@@ -606,3 +608,170 @@ def test_empty_screen_slots_is_blocking_lint_error() -> None:
     assert not rep2.ok
     assert any(e.code == "empty_screen_slots" and "checkout_form" in e.message for e in rep2.errors)
     assert proto2.screens[0].elements == {}
+
+
+def test_source_kind_canonical_hash_compatibility_and_wire_roundtrip() -> None:
+    from ba_agent.prototype_renderer import build_gallery_prototype
+
+    gallery = build_gallery_prototype()
+    assert gallery.source_kind == "spec"
+    assert '"source_kind"' not in canonical_prototype_json(gallery)
+    assert prototype_ir_sha256(gallery) == "40ca151c6ac576eaa0c4edb467cf98b8b88ab546391685a4f47514a9da3b870d"
+
+    brief_proto = gallery.model_copy(update={"source_kind": "idea_brief"})
+    assert '"source_kind":"idea_brief"' in canonical_prototype_json(brief_proto)
+    assert prototype_ir_sha256(brief_proto) != prototype_ir_sha256(gallery)
+
+    # Use a golden prototype with normalised default props for strict wire round-trip SHA parity.
+    golden_brief = load_golden_prototype("order_checkout_01").model_copy(update={"source_kind": "idea_brief"})
+    wire = prototype_to_wire(golden_brief)
+    assert wire.source_kind == "idea_brief"
+    reloaded = wire_to_prototype(wire)
+    assert reloaded.source_kind == "idea_brief"
+    assert prototype_ir_sha256(reloaded) == prototype_ir_sha256(golden_brief)
+
+    assert BRIEF_CLAIM_ID_RE.pattern == CID_PATTERN
+
+
+def test_idea_brief_claim_id_lint_coverage_and_dangling_checks() -> None:
+    brief_rows = [
+        {"id": "c1", "kind": "problem", "text": "Manual intake delays triage"},
+        {"id": "c2", "kind": "scope_in", "text": "Submission form"},
+        {"id": "c3", "kind": "risks", "text": "Background reminder cadence"},
+        {"id": "c4", "kind": "desired_outcome", "text": "Faster queue visibility"},
+    ]
+    plan = ScreenPlan(
+        title="Concept Plan",
+        actors=["broker"],
+        start_screen="submit_claim",
+        screens=[
+            ScreenPlanItem(
+                id="submit_claim",
+                title="Submit Claim",
+                actor="broker",
+                archetype="form",
+                purpose="Capture intake",
+                req_refs=["c1", "c2"],
+            )
+        ],
+        row_classifications=[
+            RowClassification(req_id="c1", disposition="ui", reason="Shown on form"),
+            RowClassification(req_id="c2", disposition="ui", reason="Form fields"),
+            RowClassification(req_id="c3", disposition="non-ui", reason="Background rule"),
+            RowClassification(req_id="c4", disposition="ui", reason="Dashboard later"),
+        ],
+    )
+    plan_rep = lint_screen_plan(plan, known_spec_rows=brief_rows, source_kind="idea_brief")
+    assert plan_rep.ok, plan_rep.errors
+    assert not any(w.code == "non_standard_req_ref" for w in plan_rep.warnings)
+
+    proto = Prototype(
+        prototype_id="concept-01",
+        title="Concept",
+        source_kind="idea_brief",
+        actors=["broker"],
+        start_screen="submit_claim",
+        screens=[
+            Screen(
+                id="submit_claim",
+                title="Submit Claim",
+                actor="broker",
+                archetype="form",
+                states=["default", "empty"],
+                req_refs=["c1"],
+                slots={"header": ["hdr"], "main": ["fld"]},
+                elements={
+                    "hdr": Element(type="heading", props={"text": "Submit"}, req_refs=["c1"]),
+                    "fld": Element(type="field", props={"kind": "text", "label": "Title"}, req_refs=["c2"]),
+                },
+            )
+        ],
+        row_classifications=plan.row_classifications,
+    )
+    rep = lint_prototype(proto, known_spec_rows=brief_rows)
+    assert rep.ok, rep.errors
+    assert not any(w.code == "non_standard_req_ref" for w in rep.warnings)
+
+    cov = compute_prototype_coverage(proto, brief_rows)
+    by_id = {r.req_id: r for r in cov.rows}
+    assert by_id["c1"].status == "shown"
+    assert by_id["c2"].status == "shown"
+    assert by_id["c3"].status == "non-ui"
+    assert by_id["c3"].reason == "Background rule"
+    assert by_id["c4"].status == "gap"
+    assert cov.supporting_refs == []
+    assert cov.prose_context_ids == []
+    assert cov.dangling_refs == []
+
+    # Unknown claim IDs and spec IDs or scope_out IDs (omitted from known_spec_rows) fail lint & coverage
+    bad_proto = proto.model_copy(deep=True)
+    bad_proto.screens[0].elements["fld"].req_refs.extend(["c99", "FR-001"])
+    bad_proto.row_classifications.append(RowClassification(req_id="c88", disposition="non-ui", reason="Hallucinated"))
+    bad_rep = lint_prototype(bad_proto, known_spec_rows=brief_rows)
+    assert not bad_rep.ok
+    dangling_errs = [e for e in bad_rep.errors if e.code == "dangling_req_ref"]
+    assert any("c99" in e.message for e in dangling_errs)
+    assert any("FR-001" in e.message for e in dangling_errs)
+    assert any("c88" in e.message for e in dangling_errs)
+    bad_cov = compute_prototype_coverage(bad_proto, brief_rows)
+    assert set(bad_cov.dangling_refs) >= {"FR-001", "c88", "c99"}
+
+    # All-non-ui degeneracy guard
+    all_non_ui_plan = plan.model_copy(
+        update={
+            "screens": [plan.screens[0].model_copy(update={"req_refs": []})],
+            "row_classifications": [
+                RowClassification(req_id=r["id"], disposition="non-ui", reason="Skipped") for r in brief_rows
+            ],
+        }
+    )
+    deg_rep = lint_screen_plan(all_non_ui_plan, known_spec_rows=brief_rows, source_kind="idea_brief")
+    assert any(e.code == "all_claims_non_ui" for e in deg_rep.errors)
+
+
+def test_unconfirmed_brief_claims_require_note_or_badge_disclosure() -> None:
+    brief_rows = [
+        {"id": "c1", "kind": "problem", "text": "Confirmed problem"},
+        {"id": "c2", "kind": "assumptions", "text": "Inferred SSO assumption"},
+    ]
+    base_proto = Prototype(
+        prototype_id="concept-disc",
+        title="Concept Disclosure",
+        source_kind="idea_brief",
+        actors=["broker"],
+        start_screen="home",
+        screens=[
+            Screen(
+                id="home",
+                title="Home",
+                actor="broker",
+                archetype="blank",
+                slots={"header": ["hdr"], "main": ["btn"]},
+                elements={
+                    "hdr": Element(type="heading", props={"text": "Home"}, req_refs=["c1"]),
+                    "btn": Element(type="button", props={"label": "Continue"}, req_refs=["c2"]),
+                },
+            )
+        ],
+    )
+    rep_fail = lint_prototype(base_proto, known_spec_rows=brief_rows, unconfirmed_ids=["c2"])
+    assert not rep_fail.ok
+    assert any(e.code == "unconfirmed_claim_missing_disclosure" and "c2" in e.message for e in rep_fail.errors)
+
+    # Adding a note citing c2 passes
+    proto_note = base_proto.model_copy(deep=True)
+    proto_note.screens[0].elements["disc"] = Element(
+        type="note", props={"text": "Assumption — confirm SSO"}, req_refs=["c2"]
+    )
+    proto_note.screens[0].slots["main"].append("disc")
+    rep_note = lint_prototype(proto_note, known_spec_rows=brief_rows, unconfirmed_ids=["c2"])
+    assert rep_note.ok, rep_note.errors
+
+    # Adding a badge citing c2 also passes
+    proto_badge = base_proto.model_copy(deep=True)
+    proto_badge.screens[0].elements["bdg"] = Element(
+        type="badge", props={"label": "Assumption", "variant": "warning"}, req_refs=["c2"]
+    )
+    proto_badge.screens[0].slots["header"].append("bdg")
+    rep_badge = lint_prototype(proto_badge, known_spec_rows=brief_rows, unconfirmed_ids=["c2"])
+    assert rep_badge.ok, rep_badge.errors
