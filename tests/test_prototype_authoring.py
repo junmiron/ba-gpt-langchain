@@ -1895,3 +1895,36 @@ def test_concept_cli_http_and_export_include_concept(config: AppConfig, monkeypa
             names_in = zf.namelist()
         assert "concept_prototype.html" in names_in
         assert "concept_prototype_ir.json" in names_in
+
+
+def test_extract_actors_from_brief_breaks_before_copulas() -> None:
+    from ba_agent.idea_brief import Claim, IdeaBrief
+    from ba_agent.prototype_authoring import _extract_actors_from_brief
+
+    def _brief_with_actors(text: str) -> IdeaBrief:
+        return IdeaBrief(
+            title="Actor Check",
+            claims=[
+                Claim(
+                    id="c1",
+                    field="actors",
+                    text=text,
+                    status="confirmed",
+                    proposed_by="user",
+                    source_turns=[0],
+                )
+            ],
+        )
+
+    assert _extract_actors_from_brief(
+        _brief_with_actors("Insurance brokers are the primary users; the claims manager is responsible for sign-off")
+    ) == ["insurance_brokers", "claims_manager"]
+    assert _extract_actors_from_brief(
+        _brief_with_actors(
+            "Los corredores de seguros son los usuarios principales; el ajustador de siniestros es quien revisa"
+        )
+    ) == ["corredores_de_seguros", "ajustador_de_siniestros"]
+    assert _extract_actors_from_brief(_brief_with_actors("Warehouse advisors / gestores de siniestros")) == [
+        "warehouse_advisors",
+        "gestores_de_siniestros",
+    ]
